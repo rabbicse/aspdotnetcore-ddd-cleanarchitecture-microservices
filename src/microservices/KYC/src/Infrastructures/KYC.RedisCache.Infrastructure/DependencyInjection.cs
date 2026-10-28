@@ -20,7 +20,7 @@ public static class DependencyInjection
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
 
         services.AddOptions<CacheOptions>()
-            // Bind from the configuration passed in, not one resolved from the container.
+            // Bind from the configuration passed in, so the method works without IConfiguration in the container.
             .Bind(config.GetSection(CacheOptions.Name), binderOptions => binderOptions.BindNonPublicProperties = true)
             .Validate(
                 options => options.AbsoluteExpirationInHours > 0 && options.SlidingExpirationInSeconds > 0,
