@@ -13,8 +13,6 @@ namespace KYC.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-// No class-level [Produces]: it would force ProblemDetails errors to application/json
-// instead of application/problem+json. Success bodies are JSON by default.
 public class CustomersController(IMediator mediator) : ControllerBase
 {
     /// <summary>Registers a new customer and returns its id (HTTP 201).</summary>
