@@ -11,6 +11,7 @@ COPY src/Core/KYC.Domain/*.csproj src/Core/KYC.Domain/
 COPY src/Application/KYC.Application/*.csproj src/Application/KYC.Application/
 COPY src/Infrastructures/KYC.EventDriven.Infrastructure/*.csproj src/Infrastructures/KYC.EventDriven.Infrastructure/
 COPY src/Infrastructures/KYC.BackgroundJobs.Infrastructure/*.csproj src/Infrastructures/KYC.BackgroundJobs.Infrastructure/
+COPY src/Infrastructures/KYC.Analytics.ClickHouse.Infrastructure/*.csproj src/Infrastructures/KYC.Analytics.ClickHouse.Infrastructure/
 COPY src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/*.csproj src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/
 COPY src/Infrastructures/KYC.Observability.Infrastructure/*.csproj src/Infrastructures/KYC.Observability.Infrastructure/
 COPY src/Infrastructures/KYC.Read.Mongo.Infrastructure/*.csproj src/Infrastructures/KYC.Read.Mongo.Infrastructure/

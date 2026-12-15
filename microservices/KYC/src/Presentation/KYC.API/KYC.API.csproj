@@ -18,6 +18,7 @@
     <ProjectReference Include="..\..\Application\KYC.Application\KYC.Application.csproj" />
     <ProjectReference Include="..\..\Core\KYC.Domain\KYC.Domain.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.BackgroundJobs.Infrastructure\KYC.BackgroundJobs.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.Analytics.ClickHouse.Infrastructure\KYC.Analytics.ClickHouse.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.EventDriven.Infrastructure\KYC.EventDriven.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.EventStore.EventStoreDB.Infrastructure\KYC.EventStore.EventStoreDB.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.Observability.Infrastructure\KYC.Observability.Infrastructure.csproj" />

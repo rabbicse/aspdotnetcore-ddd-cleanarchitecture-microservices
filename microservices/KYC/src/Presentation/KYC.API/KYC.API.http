@@ -65,3 +65,18 @@ GET {{host}}/api/customers/00000000-0000-0000-0000-000000000001
 
 ### OpenAPI document (Development / Docker only)
 GET {{host}}/openapi/v1.json
+
+### Analytics: funnel of January's registrations (503 unless Analytics:Enabled=true)
+GET {{host}}/api/analytics/funnel?from=2026-01-01&to=2026-02-01
+
+### Analytics: time from registration to first decision (last 30 days)
+GET {{host}}/api/analytics/verification-time
+
+### Analytics: events per day and type
+GET {{host}}/api/analytics/daily?from=2026-01-01&to=2026-01-08
+
+### Analytics: funnel by country
+GET {{host}}/api/analytics/by-country
+
+### Analytics: funnel by age band
+GET {{host}}/api/analytics/by-age-band

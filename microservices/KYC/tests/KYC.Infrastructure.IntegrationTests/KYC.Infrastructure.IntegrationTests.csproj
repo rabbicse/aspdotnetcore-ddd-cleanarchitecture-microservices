@@ -7,6 +7,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Testcontainers.Elasticsearch" />
+    <PackageReference Include="Testcontainers.ClickHouse" />
     <PackageReference Include="Testcontainers.MongoDb" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Testcontainers.PostgreSql" />
@@ -15,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructures\KYC.BackgroundJobs.Infrastructure\KYC.BackgroundJobs.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructures\KYC.Analytics.ClickHouse.Infrastructure\KYC.Analytics.ClickHouse.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.RedisCache.Infrastructure\KYC.RedisCache.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Search.Elasticsearch.Infrastructure\KYC.Search.Elasticsearch.Infrastructure.csproj" />
