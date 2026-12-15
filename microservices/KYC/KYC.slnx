@@ -9,6 +9,7 @@
     <Project Path="src/Infrastructures/KYC.BackgroundJobs.Infrastructure/KYC.BackgroundJobs.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.EventDriven.Infrastructure/KYC.EventDriven.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/KYC.EventStore.EventStoreDB.Infrastructure.csproj" />
+    <Project Path="src/Infrastructures/KYC.Observability.Infrastructure/KYC.Observability.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Read.Mongo.Infrastructure/KYC.Read.Mongo.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.RedisCache.Infrastructure/KYC.RedisCache.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Write.Infrastructure/KYC.Write.Infrastructure.csproj" />

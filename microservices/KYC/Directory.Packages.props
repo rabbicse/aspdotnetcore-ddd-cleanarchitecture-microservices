@@ -40,6 +40,24 @@
     <PackageVersion Include="Polly" Version="8.5.0" />
   </ItemGroup>
 
+  <!--
+    OpenTelemetry (docs/observability.md). Held at the 1.20 line: OpenTelemetry.Api 1.21+ depends on
+    System.Diagnostics.DiagnosticSource 11.0.0 (a .NET 11 package) for net10.0; 1.20.x needs only 10.0.x packages.
+    Npgsql.OpenTelemetry is deliberately absent: its current release needs Npgsql 10, which would upgrade Hangfire's Npgsql.
+    Npgsql already emits the "Npgsql" ActivitySource, which Observability:Traces:Npgsql subscribes to.
+  -->
+  <ItemGroup Label="Observability">
+    <PackageVersion Include="MongoDB.Driver.Core.Extensions.DiagnosticSources" Version="1.5.0" />
+    <PackageVersion Include="OpenTelemetry" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.2" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.20.2-beta.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.20.2" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.StackExchangeRedis" Version="1.20.1-beta.1" />
+  </ItemGroup>
+
   <ItemGroup Label="Mehedi shared packages">
     <PackageVersion Include="Mehedi.Application.SharedKernel" Version="1.0.20" />
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="1.0.7" />

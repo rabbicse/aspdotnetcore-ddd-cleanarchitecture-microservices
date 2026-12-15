@@ -6,4 +6,9 @@ public static class KafkaHeaders
     public const string EventName = "event-name";
     public const string EventId = "event-id";
     public const string OccurredOn = "occurred-on";
+
+    /// <summary>W3C trace context (https://www.w3.org/TR/trace-context/), so consumers continue the producer's trace.</summary>
+    public const string TraceParent = "traceparent";
+
+    public const string TraceState = "tracestate";
 }
