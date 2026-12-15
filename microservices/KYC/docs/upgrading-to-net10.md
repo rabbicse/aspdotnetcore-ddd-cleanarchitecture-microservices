@@ -18,8 +18,9 @@
 ## Breaking changes
 
 1. `GET /api/customers` returns an array instead of a `Result` wrapper ([API notes](api.md#breaking-changes-versus-the-net-8-version)).
-2. `KYC.sln` and the `docker-composes/` folder are removed; use `KYC.slnx` and `docker-compose.yml`.
-3. The stack needs a `.env` file (`cp .env.example .env`).
+2. `KYC.sln` and the `docker-composes/` folder are removed; use `KYC.slnx` and the compose files in
+   [`devops/compose`](../../../devops/compose) (the single `docker-compose.yml` that replaced them has since moved there too).
+3. The stack needs an env file (`cp devops/.env.example devops/.env`, from the repository root).
 4. The old `.dockerignore` was replaced by a stricter one.
 5. Read model: the Mongo index is no longer unique. Drop the old index if one exists in your database:
    `db.customers.dropIndexes()` and let the app recreate it.

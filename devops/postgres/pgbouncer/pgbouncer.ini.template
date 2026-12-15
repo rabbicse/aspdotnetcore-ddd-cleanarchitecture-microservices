@@ -1,0 +1,46 @@
+;; PgBouncer configuration template. entrypoint.sh replaces the @NAME@ placeholders from environment
+;; variables and writes the result to /etc/pgbouncer/pgbouncer.ini inside the container.
+;; Passwords never appear here: they go to the userlist file, which is generated at start-up.
+
+[databases]
+@PGBOUNCER_DB_NAME@ = host=@PGBOUNCER_DB_HOST@ port=@PGBOUNCER_DB_PORT@ dbname=@PGBOUNCER_DB_NAME@
+
+[pgbouncer]
+listen_addr = 0.0.0.0
+listen_port = 6432
+unix_socket_dir =
+
+auth_type = scram-sha-256
+auth_file = /etc/pgbouncer/userlist.txt
+admin_users = @PGBOUNCER_DB_USER@
+stats_users = @PGBOUNCER_DB_USER@
+
+;; Transaction pooling: a server connection is held only for the duration of a transaction.
+;; Clients must not use session state (SET, advisory locks, LISTEN, temp tables) through PgBouncer;
+;; that is why the background-job connection goes straight to PostgreSQL.
+pool_mode = transaction
+
+;; Protocol-level prepared statements are tracked per client and re-prepared on whichever server
+;; connection a transaction lands on (PgBouncer 1.21+).
+max_prepared_statements = 200
+
+;; Npgsql and other drivers may send these at start-up; PgBouncer would otherwise reject the connection.
+ignore_startup_parameters = extra_float_digits
+
+max_client_conn = @PGBOUNCER_MAX_CLIENT_CONN@
+default_pool_size = @PGBOUNCER_DEFAULT_POOL_SIZE@
+min_pool_size = @PGBOUNCER_MIN_POOL_SIZE@
+reserve_pool_size = @PGBOUNCER_RESERVE_POOL_SIZE@
+reserve_pool_timeout = 3
+max_db_connections = @PGBOUNCER_MAX_DB_CONNECTIONS@
+
+server_idle_timeout = 300
+server_lifetime = 3600
+query_wait_timeout = 30
+client_tls_sslmode = disable
+server_tls_sslmode = disable
+
+log_connections = 0
+log_disconnections = 0
+log_pooler_errors = 1
+stats_period = 60

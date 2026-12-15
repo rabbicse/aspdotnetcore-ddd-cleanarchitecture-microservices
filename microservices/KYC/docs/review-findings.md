@@ -24,7 +24,7 @@ environment; CI is the first real build (see [upgrade guide](upgrading-to-net10.
 | Dependencies | AutoMapper, Newtonsoft.Json, Swashbuckle | Removed (manual mapping, System.Text.Json, built-in OpenAPI) |
 | Build | Versions scattered across 7 csproj files | Central Package Management |
 | Build | Solution referenced a non-existent project | New `KYC.slnx`, every path verified |
-| Build | Docker/compose files scattered and inconsistent | Single `Dockerfile` (non-root) and `docker-compose.yml` |
+| Build | Docker/compose files scattered and inconsistent | Single `Dockerfile` (non-root); compose split into layered files under `devops/compose` |
 | Quality | Duplicate EF `ApplyConfiguration` | Removed |
 | Quality | Time read from `DateTime.Now` | `TimeProvider` injected |
 | Quality | No tests | Unit, API, integration, E2E and load tests |

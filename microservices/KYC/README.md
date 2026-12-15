@@ -30,10 +30,14 @@ flowchart LR
 You need [Docker](https://docs.docker.com/get-docker/) with Compose v2. Nothing else — the SDK runs inside the build container.
 
 ```bash
-cd microservices/KYC
-cp .env.example .env          # then edit the two passwords in .env
-docker compose up --build     # API on http://localhost:8080
+# from the repository root
+cp devops/.env.example devops/.env    # then replace every CHANGE_ME value
+devops/scripts/up.sh all              # API on http://localhost:8080   (Windows: .\devops\scripts\up.ps1 all)
 ```
+
+The Compose files live in [`devops/`](../../devops): a base file plus overlays for the write store
+(PostgreSQL + PgBouncer by default, or SQL Server), Elasticsearch, ClickHouse, observability and k6.
+[`devops/README.md`](../../devops/README.md) has every combination, the port table and troubleshooting.
 
 Register a customer and read it back:
 
@@ -88,7 +92,7 @@ KYC/
 │   ├── KYC.EndToEndTests/                       Black-box tests against the running compose stack
 │   └── load/k6/customers.js                     k6 load test (smoke / load / stress / spike)
 ├── docs/                                        You are here
-├── Dockerfile · docker-compose.yml · .env.example
+├── Dockerfile                                   Image for the API (compose files: ../../devops/compose)
 └── Directory.Build.props · Directory.Packages.props · global.json · KYC.slnx
 ```
 
@@ -98,13 +102,13 @@ KYC/
 dotnet build KYC.slnx
 dotnet test  KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: unit + in-memory API tests
 dotnet test  tests/KYC.Infrastructure.IntegrationTests                  # needs Docker
-docker compose up --build -d && KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests
-docker compose --profile loadtest run --rm k6                           # load test (smoke)
+../../devops/scripts/up.sh all && KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6   # load test (smoke)
 ```
 
 ## Security note
 
 Earlier revisions of this repository committed development passwords in `appsettings.*.json`. They are removed
 from the current files but remain in git history — **treat them as compromised and rotate them** wherever they
-were ever used. Secrets now come from `.env` (git-ignored), user-secrets, or environment variables; see
+were ever used. Secrets now come from `devops/.env` (git-ignored), user-secrets, or environment variables; see
 [`docs/configuration.md`](docs/configuration.md).

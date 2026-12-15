@@ -8,7 +8,7 @@ Develop microservices in ASP.NET Core and C# with the following patterns and pri
 - REST Api
 
 ## Getting started
-The KYC microservice lives in [`microservices/KYC`](microservices/KYC). Its README explains how to run it with one `docker compose up`, and the [docs](microservices/KYC/docs) cover architecture, API, configuration, testing (unit, integration, end-to-end, load) and the code review.
+The KYC microservice lives in [`microservices/KYC`](microservices/KYC). Its README explains how to run it with one command (`devops/scripts/up.sh`; the Compose files and all local/CI infrastructure live in [`devops`](devops)), and the [docs](microservices/KYC/docs) cover architecture, API, configuration, testing (unit, integration, end-to-end, load) and the code review.
 
 ## Technologies
 - C#

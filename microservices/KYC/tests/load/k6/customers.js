@@ -1,9 +1,10 @@
 // k6 load test for the KYC API.
 //
-//   docker compose up --build -d
-//   docker compose --profile loadtest run --rm k6                      # smoke (default)
-//   K6_SCENARIO=load   docker compose --profile loadtest run --rm k6   # sustained, realistic load
-//   K6_SCENARIO=stress docker compose --profile loadtest run --rm k6   # find the breaking point
+// From the repository root (the stack and k6 are defined in devops/compose; see devops/README.md):
+//   devops/scripts/up.sh all                                                         # start the stack
+//   devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6              # smoke (default)
+//   K6_SCENARIO=load   devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6   # sustained load
+//   K6_SCENARIO=stress devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6   # breaking point
 //
 // Or with a local k6 install:
 //   k6 run -e BASE_URL=http://localhost:8080 -e SCENARIO=load tests/load/k6/customers.js

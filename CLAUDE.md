@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A showcase of DDD, Clean Architecture, CQRS, event sourcing and event-driven microservices in ASP.NET Core / .NET 10.
 Each service under `microservices/` is self-contained (its own solution, `global.json`, `Directory.Build.props`,
-`Directory.Packages.props`, Dockerfile, compose file and docs). **KYC** is the only complete, tested service; run
+`Directory.Packages.props`, Dockerfile and docs). Local/CI infrastructure (Compose files, env template, Postgres/PgBouncer,
+observability configs, helper scripts) lives in the root `devops/` folder; see `devops/README.md`. **KYC** is the only complete, tested service; run
 every command below from `microservices/KYC`. `microservices/Ordering` (work in progress) and `microservices/Identity`
 (template scaffold) are early-stage and not yet wired into CI.
 
@@ -23,9 +24,11 @@ dotnet test  KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: u
 dotnet test  tests/KYC.Infrastructure.IntegrationTests                  # Testcontainers: needs Docker
 dotnet test  tests/KYC.Domain.UnitTests --filter "FullyQualifiedName~CustomerTests"   # single class/test
 
-cp .env.example .env && docker compose up --build                       # full stack, API on :8080
+# full stack (compose lives in <repo>/devops/compose; scripts layer the overlays; up.ps1 on Windows)
+cp ../../devops/.env.example ../../devops/.env && ../../devops/scripts/up.sh all   # API on :8080
 KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests   # E2E skips itself if the var is unset
-docker compose --profile loadtest run --rm k6                           # k6 smoke (SCENARIO=load|stress|spike)
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6    # k6 smoke (K6_SCENARIO=load|stress|spike)
+../../devops/scripts/up.sh all down --volumes                                # stop, delete data
 
 dotnet ef migrations add <Name> \
   --project src/Infrastructures/KYC.Write.MsSql.Infrastructure \
@@ -37,7 +40,10 @@ dotnet ef migrations add <Name> \
   in `Mehedi.Application.SharedKernel`) then fail at runtime with `MissingMethodException`, though everything still compiles.
   That is why KYC registers its own `LoggingBehavior`; check a new behavior package against the MediatR version before adding it.
 - Tag Docker-dependent test classes `[Trait("Category", "Integration")]` (or `"E2E"`) so the fast filter excludes them.
-- CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against compose.
+- CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against the
+  `devops/compose` stack (postgres + search + analytics overlays).
+- Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `search`,
+  `analytics`, `observability`, `loadtest`. Pass the same overlay list to every compose command; host ports are non-default.
 
 ## Architecture (KYC)
 
