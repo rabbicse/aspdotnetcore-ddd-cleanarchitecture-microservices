@@ -41,7 +41,7 @@
     <PackageVersion Include="Mehedi.Application.SharedKernel" Version="1.0.20" />
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="1.0.7" />
     <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="1.0.1" />
-    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="1.0.12" />
+    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="2.0.5" />
     <PackageVersion Include="Mehedi.Hangfire.Extensions" Version="1.0.12" />
   </ItemGroup>
 
