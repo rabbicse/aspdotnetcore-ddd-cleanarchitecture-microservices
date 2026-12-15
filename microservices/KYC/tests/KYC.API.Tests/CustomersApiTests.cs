@@ -451,6 +451,95 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
     }
     #endregion
 
+    #region GET /api/customers/search
+    [Fact]
+    public async Task Search_finds_customers_by_name_with_paging_metadata()
+    {
+        var id = await RegisterAsync("Grace", "Hopperson");
+
+        var response = await _client.GetAsync("/api/customers/search?q=hopperson");
+
+        await AssertStatusAsync(HttpStatusCode.OK, response);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(1, body.GetProperty("page").GetInt32());
+        Assert.Equal(20, body.GetProperty("pageSize").GetInt32());
+        Assert.True(body.GetProperty("total").GetInt64() >= 1);
+        var hit = body.GetProperty("hits").EnumerateArray().Single(h => h.GetProperty("id").GetGuid() == id);
+        Assert.Equal("Grace Hopperson", hit.GetProperty("fullName").GetString());
+        Assert.Equal("Pending", hit.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Search_filters_by_status_ignoring_its_casing_and_pages_the_hits()
+    {
+        using var isolated = new KycApiFactory();
+        using var client = isolated.CreateClient();
+        foreach (var lastName in new[] { "Searchable", "Searchable", "Searchable" })
+        {
+            await AssertStatusAsync(HttpStatusCode.Created,
+                await client.PostAsJsonAsync("/api/customers", ValidCustomer("Ann", lastName)));
+        }
+
+        var verifiedId = isolated.Customers.Keys.First();
+        await AssertStatusAsync(HttpStatusCode.NoContent, await client.PostAsync($"/api/customers/{verifiedId}/verify", content: null));
+
+        var verified = await ReadJsonAsync(await client.GetAsync("/api/customers/search?q=searchable&status=verified"));
+        Assert.Equal(1, verified.GetProperty("total").GetInt64());
+        Assert.Equal(verifiedId, verified.GetProperty("hits")[0].GetProperty("id").GetGuid());
+
+        var secondPage = await ReadJsonAsync(await client.GetAsync("/api/customers/search?q=searchable&page=2&pageSize=2"));
+        Assert.Equal(3, secondPage.GetProperty("total").GetInt64());
+        Assert.Equal(1, secondPage.GetProperty("hits").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Search_with_no_match_returns_an_empty_page_not_404()
+    {
+        var response = await _client.GetAsync("/api/customers/search?q=nobody-has-this-name");
+
+        await AssertStatusAsync(HttpStatusCode.OK, response);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(0, body.GetProperty("total").GetInt64());
+        Assert.Equal(0, body.GetProperty("hits").GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData("/api/customers/search", "Query")]
+    [InlineData("/api/customers/search?q=", "Query")]
+    [InlineData("/api/customers/search?q=ada&page=0", "Page")]
+    [InlineData("/api/customers/search?q=ada&pageSize=0", "PageSize")]
+    [InlineData("/api/customers/search?q=ada&pageSize=101", "PageSize")]
+    [InlineData("/api/customers/search?q=ada&status=Approved", "Status")]
+    public async Task Invalid_search_parameters_return_400_naming_the_field(string url, string field)
+    {
+        var response = await _client.GetAsync(url);
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        var body = await ReadJsonAsync(response);
+        Assert.True(body.GetProperty("errors").TryGetProperty(field, out _), $"Expected an error for {field}: {body}");
+    }
+
+    [Fact]
+    public async Task A_query_longer_than_100_characters_returns_400()
+    {
+        var response = await _client.GetAsync($"/api/customers/search?q={new string('a', 101)}");
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+    }
+
+    [Fact]
+    public async Task Search_returns_503_when_the_search_engine_is_down()
+    {
+        using var isolated = new KycApiFactory();
+        isolated.Search.Unavailable = true;
+        using var client = isolated.CreateClient();
+
+        var response = await client.GetAsync("/api/customers/search?q=ada");
+
+        await AssertStatusAsync(HttpStatusCode.ServiceUnavailable, response);
+    }
+    #endregion
+
     #region Platform
     [Fact]
     public async Task The_liveness_probe_reports_healthy()

@@ -16,6 +16,7 @@ COPY src/Infrastructures/KYC.Observability.Infrastructure/*.csproj src/Infrastru
 COPY src/Infrastructures/KYC.Read.Mongo.Infrastructure/*.csproj src/Infrastructures/KYC.Read.Mongo.Infrastructure/
 COPY src/Infrastructures/KYC.RedisCache.Infrastructure/*.csproj src/Infrastructures/KYC.RedisCache.Infrastructure/
 COPY src/Infrastructures/KYC.Write.Infrastructure/*.csproj src/Infrastructures/KYC.Write.Infrastructure/
+COPY src/Infrastructures/KYC.Search.Elasticsearch.Infrastructure/*.csproj src/Infrastructures/KYC.Search.Elasticsearch.Infrastructure/
 COPY src/Infrastructures/KYC.Write.MsSql.Infrastructure/*.csproj src/Infrastructures/KYC.Write.MsSql.Infrastructure/
 COPY src/Infrastructures/KYC.Write.Postgres.Infrastructure/*.csproj src/Infrastructures/KYC.Write.Postgres.Infrastructure/
 COPY src/Presentation/KYC.API/*.csproj src/Presentation/KYC.API/

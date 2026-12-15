@@ -10,6 +10,7 @@ using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.RedisCache.Infrastructure;
+using KYC.Search.Elasticsearch.Infrastructure;
 using KYC.Write.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -35,6 +36,7 @@ builder.Services.AddWriteInfrastructureServices(builder.Configuration); // Datab
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration);
+builder.Services.AddSearchInfrastructureServices(builder.Configuration);
 builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
 
 // ---- Observability (OpenTelemetry traces, metrics and logs over OTLP; off in Testing) ----------

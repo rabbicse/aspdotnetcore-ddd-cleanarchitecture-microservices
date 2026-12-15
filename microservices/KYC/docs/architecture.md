@@ -7,7 +7,7 @@ Dependencies point inward. The Domain knows nothing about databases, HTTP or Kaf
 ```mermaid
 flowchart TB
     api["<b>KYC.API</b><br/>controllers · error handling · health · Program.cs"]
-- **Health:** `/health/live` (process up), `/health/ready` (write database, Redis and the job store's PostgreSQL reachable; the write check is still named `sql`).
+    infra["<b>Infrastructures</b><br/>Write (Postgres · MsSql) · Read.Mongo · RedisCache · EventStore · BackgroundJobs · Observability · Search.Elasticsearch"]
     app["<b>KYC.Application</b><br/>commands · queries · validators · behaviors"]
     dom["<b>KYC.Domain</b><br/>Customer · Address · domain events"]
     api --> infra
@@ -107,12 +107,44 @@ Key points:
 
 The query side never touches the write database.
 
+## Search (Elasticsearch)
+
+`GET /api/customers/search` is served by a second read model, an Elasticsearch index maintained by
+`KYC.Search.Elasticsearch.Infrastructure`. The application only knows the `ICustomerSearch` port; `SearchCustomersQuery`
+(validated: `q` 1..100 chars, `page` >= 1, `pageSize` 1..100, optional `status`) calls it and is not cached.
+
+- **Index:** reads and writes go through the alias `kyc-customers` (`Search:IndexAlias`), which points at the versioned
+  index `kyc-customers-v1`. The index is created with its mapping at startup by a background service (an unreachable
+  Elasticsearch never blocks startup) or, failing that, before the first write; creation is idempotent and tolerates a
+  concurrent replica creating it first. A mapping change is rolled out by bumping `Search:IndexVersion`, rebuilding the
+  new index and moving the alias (there is no automated reindex yet).
+- **Mapping** (`dynamic: strict`, so nothing unmapped is ever indexed): `id`, `status`, `city`, `country` are
+  `keyword`; `firstName`, `lastName`, `fullName` are `text` with an `.autocomplete` subfield (edge n-grams 2..20,
+  lowercased, ASCII-folded; searched with the standard analyzer) and a `.keyword` subfield; `updatedOn` is a `date`.
+- **Personal data minimisation:** the date of birth, street, state, zip code and rejection reason are **not** indexed:
+  nobody searches by them, and every copy of personal data is one more place to secure, erase and audit. Hits carry only
+  id, full name, status, score and highlights; the full record comes from `GET /api/customers/{id}`.
+- **Query:** a `bool` with two `should` clauses (at least one must match): a `multi_match` on the names with
+  `fuzziness: AUTO` (typos; `prefix_length: 1`) and a `multi_match` on the `.autocomplete` subfields with
+  `operator: and` (prefixes, "lov" finds "Lovelace"). `status` is an unscored `term` filter. `fullName` is boosted.
+  Paging is `from`/`size`, capped at 10,000 hits deep (`index.max_result_window`).
+- **Sync:** `CustomerSearchProjection` handles the same five `DomainEventNotification<...>` customer events as the
+  MongoDB projection, in-process after the SQL commit: created/updated upsert the whole document (document id = customer
+  id, so replays are idempotent), verified/rejected update only `status`, deleted removes the document (a missing
+  document is not an error).
+- **Failure handling:** if Elasticsearch is unreachable when a search runs, the API answers `503`; a projection failure is
+  logged (`Failed to project ... into the search index`) and swallowed. Searching before anything was indexed returns an
+  empty page.
+- **Client:** the official `Elastic.Clients.Elasticsearch` 8.x client (8.19), compatible with Elasticsearch 8.15 servers.
+  Credentials, if the cluster has security on, go in the connection string's user-info and come from secrets.
+
 ## Data stores
 
 | Store | Role | Why |
 |---|---|---|
 | PostgreSQL (default) or SQL Server (EF Core) | Source of truth for writes, outbox | Transactions, constraints |
 | MongoDB | Denormalized read model | Fast reads shaped like the API response |
+| Elasticsearch | Full-text search index (names, status, city, country only) | Typo-tolerant, prefix and ranked search |
 | Redis | Cache in front of MongoDB | Offload hot reads |
 | EventStoreDB | Append-only audit trail of domain events | History and replay |
 | Kafka | Integration events to other services | Decoupling |
@@ -214,6 +246,9 @@ The write and read models are **eventually consistent by construction**, and the
 
 - The read model is updated by a domain-event handler right after the SQL save. If that update fails, the error is logged
   (`Failed to project ...`) and the customer is in SQL but not (yet) in MongoDB.
+- The search index follows the same model: a failed index write is logged (`... into the search index`) and the customer
+  is missing or stale in search until it changes again or the index is rebuilt. A search can therefore lag a write by
+  the projection plus Elasticsearch's refresh interval (about one second).
 - Likewise a failed Kafka publish is logged, not retried.
 - There is **no outbox** yet, so neither case is repaired automatically.
 
