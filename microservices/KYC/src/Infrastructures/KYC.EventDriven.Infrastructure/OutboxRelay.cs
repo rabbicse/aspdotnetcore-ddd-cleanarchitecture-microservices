@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -9,14 +10,20 @@ namespace KYC.EventDriven.Infrastructure;
 /// Background service that delivers outbox messages to the broker, oldest first. A failing message stops the round,
 /// so later messages cannot overtake it, and is retried with exponential backoff until it is dead-lettered.
 /// </summary>
+/// <remarks>
+/// Each publish attempt is a producer span on the <c>KYC</c> activity source, a child of the trace that staged the
+/// message, and is counted and timed on the <c>KYC</c> meter (see <see cref="OutboxTelemetry"/>).
+/// </remarks>
 public sealed partial class OutboxRelay(
     IServiceScopeFactory scopeFactory,
     IMessagePublisher publisher,
     IOptions<OutboxOptions> options,
     TimeProvider timeProvider,
-    ILogger<OutboxRelay> logger) : BackgroundService
+    ILogger<OutboxRelay> logger,
+    OutboxTelemetry? telemetry = null) : BackgroundService
 {
     private readonly OutboxOptions _options = options.Value;
+    private readonly OutboxTelemetry _telemetry = telemetry ?? new OutboxTelemetry();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -66,11 +73,12 @@ public sealed partial class OutboxRelay(
         var batch = await store.ClaimBatchAsync(_options.BatchSize, _options.LeaseDuration, now, cancellationToken);
 
         var published = 0;
+        var destination = publisher.DestinationName;
         foreach (var message in batch)
         {
             try
             {
-                await publisher.PublishAsync(message, cancellationToken);
+                await PublishTracedAsync(message, destination, cancellationToken);
                 await store.MarkPublishedAsync(message, timeProvider.GetUtcNow().UtcDateTime, cancellationToken);
                 published++;
             }
@@ -90,7 +98,44 @@ public sealed partial class OutboxRelay(
             }
         }
 
+        await SampleBacklogAsync(store, cancellationToken);
         return published;
+    }
+
+    /// <summary>Publishes one message inside its producer span, and counts and times the attempt.</summary>
+    private async Task PublishTracedAsync(OutboxMessage message, string? destination, CancellationToken cancellationToken)
+    {
+        var started = timeProvider.GetTimestamp();
+        using var activity = OutboxTelemetry.StartPublishActivity(message, publisher.MessagingSystem, destination);
+        try
+        {
+            // The span is Activity.Current here, so the transport propagates it to the consumers.
+            await publisher.PublishAsync(message, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _telemetry.RecordFailed(activity, message, destination, timeProvider.GetElapsedTime(started), exception);
+            throw;
+        }
+
+        _telemetry.RecordPublished(message, destination, timeProvider.GetElapsedTime(started));
+    }
+
+    /// <summary>Measures the backlog for the outbox gauges, at most every <see cref="OutboxOptions.MetricsInterval"/>.</summary>
+    private async Task SampleBacklogAsync(IOutboxStore store, CancellationToken cancellationToken)
+    {
+        if (!_telemetry.BacklogObserved)
+        {
+            return;
+        }
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        if (_telemetry.BacklogSampledAtUtc is { } last && now - last < _options.MetricsInterval)
+        {
+            return;
+        }
+
+        _telemetry.RecordBacklog(await store.GetBacklogAsync(cancellationToken), now);
     }
 
     private TimeSpan Backoff(int attempt)

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using System.Diagnostics.Metrics;
 
 namespace KYC.EventDriven.Infrastructure;
 
@@ -54,6 +55,9 @@ public static class DependencyInjection
             }).Build();
         });
         services.TryAddSingleton<IMessagePublisher, KafkaMessagePublisher>();
+
+        // The relay's spans and metrics ("KYC" source and meter); collected only when observability is enabled.
+        services.TryAddSingleton(provider => new OutboxTelemetry(provider.GetService<IMeterFactory>()));
 
         // The relay does nothing when Messaging:Outbox:Enabled is false (the in-process API tests have no broker).
         services.AddHostedService<OutboxRelay>();

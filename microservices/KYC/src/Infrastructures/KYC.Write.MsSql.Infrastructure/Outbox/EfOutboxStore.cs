@@ -76,4 +76,14 @@ public sealed class EfOutboxStore<TDbContext>(TDbContext dbContext) : IOutboxSto
                           .SetProperty(stored => stored.LockedUntilUtc, (DateTime?)null),
                 cancellationToken);
     }
+
+    public async Task<OutboxBacklog?> GetBacklogAsync(CancellationToken cancellationToken)
+    {
+        var pending = Messages.Where(message => message.PublishedOnUtc == null && message.DeadLetteredOnUtc == null);
+
+        return new OutboxBacklog(
+            await pending.LongCountAsync(cancellationToken),
+            await Messages.LongCountAsync(message => message.DeadLetteredOnUtc != null, cancellationToken),
+            await pending.MinAsync(message => (DateTime?)message.OccurredOnUtc, cancellationToken));
+    }
 }

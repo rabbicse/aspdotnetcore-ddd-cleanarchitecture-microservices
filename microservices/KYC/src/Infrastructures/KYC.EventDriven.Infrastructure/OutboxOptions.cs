@@ -28,4 +28,10 @@ public sealed class OutboxOptions
     public TimeSpan InitialBackoff { get; set; } = TimeSpan.FromSeconds(2);
 
     public TimeSpan MaxBackoff { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How often the relay measures the backlog for the <c>kyc.outbox.*</c> gauges (one count query). It measures only
+    /// while a metrics exporter collects those gauges.
+    /// </summary>
+    public TimeSpan MetricsInterval { get; set; } = TimeSpan.FromSeconds(15);
 }

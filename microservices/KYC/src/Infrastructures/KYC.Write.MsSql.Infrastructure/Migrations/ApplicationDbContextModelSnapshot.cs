@@ -113,6 +113,14 @@ namespace KYC.Write.MsSql.Infrastructure.Migrations
                     b.Property<DateTime?>("PublishedOnUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("TraceParent")
+                        .HasMaxLength(55)
+                        .HasColumnType("nvarchar(55)");
+
+                    b.Property<string>("TraceState")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PublishedOnUtc", "DeadLetteredOnUtc", "NextAttemptOnUtc")
