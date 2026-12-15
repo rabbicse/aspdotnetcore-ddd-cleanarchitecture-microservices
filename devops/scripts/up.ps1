@@ -6,7 +6,8 @@
   devops\scripts\up.ps1 [overlay ...] [-- <docker compose args>]
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
-  Overlays: postgres (default) | mssql | search | analytics | observability | loadtest | all
+  Overlays: postgres (default) | mssql | redis | search | analytics | observability | loadtest | all
+    "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
     "all"   = postgres search analytics observability
   Without "-- ...", the command is: up --build --detach --wait
@@ -29,7 +30,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; search = $false; analytics = $false; observability = $false; loadtest = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; analytics = $false; observability = $false; loadtest = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -66,7 +67,7 @@ if (-not (Test-Path $envFile)) {
 
 # Order matters: later files override earlier ones (mssql must follow postgres).
 $files = @('-f', (Join-Path $composeDir 'compose.yml'))
-foreach ($name in 'postgres', 'mssql', 'search', 'analytics', 'observability', 'loadtest') {
+foreach ($name in 'postgres', 'mssql', 'redis', 'search', 'analytics', 'observability', 'loadtest') {
     if ($want[$name]) { $files += @('-f', (Join-Path $composeDir "compose.$name.yml")) }
 }
 

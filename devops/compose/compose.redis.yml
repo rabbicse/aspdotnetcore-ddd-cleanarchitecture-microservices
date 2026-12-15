@@ -1,0 +1,25 @@
+# Redis as the API's cache instead of the default DistCache (Cache__Provider=Redis).
+# DistCache from the base file keeps running, unused; the API talks only to Redis.
+#   devops/scripts/up.sh all redis
+
+services:
+  api:
+    environment:
+      Cache__Provider: Redis
+      ConnectionStrings__CacheConnection: "redis:6379,abortConnect=false"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    # A cache, so memory is capped and least-recently-used keys are evicted.
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${KYC_REDIS_PORT:-16380}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
