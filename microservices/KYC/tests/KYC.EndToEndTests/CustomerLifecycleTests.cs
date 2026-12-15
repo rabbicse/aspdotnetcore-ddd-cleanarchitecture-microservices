@@ -6,7 +6,7 @@ namespace KYC.EndToEndTests;
 
 /// <summary>
 /// The whole system, for real: SQL Server write model, MongoDB read model, Redis cache, Kafka,
-/// EventStoreDB and Hangfire all running in the compose stack.
+/// EventStoreDB and the PostgreSQL job store all running in the compose stack.
 /// </summary>
 [Trait("Category", "E2E")]
 public sealed class CustomerLifecycleTests : IClassFixture<KycStack>
@@ -69,6 +69,20 @@ public sealed class CustomerLifecycleTests : IClassFixture<KycStack>
         var response = await _stack.Client.PostAsJsonAsync("/api/customers/async", KycStack.NewCustomer(lastName));
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.NotNull(response.Headers.Location);
+
+        // The job resource reports success and the id of the customer it created.
+        var customerId = await KycStack.EventuallyAsync(
+            async () =>
+            {
+                using var job = JsonDocument.Parse(await _stack.Client.GetStringAsync(response.Headers.Location));
+                return job.RootElement.GetProperty("status").GetString() == "Succeeded"
+                    ? job.RootElement.GetProperty("result").GetProperty("customerId").GetString()
+                    : null;
+            },
+            TimeSpan.FromSeconds(60),
+            "the background job to succeed");
+        Assert.True(Guid.TryParse(customerId, out _));
 
         var found = await KycStack.EventuallyAsync(
             async () => (await _stack.ListAsync()).FirstOrDefault(customer => customer.LastName == lastName),

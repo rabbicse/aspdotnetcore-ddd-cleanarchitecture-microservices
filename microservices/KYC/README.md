@@ -5,10 +5,10 @@ the patterns that make large systems maintainable:
 
 - **Domain-Driven Design** — an aggregate (`Customer`) that enforces its own rules, plus value objects and domain events
 - **Clean Architecture** — dependencies point inward: `API → Infrastructure → Application → Domain`
-- **CQRS** — writes go to SQL Server, reads come from MongoDB, joined by domain events
+- **CQRS** — writes go to PostgreSQL (or SQL Server), reads come from MongoDB, joined by domain events
 - **Event-driven architecture** — domain events inside the service, integration events (Kafka) to other services
 - **Event store** — every domain event is appended to EventStoreDB
-- **Distributed caching** (Redis) and **background jobs** (Hangfire on PostgreSQL)
+- **Distributed caching** (Redis) and **background jobs** (a purpose-built PostgreSQL queue: `SKIP LOCKED` claims, `LISTEN/NOTIFY`, leases, retries)
 
 ```mermaid
 flowchart LR
@@ -16,13 +16,13 @@ flowchart LR
     client -->|GET /api/customers| api
     api -->|MediatR| app[Application<br/>handlers · validation]
     app --> domain[Domain<br/>Customer aggregate]
-    app -->|write| sql[(SQL Server)]
+    app -->|write| sql[(PostgreSQL / SQL Server)]
     sql -.->|domain event| mongo[(MongoDB<br/>read model)]
     sql -.->|domain event| es[(EventStoreDB)]
     app -->|integration event| kafka{{Kafka}}
     app -->|cache-aside reads| redis[(Redis)]
     redis -.-> mongo
-    api -->|background jobs| hangfire[(Hangfire / PostgreSQL)]
+    api -->|background jobs| jobs[(PostgreSQL<br/>job store)]
 ```
 
 ## Quick start
@@ -30,10 +30,14 @@ flowchart LR
 You need [Docker](https://docs.docker.com/get-docker/) with Compose v2. Nothing else — the SDK runs inside the build container.
 
 ```bash
-cd microservices/KYC
-cp .env.example .env          # then edit the two passwords in .env
-docker compose up --build     # API on http://localhost:8080
+# from the repository root
+cp devops/.env.example devops/.env    # then replace every CHANGE_ME value
+devops/scripts/up.sh all              # API on http://localhost:8080   (Windows: .\devops\scripts\up.ps1 all)
 ```
+
+The Compose files live in [`devops/`](../../devops): a base file plus overlays for the write store
+(PostgreSQL + PgBouncer by default, or SQL Server), Elasticsearch, ClickHouse, observability and k6.
+[`devops/README.md`](../../devops/README.md) has every combination, the port table and troubleshooting.
 
 Register a customer and read it back:
 
@@ -74,7 +78,9 @@ KYC/
 │   ├── Core/KYC.Domain/                         Customer aggregate, Address value object, domain events (no dependencies)
 │   ├── Application/KYC.Application/             Commands, queries, handlers, validators, pipeline behaviors
 │   ├── Infrastructures/
-│   │   ├── KYC.Write.MsSql.Infrastructure/      EF Core + SQL Server (write model, migrations, unit of work)
+│   │   ├── KYC.Write.Infrastructure/            EF Core write model: DbContext, mappings, unit of work, outbox
+│   │   ├── KYC.Write.Postgres.Infrastructure/   PostgreSQL provider + migrations (default)
+│   │   ├── KYC.Write.MsSql.Infrastructure/      SQL Server provider + migrations
 │   │   ├── KYC.Read.Mongo.Infrastructure/       MongoDB read model and the event handler that fills it
 │   │   ├── KYC.RedisCache.Infrastructure/       Redis-backed ICacheService
 │   │   └── KYC.EventStore.EventStoreDB.Infrastructure/   Appends domain events to EventStoreDB
@@ -83,12 +89,12 @@ KYC/
 │   ├── KYC.Domain.UnitTests/                    Aggregate and value-object rules
 │   ├── KYC.Application.UnitTests/               Handlers, validators, pipeline behavior (mocked ports)
 │   ├── KYC.Infrastructure.UnitTests/            Read-model projection, DI validation, EF model vs migrations
-│   ├── KYC.Infrastructure.IntegrationTests/     Real SQL Server, MongoDB, Redis in Docker (Testcontainers)
+│   ├── KYC.Infrastructure.IntegrationTests/     Real PostgreSQL, SQL Server, MongoDB, Redis in Docker (Testcontainers)
 │   ├── KYC.API.Tests/                           The real HTTP pipeline, in memory, no Docker
 │   ├── KYC.EndToEndTests/                       Black-box tests against the running compose stack
 │   └── load/k6/customers.js                     k6 load test (smoke / load / stress / spike)
 ├── docs/                                        You are here
-├── Dockerfile · docker-compose.yml · .env.example
+├── Dockerfile                                   Image for the API (compose files: ../../devops/compose)
 └── Directory.Build.props · Directory.Packages.props · global.json · KYC.slnx
 ```
 
@@ -98,13 +104,13 @@ KYC/
 dotnet build KYC.slnx
 dotnet test  KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: unit + in-memory API tests
 dotnet test  tests/KYC.Infrastructure.IntegrationTests                  # needs Docker
-docker compose up --build -d && KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests
-docker compose --profile loadtest run --rm k6                           # load test (smoke)
+../../devops/scripts/up.sh all && KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6   # load test (smoke)
 ```
 
 ## Security note
 
 Earlier revisions of this repository committed development passwords in `appsettings.*.json`. They are removed
 from the current files but remain in git history — **treat them as compromised and rotate them** wherever they
-were ever used. Secrets now come from `.env` (git-ignored), user-secrets, or environment variables; see
+were ever used. Secrets now come from `devops/.env` (git-ignored), user-secrets, or environment variables; see
 [`docs/configuration.md`](docs/configuration.md).

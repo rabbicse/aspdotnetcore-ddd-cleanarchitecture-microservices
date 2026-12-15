@@ -24,10 +24,12 @@ environment; CI is the first real build (see [upgrade guide](upgrading-to-net10.
 | Dependencies | AutoMapper, Newtonsoft.Json, Swashbuckle | Removed (manual mapping, System.Text.Json, built-in OpenAPI) |
 | Build | Versions scattered across 7 csproj files | Central Package Management |
 | Build | Solution referenced a non-existent project | New `KYC.slnx`, every path verified |
-| Build | Docker/compose files scattered and inconsistent | Single `Dockerfile` (non-root) and `docker-compose.yml` |
+| Build | Docker/compose files scattered and inconsistent | Single `Dockerfile` (non-root); compose split into layered files under `devops/compose` |
 | Quality | Duplicate EF `ApplyConfiguration` | Removed |
 | Quality | Time read from `DateTime.Now` | `TimeProvider` injected |
 | Quality | No tests | Unit, API, integration, E2E and load tests |
+| Security | Hangfire job payloads serialized with `TypeNameHandling.All` (open item 4) | Hangfire and `Mehedi.Hangfire.Extensions` replaced by a purpose-built PostgreSQL job store: payloads are plain System.Text.Json bound to the type registered for the stored job kind, never to a stored type name |
+| Security | Hangfire dashboard reachable without authorization filter (open item 8) | Dashboard removed with Hangfire; job state is read through `GET /api/jobs/{id}` |
 
 ## Open {#open}
 
@@ -36,13 +38,13 @@ These were deliberately **not** changed because they need product or infrastruct
 | # | Finding | Suggested action |
 |---|---|---|
 | 1 | **No authentication/authorization.** Anyone who can reach the API can create and read customers (PII). | Add JWT bearer auth and policies before any real deployment. |
-| 2 | **No outbox.** A failed read-model projection or Kafka publish is only logged. | Transactional outbox + relay with retries ([ADR 0003](adr/0003-integration-event-publishing.md)). |
+| 2 | ~~**No outbox.** A failed read-model projection or Kafka publish is only logged.~~ | **Partly resolved:** integration events go through a transactional outbox and a relay with retries ([ADR 0003](adr/0003-integration-event-publishing.md)). The MongoDB and Elasticsearch projections still run in-process; drive them from the outbox next. |
 | 3 | `GET /api/customers` is unpaged. | Add `skip/take` or cursor paging; cap page size. |
-| 4 | Hangfire serializes with `TypeNameHandling.All` (inside the `Mehedi.Hangfire.Extensions` package). | Avoid untrusted job payloads; review the package's serializer settings. |
+| 4 | ~~Hangfire serializes with `TypeNameHandling.All` (inside the `Mehedi.Hangfire.Extensions` package).~~ | **Resolved:** Hangfire removed; see [background jobs](architecture.md#background-jobs). |
 | 5 | Only create and read endpoints existed. | Done: update, verify, reject and soft delete are exposed (see `docs/api.md`). |
 | 6 | Namespaces inconsistent in the Mongo project (`KYC.Read.Infrastructure.*` vs `KYC.Read.Mongo.Infrastructure.*`). | Rename in a dedicated, mechanical commit. |
 | 7 | Mongo collection creation helper is never called (Mongo creates collections lazily). | Remove it or call it at startup. |
-| 8 | The Hangfire dashboard is local-only. | Add an authorization filter for real environments. |
+| 8 | ~~The Hangfire dashboard is local-only.~~ | **Resolved:** no dashboard any more; `GET /api/jobs/{id}` (covered by item 1 once authentication exists). |
 | 9 | The `Mehedi.*` packages are pinned at 1.0.0, the API they were written against. | Upgrade deliberately, one package at a time. |
 
 ## Corrections to earlier notes

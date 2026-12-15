@@ -3,7 +3,7 @@
 ```text
             ▲  few, slow     k6 load tests · end-to-end against the compose stack
            ╱ ╲
-          ╱   ╲              Integration: real SQL Server, MongoDB, Redis via Testcontainers
+          ╱   ╲              Integration: real PostgreSQL, SQL Server, MongoDB, Redis, Elasticsearch, ClickHouse via Testcontainers
          ╱     ╲
         ╱       ╲            API: the whole HTTP pipeline in memory, fakes for I/O
        ╱         ╲

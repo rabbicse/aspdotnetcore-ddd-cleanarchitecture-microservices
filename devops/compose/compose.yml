@@ -1,0 +1,128 @@
+# Base stack: the KYC API plus the dependencies every configuration needs
+# (MongoDB read model, Redis cache, Kafka broker, EventStoreDB).
+#
+# This file is not useful alone: add a write store overlay (compose.postgres.yml, or
+# compose.postgres.yml + compose.mssql.yml) and any optional overlays. The helper scripts do that:
+#
+#   devops/scripts/up.sh  postgres search analytics observability      # Linux / macOS / Git Bash
+#   devops/scripts/up.ps1 postgres search analytics observability      # Windows PowerShell
+#
+# or by hand, from the repository root:
+#
+#   docker compose --env-file devops/.env \
+#     -f devops/compose/compose.yml -f devops/compose/compose.postgres.yml up --build -d
+#
+# Relative paths in every compose file resolve against devops/compose/ (the directory of the first -f file).
+# Host ports bind to 127.0.0.1 only, and most are deliberately non-default to avoid clashing with
+# databases already running on a developer machine. See devops/README.md for the port table.
+# Dependencies run without authentication (except the SQL databases, ClickHouse and Grafana) because this
+# stack is for local development and CI only.
+
+name: kyc
+
+networks:
+  kyc-net:
+    name: kyc-net
+
+services:
+  api:
+    build:
+      context: ../../microservices/KYC
+      dockerfile: Dockerfile
+    image: kyc-api:local
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${KYC_API_PORT:-8080}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      # The write store (Database__Provider and its connection strings) and the background-job connection
+      # (ConnectionStrings__JobsConnection) come from compose.postgres.yml / compose.mssql.yml.
+      ConnectionStrings__NoSqlConnection: "mongodb://mongo:27017"
+      ConnectionStrings__CacheConnection: "redis:6379,abortConnect=false"
+      ConnectionStrings__EventStoreDbConnection: "esdb://eventstore:2113?tls=false"
+      ConnectionStrings__Kafka: "kafka:9092"
+      # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
+      Observability__Enabled: "false"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      eventstore:
+        condition: service_started
+    healthcheck:
+      # The runtime image has no curl; bash can open a TCP connection.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  mongo:
+    image: mongo:7
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${KYC_MONGO_PORT:-27117}:27017"
+    volumes:
+      - kyc-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${KYC_REDIS_PORT:-16379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Single-node Kafka in KRaft mode (no ZooKeeper).
+  # Containers use kafka:9092; tools on the host use localhost:${KYC_KAFKA_PORT:-29092}.
+  kafka:
+    image: apache/kafka:3.9.0
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${KYC_KAFKA_PORT:-29092}:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,PLAINTEXT_HOST://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:${KYC_KAFKA_PORT:-29092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    # No volume: topics are disposable in dev/CI, and the image's non-root user cannot write to a fresh
+    # root-owned named volume without an extra chown step.
+
+  eventstore:
+    image: eventstore/eventstore:24.10.17
+    networks: [kyc-net]
+    environment:
+      EVENTSTORE_INSECURE: "true"
+      EVENTSTORE_CLUSTER_SIZE: 1
+      EVENTSTORE_RUN_PROJECTIONS: All
+      EVENTSTORE_START_STANDARD_PROJECTIONS: "true"
+      EVENTSTORE_ENABLE_ATOM_PUB_OVER_HTTP: "true"
+    ports:
+      - "127.0.0.1:${KYC_EVENTSTORE_PORT:-12113}:2113"
+    volumes:
+      - kyc-eventstore-data:/var/lib/eventstore
+
+volumes:
+  kyc-mongo-data:
+    name: kyc-mongo-data
+  kyc-eventstore-data:
+    name: kyc-eventstore-data

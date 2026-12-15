@@ -1,8 +1,4 @@
-using KYC.Domain.Aggregates.CustomerAggregate;
-using KYC.Domain.SeedWork;
-using KYC.Write.MsSql.Infrastructure.Persistence;
-using KYC.Write.MsSql.Infrastructure.Repositories;
-using Mehedi.Application.SharedKernel.Persistence;
+using KYC.Write.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,33 +6,31 @@ using Microsoft.Extensions.DependencyInjection;
 namespace KYC.Write.MsSql.Infrastructure;
 
 /// <summary>
-/// Dependency injection for the write side (SQL Server, EF Core).
+/// Dependency injection for the write side on SQL Server.
 /// </summary>
 public static class DependencyInjection
 {
     public const string ConnectionStringName = "SqlConnection";
 
     /// <summary>
-    /// Registers <see cref="ApplicationDbContext"/>, the unit of work and the command repositories.
+    /// Registers the write side (see <see cref="Write.Infrastructure.DependencyInjection.AddWriteStore"/>) on SQL Server.
     /// </summary>
     /// <exception cref="InvalidOperationException">The <c>ConnectionStrings:SqlConnection</c> setting is missing.</exception>
-    public static IServiceCollection AddWriteInfrastructureServices(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddSqlServerWriteInfrastructureServices(this IServiceCollection services, IConfiguration config)
     {
         var connectionString = config.GetConnectionString(ConnectionStringName)
             ?? throw new InvalidOperationException(
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
 
-        // NOTE: Do not enable EnableRetryOnFailure() here. The unit of work dispatches domain events from inside
-        // the execution strategy, and a retry would run that block again with the events already cleared.
-        return services
-            .AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(connectionString))
-
-            // The same scoped DbContext instance is exposed as the write-side abstraction.
-            .AddScoped<IWriteDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>())
-
-            // The unit of work commits the transaction, dispatches domain events and appends to the event store.
-            .AddScoped<IUnitOfWork, UnitOfWork>()
-
-            .AddScoped<ICustomerRepository, CustomerRepository>();
+        return services.AddWriteStore(options => options.UseKycSqlServer(connectionString));
     }
+
+    /// <summary>
+    /// Points <paramref name="options"/> at SQL Server, with the migrations of this assembly.
+    /// </summary>
+    /// <remarks>No <c>EnableRetryOnFailure()</c>: see <see cref="Write.Infrastructure.DependencyInjection.AddWriteStore"/>.</remarks>
+    public static DbContextOptionsBuilder UseKycSqlServer(this DbContextOptionsBuilder options, string connectionString) =>
+        options.UseSqlServer(
+            connectionString,
+            sql => sql.MigrationsAssembly(typeof(DependencyInjection).Assembly.GetName().Name));
 }

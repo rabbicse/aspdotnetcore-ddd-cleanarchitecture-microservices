@@ -17,10 +17,6 @@ Application-layer primitives such as `Result<T>`. · [Source](https://github.com
 A broker-agnostic event bus and its Apache Kafka implementation. ·
 [Abstractions](https://github.com/rabbicse/mehedi.eventbus.abstractions) · [Kafka](https://github.com/rabbicse/mehedi.eventbus.kafka)
 
-## Mehedi.Hangfire.Extensions
-[![NuGet](https://img.shields.io/nuget/v/Mehedi.Hangfire.Extensions?color=512BD4)](https://www.nuget.org/packages/Mehedi.Hangfire.Extensions)
-Run commands as Hangfire background jobs. · [Source](https://github.com/rabbicse/mehedi.hangfire.extensions)
-
 ## Mehedi.Write.RDBMS.Infrastructure.Abstractions
 [![NuGet](https://img.shields.io/nuget/v/Mehedi.Write.RDBMS.Infrastructure.Abstractions?color=512BD4)](https://www.nuget.org/packages/Mehedi.Write.RDBMS.Infrastructure.Abstractions)
 Write-side EF Core base classes, used by the Ordering service. · [Source](https://github.com/rabbicse/mehedi.write.rdbms.infrastructure.abstructions)

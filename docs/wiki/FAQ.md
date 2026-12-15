@@ -11,17 +11,18 @@ fails the build if the domain gains a package reference.
 **Why is a `GET` sometimes 404 right after a `POST`?**
 The read model is eventually consistent. See [[CQRS and Read Models]].
 
-**Why SQL Server and MongoDB and Redis? Isn't that a lot?**
+**Why a relational database, MongoDB and Redis? Isn't that a lot?**
 Each demonstrates a pattern: a transactional write model, a denormalized read model and a cache. In your system, pick
-what your load needs; the ports make swapping a local change. PostgreSQL support for the write side is on the way.
+what your load needs; the ports make swapping a local change. The write side already runs on PostgreSQL or SQL Server, chosen by `Database:Provider`.
 
 **How do I add a new use case?**
 Add a command or query with its handler and validator under `UseCases/<Feature>`, add an endpoint, and add a test in
 `CustomersApiTests`. Put business rules in the aggregate, never in the handler.
 
 **How do I add a database migration?**
-`dotnet ef migrations add <Name> --project src/Infrastructures/KYC.Write.MsSql.Infrastructure --startup-project src/Presentation/KYC.API`.
-A unit test fails if the model changes without a migration.
+Add one per write provider: `dotnet ef migrations add <Name> --project src/Infrastructures/KYC.Write.Postgres.Infrastructure --startup-project src/Presentation/KYC.API`,
+then the same with `Database__Provider=SqlServer` and `KYC.Write.MsSql.Infrastructure`. A unit test per provider fails if the
+model changes without a migration.
 
 **Where do secrets go?**
-In `.env` (git-ignored), user-secrets or environment variables, never in `appsettings*.json`.
+In `devops/.env` (git-ignored), user-secrets or environment variables, never in `appsettings*.json`.

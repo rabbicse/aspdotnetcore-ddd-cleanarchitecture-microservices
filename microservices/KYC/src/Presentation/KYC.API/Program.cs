@@ -1,23 +1,25 @@
 using System.IO.Compression;
-using Hangfire;
-using Hangfire.PostgreSql;
-using KYC.API;
+using KYC.API.Composition;
 using KYC.API.Health;
 using KYC.API.Http;
+using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Application;
+using KYC.BackgroundJobs.Infrastructure;
+using KYC.BackgroundJobs.Infrastructure.Persistence;
+using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
+using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.RedisCache.Infrastructure;
-using KYC.Write.MsSql.Infrastructure;
-using KYC.Write.MsSql.Infrastructure.Persistence;
-using Mehedi.Hangfire.Extensions;
+using KYC.Search.Elasticsearch.Infrastructure;
+using KYC.Write.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// The "Testing" environment is used by the in-process API tests; it has no Hangfire server or Postgres.
+// The "Testing" environment is used by the in-process API tests; it has no databases (BackgroundJobs:Enabled=false).
 var isTesting = builder.Environment.IsEnvironment("Testing");
 
 // ---- HTTP ------------------------------------------------------------------------------------
@@ -30,39 +32,33 @@ builder.Services.AddOpenApi();
 
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
-builder.Services.AddEventBus(builder.Configuration);
-builder.Services.AddWriteInfrastructureServices(builder.Configuration);
+builder.Services.AddEventDrivenInfrastructureServices();
+builder.Services.AddWriteInfrastructureServices(builder.Configuration); // Database:Provider = Postgres | SqlServer
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration);
+builder.Services.AddSearchInfrastructureServices(builder.Configuration);
+builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
+
+// ---- Observability (OpenTelemetry traces, metrics and logs over OTLP; off in Testing) ----------
+builder.AddObservability();
+builder.Services.AddAnalyticsInfrastructureServices(builder.Configuration);
 
 // ---- Health checks ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<ApplicationDbContext>("sql", tags: ["ready"])
-    .AddCheck<CacheHealthCheck>("redis", tags: ["ready"]);
-
-// ---- Background jobs (Hangfire on PostgreSQL) -------------------------------------------------
-if (!isTesting)
-{
-    var hangfireConnection = builder.Configuration.GetConnectionString("HangfireConnection")
-        ?? throw new InvalidOperationException("Connection string 'ConnectionStrings:HangfireConnection' is not configured.");
-
-    builder.Services.AddHangfire(config =>
-    {
-        config.UsePostgreSqlStorage(c => c.UseNpgsqlConnection(hangfireConnection));
-        config.UseMediatR(); // Custom extension: lets Hangfire serialize MediatR requests.
-    });
-    builder.Services.AddHangfireServer();
-}
+    .AddCheck<CacheHealthCheck>("redis", tags: ["ready"])
+    .AddDbContextCheck<JobsDbContext>("jobs", tags: ["ready"]);
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in) ------------------------------------------------------------
+// ---- Database migrations (opt-in; the provider's own migrations assembly) ---------------------
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     await using var scope = app.Services.CreateAsyncScope();
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     await dbContext.Database.MigrateAsync();
+    await scope.ServiceProvider.MigrateJobsDatabaseAsync();
 }
 
 // ---- Pipeline --------------------------------------------------------------------------------
@@ -73,12 +69,6 @@ if (!app.Environment.IsProduction())
 {
     // OpenAPI document at /openapi/v1.json
     app.MapOpenApi();
-}
-
-if (!isTesting)
-{
-    // Only reachable from the machine running the API unless an authorization filter is configured.
-    app.UseHangfireDashboard();
 }
 
 // Containers and the test host terminate TLS elsewhere.
