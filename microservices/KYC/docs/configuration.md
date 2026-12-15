@@ -24,6 +24,10 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `BackgroundJobs:InitialBackoff` / `MaxBackoff` | Retry delay base (doubles per attempt, with jitter) and cap | `00:00:02` / `00:05:00` |
 | `BackgroundJobs:MaintenanceInterval` | How often expired leases are recovered and old jobs purged | `00:00:30` |
 | `BackgroundJobs:RetentionPeriod` | How long finished jobs stay readable at `GET /api/jobs/{id}` | `7.00:00:00` |
+| `ConnectionStrings:Elasticsearch` | Elasticsearch node URL for customer search (**required**). With security on, put credentials in the user-info (`https://user:password@host:9200`) and supply it from secrets/env vars only | `http://localhost:9200` (Development), `http://elasticsearch:9200` (Docker) |
+| `Search:IndexAlias` | Alias that search reads and writes through (lowercase) | `kyc-customers` |
+| `Search:IndexVersion` | Version of the concrete index behind the alias (`{alias}-v{version}`); bump when the mapping changes | `1` |
+| `Search:RequestTimeout` | Timeout of one Elasticsearch request | `00:00:10` |
 | `eventsTopicName` | Kafka topic for integration events | `events` |
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
 | `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |

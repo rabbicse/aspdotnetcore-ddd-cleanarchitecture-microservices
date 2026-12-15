@@ -7,6 +7,7 @@ using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.SeedWork;
 using KYC.Read.Mongo.Infrastructure.EventHandlers;
+using KYC.Search.Elasticsearch.Infrastructure.Index;
 using Mehedi.Application.SharedKernel.Services;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
 using MediatR;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using NSubstitute;
 
 namespace KYC.API.Tests;
@@ -37,6 +39,11 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
 
     /// <summary>Stands in for the outbox table: what saving staged for publication, in order.</summary>
     public ConcurrentQueue<IntegrationEvent> Outbox { get; } = new();
+
+    /// <summary>Stands in for Elasticsearch: searches <see cref="Customers"/>.</summary>
+    public InMemoryCustomerSearch Search { get; }
+
+    public KycApiFactory() => Search = new InMemoryCustomerSearch(Customers);
 
     private static readonly CustomerIntegrationEventMapper Mapper = new();
 
@@ -101,6 +108,16 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<InMemoryJobs>();
             services.AddSingleton<IJobScheduler>(provider => provider.GetRequiredService<InMemoryJobs>());
             services.AddSingleton<IJobStatusReader>(provider => provider.GetRequiredService<InMemoryJobs>());
+            // Search: no Elasticsearch, and no startup index creation trying to reach one.
+            services.RemoveAll<ICustomerSearch>();
+            services.AddSingleton<ICustomerSearch>(Search);
+            foreach (var initializer in services
+                         .Where(descriptor => descriptor.ServiceType == typeof(IHostedService) &&
+                                              descriptor.ImplementationType == typeof(SearchIndexInitializer))
+                         .ToList())
+            {
+                services.Remove(initializer);
+            }
         });
     }
 

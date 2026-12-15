@@ -13,6 +13,7 @@
     <Project Path="src/Infrastructures/KYC.Read.Mongo.Infrastructure/KYC.Read.Mongo.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.RedisCache.Infrastructure/KYC.RedisCache.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Write.Infrastructure/KYC.Write.Infrastructure.csproj" />
+    <Project Path="src/Infrastructures/KYC.Search.Elasticsearch.Infrastructure/KYC.Search.Elasticsearch.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Write.MsSql.Infrastructure/KYC.Write.MsSql.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Write.Postgres.Infrastructure/KYC.Write.Postgres.Infrastructure.csproj" />
   </Folder>
