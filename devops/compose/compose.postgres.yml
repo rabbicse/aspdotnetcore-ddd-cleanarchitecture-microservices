@@ -23,6 +23,19 @@ services:
       pgbouncer:
         condition: service_healthy
 
+  worker:
+    environment:
+      Database__Provider: Postgres
+      # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions,
+      # so the client must not rely on session state. PgBouncer itself tracks protocol-level prepared
+      # statements (max_prepared_statements), so explicitly prepared commands still work.
+      ConnectionStrings__PostgresConnection: "Host=pgbouncer;Port=6432;Database=kyc;Username=kyc;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+
   postgres:
     image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
     networks: [kyc-net]

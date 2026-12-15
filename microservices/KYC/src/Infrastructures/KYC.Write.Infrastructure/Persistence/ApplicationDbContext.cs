@@ -2,7 +2,7 @@ using System.Reflection;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using Mehedi.Application.SharedKernel.Persistence;
 using KYC.Domain.SeedWork;
-using KYC.Write.Infrastructure.Outbox;
+using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace KYC.Write.Infrastructure.Persistence;
@@ -62,7 +62,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         // Domain events live on the aggregates in memory only.
         modelBuilder.Ignore<DomainEvent>();
 
-        // Integration events waiting to be published (transactional outbox).
+        // Integration events waiting to be published (transactional outbox, Mehedi.EventBus.Outbox), and the events
+        // KYC.Worker has already projected (idempotent inbox).
         modelBuilder.AddOutboxMessages();
+        modelBuilder.AddInboxMessages();
     }
 }

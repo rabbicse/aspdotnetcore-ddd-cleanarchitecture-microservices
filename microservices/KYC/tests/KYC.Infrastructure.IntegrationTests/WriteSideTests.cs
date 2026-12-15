@@ -1,7 +1,7 @@
-using KYC.Application.Abstractions;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
-using KYC.EventDriven.Infrastructure;
-using KYC.Write.Infrastructure.Outbox;
+using KYC.Application.UseCases.Customers.Projections;
+using Mehedi.EventBus;
+using Mehedi.EventBus.Outbox;
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate;
@@ -74,7 +74,7 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         services.AddSingleton<IEventStoreRepository>(provider => provider.GetRequiredService<RecordingEventStore>());
         services.AddMediator(typeof(RecordingCreatedHandler).Assembly);
         services.AddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
-        services.AddSingleton(new IntegrationEventRegistry().RegisterFromAssembly(typeof(IntegrationEvent).Assembly));
+        services.AddEventBus(bus => bus.AddEventsFromAssembly(typeof(KycTopics).Assembly));
         sql.AddWriteInfrastructure(services, configuration);
 
         return services.BuildServiceProvider();
@@ -282,9 +282,10 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
 
         await using var verify = sql.CreateContext();
         var messages = await verify.Set<OutboxMessage>().AsNoTracking()
-            .Where(m => m.PartitionKey == customer.Id).OrderBy(m => m.OccurredOnUtc).ThenBy(m => m.Name).ToListAsync();
-        Assert.Equal(["kyc.customer-created.v1", "kyc.customer-verified.v1"], messages.Select(m => m.Name).Order().ToArray());
+            .Where(m => m.Key == customer.Id.ToString()).OrderBy(m => m.OccurredOnUtc).ThenBy(m => m.EventName).ToListAsync();
+        Assert.Equal(["kyc.customer-created.v1", "kyc.customer-verified.v1"], messages.Select(m => m.EventName).Order().ToArray());
         Assert.All(messages, m => Assert.Null(m.PublishedOnUtc));
+        Assert.All(messages, m => Assert.Equal(KycTopics.Customers, m.Topic));
         Assert.Contains($"\"customerId\":\"{customer.Id}\"", messages[0].Payload);
     }
 
@@ -311,7 +312,7 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         }
 
         await using var verify = sql.CreateContext();
-        Assert.Equal(1, await verify.Set<OutboxMessage>().CountAsync(m => m.PartitionKey == customer.Id));
+        Assert.Equal(1, await verify.Set<OutboxMessage>().CountAsync(m => m.Key == customer.Id.ToString()));
     }
 
     [Fact]
@@ -330,7 +331,7 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         var store = new EfOutboxStore<KYC.Write.Infrastructure.Persistence.ApplicationDbContext>(context);
 
         var claimed = (await store.ClaimBatchAsync(1000, TimeSpan.FromSeconds(30), now, default))
-            .Single(m => m.PartitionKey == customer.Id);
+            .Single(m => m.Key == customer.Id.ToString());
         Assert.DoesNotContain(
             await store.ClaimBatchAsync(1000, TimeSpan.FromSeconds(30), now, default), m => m.Id == claimed.Id);
 
@@ -348,6 +349,60 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         Assert.NotNull(stored.PublishedOnUtc);
         Assert.Null(stored.LockId);
         Assert.Null(stored.DeadLetteredOnUtc);
+    }
+    #endregion
+
+    #region Worker support: inbox and snapshots
+    [Fact]
+    public async Task The_inbox_records_an_event_once_per_consumer()
+    {
+        var eventId = Guid.NewGuid();
+        await using (var context = sql.CreateContext())
+        {
+            context.Set<InboxMessage>().Add(new InboxMessage
+            {
+                EventId = eventId, Consumer = "kyc-projections", EventName = "kyc.customer-created.v1", ProcessedOnUtc = DateTime.UtcNow,
+            });
+            context.Set<InboxMessage>().Add(new InboxMessage
+            {
+                EventId = eventId, Consumer = "audit", EventName = "kyc.customer-created.v1", ProcessedOnUtc = DateTime.UtcNow,
+            });
+            await context.SaveChangesAsync();
+        }
+
+        await using var again = sql.CreateContext();
+        again.Set<InboxMessage>().Add(new InboxMessage
+        {
+            EventId = eventId, Consumer = "kyc-projections", EventName = "kyc.customer-created.v1", ProcessedOnUtc = DateTime.UtcNow,
+        });
+        await Assert.ThrowsAnyAsync<DbUpdateException>(() => again.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task The_snapshot_reader_sees_deleted_customers_so_the_read_side_can_forget_them()
+    {
+        using var provider = BuildProvider();
+        var customer = NewCustomer("Snapshot");
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        }
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var loaded = await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(customer.Id);
+            loaded!.Delete(TimeProvider.System);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        }
+
+        await using var read = provider.CreateAsyncScope();
+        var snapshot = await read.ServiceProvider.GetRequiredService<ICustomerSnapshotReader>().GetAsync(customer.Id, default);
+
+        Assert.NotNull(snapshot);
+        Assert.True(snapshot.IsDeleted);
+        Assert.Equal(("Ada", "Snapshot", "London", "United Kingdom"), (snapshot.FirstName, snapshot.LastName, snapshot.City, snapshot.Country));
+        Assert.Null(await read.ServiceProvider.GetRequiredService<ICustomerSnapshotReader>().GetAsync(Guid.NewGuid(), default));
     }
     #endregion
 }

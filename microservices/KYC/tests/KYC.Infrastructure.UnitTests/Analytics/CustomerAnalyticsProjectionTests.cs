@@ -1,6 +1,5 @@
 using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Analytics.ClickHouse.Infrastructure.Feed;
-using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -11,10 +10,10 @@ public class CustomerAnalyticsProjectionTests
 {
     private readonly SettableClock _clock = new(AnalyticsTestData.RegisteredAt);
 
-    private static (CustomerAnalyticsProjection Projection, AnalyticsEventBuffer Buffer) Create(int capacity = 100)
+    private static (AnalyticsCustomerProjection Projection, AnalyticsEventBuffer Buffer) Create(int capacity = 100)
     {
         var buffer = new AnalyticsEventBuffer(Options.Create(new AnalyticsOptions { BufferCapacity = capacity }));
-        return (new CustomerAnalyticsProjection(buffer, NullLogger<CustomerAnalyticsProjection>.Instance), buffer);
+        return (new AnalyticsCustomerProjection(buffer, NullLogger<AnalyticsCustomerProjection>.Instance), buffer);
     }
 
     [Fact]
@@ -30,14 +29,7 @@ public class CustomerAnalyticsProjectionTests
 
         foreach (var domainEvent in customer.DomainEvents)
         {
-            switch (domainEvent)
-            {
-                case CustomerCreatedDomainEvent e: await projection.Handle(new DomainEventNotification<CustomerCreatedDomainEvent>(e), default); break;
-                case CustomerUpdatedDomainEvent e: await projection.Handle(new DomainEventNotification<CustomerUpdatedDomainEvent>(e), default); break;
-                case CustomerRejectedDomainEvent e: await projection.Handle(new DomainEventNotification<CustomerRejectedDomainEvent>(e), default); break;
-                case CustomerVerifiedDomainEvent e: await projection.Handle(new DomainEventNotification<CustomerVerifiedDomainEvent>(e), default); break;
-                case CustomerDeletedDomainEvent e: await projection.Handle(new DomainEventNotification<CustomerDeletedDomainEvent>(e), default); break;
-            }
+            await projection.ProjectAsync(AnalyticsTestData.Context(customer, domainEvent), default);
         }
 
         var types = new List<string>();
@@ -51,16 +43,16 @@ public class CustomerAnalyticsProjectionTests
     }
 
     [Fact]
-    public async Task A_full_buffer_drops_the_row_without_failing_the_request()
+    public async Task A_full_buffer_drops_the_row_without_failing_the_message()
     {
         var (projection, buffer) = Create(capacity: 1);
         var first = AnalyticsTestData.Register(_clock);
         var second = AnalyticsTestData.Register(_clock);
 
-        await projection.Handle(new DomainEventNotification<CustomerCreatedDomainEvent>(
-            first.DomainEvents.OfType<CustomerCreatedDomainEvent>().Single()), default);
-        var exception = await Record.ExceptionAsync(() => projection.Handle(new DomainEventNotification<CustomerCreatedDomainEvent>(
-            second.DomainEvents.OfType<CustomerCreatedDomainEvent>().Single()), default));
+        await projection.ProjectAsync(
+            AnalyticsTestData.Context(first, first.DomainEvents.OfType<CustomerCreatedDomainEvent>().Single()), default);
+        var exception = await Record.ExceptionAsync(() => projection.ProjectAsync(
+            AnalyticsTestData.Context(second, second.DomainEvents.OfType<CustomerCreatedDomainEvent>().Single()), default));
 
         Assert.Null(exception);
         Assert.Equal(1, buffer.Count);

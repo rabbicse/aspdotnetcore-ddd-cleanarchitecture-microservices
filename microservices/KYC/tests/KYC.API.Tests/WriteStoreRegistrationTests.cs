@@ -1,4 +1,4 @@
-using KYC.API.Composition;
+using KYC.Hosting;
 using KYC.Write.Infrastructure;
 using KYC.Write.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;

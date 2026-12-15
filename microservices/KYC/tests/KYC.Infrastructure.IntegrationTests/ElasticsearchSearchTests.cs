@@ -1,12 +1,13 @@
 using Elastic.Clients.Elasticsearch;
-using KYC.Application.Abstractions;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
+using KYC.Application.UseCases.Customers.Projections;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.SeedWork;
 using KYC.Domain.ValueObjects;
 using KYC.Infrastructure.IntegrationTests.Fixtures;
 using KYC.Search.Elasticsearch.Infrastructure;
-using KYC.Search.Elasticsearch.Infrastructure.EventHandlers;
+using KYC.Search.Elasticsearch.Infrastructure.Projections;
 using KYC.Search.Elasticsearch.Infrastructure.Index;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -14,8 +15,8 @@ using Microsoft.Extensions.Options;
 namespace KYC.Infrastructure.IntegrationTests;
 
 /// <summary>
-/// The search index on a real Elasticsearch 8.15: index creation behind the alias, the projection's upserts, status
-/// updates and deletes, and fuzzy / prefix / filtered search.
+/// The search index on a real Elasticsearch 8.15: index creation behind the alias, the projection's upserts and
+/// deletes, status updates, and fuzzy / prefix / filtered search.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : IClassFixture<ElasticsearchFixture>, IDisposable
@@ -32,7 +33,7 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
     private ElasticsearchCustomerSearch Search => _search ??= new ElasticsearchCustomerSearch(
         Client, Options.Create(_options), NullLogger<ElasticsearchCustomerSearch>.Instance);
 
-    private CustomerSearchProjection Projection => new(Search, NullLogger<CustomerSearchProjection>.Instance);
+    private SearchCustomerProjection Projection => new(Search);
 
     public void Dispose() => _search?.Dispose();
 
@@ -43,13 +44,15 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
             new Address("1 Main Street", city, "State", "United Kingdom", "AB1 2CD"),
             Clock);
 
-    private static DomainEventNotification<TEvent> Last<TEvent>(Customer customer) where TEvent : IDomainEvent =>
-        new(customer.DomainEvents.OfType<TEvent>().Last());
+    /// <summary>What KYC.Worker hands the projection for the customer's last <typeparamref name="TEvent"/>.</summary>
+    private static CustomerProjectionContext Last<TEvent>(Customer customer) where TEvent : IDomainEvent => new(
+        (CustomerIntegrationEvent)new CustomerIntegrationEventMapper().Map(customer.DomainEvents.OfType<TEvent>().Last())!.Event,
+        CustomerSnapshot.From(customer));
 
     private async Task<Customer> IndexAsync(string firstName, string lastName)
     {
         var customer = NewCustomer(firstName, lastName);
-        await Projection.Handle(Last<CustomerCreatedDomainEvent>(customer), CancellationToken.None);
+        await Projection.ProjectAsync(Last<CustomerCreatedDomainEvent>(customer), CancellationToken.None);
         return customer;
     }
 
@@ -85,8 +88,8 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
     {
         var customer = NewCustomer("Ada", "Lovelace");
         var created = Last<CustomerCreatedDomainEvent>(customer);
-        await Projection.Handle(created, CancellationToken.None);
-        await Projection.Handle(created, CancellationToken.None);
+        await Projection.ProjectAsync(created, CancellationToken.None);
+        await Projection.ProjectAsync(created, CancellationToken.None);
         await RefreshAsync();
 
         var results = await Search.SearchAsync("lovelace", null, 1, 10, CancellationToken.None);
@@ -148,9 +151,9 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
         var pending = await IndexAsync("Cy", "Smith");
 
         verified.Verify(Clock);
-        await Projection.Handle(Last<CustomerVerifiedDomainEvent>(verified), CancellationToken.None);
+        await Projection.ProjectAsync(Last<CustomerVerifiedDomainEvent>(verified), CancellationToken.None);
         rejected.Reject("Document expired", Clock);
-        await Projection.Handle(Last<CustomerRejectedDomainEvent>(rejected), CancellationToken.None);
+        await Projection.ProjectAsync(Last<CustomerRejectedDomainEvent>(rejected), CancellationToken.None);
         await RefreshAsync();
 
         var all = await Search.SearchAsync("smith", null, 1, 10, CancellationToken.None);
@@ -169,7 +172,7 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
     {
         var customer = await IndexAsync("Ada", "Lovelace");
         customer.UpdateDetails(PersonName.Create("Augusta", "King"), DateOfBirth.Create(new DateOnly(1990, 5, 17), Clock), null, Clock);
-        await Projection.Handle(Last<CustomerUpdatedDomainEvent>(customer), CancellationToken.None);
+        await Projection.ProjectAsync(Last<CustomerUpdatedDomainEvent>(customer), CancellationToken.None);
         await RefreshAsync();
 
         Assert.Empty((await Search.SearchAsync("lovelace", null, 1, 10, CancellationToken.None)).Hits);
@@ -183,7 +186,7 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
         customer.Delete(Clock);
         var deleted = Last<CustomerDeletedDomainEvent>(customer);
 
-        await Projection.Handle(deleted, CancellationToken.None);
+        await Projection.ProjectAsync(deleted, CancellationToken.None);
         await Search.DeleteAsync(customer.Id, CancellationToken.None);
         await RefreshAsync();
 

@@ -1,6 +1,7 @@
 # ADR 0004 — CQRS with an eventually consistent read model
 
-**Status:** accepted
+**Status:** accepted; the in-process projections were replaced by KYC.Worker in
+[ADR 0005](0005-projections-from-the-outbox.md). CQRS and eventual consistency still hold.
 
 **Context.** Reads and writes have different shapes and load. SQL Server gives transactional writes; MongoDB plus
 Redis gives cheap, denormalized reads.

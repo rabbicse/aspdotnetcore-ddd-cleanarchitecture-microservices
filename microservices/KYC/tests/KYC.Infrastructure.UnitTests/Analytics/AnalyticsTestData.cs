@@ -1,4 +1,7 @@
+using KYC.Application.UseCases.Customers.IntegrationEvents;
+using KYC.Application.UseCases.Customers.Projections;
 using KYC.Domain.Aggregates.CustomerAggregate;
+using KYC.Domain.SeedWork;
 using KYC.Domain.ValueObjects;
 
 namespace KYC.Infrastructure.UnitTests.Analytics;
@@ -18,6 +21,15 @@ internal static class AnalyticsTestData
         customer.UpdateDetails(PersonName.Create(firstName, "Lovelace"), customer.DateOfBirth, customer.Address, clock);
 
     public static readonly DateTimeOffset RegisteredAt = new(2026, 3, 10, 9, 30, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// What the worker hands the projections for <paramref name="domainEvent"/>: its integration event and the
+    /// customer's current state.
+    /// </summary>
+    public static CustomerProjectionContext Context(Customer customer, IDomainEvent domainEvent) => new(
+        (CustomerIntegrationEvent)(new CustomerIntegrationEventMapper().Map(domainEvent)?.Event
+            ?? throw new InvalidOperationException("Not published.")),
+        CustomerSnapshot.From(customer));
 
     /// <summary>A customer born 1990-05-17 (35 at <see cref="RegisteredAt"/>), with a UK address.</summary>
     public static Customer Register(SettableClock clock, string? country = "United Kingdom") =>

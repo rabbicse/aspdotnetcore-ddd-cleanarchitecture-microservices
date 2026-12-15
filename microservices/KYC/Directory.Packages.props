@@ -6,6 +6,8 @@
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Versions below also apply to transitive references, so a vulnerable dependency of a dependency can be lifted here. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup Label="Microsoft / .NET 10">
@@ -24,6 +26,7 @@
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.16" />
@@ -61,6 +64,10 @@
   <ItemGroup Label="Mehedi shared packages">
     <PackageVersion Include="Mehedi.Application.SharedKernel" Version="2.0.0" />
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="2.0.0" />
+    <!-- Event bus 3.0: named events and typed handlers; Kafka transport; EF Core transactional outbox and inbox. -->
+    <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="3.0.0" />
+    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="3.0.0" />
+    <PackageVersion Include="Mehedi.EventBus.Outbox" Version="1.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="PostgreSQL (write store and background jobs)">
@@ -86,6 +93,14 @@
     <PackageVersion Include="Testcontainers.MsSql" Version="4.1.0" />
     <PackageVersion Include="xunit" Version="2.9.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <!-- Transitive dependencies lifted past known vulnerabilities (NU1903); nothing references them directly. -->
+  <ItemGroup Label="Security pins">
+    <!-- Via MongoDB.Driver 2.30 (Snappy compression): GHSA-pggp-6c3x-2xmx. -->
+    <PackageVersion Include="Snappier" Version="1.3.3" />
+    <!-- Via Testcontainers 4.1 (tests only): GHSA-mggc-4xg6-vcxf, GHSA-q939-rpr3-3284. -->
+    <PackageVersion Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
 </Project>

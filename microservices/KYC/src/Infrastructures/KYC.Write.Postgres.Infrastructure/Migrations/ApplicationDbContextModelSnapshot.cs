@@ -71,7 +71,31 @@ namespace KYC.Write.Postgres.Infrastructure.Migrations
                     b.ToTable("Customer", (string)null);
                 });
 
-            modelBuilder.Entity("KYC.EventDriven.Infrastructure.OutboxMessage", b =>
+            modelBuilder.Entity("Mehedi.EventBus.Outbox.InboxMessage", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Consumer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("EventName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("ProcessedOnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("EventId", "Consumer");
+
+                    b.HasIndex("ProcessedOnUtc");
+
+                    b.ToTable("inbox_messages", (string)null);
+                });
+
+            modelBuilder.Entity("Mehedi.EventBus.Outbox.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
@@ -81,6 +105,16 @@ namespace KYC.Write.Postgres.Infrastructure.Migrations
 
                     b.Property<DateTime?>("DeadLetteredOnUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("LastError")
                         .HasMaxLength(2000)
@@ -92,19 +126,11 @@ namespace KYC.Write.Postgres.Infrastructure.Migrations
                     b.Property<DateTime?>("LockedUntilUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
                     b.Property<DateTime>("NextAttemptOnUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("OccurredOnUtc")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("PartitionKey")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Payload")
                         .IsRequired()
@@ -112,6 +138,11 @@ namespace KYC.Write.Postgres.Infrastructure.Migrations
 
                     b.Property<DateTime?>("PublishedOnUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Topic")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("TraceParent")
                         .HasMaxLength(55)
@@ -123,10 +154,11 @@ namespace KYC.Write.Postgres.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PublishedOnUtc", "DeadLetteredOnUtc", "NextAttemptOnUtc")
-                        .HasDatabaseName("IX_OutboxMessages_Due");
+                    b.HasIndex("Topic", "Key", "OccurredOnUtc");
 
-                    b.ToTable("OutboxMessages", (string)null);
+                    b.HasIndex("PublishedOnUtc", "DeadLetteredOnUtc", "NextAttemptOnUtc", "OccurredOnUtc");
+
+                    b.ToTable("outbox_messages", (string)null);
                 });
 
             modelBuilder.Entity("KYC.Domain.Aggregates.CustomerAggregate.Customer", b =>

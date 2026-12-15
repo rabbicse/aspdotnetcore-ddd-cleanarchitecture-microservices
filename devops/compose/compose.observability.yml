@@ -17,6 +17,17 @@ services:
       otel-collector:
         condition: service_started
 
+  worker:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "kyc-worker"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=kyc"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.167.0
     networks: [kyc-net]

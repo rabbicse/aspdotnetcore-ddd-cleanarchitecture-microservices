@@ -1,5 +1,6 @@
-using Mehedi.Mediator;
+using KYC.Application.UseCases.Customers.Projections;
 using KYC.Application.UseCases.Customers.Repositories;
+using KYC.Read.Mongo.Infrastructure.Projections;
 using KYC.Read.Mongo.Infrastructure.Repositories;
 using KYC.Read.Mongo.Infrastructure.Persistence;
 using Mehedi.Application.SharedKernel.Persistence;
@@ -17,12 +18,12 @@ namespace KYC.Read.Mongo.Infrastructure;
 [ExcludeFromCodeCoverage]
 public static class DependencyInjection
 {
-    /// <summary>
-    /// Registers the MongoDB read side: the notification handlers that project domain events into
-    /// the read model, the database context and the query repositories.
-    /// </summary>
     public const string ConnectionStringName = "NoSqlConnection";
 
+    /// <summary>
+    /// Registers the MongoDB read side: the database context, the query repositories and the projection that keeps the
+    /// read model in step with the customers (run by KYC.Worker).
+    /// </summary>
     /// <exception cref="InvalidOperationException">The <c>ConnectionStrings:NoSqlConnection</c> setting is missing.</exception>
     public static IServiceCollection AddReadInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
     {
@@ -30,11 +31,9 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException(
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
 
-        var assembly = typeof(DependencyInjection).Assembly;
+        services.AddScoped<ICustomerProjection, MongoCustomerProjection>();
 
         return services
-            // Registers CustomerEventHandler (merged with the application layer's mediator registration).
-            .AddMediator(assembly)
             .AddReadDbContext(connectionString)
             .AddReadOnlyRepositories();
     }

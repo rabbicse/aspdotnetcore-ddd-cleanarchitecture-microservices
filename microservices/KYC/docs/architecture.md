@@ -73,34 +73,41 @@ sequenceDiagram
     participant H as CreateCustomerCommandHandler
     participant D as Customer (aggregate)
     participant S as Write DB (PostgreSQL or SQL Server)
-    participant P as Domain event handlers
-    participant M as MongoDB
     participant E as EventStoreDB
-    participant R as Outbox relay
+    participant R as Outbox relay (API)
     participant K as Kafka
+    participant W as KYC.Worker
+    participant M as MongoDB, search, analytics, cache
 
     C->>A: POST /api/customers
     A->>H: Send(CreateCustomerCommand) after validation
-    H->>D: new Customer(...), Create()
+    H->>D: Customer.Register(...)
     D-->>D: raises CustomerCreatedDomainEvent
-    H->>S: AddAsync + outbox message + SaveChangesAsync (one transaction)
-    S->>P: dispatch domain events
-    P->>M: upsert read model, invalidate cache
-    P->>E: append event to stream customer-{id}
+    H->>S: AddAsync + outbox_messages row + SaveChangesAsync (one transaction)
+    H->>E: append event to stream customer-{id} (after the commit)
     H-->>A: Result.Success(id)
     A-->>C: 201 Created + Location
     R->>S: claim pending outbox messages (lease)
     R->>K: publish kyc.customer-created.v1 to topic kyc.customers
     R->>S: mark published (or schedule a retry with backoff)
+    K->>W: deliver (consumer group kyc-projections)
+    W->>S: inbox check, load the customer's current state
+    W->>M: upsert the projections, invalidate the cache
+    W->>S: record the event in inbox_messages (commit)
 ```
 
 Key points:
 
 - The aggregate is the only place that decides whether a customer is valid.
-- The integration event is written to the `OutboxMessages` table **in the same transaction** as the customer, so a
-  rolled-back write is never announced and a committed one is never lost.
-- The outbox relay (`KYC.EventDriven.Infrastructure`) delivers messages to Kafka in order, with leases and
-  exponential backoff. A broker outage delays events; it never fails the request. See [consistency](#consistency).
+- The integration event is written to the `outbox_messages` table **in the same transaction** as the customer, so a
+  rolled-back write is never announced and a committed one is never lost. The outbox is the
+  [Mehedi.EventBus.Outbox](https://github.com/rabbicse/mehedi.eventbus.outbox) package; the unit of work stages events
+  with its `IOutbox`.
+- The relay (a hosted service of that package, running in the API) delivers messages to Kafka through
+  Mehedi.EventBus.Kafka, in order per customer, with leases and exponential backoff. A broker outage delays events; it
+  never fails the request.
+- The read side is updated by **KYC.Worker** from those events, not by the request. See [the worker](#read-side-worker)
+  and [consistency](#consistency).
 
 ## Read flow
 
@@ -108,9 +115,43 @@ Key points:
 
 1. Look in the cache: DistCache by default, or Redis (`customer:{id}` / the list key).
 2. On a miss, read MongoDB, store the result with the configured expirations, return it.
-3. Domain-event handlers invalidate the relevant cache keys when the read model changes.
+3. KYC.Worker invalidates the relevant cache keys after it has projected a change.
 
 The query side never touches the write database.
+
+## Read-side worker
+
+`KYC.Worker` (`src/Presentation/KYC.Worker`) is a second host, built from the same image as the API (Docker target
+`worker`). It keeps every read model in step with the write model by consuming KYC's own integration events:
+
+```mermaid
+flowchart LR
+    k[("Kafka<br/>kyc.customers")] --> c["Kafka consumer<br/>group kyc-projections"]
+    c --> inbox{"Inbox filter<br/>event seen?"}
+    inbox -->|yes| skip["skip, commit offset"]
+    inbox -->|no| h["CustomerProjectionHandler<br/>(Application)"]
+    h -->|"ICustomerSnapshotReader"| sql[("Write DB")]
+    h --> p1["MongoCustomerProjection"] --> mongo[("MongoDB")]
+    h --> p2["SearchCustomerProjection"] --> es[("Elasticsearch")]
+    h --> p3["AnalyticsCustomerProjection"] --> ch[("ClickHouse")]
+    h --> cache[("Cache: remove keys")]
+    h --> mark["inbox_messages row<br/>same transaction"]
+```
+
+- **Events carry no personal data**, so a projection cannot be built from the event alone. The handler loads the
+  customer's **current state** from the write database (`ICustomerSnapshotReader`, soft-deleted customers included) and
+  every `ICustomerProjection` writes that state. A late, repeated or reordered event therefore converges on the same
+  result: the projections are idempotent upserts and deletes keyed by customer id.
+- **Inbox.** `Mehedi.EventBus.Outbox`'s inbox filter runs around the handler. It skips an event the consumer group has
+  already handled, and records a handled one in `inbox_messages` (key: event id + consumer) in the same transaction as
+  the handler's database work. The API's relay deletes inbox rows after `Messaging:Outbox:InboxRetention` (30 days).
+- **Failures are retried, not swallowed.** A projection that throws fails the message: the consumer retries it with
+  backoff (`Messaging:Consumer:MaxAttempts`, 5) and then moves it to `kyc.customers.dlq` with the error in its headers.
+  The offset is committed only after the handler (or the dead-letter write) succeeds.
+- **Search is optional in the worker:** without `ConnectionStrings:Elasticsearch` it does not maintain the index, rather
+  than dead-lettering every message. Analytics is fed only when `Analytics:Enabled` is true.
+- **Scaling:** run more worker replicas; Kafka spreads the partitions (3 by default) across the group. All of one
+  customer's events share a partition, so they are handled in order.
 
 ## Search (Elasticsearch)
 
@@ -133,12 +174,11 @@ The query side never touches the write database.
   `fuzziness: AUTO` (typos; `prefix_length: 1`) and a `multi_match` on the `.autocomplete` subfields with
   `operator: and` (prefixes, "lov" finds "Lovelace"). `status` is an unscored `term` filter. `fullName` is boosted.
   Paging is `from`/`size`, capped at 10,000 hits deep (`index.max_result_window`).
-- **Sync:** `CustomerSearchProjection` handles the same five `DomainEventNotification<...>` customer events as the
-  MongoDB projection, in-process after the SQL commit: created/updated upsert the whole document (document id = customer
-  id, so replays are idempotent), verified/rejected update only `status`, deleted removes the document (a missing
-  document is not an error).
-- **Failure handling:** if Elasticsearch is unreachable when a search runs, the API answers `503`; a projection failure is
-  logged (`Failed to project ... into the search index`) and swallowed. Searching before anything was indexed returns an
+- **Sync:** `SearchCustomerProjection` runs in [KYC.Worker](#read-side-worker): for every customer event it upserts the
+  whole document from the customer's current state (document id = customer id, so replays are idempotent), or deletes it
+  once the customer is deleted (a missing document is not an error).
+- **Failure handling:** if Elasticsearch is unreachable when a search runs, the API answers `503`. A failed index write
+  fails the message, which the worker retries and finally dead-letters. Searching before anything was indexed returns an
   empty page.
 - **Client:** the official `Elastic.Clients.Elasticsearch` 8.x client (8.19), compatible with Elasticsearch 8.15 servers.
   Credentials, if the cluster has security on, go in the connection string's user-info and come from secrets.
@@ -147,7 +187,7 @@ The query side never touches the write database.
 
 | Store | Role | Why |
 |---|---|---|
-| PostgreSQL (default) or SQL Server (EF Core) | Source of truth for writes, outbox | Transactions, constraints |
+| PostgreSQL (default) or SQL Server (EF Core) | Source of truth for writes, the outbox and the worker's inbox | Transactions, constraints |
 | MongoDB | Denormalized read model | Fast reads shaped like the API response |
 | Elasticsearch | Full-text search index (names, status, city, country only) | Typo-tolerant, prefix and ranked search |
 | DistCache (default) or Redis, picked by `Cache:Provider`; both via the StackExchange.Redis client | Cache in front of MongoDB | Offload hot reads |
@@ -163,12 +203,13 @@ The write side is split so that the database is a deployment choice (`Database:P
 
 | Project | Contains |
 |---|---|
-| `KYC.Write.Infrastructure` | Everything provider-agnostic: `ApplicationDbContext`, the entity configurations, `CustomerRepository`, `UnitOfWork`, the outbox (`EfOutbox`, `EfOutboxStore`, which uses only `ExecuteUpdate`) and `AddWriteStore(...)` |
+| `KYC.Write.Infrastructure` | Everything provider-agnostic: `ApplicationDbContext` (with the `outbox_messages` and `inbox_messages` tables of Mehedi.EventBus.Outbox), the entity configurations, `CustomerRepository`, `CustomerSnapshotReader`, `UnitOfWork` and `AddWriteStore(...)`, which also registers the outbox and its relay |
 | `KYC.Write.Postgres.Infrastructure` | `UseNpgsql` (`AddPostgresWriteInfrastructureServices`) and the PostgreSQL migrations. **Default** |
 | `KYC.Write.MsSql.Infrastructure` | `UseSqlServer` (`AddSqlServerWriteInfrastructureServices`) and the SQL Server migrations |
 
-`KYC.API` composes them: `AddWriteInfrastructureServices(config)` (in `Composition/WriteStoreRegistration.cs`) reads
-`Database:Provider` and calls the provider's registration. Each provider sets its own assembly as the EF migrations
+Both hosts compose them through `KYC.Hosting`: `AddWriteInfrastructureServices(config)` (`WriteStoreRegistration.cs`)
+reads `Database:Provider` and calls the provider's registration (the cache server is picked the same way in
+`CacheRegistration.cs`). Each provider sets its own assembly as the EF migrations
 assembly, so the two migration histories are independent; `Database.MigrateAsync()` at startup applies whichever one
 belongs to the configured provider. The mapping sticks to types both providers support (`date` for `DateOfBirth`,
 default string, `Guid` and `DateTime` mappings), and a unit test per provider fails when the model and that provider's
@@ -250,18 +291,16 @@ and swap the store for an in-memory scheduler. Settings: [configuration](configu
 
 The write and read models are **eventually consistent by construction**, and the code is honest about it:
 
-- The read model is updated by a domain-event handler right after the SQL save. If that update fails, the error is logged
-  (`Failed to project ...`) and the customer is in SQL but not (yet) in MongoDB.
-- The search index follows the same model: a failed index write is logged (`... into the search index`) and the customer
-  is missing or stale in search until it changes again or the index is rebuilt. A search can therefore lag a write by
-  the projection plus Elasticsearch's refresh interval (about one second).
 - Integration events to Kafka are **reliable**: they go through the transactional outbox, so a broker outage only
-  delays them (at-least-once delivery; consumers dedupe on the `event-id` header).
-- The MongoDB and Elasticsearch projections still run in-process after the save, so those two failure cases are not
-  repaired automatically.
+  delays them (at-least-once delivery; consumers dedupe on the `event-id` header, KYC.Worker with its inbox).
+- Every read model (MongoDB, Elasticsearch, ClickHouse, the cache) is updated by KYC.Worker from those events. A failed
+  projection is **retried** and, after the last attempt, parked in `kyc.customers.dlq`; nothing is silently skipped.
+- A read can therefore lag a write by the relay's poll interval (0.5 s), the broker hop and the projection, plus
+  Elasticsearch's refresh interval (about one second) for search. Clients that need their own write back immediately
+  use the `201` response, not a read.
+- The event store append (EventStoreDB) still runs in the API right after the commit and is best effort.
 
-The next step is to drive the projections from the outbox (or the Kafka topic) as well, so every side effect is retried;
-see [review findings](review-findings.md#open) and [ADR 0003](adr/0003-integration-event-publishing.md).
+See [ADR 0005](adr/0005-projections-from-the-outbox.md).
 
 ## Analytics
 
@@ -271,7 +310,7 @@ application port `IKycAnalytics`. It is off unless `Analytics:Enabled` is true; 
 
 ```mermaid
 flowchart LR
-    uow["Unit of work<br/>(after SQL commit)"] -->|"DomainEventNotification&lt;T&gt;"| proj["CustomerAnalyticsProjection<br/>event → row, no I/O"]
+    uow["KYC.Worker<br/>(kyc.customers)"] -->|"CustomerProjectionContext"| proj["AnalyticsCustomerProjection<br/>event + state → row, no I/O"]
     proj -->|TryWrite| buf[["bounded Channel<br/>(Analytics:BufferCapacity)"]]
     buf --> writer["AnalyticsEventWriter<br/>BackgroundService"]
     writer -->|"bulk insert every BatchSize rows<br/>or FlushInterval"| ch[("ClickHouse<br/>kyc_customer_events")]
@@ -288,21 +327,20 @@ so merges keep one copy, and every query reads `FINAL` so duplicates are invisib
 zip code and no rejection reason. The date of birth is reduced to an age band (`0-17`, `18-24`, `25-34`, … `65+`) computed
 on the day of the event, and the address to its country. Customer ids are the only identifiers, as in every other store.
 
-**Rows.** `Created`, `Updated` and `Deleted` events carry the customer's state, so their rows have a country and age band.
-`Verified` and `Rejected` events carry only the decision, so their rows leave those columns empty: the queries take a
-customer's country and age band from its `Created` row, which is also the definition used by the breakdowns
-("at registration"). Nothing has to be looked up when writing.
+**Rows.** The status is the one the event announced; the country and age band come from the customer's state when the
+worker projects the event (empty if the customer no longer exists). The queries take a customer's country and age band
+from its `Created` row, which is also the definition used by the breakdowns ("at registration").
 
 **Queries.** Funnel, verification time and breakdowns describe a cohort, the customers whose `Created` event lies in the
 window, each classified by its first decision (`argMinIf`/`minIf` over the customer's rows). Verification time is the gap
 from `Created` to that first decision: `avg`, `quantileExact(0.5)` and `quantileExact(0.95)`. Daily counts are plain
 `count()` per `toDate(occurred_on)` and event type.
 
-**Consistency.** The feed is in-process and best effort, like the Mongo projection: the handler only enqueues (it never
-blocks or fails a request), the writer retries a failed insert `MaxInsertAttempts` times and then drops the batch with an
-error log, and a full buffer or a crash loses the rows still in memory. Analytics can therefore under-count, never
-over-count. The remedy, when it matters, is a replayable feed: a consumer of the outbox / the Kafka topic (or a backfill
-from EventStoreDB) that inserts the same rows; the table's de-duplication by event id already makes redelivery safe.
+**Consistency.** The feed is driven by Kafka through KYC.Worker, but its last step is still an in-memory buffer: the
+projection only enqueues, the writer retries a failed insert `MaxInsertAttempts` times and then drops the batch with an
+error log, and a full buffer or a crash loses the rows still in memory (the message is already acknowledged). Analytics
+can therefore under-count, never over-count. Replaying the topic from an earlier offset rebuilds it; the table's
+de-duplication by event id makes that safe.
 
 ## Cross-cutting
 
@@ -310,5 +348,6 @@ from EventStoreDB) that inserts the same rows; the table's de-duplication by eve
 - **Errors:** `Result<T>` for expected outcomes (not found, save failed); exceptions for programmer/infrastructure errors.
 - **Health:** `/health/live` (process up), `/health/ready` (write database, the cache server and the job store's PostgreSQL reachable; the write check is still named `sql`, the cache check `distcache` or `redis`).
 - **Observability:** OpenTelemetry traces, metrics and logs over OTLP (`KYC.Observability.Infrastructure`); a request,
-  its outbox message and the Kafka publish share one trace through the W3C context stored with the message. Structured
+  its outbox message, the Kafka publish and the worker's processing share one trace through the W3C context stored with
+  the message (activity source `Mehedi.EventBus`; the relay's meter is `Mehedi.EventBus.Outbox`). Structured
   logging with no personal data in log messages. See [observability](observability.md).

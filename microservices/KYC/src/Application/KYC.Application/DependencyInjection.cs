@@ -4,6 +4,8 @@ using KYC.Application.Abstractions.Jobs;
 using KYC.Application.Behaviors;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
 using KYC.Application.UseCases.Customers.Jobs;
+using KYC.Application.UseCases.Customers.Projections;
+using Mehedi.EventBus;
 using Mehedi.Mediator;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -40,5 +42,22 @@ public static class DependencyInjection
                 cfg.AddOpenBehavior(typeof(LoggingBehavior<,>));
                 cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
             });
+    }
+
+    /// <summary>
+    /// Subscribes <see cref="CustomerProjectionHandler"/> to every customer event, so the read side (the registered
+    /// <see cref="ICustomerProjection"/>s and the cache) follows the write model. Used by KYC.Worker.
+    /// </summary>
+    public static EventBusBuilder AddCustomerProjections(this EventBusBuilder bus)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+
+        return bus
+            .AddEventsFromAssembly(typeof(DependencyInjection).Assembly)
+            .AddHandler<CustomerCreatedIntegrationEvent, CustomerProjectionHandler>()
+            .AddHandler<CustomerUpdatedIntegrationEvent, CustomerProjectionHandler>()
+            .AddHandler<CustomerVerifiedIntegrationEvent, CustomerProjectionHandler>()
+            .AddHandler<CustomerRejectedIntegrationEvent, CustomerProjectionHandler>()
+            .AddHandler<CustomerDeletedIntegrationEvent, CustomerProjectionHandler>();
     }
 }
