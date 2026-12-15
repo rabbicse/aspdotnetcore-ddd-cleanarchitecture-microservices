@@ -11,7 +11,7 @@ fails the build if the domain gains a package reference.
 **Why is a `GET` sometimes 404 right after a `POST`?**
 The read model is eventually consistent. See [[CQRS and Read Models]].
 
-**Why a relational database, MongoDB and Redis? Isn't that a lot?**
+**Why a relational database, MongoDB and a cache? Isn't that a lot?**
 Each demonstrates a pattern: a transactional write model, a denormalized read model and a cache. In your system, pick
 what your load needs; the ports make swapping a local change. The write side already runs on PostgreSQL or SQL Server, chosen by `Database:Provider`.
 

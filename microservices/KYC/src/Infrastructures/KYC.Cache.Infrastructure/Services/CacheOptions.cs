@@ -1,4 +1,4 @@
-﻿namespace KYC.RedisCache.Infrastructure.Services;
+﻿namespace KYC.Cache.Infrastructure.Services;
 
 public sealed class CacheOptions
 {

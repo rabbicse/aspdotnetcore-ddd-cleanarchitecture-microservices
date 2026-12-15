@@ -1,6 +1,7 @@
 using KYC.EventStore.EventStoreDB.Infrastructure;
-using KYC.RedisCache.Infrastructure;
-using KYC.RedisCache.Infrastructure.Services;
+using KYC.Cache.DistCache.Infrastructure;
+using KYC.Cache.Infrastructure.Services;
+using KYC.Cache.Redis.Infrastructure;
 using KYC.Write.MsSql.Infrastructure;
 using KYC.Write.Postgres.Infrastructure;
 using Mehedi.Application.SharedKernel.Services;
@@ -37,12 +38,31 @@ public class DependencyInjectionTests
     }
 
     [Fact]
-    public void The_cache_requires_a_cache_connection_string()
+    public void The_distcache_cache_requires_a_cache_connection_string()
     {
         var error = Assert.Throws<InvalidOperationException>(
-            () => new ServiceCollection().AddCacheInfrastructureServices(Config()));
+            () => new ServiceCollection().AddDistCacheInfrastructureServices(Config()));
 
         Assert.Contains("CacheConnection", error.Message);
+    }
+
+    [Fact]
+    public void The_redis_cache_requires_a_cache_connection_string()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddRedisCacheInfrastructureServices(Config()));
+
+        Assert.Contains("CacheConnection", error.Message);
+    }
+
+    [Fact]
+    public void The_redis_cache_service_is_registered_when_configured()
+    {
+        var services = new ServiceCollection();
+
+        services.AddRedisCacheInfrastructureServices(Config(("ConnectionStrings:CacheConnection", "localhost:6379")));
+
+        Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(ICacheService));
     }
 
     [Fact]
@@ -55,11 +75,11 @@ public class DependencyInjectionTests
     }
 
     [Fact]
-    public void The_cache_service_is_registered_when_configured()
+    public void The_distcache_cache_service_is_registered_when_configured()
     {
         var services = new ServiceCollection();
 
-        services.AddCacheInfrastructureServices(Config(("ConnectionStrings:CacheConnection", "localhost:6379")));
+        services.AddDistCacheInfrastructureServices(Config(("ConnectionStrings:CacheConnection", "localhost:6379")));
 
         Assert.Contains(services, descriptor => descriptor.ServiceType == typeof(ICacheService));
     }
@@ -68,7 +88,7 @@ public class DependencyInjectionTests
     public void Cache_options_are_bound_from_configuration()
     {
         var services = new ServiceCollection();
-        services.AddCacheInfrastructureServices(Config(
+        services.AddDistCacheInfrastructureServices(Config(
             ("ConnectionStrings:CacheConnection", "localhost:6379"),
             ("CacheOptions:AbsoluteExpirationInHours", "3"),
             ("CacheOptions:SlidingExpirationInSeconds", "45")));
@@ -84,7 +104,7 @@ public class DependencyInjectionTests
     public void Missing_cache_options_are_rejected_instead_of_silently_defaulting_to_zero()
     {
         var services = new ServiceCollection();
-        services.AddCacheInfrastructureServices(Config(("ConnectionStrings:CacheConnection", "localhost:6379")));
+        services.AddDistCacheInfrastructureServices(Config(("ConnectionStrings:CacheConnection", "localhost:6379")));
 
         using var provider = services.BuildServiceProvider();
 

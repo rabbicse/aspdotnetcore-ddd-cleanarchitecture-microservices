@@ -3,7 +3,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace KYC.API.Health;
 
-/// <summary>Readiness check: the distributed cache (Redis) answers a round trip.</summary>
+/// <summary>Readiness check: the cache server (DistCache or Redis, both over the Redis protocol) answers a round trip.</summary>
 internal sealed class CacheHealthCheck(IDistributedCache cache) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(

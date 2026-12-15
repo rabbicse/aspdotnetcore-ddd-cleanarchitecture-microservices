@@ -1,20 +1,28 @@
-using KYC.RedisCache.Infrastructure.Services;
+using KYC.Cache.Infrastructure.Services;
 using Mehedi.Application.SharedKernel.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace KYC.RedisCache.Infrastructure;
+namespace KYC.Cache.Infrastructure;
 
 public static class DependencyInjection
 {
+    /// <summary>The connection string every cache provider reads: a StackExchange.Redis configuration string.</summary>
     public const string ConnectionStringName = "CacheConnection";
 
+    /// <summary>Prefix of every key KYC writes, so the cache server can be shared.</summary>
+    public const string InstanceName = "KYC";
+
     /// <summary>
-    /// Registers the Redis-backed <see cref="ICacheService"/>.
+    /// Registers the provider-agnostic part of the cache: <see cref="ICacheService"/> and its <see cref="CacheOptions"/>,
+    /// plus the StackExchange.Redis <c>IDistributedCache</c> pointed at <c>ConnectionStrings:CacheConnection</c>.
+    /// Provider projects call this; the API composes a provider, not this method.
     /// </summary>
     /// <exception cref="InvalidOperationException">The <c>ConnectionStrings:CacheConnection</c> setting is missing.</exception>
-    public static IServiceCollection AddCacheInfrastructureServices(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddCacheCore(this IServiceCollection services, IConfiguration config)
     {
+        ArgumentNullException.ThrowIfNull(config);
+
         var connectionString = config.GetConnectionString(ConnectionStringName)
             ?? throw new InvalidOperationException(
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
@@ -28,10 +36,10 @@ public static class DependencyInjection
 
         return services
             .AddScoped<ICacheService, DistributedCacheService>()
-            .AddStackExchangeRedisCache(redisOptions =>
+            .AddStackExchangeRedisCache(clientOptions =>
             {
-                redisOptions.InstanceName = "KYC";
-                redisOptions.Configuration = connectionString;
+                clientOptions.InstanceName = InstanceName;
+                clientOptions.Configuration = connectionString;
             });
     }
 }

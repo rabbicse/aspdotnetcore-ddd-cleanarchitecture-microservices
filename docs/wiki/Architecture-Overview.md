@@ -21,7 +21,7 @@ flowchart TB
 |---|---|---|
 | Domain | Business rules, the aggregate lifecycle, domain events, its own ports | Reference any package. A test fails the build if it does. |
 | Application | Use cases as commands and queries, validation, pipeline behaviors, ports to the outside | Know which database or broker sits behind a port |
-| Infrastructure | Implementations of the ports: PostgreSQL or SQL Server, MongoDB, Redis, EventStoreDB, Kafka, Elasticsearch, ClickHouse | Contain business rules |
+| Infrastructure | Implementations of the ports: PostgreSQL or SQL Server, MongoDB, DistCache, EventStoreDB, Kafka, Elasticsearch, ClickHouse | Contain business rules |
 | API | HTTP mapping, RFC 9457 errors, health checks, wiring | Contain business rules |
 
 Each infrastructure project exposes a single `Add*InfrastructureServices` extension, so `Program.cs` reads as a
@@ -45,7 +45,7 @@ what other services need. See [[Events and Messaging]].
 |---|---|
 | PostgreSQL (via PgBouncer) or SQL Server | Source of truth for writes and the outbox; transactions and constraints |
 | MongoDB | Denormalized read model shaped like the API response |
-| Redis | Cache-aside layer in front of MongoDB |
+| DistCache (default) or Redis | Cache-aside layer in front of MongoDB; both speak the Redis protocol |
 | EventStoreDB | Append-only history of every domain event |
 | Kafka | Integration events to other services |
 | PostgreSQL | Background job queue (`SKIP LOCKED`, `LISTEN/NOTIFY`) |

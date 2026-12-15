@@ -10,7 +10,6 @@ using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
-using KYC.RedisCache.Infrastructure;
 using KYC.Search.Elasticsearch.Infrastructure;
 using KYC.Write.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -36,7 +35,7 @@ builder.Services.AddEventDrivenInfrastructureServices();
 builder.Services.AddWriteInfrastructureServices(builder.Configuration); // Database:Provider = Postgres | SqlServer
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
-builder.Services.AddCacheInfrastructureServices(builder.Configuration);
+builder.Services.AddCacheInfrastructureServices(builder.Configuration); // Cache:Provider = DistCache | Redis
 builder.Services.AddSearchInfrastructureServices(builder.Configuration);
 builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
 
@@ -47,7 +46,7 @@ builder.Services.AddAnalyticsInfrastructureServices(builder.Configuration);
 // ---- Health checks ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<ApplicationDbContext>("sql", tags: ["ready"])
-    .AddCheck<CacheHealthCheck>("redis", tags: ["ready"])
+    .AddCheck<CacheHealthCheck>(CacheRegistration.HealthCheckName(builder.Configuration), tags: ["ready"])
     .AddDbContextCheck<JobsDbContext>("jobs", tags: ["ready"]);
 
 var app = builder.Build();

@@ -8,7 +8,7 @@ the patterns that make large systems maintainable:
 - **CQRS** — writes go to PostgreSQL (or SQL Server), reads come from MongoDB, joined by domain events
 - **Event-driven architecture** — domain events inside the service, integration events (Kafka) to other services
 - **Event store** — every domain event is appended to EventStoreDB
-- **Distributed caching** (Redis) and **background jobs** (a purpose-built PostgreSQL queue: `SKIP LOCKED` claims, `LISTEN/NOTIFY`, leases, retries)
+- **Distributed caching** ([DistCache](https://github.com/rabbicse/distcache) by default, or Redis; `Cache:Provider`) and **background jobs** (a purpose-built PostgreSQL queue: `SKIP LOCKED` claims, `LISTEN/NOTIFY`, leases, retries)
 
 ```mermaid
 flowchart LR
@@ -20,8 +20,8 @@ flowchart LR
     sql -.->|domain event| mongo[(MongoDB<br/>read model)]
     sql -.->|domain event| es[(EventStoreDB)]
     app -->|integration event| kafka{{Kafka}}
-    app -->|cache-aside reads| redis[(Redis)]
-    redis -.-> mongo
+    app -->|cache-aside reads| cache[(DistCache)]
+    cache -.-> mongo
     api -->|background jobs| jobs[(PostgreSQL<br/>job store)]
 ```
 
@@ -82,14 +82,16 @@ KYC/
 │   │   ├── KYC.Write.Postgres.Infrastructure/   PostgreSQL provider + migrations (default)
 │   │   ├── KYC.Write.MsSql.Infrastructure/      SQL Server provider + migrations
 │   │   ├── KYC.Read.Mongo.Infrastructure/       MongoDB read model and the event handler that fills it
-│   │   ├── KYC.RedisCache.Infrastructure/       Redis-backed ICacheService
+│   │   ├── KYC.Cache.Infrastructure/           ICacheService (cache-aside), shared by both cache providers
+│   │   ├── KYC.Cache.DistCache.Infrastructure/ DistCache provider (default)
+│   │   ├── KYC.Cache.Redis.Infrastructure/     Redis provider (Cache:Provider=Redis)
 │   │   └── KYC.EventStore.EventStoreDB.Infrastructure/   Appends domain events to EventStoreDB
 │   └── Presentation/KYC.API/                    Controllers, error handling, health checks, Program.cs
 ├── tests/
 │   ├── KYC.Domain.UnitTests/                    Aggregate and value-object rules
 │   ├── KYC.Application.UnitTests/               Handlers, validators, pipeline behavior (mocked ports)
 │   ├── KYC.Infrastructure.UnitTests/            Read-model projection, DI validation, EF model vs migrations
-│   ├── KYC.Infrastructure.IntegrationTests/     Real PostgreSQL, SQL Server, MongoDB, Redis in Docker (Testcontainers)
+│   ├── KYC.Infrastructure.IntegrationTests/     Real PostgreSQL, SQL Server, MongoDB, DistCache, Redis, Elasticsearch, ClickHouse in Docker (Testcontainers)
 │   ├── KYC.API.Tests/                           The real HTTP pipeline, in memory, no Docker
 │   ├── KYC.EndToEndTests/                       Black-box tests against the running compose stack
 │   └── load/k6/customers.js                     k6 load test (smoke / load / stress / spike)

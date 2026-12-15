@@ -6,7 +6,7 @@
 ### Liveness (is the process up?)
 GET {{host}}/health/live
 
-### Readiness (do SQL Server and Redis answer?)
+### Readiness (do the write database, DistCache and the job store answer?)
 GET {{host}}/health/ready
 
 ### Register a customer (201 Created + Location header)
