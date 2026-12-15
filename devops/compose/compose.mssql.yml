@@ -1,0 +1,40 @@
+# SQL Server write store (opt-in alternative to PostgreSQL).
+#
+# Background jobs are always stored in PostgreSQL, so this file is layered ON TOP of compose.postgres.yml,
+# and must come after it so that Database__Provider=SqlServer wins:
+#
+#   -f compose.yml -f compose.postgres.yml -f compose.mssql.yml
+#
+# (devops/scripts/up.* add compose.postgres.yml automatically when you ask for "mssql".)
+# PgBouncer still starts in this mode; the API simply does not use ConnectionStrings__PostgresConnection.
+
+services:
+  api:
+    environment:
+      Database__Provider: SqlServer
+      ConnectionStrings__SqlConnection: "Server=mssql;Database=Kyc;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in devops/.env};TrustServerCertificate=True;"
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+  mssql:
+    image: ${KYC_MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-latest}
+    networks: [kyc-net]
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in devops/.env}"
+      MSSQL_MEMORY_LIMIT_MB: "${MSSQL_MEMORY_LIMIT_MB:-2048}"
+    ports:
+      - "127.0.0.1:${KYC_MSSQL_PORT:-11433}:1433"
+    volumes:
+      - kyc-mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  kyc-mssql-data:
+    name: kyc-mssql-data

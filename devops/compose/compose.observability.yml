@@ -1,0 +1,115 @@
+# OpenTelemetry: the API exports traces, metrics and logs over OTLP/gRPC to the collector, which fans out to
+#   traces  -> Jaeger v2      (UI  http://localhost:${KYC_JAEGER_UI_PORT:-16686})
+#   metrics -> Prometheus     (scrapes the collector's Prometheus exporter; UI http://localhost:${KYC_PROMETHEUS_PORT:-19090})
+#   logs    -> Loki 3 native OTLP endpoint (/otlp)
+# Grafana (http://localhost:${KYC_GRAFANA_PORT:-13000}) has all three provisioned plus a starter KYC dashboard.
+# Configuration lives in devops/observability/.
+
+services:
+  api:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "kyc-api"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=kyc"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    networks: [kyc-net]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ../observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      # For an API running on the host (IDE): OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:14317
+      - "127.0.0.1:${KYC_OTLP_GRPC_PORT:-14317}:4317"
+      - "127.0.0.1:${KYC_OTLP_HTTP_PORT:-14318}:4318"
+    depends_on:
+      - jaeger
+      - loki
+    # No healthcheck: the image is distroless (no shell, no curl). The health_check extension answers on
+    # :13133 inside the network if you need to probe it.
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    networks: [kyc-net]
+    # Default all-in-one config: OTLP receivers on 4317/4318, in-memory storage, UI on 16686.
+    ports:
+      - "127.0.0.1:${KYC_JAEGER_UI_PORT:-16686}:16686"
+
+  loki:
+    image: grafana/loki:3.7.11
+    networks: [kyc-net]
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes:
+      - ../observability/loki.yaml:/etc/loki/config.yaml:ro
+      - kyc-loki-data:/loki
+    ports:
+      - "127.0.0.1:${KYC_LOKI_PORT:-13100}:3100"
+    # No healthcheck: the image has no shell or HTTP client. Readiness: curl http://localhost:13100/ready
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    networks: [kyc-net]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - kyc-prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${KYC_PROMETHEUS_PORT:-19090}:9090"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:9090/-/ready >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    networks: [kyc-net]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in devops/.env}"
+      # Read-only anonymous access so dashboards open without logging in (local development only).
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      # Jaeger 2.2x serves only its api/v3 query API (the legacy /api/services is gone); this toggle makes the
+      # Jaeger datasource use it.
+      GF_FEATURE_TOGGLES_ENABLE: jaegerEnableGrpcEndpoint
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - kyc-grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${KYC_GRAFANA_PORT:-13000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_started
+      jaeger:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+volumes:
+  kyc-loki-data:
+    name: kyc-loki-data
+  kyc-prometheus-data:
+    name: kyc-prometheus-data
+  kyc-grafana-data:
+    name: kyc-grafana-data
