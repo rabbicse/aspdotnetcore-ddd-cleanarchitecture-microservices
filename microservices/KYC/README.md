@@ -30,7 +30,7 @@ flowchart LR
 You need [Docker](https://docs.docker.com/get-docker/) with Compose v2. Nothing else — the SDK runs inside the build container.
 
 ```bash
-cd src/microservices/KYC
+cd microservices/KYC
 cp .env.example .env          # then edit the two passwords in .env
 docker compose up --build     # API on http://localhost:8080
 ```

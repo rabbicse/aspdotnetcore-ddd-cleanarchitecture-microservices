@@ -5,14 +5,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Repository shape
 
 A showcase of DDD, Clean Architecture, CQRS, event sourcing and event-driven microservices in ASP.NET Core / .NET 10.
-Each service under `src/microservices/` is self-contained (its own solution, `global.json`, `Directory.Build.props`,
+Each service under `microservices/` is self-contained (its own solution, `global.json`, `Directory.Build.props`,
 `Directory.Packages.props`, Dockerfile, compose file and docs). **KYC** is the only complete, tested service; run
-every command below from `src/microservices/KYC`. `src/microservices/Identity` is an early scaffold, not yet wired into CI.
+every command below from `microservices/KYC`. `microservices/Ordering` (work in progress) and `microservices/Identity`
+(template scaffold) are early-stage and not yet wired into CI.
 
 KYC's own docs are thorough; consult them rather than guessing: `docs/architecture.md`, `docs/testing.md`,
 `docs/configuration.md`, `docs/api.md`, `docs/review-findings.md` (known open issues), and `docs/adr/`.
 
-## Commands (from `src/microservices/KYC`)
+## Commands (from `microservices/KYC`)
 
 Use `KYC.slnx` (the new XML solution format); `KYC.sln` is legacy.
 

@@ -12,7 +12,7 @@
 ## Option A — everything in Docker (recommended first run)
 
 ```bash
-cd src/microservices/KYC
+cd microservices/KYC
 cp .env.example .env     # set MSSQL_SA_PASSWORD and POSTGRES_PASSWORD
 docker compose up --build
 ```
@@ -38,7 +38,7 @@ Stop and keep the data: `docker compose down`. Stop and **delete** the data: `do
 Useful for debugging.
 
 ```bash
-cd src/microservices/KYC
+cd microservices/KYC
 cp .env.example .env
 docker compose up -d mssql mongo redis postgres kafka eventstore      # everything except the API
 ```

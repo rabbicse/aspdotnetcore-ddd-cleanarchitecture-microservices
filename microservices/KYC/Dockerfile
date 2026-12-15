@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Build context: this folder (src/microservices/KYC).  docker build -t kyc-api .
+# Build context: this folder (microservices/KYC).  docker build -t kyc-api .
 
 # ---- build ----------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build

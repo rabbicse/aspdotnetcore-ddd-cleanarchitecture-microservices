@@ -4,11 +4,11 @@ on:
   push:
     branches: [master, "modernize/**", "feature/**"]
     paths:
-      - "src/microservices/KYC/**"
+      - "microservices/KYC/**"
       - ".github/workflows/kyc-ci.yml"
   pull_request:
     paths:
-      - "src/microservices/KYC/**"
+      - "microservices/KYC/**"
       - ".github/workflows/kyc-ci.yml"
   workflow_dispatch:
 
@@ -22,7 +22,7 @@ concurrency:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
-  KYC_DIR: src/microservices/KYC
+  KYC_DIR: microservices/KYC
 
 jobs:
   # Build, then run everything that needs no running stack:
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('src/microservices/KYC/Directory.Packages.props') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('microservices/KYC/Directory.Packages.props') }}
           restore-keys: nuget-${{ runner.os }}-
 
       - name: Restore
