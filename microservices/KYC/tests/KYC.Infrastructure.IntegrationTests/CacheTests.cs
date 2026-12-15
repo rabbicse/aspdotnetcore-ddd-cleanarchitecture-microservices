@@ -1,21 +1,29 @@
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Infrastructure.IntegrationTests.Fixtures;
-using KYC.RedisCache.Infrastructure;
+using KYC.Cache.DistCache.Infrastructure;
+using KYC.Cache.Redis.Infrastructure;
 using Mehedi.Application.SharedKernel.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace KYC.Infrastructure.IntegrationTests;
 
-[Trait("Category", "Integration")]
-public sealed class RedisCacheTests(RedisFixture redis) : IClassFixture<RedisFixture>
+/// <summary>
+/// The cache-aside behaviour, run once per cache server: DistCache (the default) and Redis. Both speak the Redis protocol,
+/// so the same tests prove the same client works against each.
+/// </summary>
+public abstract class CacheTests
 {
+    protected abstract string ConnectionString { get; }
+
+    protected abstract void AddCache(IServiceCollection services, IConfiguration configuration);
+
     private ServiceProvider BuildProvider()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:CacheConnection"] = redis.ConnectionString,
+                ["ConnectionStrings:CacheConnection"] = ConnectionString,
                 ["CacheOptions:AbsoluteExpirationInHours"] = "1",
                 ["CacheOptions:SlidingExpirationInSeconds"] = "30"
             })
@@ -23,7 +31,7 @@ public sealed class RedisCacheTests(RedisFixture redis) : IClassFixture<RedisFix
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddCacheInfrastructureServices(configuration);
+        AddCache(services, configuration);
 
         return services.BuildServiceProvider();
     }
@@ -98,7 +106,7 @@ public sealed class RedisCacheTests(RedisFixture redis) : IClassFixture<RedisFix
     }
 
     [Fact]
-    public async Task A_customer_list_survives_the_round_trip_through_redis()
+    public async Task A_customer_list_survives_the_round_trip_through_the_cache_server()
     {
         using var provider = BuildProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -118,4 +126,22 @@ public sealed class RedisCacheTests(RedisFixture redis) : IClassFixture<RedisFix
         Assert.Equal("Lovelace", customer.LastName);
         Assert.Equal(new DateTime(1990, 5, 17), customer.Dob);
     }
+}
+
+[Trait("Category", "Integration")]
+public sealed class DistCacheTests(DistCacheFixture distCache) : CacheTests, IClassFixture<DistCacheFixture>
+{
+    protected override string ConnectionString => distCache.ConnectionString;
+
+    protected override void AddCache(IServiceCollection services, IConfiguration configuration) =>
+        services.AddDistCacheInfrastructureServices(configuration);
+}
+
+[Trait("Category", "Integration")]
+public sealed class RedisCacheTests(RedisFixture redis) : CacheTests, IClassFixture<RedisFixture>
+{
+    protected override string ConnectionString => redis.ConnectionString;
+
+    protected override void AddCache(IServiceCollection services, IConfiguration configuration) =>
+        services.AddRedisCacheInfrastructureServices(configuration);
 }

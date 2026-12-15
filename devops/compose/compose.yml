@@ -1,5 +1,5 @@
 # Base stack: the KYC API plus the dependencies every configuration needs
-# (MongoDB read model, Redis cache, Kafka broker, EventStoreDB).
+# (MongoDB read model, DistCache cache, Kafka broker, EventStoreDB).
 #
 # This file is not useful alone: add a write store overlay (compose.postgres.yml, or
 # compose.postgres.yml + compose.mssql.yml) and any optional overlays. The helper scripts do that:
@@ -38,7 +38,8 @@ services:
       # The write store (Database__Provider and its connection strings) and the background-job connection
       # (ConnectionStrings__JobsConnection) come from compose.postgres.yml / compose.mssql.yml.
       ConnectionStrings__NoSqlConnection: "mongodb://mongo:27017"
-      ConnectionStrings__CacheConnection: "redis:6379,abortConnect=false"
+      # DistCache speaks the Redis protocol; the API uses the StackExchange.Redis client against it.
+      ConnectionStrings__CacheConnection: "distcache:6379,password=${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env},abortConnect=false"
       ConnectionStrings__EventStoreDbConnection: "esdb://eventstore:2113?tls=false"
       ConnectionStrings__Kafka: "kafka:9092"
       # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
@@ -46,7 +47,7 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
-      redis:
+      distcache:
         condition: service_healthy
       kafka:
         condition: service_started
@@ -73,13 +74,20 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
+  # DistCache (https://github.com/rabbicse/distcache): a Redis-protocol in-memory cache written in Go.
+  # A cache, so memory is capped and least-recently-used keys are evicted. The image is distroless (no shell).
+  distcache:
+    image: ghcr.io/rabbicse/distcache:${DISTCACHE_TAG:-2.0.0}
+    command: ["--dir", "/data", "--protected-mode", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     networks: [kyc-net]
     ports:
-      - "127.0.0.1:${KYC_REDIS_PORT:-16379}:6379"
+      - "127.0.0.1:${KYC_DISTCACHE_PORT:-16379}:6379"
+    environment:
+      DISTCACHE_PASSWORD: ${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env}
+      # Lets the health check's distcache-cli authenticate without a password on its command line.
+      DISTCACHECLI_AUTH: ${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "/distcache-cli", "PING"]
       interval: 5s
       timeout: 3s
       retries: 10

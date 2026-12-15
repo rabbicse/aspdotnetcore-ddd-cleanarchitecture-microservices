@@ -132,7 +132,7 @@ curl http://localhost:8080/api/customers/3f2c9d0e-6c8a-4a0b-9b1e-2f6f1d7a5c11
 curl http://localhost:8080/api/customers
 ```
 
-Reads come from MongoDB through Redis, so a customer may take a moment to appear after creation
+Reads come from MongoDB through the DistCache cache, so a customer may take a moment to appear after creation
 (see [consistency](architecture.md#consistency)).
 
 ## Search

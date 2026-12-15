@@ -30,7 +30,7 @@ The first start takes a few minutes (images, restore, build). `up.sh` returns wh
 | Liveness / readiness | <http://localhost:8080/health/live> · <http://localhost:8080/health/ready> |
 | EventStoreDB UI | <http://localhost:12113> |
 | Grafana / Jaeger / Prometheus | <http://localhost:13000> / <http://localhost:16686> / <http://localhost:19090> |
-| PostgreSQL / PgBouncer / MongoDB / Redis | `localhost:15432` / `16432` / `27117` / `16379` |
+| PostgreSQL / PgBouncer / MongoDB / DistCache | `localhost:15432` / `16432` / `27117` / `16379` |
 | Elasticsearch / ClickHouse (HTTP) | `localhost:19200` / `18123` |
 | Kafka (from the host) | `localhost:29092` |
 
@@ -49,7 +49,7 @@ Useful for debugging.
 ```bash
 # from the repository root: every dependency, but not the API
 cp devops/.env.example devops/.env
-devops/scripts/up.sh all -- up -d mongo redis kafka eventstore postgres pgbouncer elasticsearch clickhouse \
+devops/scripts/up.sh all -- up -d mongo distcache kafka eventstore postgres pgbouncer elasticsearch clickhouse \
   otel-collector jaeger loki prometheus grafana
 ```
 
@@ -93,7 +93,7 @@ apply migrations as a deployment step (`dotnet ef database update` or a migratio
 | Compose stops with *Set POSTGRES_PASSWORD in devops/.env* (or another variable) | You skipped `cp devops/.env.example devops/.env`, or ran Compose without `--env-file devops/.env`. |
 | SQL Server container exits immediately | The password failed SQL Server's complexity rules (8+ characters with upper, lower, digit and symbol). |
 | API container restarts, logs show a connection error | A dependency was not ready yet. `devops/scripts/up.sh all -- ps` shows health; the API waits for every database it is configured for. More in [`devops/README.md`](../../../devops/README.md#troubleshooting). |
-| `/health/ready` returns 503 | The write database, Redis or the job store is unreachable; the JSON body names which check failed. |
+| `/health/ready` returns 503 | The write database, DistCache or the job store is unreachable; the JSON body names which check failed. |
 | `POST /api/customers` works but `GET` returns 404 right after | The read model (MongoDB) failed to update. Look for *Failed to project CustomerCreatedDomainEvent* in the API log; see [architecture](architecture.md#consistency). |
 | `POST /api/customers/async` jobs stay `Queued` | No worker is running: check `BackgroundJobs:Enabled` and that `ConnectionStrings:JobsConnection` reaches PostgreSQL directly (port 15432), not through PgBouncer. |
 | Integration tests fail with *Docker is either not running or misconfigured* | Start Docker Desktop / the Docker daemon. |

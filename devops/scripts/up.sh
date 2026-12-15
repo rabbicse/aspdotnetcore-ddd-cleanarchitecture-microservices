@@ -3,7 +3,8 @@
 #
 #   devops/scripts/up.sh [overlay ...] [-- <docker compose args>]
 #
-# Overlays: postgres (default) | mssql | search | analytics | observability | loadtest | all
+# Overlays: postgres (default) | mssql | redis | search | analytics | observability | loadtest | all
+#   "redis" switches the cache from DistCache (default) to Redis.
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
 #   "all"   = postgres search analytics observability
 # Without "-- ...", the command is: up --build --detach --wait
@@ -25,13 +26,14 @@ devops_dir="$(cd "$script_dir/.." && pwd)"
 compose_dir="$devops_dir/compose"
 env_file="${KYC_ENV_FILE:-$devops_dir/.env}"
 
-want_postgres=0 want_mssql=0 want_search=0 want_analytics=0 want_observability=0 want_loadtest=0
+want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_analytics=0 want_observability=0 want_loadtest=0
 any=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --) shift; break ;;
     postgres)      want_postgres=1 ;;
     mssql)         want_mssql=1 ;;
+    redis)         want_redis=1 ;;
     search)        want_search=1 ;;
     analytics)     want_analytics=1 ;;
     observability) want_observability=1 ;;
@@ -57,6 +59,7 @@ fi
 files=(-f "$compose_dir/compose.yml")
 [[ $want_postgres -eq 1 ]]      && files+=(-f "$compose_dir/compose.postgres.yml")
 [[ $want_mssql -eq 1 ]]         && files+=(-f "$compose_dir/compose.mssql.yml")
+[[ $want_redis -eq 1 ]]         && files+=(-f "$compose_dir/compose.redis.yml")
 [[ $want_search -eq 1 ]]        && files+=(-f "$compose_dir/compose.search.yml")
 [[ $want_analytics -eq 1 ]]     && files+=(-f "$compose_dir/compose.analytics.yml")
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")

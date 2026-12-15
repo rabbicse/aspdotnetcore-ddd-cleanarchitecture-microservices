@@ -79,7 +79,7 @@ public class ObservabilityTests
     {
         var services = Services();
         var config = Config(("ConnectionStrings:CacheConnection", "localhost:1"), ("Observability:Otlp:Endpoint", "http://127.0.0.1:9"));
-        KYC.RedisCache.Infrastructure.DependencyInjection.AddCacheInfrastructureServices(services, config);
+        KYC.Cache.DistCache.Infrastructure.DependencyInjection.AddDistCacheInfrastructureServices(services, config);
 
         services.AddObservabilityServices(config, Environment());
 

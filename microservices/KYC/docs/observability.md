@@ -45,7 +45,7 @@ The other standard `OTEL_*` variables (`OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTE
 | HttpClient | outgoing HTTP (including the EventStoreDB gRPC client) |
 | EF Core | SQL Server commands, without SQL text by default |
 | MongoDB (`MongoDB.Driver.Core.Extensions.DiagnosticSources`) | read-model commands, without command text |
-| Redis (`OpenTelemetry.Instrumentation.StackExchangeRedis`) | cache commands; the cache's connection is registered with the instrumentation when `RedisCache` creates it |
+| DistCache via StackExchange.Redis (`OpenTelemetry.Instrumentation.StackExchangeRedis`) | cache commands; the cache's connection is registered with the instrumentation when `RedisCache` creates it |
 | `KYC` | the outbox relay's publish spans (below) |
 
 ### One trace from request to Kafka
@@ -119,7 +119,7 @@ personal data: identifiers only, never names, birth dates, addresses or rejectio
 The collector and the backends are run by the compose stack (another piece of work); with the usual Grafana stack:
 
 - **Traces** (Tempo or Jaeger): search for service `kyc-api`. A `POST /api/customers` trace shows the EF Core insert,
-  the MongoDB projection, the Redis invalidation, the EventStoreDB append and, a moment later, the
+  the MongoDB projection, the cache invalidation, the EventStoreDB append and, a moment later, the
   `publish kyc.customers` producer span. In Grafana, Explore → Tempo → `{ resource.service.name = "kyc-api" }`; in
   Jaeger, pick `kyc-api` in the service list.
 - **Metrics** (Prometheus/Mimir): the collector's Prometheus exporter turns the dots into underscores and adds unit
@@ -156,7 +156,7 @@ All versions live in `Directory.Packages.props` (`ItemGroup Label="Observability
   and the outbox counters, histogram and gauges (`MeterListener`).
 - `EventDriven/EfOutboxStoreTests`: the trace context round-trips through the table; the backlog query.
 - `Observability/ObservabilityTests`: disabled registers nothing that exports; enabled registers the providers and wires
-  the Redis connection; OTLP endpoint and protocol precedence; the
+  the cache (StackExchange.Redis) connection; OTLP endpoint and protocol precedence; the
   orphan-span sampler; EF Core spans without SQL text by default; the customer counters.
 
 `KYC.Application.UnitTests/CustomerMetricsHandlerTests`: committed lifecycle events are counted.
