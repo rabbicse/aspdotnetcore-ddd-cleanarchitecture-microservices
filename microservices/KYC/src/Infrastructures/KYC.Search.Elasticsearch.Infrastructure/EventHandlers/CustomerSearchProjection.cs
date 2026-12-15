@@ -3,7 +3,7 @@ using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.Enums;
 using KYC.Domain.SeedWork;
 using KYC.Search.Elasticsearch.Infrastructure.Index;
-using MediatR;
+using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 
 namespace KYC.Search.Elasticsearch.Infrastructure.EventHandlers;

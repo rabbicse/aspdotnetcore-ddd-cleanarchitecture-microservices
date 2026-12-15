@@ -1,3 +1,4 @@
+using Mehedi.Mediator;
 using System.Diagnostics.CodeAnalysis;
 using Elastic.Clients.Elasticsearch;
 using Elastic.Transport;
@@ -45,8 +46,8 @@ public static class DependencyInjection
         services.AddSingleton<ICustomerSearchIndex>(provider => provider.GetRequiredService<ElasticsearchCustomerSearch>());
         services.AddHostedService<SearchIndexInitializer>();
 
-        // Registers CustomerSearchProjection (merged with the application layer's MediatR registration).
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly));
+        // Registers CustomerSearchProjection (merged with the application layer's mediator registration).
+        services.AddMediator(typeof(DependencyInjection).Assembly);
 
         return services;
     }

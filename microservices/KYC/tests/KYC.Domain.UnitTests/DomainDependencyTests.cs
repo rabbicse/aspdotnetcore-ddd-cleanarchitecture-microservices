@@ -27,7 +27,7 @@ public class DomainDependencyTests
         var domainTypes = typeof(Customer).Assembly.GetTypes();
 
         var leaking = domainTypes
-            .Where(type => type.GetInterfaces().Any(i => i.Namespace == "MediatR"))
+            .Where(type => type.GetInterfaces().Any(i => i.Namespace is "MediatR" or "Mehedi.Mediator"))
             .Select(type => type.FullName);
 
         Assert.Empty(leaking);

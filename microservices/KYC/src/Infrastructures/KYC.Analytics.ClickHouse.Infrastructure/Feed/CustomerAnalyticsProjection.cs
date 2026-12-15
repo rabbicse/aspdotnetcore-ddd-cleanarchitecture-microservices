@@ -1,7 +1,7 @@
 using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.SeedWork;
-using MediatR;
+using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 
 namespace KYC.Analytics.ClickHouse.Infrastructure.Feed;

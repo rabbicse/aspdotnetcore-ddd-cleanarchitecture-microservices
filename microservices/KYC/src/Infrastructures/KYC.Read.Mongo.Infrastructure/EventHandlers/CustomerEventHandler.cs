@@ -2,7 +2,7 @@ using KYC.Application.Abstractions;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Queries;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Persistence;
 using Mehedi.Application.SharedKernel.Services;
 using Microsoft.Extensions.Logging;

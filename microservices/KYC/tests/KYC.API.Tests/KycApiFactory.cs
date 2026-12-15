@@ -11,7 +11,7 @@ using KYC.Read.Mongo.Infrastructure.EventHandlers;
 using KYC.Search.Elasticsearch.Infrastructure.Index;
 using Mehedi.Application.SharedKernel.Services;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
-using MediatR;
+using Mehedi.Mediator;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -23,7 +23,7 @@ using NSubstitute;
 namespace KYC.API.Tests;
 
 /// <summary>
-/// Hosts the real API pipeline (routing, model binding, MediatR, validation, exception handling, JSON)
+/// Hosts the real API pipeline (routing, model binding, mediator, validation, exception handling, JSON)
 /// in memory. Only the infrastructure edges are replaced:
 /// the write repository and unit of work keep the customers in a dictionary, and saving projects them into a second
 /// dictionary that plays the read model (what the Mongo projection does in production);
@@ -68,7 +68,7 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
                 Task.FromResult(Aggregates.GetValueOrDefault(call.Arg<Guid>()) is { IsDeleted: false } customer ? customer : null));
 
             var queryRepository = Substitute.For<ICustomerQueryRepository>();
-            queryRepository.GetByIdAsync(Arg.Any<Guid>()).Returns(call =>
+            queryRepository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Customers.GetValueOrDefault(call.Arg<Guid>())!));
             queryRepository.GetAllAsync().Returns(_ =>
                 Task.FromResult<IEnumerable<CustomerQueryModel>>(Customers.Values.ToList()));

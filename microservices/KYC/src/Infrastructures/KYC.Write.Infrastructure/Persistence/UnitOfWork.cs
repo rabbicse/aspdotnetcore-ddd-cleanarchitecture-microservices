@@ -3,7 +3,7 @@ using System.Text.Json;
 using KYC.Application.Abstractions;
 using KYC.Domain.SeedWork;
 using Mehedi.Application.SharedKernel.Services;
-using MediatR;
+using Mehedi.Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 

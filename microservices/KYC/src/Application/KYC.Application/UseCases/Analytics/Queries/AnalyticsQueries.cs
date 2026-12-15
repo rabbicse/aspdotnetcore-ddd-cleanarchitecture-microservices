@@ -1,5 +1,5 @@
 using KYC.Application.UseCases.Analytics.DTOs;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Responses;
 
 namespace KYC.Application.UseCases.Analytics.Queries;

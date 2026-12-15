@@ -1,6 +1,6 @@
 using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
-using MediatR;
+using Mehedi.Mediator;
 
 namespace KYC.Application.UseCases.Customers.Events;
 

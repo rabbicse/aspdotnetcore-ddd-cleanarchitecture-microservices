@@ -35,7 +35,7 @@
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageVersion Include="ClickHouse.Client" Version="7.14.0" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
-    <PackageVersion Include="MediatR" Version="12.5.0" />
+    <PackageVersion Include="Mehedi.Mediator" Version="1.0.0" />
     <PackageVersion Include="MongoDB.Driver" Version="2.30.0" />
     <PackageVersion Include="Polly" Version="8.5.0" />
   </ItemGroup>
@@ -43,7 +43,7 @@
   <!--
     OpenTelemetry (docs/observability.md). Held at the 1.20 line: OpenTelemetry.Api 1.21+ depends on
     System.Diagnostics.DiagnosticSource 11.0.0 (a .NET 11 package) for net10.0; 1.20.x needs only 10.0.x packages.
-    Npgsql.OpenTelemetry is deliberately absent: its current release needs Npgsql 10, which would upgrade Hangfire's Npgsql.
+    Npgsql.OpenTelemetry is deliberately absent: its current release needs Npgsql 10.
     Npgsql already emits the "Npgsql" ActivitySource, which Observability:Traces:Npgsql subscribes to.
   -->
   <ItemGroup Label="Observability">
@@ -59,8 +59,8 @@
   </ItemGroup>
 
   <ItemGroup Label="Mehedi shared packages">
-    <PackageVersion Include="Mehedi.Application.SharedKernel" Version="1.0.20" />
-    <PackageVersion Include="Mehedi.Core.SharedKernel" Version="1.0.7" />
+    <PackageVersion Include="Mehedi.Application.SharedKernel" Version="2.0.0" />
+    <PackageVersion Include="Mehedi.Core.SharedKernel" Version="2.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="PostgreSQL (write store and background jobs)">
