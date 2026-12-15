@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Infrastructures\KYC.BackgroundJobs.Infrastructure\KYC.BackgroundJobs.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.RedisCache.Infrastructure\KYC.RedisCache.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Write.MsSql.Infrastructure\KYC.Write.MsSql.Infrastructure.csproj" />

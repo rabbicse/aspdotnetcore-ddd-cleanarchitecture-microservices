@@ -50,8 +50,8 @@ Use the same values as in `.env`:
 cd src/Presentation/KYC.API
 dotnet user-secrets set "ConnectionStrings:SqlConnection" \
   "Server=localhost,1433;Database=Kyc;User Id=sa;Password=<MSSQL_SA_PASSWORD>;TrustServerCertificate=True;"
-dotnet user-secrets set "ConnectionStrings:HangfireConnection" \
-  "Host=localhost;Port=5432;Database=hangfire;Username=postgres;Password=<POSTGRES_PASSWORD>;"
+dotnet user-secrets set "ConnectionStrings:JobsConnection" \
+  "Host=localhost;Port=5432;Database=kyc_jobs;Username=postgres;Password=<POSTGRES_PASSWORD>;"
 dotnet run --launch-profile http          # http://localhost:5085
 ```
 
@@ -78,7 +78,17 @@ Run it with `ASPNETCORE_ENVIRONMENT=Development` so the startup project finds it
 test per provider (`WriteModelTests.The_migrations_are_up_to_date_with_the_model`) fails the build if you change the
 entity model and forget a migration.
 
-Migrations run automatically when `Database:MigrateOnStartup` is `true`. Leave it `false` in production and
+The background job store (PostgreSQL, schema `jobs`) has its own migrations in `KYC.BackgroundJobs.Infrastructure`;
+that project is its own startup project (`JobsDbContextFactory`), and `JobsModelTests` guards it the same way:
+
+```bash
+dotnet ef migrations add <Name> \
+  --project src/Infrastructures/KYC.BackgroundJobs.Infrastructure --output-dir Persistence/Migrations
+KYC_JOBS_CONNECTION="Host=localhost;Port=5432;Database=kyc_jobs;Username=postgres;Password=<POSTGRES_PASSWORD>" \
+  dotnet ef database update --project src/Infrastructures/KYC.BackgroundJobs.Infrastructure
+```
+
+Migrations (both stores) run automatically when `Database:MigrateOnStartup` is `true`. Leave it `false` in production and
 apply migrations as a deployment step (`dotnet ef database update` or a migration bundle).
 
 ## Troubleshooting
@@ -90,6 +100,6 @@ apply migrations as a deployment step (`dotnet ef database update` or a migratio
 | API container restarts, logs show a connection error | A dependency was not ready yet. `docker compose ps` shows health; the API waits for SQL Server, MongoDB, Redis and PostgreSQL. |
 | `/health/ready` returns 503 | SQL Server or Redis is unreachable; the JSON body names which check failed. |
 | `POST /api/customers` works but `GET` returns 404 right after | The read model (MongoDB) failed to update. Look for *Failed to project CustomerCreatedDomainEvent* in the API log; see [architecture](architecture.md#consistency). |
-| Hangfire dashboard (`/hangfire`) is 403 from a container | By design it only serves requests from the local machine. Add a Hangfire authorization filter if you need remote access. |
+| A background job stays `Queued` | No process runs workers (`BackgroundJobs:Enabled=false` everywhere), or PostgreSQL is unreachable: look for *Claiming jobs failed* in the API log. `GET /api/jobs/{id}` shows attempts and the last error. |
 | Integration tests fail with *Docker is either not running or misconfigured* | Start Docker Desktop / the Docker daemon. |
 | Kafka connection errors on the host | Use `localhost:29092` from the host and `kafka:9092` from containers. |

@@ -8,7 +8,7 @@ the patterns that make large systems maintainable:
 - **CQRS** — writes go to PostgreSQL (or SQL Server), reads come from MongoDB, joined by domain events
 - **Event-driven architecture** — domain events inside the service, integration events (Kafka) to other services
 - **Event store** — every domain event is appended to EventStoreDB
-- **Distributed caching** (Redis) and **background jobs** (Hangfire on PostgreSQL)
+- **Distributed caching** (Redis) and **background jobs** (a purpose-built PostgreSQL queue: `SKIP LOCKED` claims, `LISTEN/NOTIFY`, leases, retries)
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,7 @@ flowchart LR
     app -->|integration event| kafka{{Kafka}}
     app -->|cache-aside reads| redis[(Redis)]
     redis -.-> mongo
-    api -->|background jobs| hangfire[(Hangfire / PostgreSQL)]
+    api -->|background jobs| jobs[(PostgreSQL<br/>job store)]
 ```
 
 ## Quick start

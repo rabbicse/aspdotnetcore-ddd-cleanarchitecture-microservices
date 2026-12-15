@@ -2,11 +2,12 @@ using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
 using FluentValidation;
 using KYC.API.Http;
+using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UseCases.Customers.Commands;
 using KYC.Application.UseCases.Customers.DTOs;
+using KYC.Application.UseCases.Customers.Jobs;
 using KYC.Application.UseCases.Customers.Queries;
 using MediatR;
-using Mehedi.Hangfire.Extensions;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
@@ -34,20 +35,33 @@ public class CustomersController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>
-    /// Queues the registration as a background (Hangfire) job and returns immediately (HTTP 202).
-    /// The customer appears in <c>GET /api/customers</c> once the job has run.
+    /// Queues the registration as a background job and returns immediately (HTTP 202). The Location header points to
+    /// <c>GET /api/jobs/{id}</c>, whose result carries the customer id once the job has run.
     /// </summary>
-    /// <response code="202">The job was queued. The body contains the Hangfire job id.</response>
-    /// <response code="400">The request is invalid. Nothing was queued.</response>
+    /// <param name="command">The customer to register.</param>
+    /// <param name="idempotencyKey">
+    /// Optional key (at most 200 characters). Retrying with the same key returns the job queued the first time
+    /// instead of registering the customer twice.
+    /// </param>
+    /// <response code="202">The job was queued (or already existed for this idempotency key).</response>
+    /// <response code="400">The request or the idempotency key is invalid. Nothing was queued.</response>
     [HttpPost("async")]
     [Consumes(MediaTypeNames.Application.Json)]
-    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType<AcceptedJobResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> CreateAsync(
         [FromBody, Required] CreateCustomerCommand command,
+        [FromHeader(Name = IdempotencyKeyHeader)] string? idempotencyKey,
         [FromServices] IValidator<CreateCustomerCommand> validator,
+        [FromServices] IJobScheduler scheduler,
         CancellationToken cancellationToken)
     {
+        if (idempotencyKey is not null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > MaxIdempotencyKeyLength))
+        {
+            ModelState.AddModelError(IdempotencyKeyHeader, $"The idempotency key must be 1 to {MaxIdempotencyKeyLength} characters.");
+            return ValidationProblem(ModelState);
+        }
+
         // Validate up front: a queued job cannot report a validation failure back to the caller.
         var validation = await validator.ValidateAsync(command, cancellationToken);
         if (!validation.IsValid)
@@ -55,9 +69,10 @@ public class CustomersController(IMediator mediator) : ControllerBase
             return ValidationProblem(new ValidationProblemDetails(validation.ToDictionary()));
         }
 
-        var jobId = mediator.Enqueue(nameof(CreateCustomerCommand), command);
+        var jobId = await scheduler.EnqueueAsync(new CreateCustomerJob(command), idempotencyKey, cancellationToken);
 
-        return Accepted(new { jobId });
+        return AcceptedAtAction(
+            nameof(JobsController.GetById), "Jobs", new { id = jobId.Value }, new AcceptedJobResponse(jobId.Value));
     }
 
     /// <summary>Gets a customer by id.</summary>
@@ -157,10 +172,6 @@ public class CustomersController(IMediator mediator) : ControllerBase
         return result.ToActionResult(this, _ => NoContent());
     }
 
-    /// <summary>Gets the status of a background job queued by <c>POST /api/customers/async</c>.</summary>
-    /// <response code="200">The job's current Hangfire state.</response>
-    [HttpGet("jobs/{jobId}")]
-    [ProducesResponseType(StatusCodes.Status200OK)]
-    public IActionResult GetJobStatus([Required] string jobId) =>
-        Ok(HangfireUtils.GetJobStatus(jobId));
+    private const string IdempotencyKeyHeader = "Idempotency-Key";
+    private const int MaxIdempotencyKeyLength = 200;
 }

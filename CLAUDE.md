@@ -34,6 +34,8 @@ dotnet ef migrations add <Name> \
 Database__Provider=SqlServer dotnet ef migrations add <Name> \
   --project src/Infrastructures/KYC.Write.MsSql.Infrastructure \
   --startup-project src/Presentation/KYC.API
+dotnet ef migrations add <Name> \
+  --project src/Infrastructures/KYC.BackgroundJobs.Infrastructure --output-dir Persistence/Migrations   # job store (PostgreSQL)
 ```
 
 - Package versions live only in `Directory.Packages.props` (central package management); `PackageReference`s carry no `Version`.
@@ -52,8 +54,8 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
   (`KYC.Write.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
   projection handlers subscribe to that envelope. `DomainDependencyTests` fails if the Domain gains a dependency.
 - **The rest of the shared kernel comes from NuGet, not this repo.** Application-side types (`Result<T>`,
-  query-side repository ports, event bus abstractions, Hangfire/MediatR glue) come from `Mehedi.*` packages
-  (`Mehedi.Core.SharedKernel` for the query side, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`, `Mehedi.Hangfire.Extensions`).
+  query-side repository ports, event bus abstractions) come from `Mehedi.*` packages
+  (`Mehedi.Core.SharedKernel` for the query side, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`).
   Don't look for their source here.
 - **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity and runs the KYC lifecycle
   (`Register` → Pending → `Verify`/`Reject`; `UpdateDetails` resets to Pending; `Delete` is a soft delete). `PersonName`,
@@ -80,12 +82,16 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
 - Read: queries never touch the write database. Cache-aside: Redis → on miss MongoDB → populate Redis.
 - Consistency is eventual and there is **no outbox**: projection or Kafka failures are logged, not retried. Don't
   "fix" this by making the request fail; the documented next step is a transactional outbox (ADR 0003).
-- `POST /api/customers/async` enqueues a MediatR command via Hangfire (PostgreSQL storage).
+- `POST /api/customers/async` queues a `CreateCustomerJob` through `IJobScheduler` (`KYC.Application/Abstractions/Jobs`) into
+  the purpose-built PostgreSQL job store (`KYC.BackgroundJobs.Infrastructure`, schema `jobs`, own migrations,
+  `ConnectionStrings:JobsConnection`): `SKIP LOCKED` claims, `LISTEN/NOTIFY` wake-ups, leases, retries with backoff;
+  `GET /api/jobs/{id}` reads the state. New job kinds: a `[JobKind("area.action.v1")]` payload + `IJobHandler<T>` registered
+  with `AddJobHandler<T, THandler>()`. Payloads are plain System.Text.Json; never store type names. Delivery is at least once.
 
 ### Environments and testing seams
 
-- `Testing` environment (used by `KYC.API.Tests` via `KycApiFactory`) skips Hangfire/Postgres; the factory swaps
-  databases and the broker for fakes. Add new endpoint tests to `CustomersApiTests`.
+- `Testing` environment (used by `KYC.API.Tests` via `KycApiFactory`) sets `BackgroundJobs:Enabled=false` (no workers);
+  the factory swaps databases, the broker and the job store (`InMemoryJobs`, runs jobs inline) for fakes. Add new endpoint tests to `CustomersApiTests`.
 - `Database:MigrateOnStartup=true` only in `Docker`; otherwise apply migrations explicitly.
 - `KYC.Infrastructure.UnitTests` contains a test that fails if the EF model changes without a new migration.
 - Code takes `TimeProvider`; use `FixedTimeProvider` in tests. Tests use xUnit + NSubstitute.
