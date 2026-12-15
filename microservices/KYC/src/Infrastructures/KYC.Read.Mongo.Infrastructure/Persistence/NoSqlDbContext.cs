@@ -7,6 +7,7 @@ using Mehedi.Core.SharedKernel;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Extensions.DiagnosticSources;
 using Polly;
 using Polly.Retry;
 
@@ -31,7 +32,13 @@ public sealed class NoSqlDbContext : IReadDbContext
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        _database = new MongoClient(connectionString).GetDatabase(DatabaseName);
+        var settings = MongoClientSettings.FromConnectionString(connectionString);
+        // Emits a span per command on the "MongoDB.Driver.Core.Extensions.DiagnosticSources" activity source, without the
+        // command text (it would carry personal data). Costs nothing unless tracing is enabled (docs/observability.md).
+        settings.ClusterConfigurator = cluster => cluster.Subscribe(
+            new DiagnosticsActivityEventSubscriber(new InstrumentationOptions { CaptureCommandText = false }));
+
+        _database = new MongoClient(settings).GetDatabase(DatabaseName);
         _logger = logger;
         _retryPolicy = CreateRetryPolicy(logger);
     }

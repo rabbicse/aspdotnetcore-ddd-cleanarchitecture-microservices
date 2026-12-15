@@ -136,4 +136,6 @@ relay deliver it to MongoDB/Kafka with retries). That is the single most valuabl
 - **Time:** code takes a `TimeProvider`, so tests control "now".
 - **Errors:** `Result<T>` for expected outcomes (not found, save failed); exceptions for programmer/infrastructure errors.
 - **Health:** `/health/live` (process up), `/health/ready` (SQL Server and Redis reachable).
-- **Observability:** structured logging with no personal data in log messages.
+- **Observability:** OpenTelemetry traces, metrics and logs over OTLP (`KYC.Observability.Infrastructure`); a request,
+  its outbox message and the Kafka publish share one trace through the W3C context stored with the message. Structured
+  logging with no personal data in log messages. See [observability](observability.md).

@@ -6,6 +6,7 @@ using KYC.API.Http;
 using KYC.Application;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
+using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.RedisCache.Infrastructure;
 using KYC.Write.MsSql.Infrastructure;
@@ -35,6 +36,9 @@ builder.Services.AddWriteInfrastructureServices(builder.Configuration);
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration);
+
+// ---- Observability (OpenTelemetry traces, metrics and logs over OTLP; off in Testing) ----------
+builder.AddObservability();
 
 // ---- Health checks ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()

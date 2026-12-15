@@ -23,6 +23,8 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
+        // Replaced by the observability infrastructure when it is enabled.
+        services.TryAddSingleton<IKycMetrics>(NullKycMetrics.Instance);
 
         return services
             .AddValidatorsFromAssembly(assembly)
