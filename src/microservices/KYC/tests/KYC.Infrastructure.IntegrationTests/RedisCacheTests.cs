@@ -109,7 +109,8 @@ public sealed class RedisCacheTests(RedisFixture redis) : IClassFixture<RedisFix
 
         await cache.GetOrCreateAsync<CustomerQueryModel>(key, () => Task.FromResult(original));
         var cached = await cache.GetOrCreateAsync<CustomerQueryModel>(
-            key, () => throw new InvalidOperationException("The value should have come from the cache."));
+            key, () => Task.FromException<IReadOnlyList<CustomerQueryModel>>(
+                new InvalidOperationException("The value should have come from the cache.")));
 
         var customer = Assert.Single(cached);
         Assert.Equal(id, customer.Id);

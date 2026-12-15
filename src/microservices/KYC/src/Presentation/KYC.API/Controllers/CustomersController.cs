@@ -13,7 +13,8 @@ namespace KYC.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Produces(MediaTypeNames.Application.Json)]
+// No class-level [Produces]: it would force ProblemDetails errors to application/json
+// instead of application/problem+json. Success bodies are JSON by default.
 public class CustomersController(IMediator mediator) : ControllerBase
 {
     /// <summary>Registers a new customer and returns its id (HTTP 201).</summary>
@@ -84,4 +85,11 @@ public class CustomersController(IMediator mediator) : ControllerBase
 
         return result.ToActionResult(this);
     }
+
+    /// <summary>Gets the status of a background job queued by <c>POST /api/customers/async</c>.</summary>
+    /// <response code="200">The job's current Hangfire state.</response>
+    [HttpGet("jobs/{jobId}")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult GetJobStatus([Required] string jobId) =>
+        Ok(HangfireUtils.GetJobStatus(jobId));
 }
