@@ -7,7 +7,7 @@ Dependencies point inward. The Domain knows nothing about databases, HTTP or Kaf
 ```mermaid
 flowchart TB
     api["<b>KYC.API</b><br/>controllers · error handling · health · Program.cs"]
-    infra["<b>Infrastructures</b><br/>Write.MsSql · Read.Mongo · RedisCache · EventStore"]
+    infra["<b>Infrastructures</b><br/>Write.MsSql · Read.Mongo · RedisCache · EventStore · BackgroundJobs"]
     app["<b>KYC.Application</b><br/>commands · queries · validators · behaviors"]
     dom["<b>KYC.Domain</b><br/>Customer · Address · domain events"]
     api --> infra
@@ -116,7 +116,74 @@ The query side never touches SQL Server.
 | Redis | Cache in front of MongoDB | Offload hot reads |
 | EventStoreDB | Append-only audit trail of domain events | History and replay |
 | Kafka | Integration events to other services | Decoupling |
-| PostgreSQL | Hangfire job storage | Background jobs (`POST /api/customers/async`) |
+| PostgreSQL | Background job store (schema `jobs`) | Background jobs (`POST /api/customers/async`); see [below](#background-jobs) |
+
+## Background jobs
+
+`POST /api/customers/async` validates the request, stores a job and returns `202` with `Location: /api/jobs/{id}`.
+A worker in the API process then runs it through the same MediatR pipeline as `POST /api/customers`. The job system is
+purpose-built (`KYC.BackgroundJobs.Infrastructure`) and replaced Hangfire.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant A as CustomersController
+    participant Q as jobs.jobs (PostgreSQL)
+    participant W as JobWorker
+    participant H as CreateCustomerJobHandler
+
+    C->>A: POST /api/customers/async (Idempotency-Key?)
+    A->>A: validate (400 if invalid, nothing queued)
+    A->>Q: INSERT … ON CONFLICT (kind, idempotency_key) DO NOTHING
+    A->>Q: NOTIFY kyc_jobs
+    A-->>C: 202 + Location /api/jobs/{id}
+    Q-->>W: notification wakes an idle worker
+    W->>Q: UPDATE … SET status='Running', lease … FOR UPDATE SKIP LOCKED RETURNING *
+    W->>H: HandleAsync(payload) in a new DI scope
+    H->>H: ISender.Send(CreateCustomerCommand)
+    W->>Q: Succeeded + result {customerId} | Queued + backoff | Failed
+    C->>A: GET /api/jobs/{id}
+```
+
+**Ports (Application).** `IJobScheduler.EnqueueAsync(payload, idempotencyKey?)`, `IJobStatusReader.GetAsync(id)` and
+`IJobHandler<TPayload>` live in `KYC.Application/Abstractions/Jobs`. A payload type declares its stored name with
+`[JobKind("customers.create.v1")]` and is registered with `services.AddJobHandler<TPayload, THandler>()`. The create
+handler (`UseCases/Customers/Jobs`) maps the use case's `Result`: success stores `{ "customerId": … }`; validation
+errors, broken business rules, not-found and conflicts fail the job **permanently** (retrying the same input cannot help);
+a failed save is **retried**. An exception escaping a handler is retried too.
+
+**Payloads are data, not types.** The row stores the kind name and plain System.Text.Json; the worker deserializes into
+the type registered for that kind and nothing else. No .NET type names are stored, so a tampered row cannot make the
+worker instantiate an arbitrary type (the risk with Hangfire's `TypeNameHandling.All` serializer, finding #4).
+
+**The job row** (`jobs.jobs`): Guid v7 id, kind, payload (`jsonb`), status (`Queued → Running → Succeeded | Failed`,
+plus `Cancelled`), attempts / max attempts, `next_attempt_at`, lease (`locked_by`, `locked_until`), optional idempotency
+key (unique per kind), created/started/finished timestamps, a caller-safe error message, a small `jsonb` result and
+the W3C `traceparent` of the request that queued it. All timestamps come from the database clock, so workers on
+different machines agree on "now".
+
+**How workers behave.**
+
+| Concern | Design |
+|---|---|
+| Claiming | One statement: `UPDATE … WHERE id = ANY(ARRAY(SELECT … WHERE status='Queued' AND next_attempt_at <= now() ORDER BY next_attempt_at LIMIT n FOR UPDATE SKIP LOCKED)) RETURNING *`. Competing workers and instances never wait on, or double-claim, a row. A worker claims only as many jobs as it has free slots. |
+| Concurrency | `BackgroundJobs:Concurrency` slots per process (a semaphore); each job runs in its own DI scope. |
+| Wake-up | `NOTIFY kyc_jobs` on enqueue wakes idle workers at once through a dedicated `LISTEN` connection. A poll every `PollInterval` (5 s) is only the fallback (retries whose backoff elapsed, a lost connection). No tight polling. |
+| Leases | A claim takes a lease (`LeaseDuration`, renewed every third of it while the job runs). A maintenance loop re-queues `Running` jobs whose lease expired (their worker died); the lost attempt counts, so a job that crashes its worker still runs out of attempts. Every update after a claim is fenced by worker id **and** attempt number, so a worker that lost its lease cannot overwrite the new owner's outcome. |
+| Retries | Exponential backoff with equal jitter (`InitialBackoff × 2^(attempt−1)`, capped at `MaxBackoff`, half fixed and half random), until `MaxAttempts`; then `Failed`. |
+| Errors | The stored error is written for API callers: the handler's message for expected failures, only the exception type for unexpected ones (messages can carry personal data; the full exception goes to the log). |
+| Shutdown | Claiming stops at once; running jobs may finish until the host's shutdown timeout, then they are cancelled and handed back as `Queued` without counting the attempt. |
+| Retention | Finished jobs are deleted after `RetentionPeriod` (7 days). A succeeded job's payload (personal data) is cleared to `{}` immediately. |
+| Tracing | Each attempt is an `Activity` (source `KYC.BackgroundJobs`) whose parent is the stored `traceparent`. |
+
+Delivery is **at least once**: a worker that dies after the use case committed but before the job was marked
+succeeded leaves the job to be retried, so handlers must tolerate a repeat. Use an `Idempotency-Key` on the request to
+prevent duplicates from client retries.
+
+`ConnectionStrings:JobsConnection` must reach PostgreSQL directly (not PgBouncer in transaction mode): `LISTEN` needs
+a session. With `BackgroundJobs:Enabled=false` a process only queues and reads jobs; the in-process API tests use this
+and swap the store for an in-memory scheduler. Settings: [configuration](configuration.md).
 
 ## Consistency
 
@@ -135,5 +202,5 @@ relay deliver it to MongoDB/Kafka with retries). That is the single most valuabl
 
 - **Time:** code takes a `TimeProvider`, so tests control "now".
 - **Errors:** `Result<T>` for expected outcomes (not found, save failed); exceptions for programmer/infrastructure errors.
-- **Health:** `/health/live` (process up), `/health/ready` (SQL Server and Redis reachable).
+- **Health:** `/health/live` (process up), `/health/ready` (SQL Server, Redis and the job store's PostgreSQL reachable).
 - **Observability:** structured logging with no personal data in log messages.
