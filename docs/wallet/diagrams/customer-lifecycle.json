@@ -1,0 +1,42 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "KYC Customer Lifecycle",
+    "output": "docs/wallet/diagrams/customer-lifecycle.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "mainPath": ["pending", "verified"],
+  "states": [
+    { "id": "pending", "type": "start", "label": "Pending", "sublabel": "Register → kyc.customer-created.v1", "tag": "awaiting screening", "step": "01",
+      "explanation": "Customer.Register creates a Pending customer and publishes kyc.customer-created.v1. Screening consumes it and answers on screening.results." },
+    { "id": "verified", "type": "success", "label": "Verified", "sublabel": "kyc.customer-verified.v1", "tag": "wallet opened", "step": "02",
+      "explanation": "Verify is only allowed from Pending. Wallet consumes kyc.customer-verified.v1 and opens a zero-balance wallet." },
+    { "id": "rejected", "type": "failure", "label": "Rejected", "sublabel": "kyc.customer-rejected.v1", "tag": "reason required",
+      "explanation": "Reject is only allowed from Pending and needs a reason (the screening hit). No wallet is opened." },
+    { "id": "deleted", "type": "neutral", "label": "Deleted", "sublabel": "soft delete · kyc.customer-deleted.v1", "tag": "terminal",
+      "explanation": "Delete sets IsDeleted from any status. Every later change throws DomainException (409)." }
+  ],
+  "transitions": [
+    { "id": "pending-verified", "from": "pending", "to": "verified", "label": "Verify", "note": "customer-cleared.v1", "variant": "emphasis" },
+    { "id": "pending-rejected", "from": "pending", "to": "rejected", "label": "Reject", "note": "customer-flagged.v1", "variant": "security" },
+    { "id": "verified-pending", "from": "verified", "to": "pending", "label": "UpdateDetails", "note": "kyc.customer-updated.v1" },
+    { "id": "rejected-pending", "from": "rejected", "to": "pending", "label": "UpdateDetails", "note": "kyc.customer-updated.v1" },
+    { "id": "pending-deleted", "from": "pending", "to": "deleted", "label": "Delete", "variant": "dashed" },
+    { "id": "verified-deleted", "from": "verified", "to": "deleted", "label": "Delete", "variant": "dashed" },
+    { "id": "rejected-deleted", "from": "rejected", "to": "deleted", "label": "Delete", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Screening drives it", "items": [
+      "screening.customer-cleared.v1 → Verify (from Pending)",
+      "screening.customer-flagged.v1 → Reject",
+      "Manual POST verify / reject endpoints remain for demos and tests"
+    ]},
+    { "dot": "amber", "title": "Aggregate rules", "items": [
+      "Verify and Reject only from Pending, else 409",
+      "Any details change goes back to Pending",
+      "A deleted customer cannot change"
+    ]}
+  ]
+}

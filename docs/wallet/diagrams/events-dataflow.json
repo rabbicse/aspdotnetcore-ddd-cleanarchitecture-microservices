@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Digital wallet: events and topics",
+    "output": "docs/wallet/diagrams/events-dataflow.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "stages": [
+    {
+      "label": "Producers (outbox)"
+    },
+    {
+      "label": "Topics in"
+    },
+    {
+      "label": "Wallet + consumers"
+    },
+    {
+      "label": "Topics out"
+    },
+    {
+      "label": "Consumers (inbox)"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "screening-out",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "publishes",
+      "stage": 0,
+      "row": 0
+    },
+    {
+      "id": "kyc-out",
+      "type": "backend",
+      "label": "KYC",
+      "sublabel": "publishes",
+      "stage": 0,
+      "row": 1
+    },
+    {
+      "id": "payout-out",
+      "type": "backend",
+      "label": "Payout",
+      "sublabel": "publishes",
+      "stage": 0,
+      "row": 2
+    },
+    {
+      "id": "notification-out",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "dead letters",
+      "stage": 0,
+      "row": 4
+    },
+    {
+      "id": "t-screen-res",
+      "type": "messagebus",
+      "label": "screening.results",
+      "sublabel": "customer/transfer",
+      "stage": 1,
+      "row": 0
+    },
+    {
+      "id": "t-kyc",
+      "type": "messagebus",
+      "label": "kyc.customers",
+      "sublabel": "key: customerId",
+      "stage": 1,
+      "row": 1
+    },
+    {
+      "id": "t-payout-res",
+      "type": "messagebus",
+      "label": "payout.results",
+      "sublabel": "key: withdrawalId",
+      "stage": 1,
+      "row": 2
+    },
+    {
+      "id": "t-dlq",
+      "type": "messagebus",
+      "label": "notification.dlq",
+      "sublabel": "key: messageId",
+      "stage": 1,
+      "row": 4
+    },
+    {
+      "id": "kyc-in",
+      "type": "backend",
+      "label": "KYC",
+      "sublabel": "consumes",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "saga owner",
+      "stage": 2,
+      "row": 2,
+      "emphasis": true
+    },
+    {
+      "id": "ops",
+      "type": "external",
+      "label": "Operator",
+      "sublabel": "inspects by hand",
+      "stage": 2,
+      "row": 4
+    },
+    {
+      "id": "t-screen-req",
+      "type": "messagebus",
+      "label": "screening.requests",
+      "sublabel": "key: transferId",
+      "stage": 3,
+      "row": 0
+    },
+    {
+      "id": "t-wallet",
+      "type": "messagebus",
+      "label": "wallet.events",
+      "sublabel": "key: walletId",
+      "stage": 3,
+      "row": 2
+    },
+    {
+      "id": "t-payout-req",
+      "type": "messagebus",
+      "label": "payout.requests",
+      "sublabel": "key: withdrawalId",
+      "stage": 3,
+      "row": 3
+    },
+    {
+      "id": "screening-in",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "consumes",
+      "stage": 4,
+      "row": 0
+    },
+    {
+      "id": "notification-in",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "consumes",
+      "stage": 4,
+      "row": 1
+    },
+    {
+      "id": "payout-in",
+      "type": "backend",
+      "label": "Payout",
+      "sublabel": "consumes",
+      "stage": 4,
+      "row": 3
+    }
+  ],
+  "flows": [
+    {
+      "id": "kyc-pub",
+      "from": "kyc-out",
+      "to": "t-kyc",
+      "label": "customer-*.v1"
+    },
+    {
+      "id": "screening-pub",
+      "from": "screening-out",
+      "to": "t-screen-res",
+      "label": "cleared / flagged"
+    },
+    {
+      "id": "payout-pub",
+      "from": "payout-out",
+      "to": "t-payout-res",
+      "label": "succeeded/failed"
+    },
+    {
+      "id": "notification-pub-dlq",
+      "from": "notification-out",
+      "to": "t-dlq",
+      "label": "msg + last error"
+    },
+    {
+      "id": "kyc-to-wallet",
+      "from": "t-kyc",
+      "to": "wallet",
+      "label": "verified"
+    },
+    {
+      "id": "screen-res-to-kyc",
+      "from": "t-screen-res",
+      "to": "kyc-in",
+      "label": "customer result"
+    },
+    {
+      "id": "screen-res-to-wallet",
+      "from": "t-screen-res",
+      "to": "wallet",
+      "label": "transfer result",
+      "variant": "emphasis"
+    },
+    {
+      "id": "payout-res-to-wallet",
+      "from": "t-payout-res",
+      "to": "wallet",
+      "label": "payout result",
+      "variant": "emphasis"
+    },
+    {
+      "id": "dlq-to-ops",
+      "from": "t-dlq",
+      "to": "ops",
+      "label": "inspect"
+    },
+    {
+      "id": "wallet-pub-screen",
+      "from": "wallet",
+      "to": "t-screen-req",
+      "label": "screen transfer",
+      "variant": "emphasis"
+    },
+    {
+      "id": "wallet-pub-events",
+      "from": "wallet",
+      "to": "t-wallet",
+      "label": "wallet facts"
+    },
+    {
+      "id": "wallet-pub-payout",
+      "from": "wallet",
+      "to": "t-payout-req",
+      "label": "payout-requested",
+      "variant": "emphasis"
+    },
+    {
+      "id": "kyc-to-screening",
+      "from": "t-kyc",
+      "to": "screening-in",
+      "label": "created, updated"
+    },
+    {
+      "id": "kyc-to-notification",
+      "from": "t-kyc",
+      "to": "notification-in",
+      "label": "rejected"
+    },
+    {
+      "id": "screen-req-to-screening",
+      "from": "t-screen-req",
+      "to": "screening-in",
+      "label": "transfer check"
+    },
+    {
+      "id": "wallet-to-notification",
+      "from": "t-wallet",
+      "to": "notification-in",
+      "label": "wallet events"
+    },
+    {
+      "id": "payout-req-to-payout",
+      "from": "t-payout-req",
+      "to": "payout-in",
+      "label": "payout request"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Delivery",
+      "items": [
+        "At least once: transactional outbox on the producer, idempotent inbox on the consumer",
+        "Headers on every message: event-name, event-id, occurred-on, W3C trace context"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Wallet events",
+      "items": [
+        "wallet.opened.v1 (triggers the welcome email), topped-up, transfer-completed, transfer-rejected, withdrawal-completed, withdrawal-failed"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Saga traffic (bold)",
+      "items": [
+        "Wallet sends commands on screening.requests and payout.requests; the replies come back on screening.results and payout.results"
+      ]
+    }
+  ]
+}

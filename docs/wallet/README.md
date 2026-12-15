@@ -1,0 +1,203 @@
+# Digital wallet: the showcase storyline
+
+This repository shows how microservices fit together with Clean Architecture, DDD, event-driven integration and
+asynchronous processing. The services build one small product: a **digital wallet**. A customer signs up, passes KYC and
+AML screening, tops up their wallet, sends money to another customer and withdraws to a bank account.
+
+A wallet is a regulated business: it must know its customers (KYC), screen people and payments against sanctions lists (AML)
+and tell customers what happened to their money (notifications). Each service therefore has a real reason to exist.
+
+This is a showcase, not a compliance product. Every service is kept to **one aggregate, a few endpoints and the core cases
+below**. Risk scoring, case management, multiple currencies, fees, chargebacks and real payment partners are out of scope.
+
+> Diagrams are interactive HTML made with [Archify](https://github.com/tt-a1i/archify). Their JSON sources sit beside them
+> in [`diagrams/`](diagrams); each has a static SVG for reading on GitHub.
+
+## Services
+
+![System architecture](diagrams/system-architecture.svg)
+
+[Open the interactive diagram](diagrams/system-architecture.html)
+
+| Service | Status | Owns | Pattern it teaches |
+|---|---|---|---|
+| **KYC** | ✅ Done | `Customer` (Pending → Verified / Rejected) | Rich aggregate, CQRS, event store, transactional outbox, jobs, cache, search. New: consumes screening results |
+| **Screening** (AML) | 🗺 Planned | `ScreeningCheck` | Choreography participant; request/reply over Kafka; a tiny rules engine over a fake sanctions list |
+| **Wallet** | 🗺 Planned | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
+| **Payout** | 🗺 Planned | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
+| **Notification** | 🗺 Planned | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
+| **Identity + gateway** | 🗺 Later | — | [Chabi](https://github.com/rabbicse/chabi) tokens, YARP gateway |
+
+Rules every service follows, the same as KYC:
+
+- Clean Architecture layers (`Domain → Application → Infrastructure → API`) and a Domain with no package dependencies.
+- Its **own PostgreSQL database**. One Postgres server in compose, one database per service; no service reads another's.
+- **Kafka is the only link** between services. No service calls another over HTTP.
+- Every event leaves through a **transactional outbox** and arrives through an **idempotent inbox** (the event id is
+  stored in the same transaction as the change it causes), so at-least-once delivery is safe.
+- No personal data in events, with one deliberate exception: `kyc.customer-created.v1` and `-updated.v1` carry the
+  name, because Screening needs it. Everything else refers to customers by `customerId`.
+- Clients call KYC and Wallet over HTTP directly until the gateway exists; services never call each other.
+
+## Core cases
+
+These are the only flows the showcase implements. Each one runs end to end through compose and has an E2E test.
+
+| # | Case | Services | Transaction pattern |
+|---|---|---|---|
+| 1 | **Onboarding, cleared**: register → screened → verified → wallet opened → "welcome" notification | KYC, Screening, Wallet, Notification | Choreography; outbox + inbox at every hop |
+| 2 | **Onboarding, flagged**: name matches the sanctions list → KYC rejects → "rejected" notification | KYC, Screening, Notification | Choreography, failure branch |
+| 3 | **Top-up**: fake card always succeeds, wallet credited | Wallet, Notification | One local ACID transaction, `Idempotency-Key` |
+| 4 | **P2P transfer**: sender's funds held → transfer screened → both wallets posted | Wallet, Screening, Notification | Orchestrated saga; two wallets + ledger in one local transaction |
+| 5 | **Transfer flagged**: over the limit or recipient sanctioned → hold released, transfer rejected | Wallet, Screening, Notification | Saga compensation |
+| 6 | **Withdrawal**: funds held → bank payout → hold captured; **the fake bank fails 1 in 5** → hold released | Wallet, Payout, Notification | Orchestrated saga with compensation; retry with backoff |
+
+### 1–2. Onboarding (choreography)
+
+No service is in charge. Each reacts to the event before it.
+
+![Onboarding sequence](diagrams/onboarding-sequence.svg)
+
+[Open the interactive diagram](diagrams/onboarding-sequence.html) ·
+[Customer lifecycle](diagrams/customer-lifecycle.html)
+
+1. `POST /api/customers` on KYC stores a `Pending` customer and publishes `kyc.customer-created.v1`.
+2. Screening matches the name against its seeded sanctions list and publishes `screening.customer-cleared.v1` or
+   `screening.customer-flagged.v1`. A flag carries a reason code (`sanctions-match`), never the matched personal data,
+   because `Reject` needs a reason. Screening also re-screens on `kyc.customer-updated.v1`, since changing details
+   sends a customer back to `Pending`.
+3. KYC consumes the result and calls `Verify` or `Reject` on the aggregate, publishing `kyc.customer-verified.v1` or
+   `kyc.customer-rejected.v1`. The manual `verify`/`reject` endpoints stay for demos and tests.
+4. Wallet consumes `kyc.customer-verified.v1`, keeps a local copy of the verified customer and opens a wallet with a zero
+   balance (`wallet.opened.v1`). Only verified customers ever have a wallet.
+5. Notification sends "welcome" on `wallet.opened.v1` (not on `kyc.customer-verified.v1`, so a customer gets one
+   email) or "rejected" on `kyc.customer-rejected.v1`.
+
+Out of scope: a verified customer who changes their details goes back to `Pending` and is screened again, but their
+wallet stays open meanwhile. Freezing it would be the next step.
+
+### 3. Top-up (one local transaction)
+
+`POST /api/wallets/{id}/top-ups` with an `Idempotency-Key` header. A fake card gateway always approves. One database
+transaction credits the wallet, writes a ledger entry, stores the idempotency key and adds `wallet.topped-up.v1` to the
+outbox. Sending the same key again returns the first result and changes nothing.
+
+### 4–5. P2P transfer (orchestrated saga)
+
+Wallet owns the process. The `Transfer` aggregate is the saga's state, so it survives restarts.
+
+![Transfer sequence](diagrams/transfer-sequence.svg)
+
+[Open the interactive diagram](diagrams/transfer-sequence.html) · [Transfer lifecycle](diagrams/transfer-lifecycle.html)
+
+1. `POST /api/transfers` (with `Idempotency-Key`). One transaction places a **hold** on the sender's wallet (available
+   balance drops, balance does not), creates the `Transfer` in `Screening` and adds
+   `wallet.transfer-screening-requested.v1` to the outbox, then answers `202 Accepted` with the transfer id;
+   `GET /api/transfers/{id}` shows where it stands. Not enough funds → `409`, nothing is stored.
+2. Screening applies two rules: the amount is above the single-transfer limit (50,000), or the recipient was flagged at
+   onboarding. It publishes `screening.transfer-cleared.v1` or `screening.transfer-flagged.v1`.
+3. **Cleared:** one transaction captures the hold, debits the sender, credits the recipient, writes two ledger entries
+   (they sum to zero), marks the transfer `Completed` and publishes `wallet.transfer-completed.v1`.
+4. **Flagged (compensation):** one transaction releases the hold, marks the transfer `Rejected` and publishes
+   `wallet.transfer-rejected.v1`.
+
+Both wallets live in the Wallet database, so posting a transfer is an ordinary ACID transaction. Optimistic concurrency
+(an integer `version` column on `wallets`, checked and incremented on every update) stops two transfers from spending the same money.
+
+### 6. Withdrawal (saga with an unreliable partner)
+
+![Withdrawal sequence](diagrams/withdrawal-sequence.svg)
+
+[Open the interactive diagram](diagrams/withdrawal-sequence.html) · [Withdrawal lifecycle](diagrams/withdrawal-lifecycle.html)
+
+1. `POST /api/withdrawals` (with `Idempotency-Key`) places a hold, creates the `Withdrawal` in `PayoutPending` and
+   publishes `wallet.payout-requested.v1` to `payout.requests`. It answers `202 Accepted`; `GET /api/withdrawals/{id}`
+   shows where it stands.
+2. Payout stores a `Payout` keyed by the withdrawal id (a duplicate request is ignored) and calls the fake bank. The bank
+   times out or fails about 1 call in 5. Transient failures are retried with exponential backoff, up to 3 attempts.
+3. It publishes `payout.succeeded.v1` or, when attempts run out or the bank declines, `payout.failed.v1`.
+4. Wallet captures the hold (`Completed`) or **releases it** (`Failed`, the compensating action), and Notification tells
+   the customer.
+
+### Notifications
+
+Notification consumes the events customers care about and sends an email (to [Mailpit](https://mailpit.axllent.org) in
+compose, so you can see it) to a fake address derived from the `customerId`. It never receives personal data.
+
+![Notification workflow](diagrams/notification-workflow.svg)
+
+[Open the interactive diagram](diagrams/notification-workflow.html)
+
+A message whose id is already in the inbox is skipped. A failed send is retried with backoff; after the last attempt the
+message goes to `notification.dlq` and the consumer moves on.
+
+## Events and topics
+
+![Events and topics](diagrams/events-dataflow.svg)
+
+[Open the interactive diagram](diagrams/events-dataflow.html)
+
+| Topic | Key | Producer | Events | Consumers |
+|---|---|---|---|---|
+| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected) |
+| `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening |
+| `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (customer results), Wallet (transfer results) |
+| `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification |
+| `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout |
+| `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet |
+| `notification.dlq` | messageId | Notification | the original message plus the last error | (inspect by hand) |
+
+Every message carries the headers KYC already uses: `event-name`, `event-id`, `occurred-on` and the W3C trace context,
+so one trace follows a transfer through every service in Jaeger.
+
+## Wallet model
+
+![Wallet domain model](diagrams/wallet-class.svg)
+
+[Open the interactive diagram](diagrams/wallet-class.html) · [Wallet database](diagrams/wallet-erd.html)
+
+- `Wallet` (aggregate): `Balance`, `AvailableBalance` (balance minus open holds), its `Hold`s and a `Version`.
+  Invariant: available balance never goes below zero. Methods: `Credit`, `PlaceHold`, `CaptureHold`, `ReleaseHold`.
+- `Transfer` and `Withdrawal` (aggregates, saga state): they hold ids and amounts only and move through their lifecycle.
+- `LedgerEntry`: append only. Every posting writes entries that sum to zero, so the ledger always balances.
+- `Money`: a value object in minor units (whole poisha) with one currency, `BDT`.
+
+## Decisions
+
+- **Orchestration for money, choreography for onboarding.** Onboarding is a chain where each step only reacts, so
+  choreography stays readable. Moving money needs one owner who knows the state and the compensation, so Wallet
+  orchestrates transfers and withdrawals.
+- **One transaction for both wallets of a transfer.** This touches two `Wallet` aggregates in one transaction, which DDD
+  normally avoids. It is allowed here because both live in one service and database, and splitting the posting would
+  need another saga for no benefit. The ledger is what proves money is never created or lost.
+- **Holds instead of debits up front.** A hold is easy to compensate (release it) and keeps the balance honest while
+  the saga waits for screening or the bank.
+- **Kafka only, no HTTP between services.** Every flow keeps working when one service is down for a while; it catches up
+  from its topic.
+
+## Build order
+
+1. `docs/events.md` contract (this page's table), and fix the `Mehedi.EventBus.Kafka` consumer to read the
+   `event-name` header and string keys that KYC publishes. Add an inbox to KYC.
+2. **Wallet**: wallet, top-up, the read model of verified customers (cases 1 and 3, using KYC's manual verify).
+3. **Notification**: inbox, retries, DLQ, Mailpit.
+4. **Screening**: onboarding screening (cases 1–2), then transfer screening; P2P transfer saga in Wallet (cases 4–5).
+5. **Payout** and the withdrawal saga (case 6).
+6. A storyline E2E test through compose that runs all six cases, and a k6 scenario for transfers.
+7. Identity (Chabi) and the YARP gateway.
+
+## All diagrams
+
+| Diagram | Kind | Shows |
+|---|---|---|
+| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, Mailpit |
+| [Events and topics](diagrams/events-dataflow.html) | Data flow | Who produces and who consumes each topic |
+| [Onboarding](diagrams/onboarding-sequence.html) | Sequence | Cases 1–2: choreography from registration to wallet |
+| [P2P transfer](diagrams/transfer-sequence.html) | Sequence | Cases 4–5: hold, screening, posting or compensation |
+| [Withdrawal](diagrams/withdrawal-sequence.html) | Sequence | Case 6: hold, payout with retries, capture or release |
+| [Customer lifecycle](diagrams/customer-lifecycle.html) | Lifecycle | KYC states driven by screening |
+| [Transfer lifecycle](diagrams/transfer-lifecycle.html) | Lifecycle | Transfer saga states |
+| [Withdrawal lifecycle](diagrams/withdrawal-lifecycle.html) | Lifecycle | Withdrawal saga states |
+| [Wallet domain model](diagrams/wallet-class.html) | Class | Aggregates, value objects and their methods |
+| [Wallet database](diagrams/wallet-erd.html) | ERD | Wallets, holds, ledger, sagas, inbox, outbox, idempotency keys |
+| [Notification pipeline](diagrams/notification-workflow.html) | Workflow | Inbox, send, retry, dead-letter topic |

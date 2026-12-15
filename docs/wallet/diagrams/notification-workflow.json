@@ -1,0 +1,225 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Notification: inbox, retry and dead-letter topic",
+    "output": "docs/wallet/diagrams/notification-workflow.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "legend": {
+      "entries": {
+        "backend": {
+          "label": "Consumer step"
+        },
+        "security": {
+          "label": "Failure handling"
+        },
+        "messagebus": {
+          "label": "Kafka topic"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "kafka",
+      "label": "Kafka"
+    },
+    {
+      "id": "consumer",
+      "label": "Notification consumer"
+    },
+    {
+      "id": "failure",
+      "label": "Failure handling",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "message",
+    "inbox",
+    "template",
+    "send",
+    "save",
+    "offset"
+  ],
+  "nodes": [
+    {
+      "id": "message",
+      "lane": "kafka",
+      "col": 0,
+      "type": "messagebus",
+      "label": "Event arrives",
+      "sublabel": "wallet.events, kyc.customers"
+    },
+    {
+      "id": "inbox",
+      "lane": "consumer",
+      "col": 1,
+      "type": "backend",
+      "label": "Inbox check",
+      "sublabel": "event-id seen?"
+    },
+    {
+      "id": "template",
+      "lane": "consumer",
+      "col": 2,
+      "type": "backend",
+      "label": "Pick template",
+      "sublabel": "event-name → email"
+    },
+    {
+      "id": "send",
+      "lane": "consumer",
+      "col": 3,
+      "type": "backend",
+      "label": "Send email",
+      "sublabel": "SMTP to Mailpit",
+      "tag": "to customer-{id} address"
+    },
+    {
+      "id": "save",
+      "lane": "consumer",
+      "col": 4,
+      "type": "backend",
+      "label": "Record as sent",
+      "sublabel": "notification + inbox row",
+      "tag": "one DB transaction"
+    },
+    {
+      "id": "offset",
+      "lane": "consumer",
+      "col": 5,
+      "type": "backend",
+      "label": "Commit offset",
+      "sublabel": "move to next message"
+    },
+    {
+      "id": "retry",
+      "lane": "failure",
+      "col": 3,
+      "type": "security",
+      "label": "Retry with backoff",
+      "sublabel": "1s, 2s, 4s"
+    },
+    {
+      "id": "dlq-publish",
+      "lane": "failure",
+      "col": 4,
+      "type": "security",
+      "label": "Give up",
+      "sublabel": "message + last error"
+    },
+    {
+      "id": "dlq",
+      "lane": "failure",
+      "col": 5,
+      "type": "messagebus",
+      "label": "notification.dlq",
+      "sublabel": "then commit offset"
+    }
+  ],
+  "edges": [
+    {
+      "id": "consume",
+      "from": "message",
+      "to": "inbox",
+      "label": "consume",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "new-message",
+      "from": "inbox",
+      "to": "template",
+      "label": "new",
+      "variant": "emphasis"
+    },
+    {
+      "id": "render",
+      "from": "template",
+      "to": "send",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sent",
+      "from": "send",
+      "to": "save",
+      "label": "sent",
+      "variant": "emphasis"
+    },
+    {
+      "id": "commit",
+      "from": "save",
+      "to": "offset",
+      "variant": "emphasis"
+    },
+    {
+      "id": "duplicate",
+      "from": "inbox",
+      "to": "offset",
+      "label": "duplicate: skip",
+      "variant": "dashed",
+      "role": "branch",
+      "route": "up-channel",
+      "fromSide": "top",
+      "toSide": "top"
+    },
+    {
+      "id": "send-failed",
+      "from": "send",
+      "to": "retry",
+      "label": "send failed",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "try-again",
+      "from": "retry",
+      "to": "send",
+      "label": "attempt < 3",
+      "variant": "dashed",
+      "role": "return"
+    },
+    {
+      "id": "out-of-attempts",
+      "from": "retry",
+      "to": "dlq-publish",
+      "label": "3rd failure",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "publish-dlq",
+      "from": "dlq-publish",
+      "to": "dlq",
+      "label": "publish",
+      "variant": "security",
+      "role": "error"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Idempotent inbox",
+      "items": [
+        "The event id is stored in the same transaction as the notification, so a redelivered message is skipped"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Poison messages",
+      "items": [
+        "After the last attempt the message goes to notification.dlq and the consumer moves on, so one bad message never blocks the partition"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "No personal data",
+      "items": [
+        "Emails go to a fake address derived from customerId; events carry no names or addresses"
+      ]
+    }
+  ]
+}

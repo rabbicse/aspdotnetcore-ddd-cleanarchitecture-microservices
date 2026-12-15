@@ -1,0 +1,36 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "P2P Transfer Saga Lifecycle",
+    "output": "docs/wallet/diagrams/transfer-lifecycle.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "mainPath": ["requested", "screening", "completed"],
+  "states": [
+    { "id": "requested", "type": "start", "label": "Requested", "sublabel": "POST /api/transfers", "tag": "Idempotency-Key", "step": "01",
+      "explanation": "Not enough available balance returns 409 and nothing is stored, so the transfer never exists." },
+    { "id": "screening", "type": "waiting", "label": "Screening", "sublabel": "sender funds on hold", "tag": "awaiting AML", "step": "02",
+      "explanation": "One transaction places the hold on the sender's wallet, stores the Transfer and adds wallet.transfer-screening-requested.v1 to the outbox." },
+    { "id": "completed", "type": "success", "label": "Completed", "sublabel": "hold captured · ledger posted", "tag": "terminal", "step": "03",
+      "explanation": "One transaction captures the hold, debits the sender, credits the recipient, writes two ledger entries that sum to zero and publishes wallet.transfer-completed.v1." },
+    { "id": "rejected", "type": "failure", "label": "Rejected", "sublabel": "hold released", "tag": "terminal",
+      "explanation": "Compensation: one transaction releases the hold and publishes wallet.transfer-rejected.v1. The sender's available balance is restored." }
+  ],
+  "transitions": [
+    { "id": "requested-screening", "from": "requested", "to": "screening", "label": "PlaceHold", "note": "transfer-screening-requested.v1" },
+    { "id": "screening-completed", "from": "screening", "to": "completed", "label": "cleared", "note": "screening.transfer-cleared.v1", "variant": "emphasis" },
+    { "id": "screening-rejected", "from": "screening", "to": "rejected", "label": "flagged → ReleaseHold", "note": "screening.transfer-flagged.v1", "variant": "security" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Saga state", "items": [
+      "The Transfer aggregate is the saga's state in the Wallet database",
+      "Wallet orchestrates; Screening only answers"
+    ]},
+    { "dot": "rose", "title": "Screening rules", "items": [
+      "Amount above the 50,000 single-transfer limit",
+      "Recipient flagged at onboarding"
+    ]}
+  ]
+}

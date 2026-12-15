@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Withdrawal: saga with an unreliable bank",
+    "output": "docs/wallet/diagrams/withdrawal-sequence.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "Customer app",
+      "sublabel": "withdraws"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "saga owner"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topics"
+    },
+    {
+      "id": "payout",
+      "type": "backend",
+      "label": "Payout",
+      "sublabel": "partner calls"
+    },
+    {
+      "id": "bank",
+      "type": "external",
+      "label": "Fake bank",
+      "sublabel": "fails ~1 in 5"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "email to Mailpit"
+    }
+  ],
+  "segments": [
+    {
+      "from": 152,
+      "to": 320,
+      "label": "Request and hold"
+    },
+    {
+      "from": 332,
+      "to": 566,
+      "label": "Pay out"
+    },
+    {
+      "from": 578,
+      "to": 778,
+      "label": "Succeeded"
+    },
+    {
+      "from": 790,
+      "to": 958,
+      "label": "Failed (compensation)"
+    }
+  ],
+  "messages": [
+    {
+      "id": "request",
+      "from": "app",
+      "to": "wallet",
+      "y": 170,
+      "label": "POST /api/withdrawals + Idempotency-Key",
+      "variant": "emphasis",
+      "note": "one tx: hold, Withdrawal = PayoutPending, outbox row"
+    },
+    {
+      "id": "accepted",
+      "from": "wallet",
+      "to": "app",
+      "y": 236,
+      "label": "202 Accepted (withdrawalId)",
+      "variant": "return"
+    },
+    {
+      "id": "publish-request",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 270,
+      "label": "wallet.payout-requested.v1",
+      "variant": "dashed",
+      "note": "topic payout.requests"
+    },
+    {
+      "id": "consume-request",
+      "from": "kafka",
+      "to": "payout",
+      "y": 350,
+      "label": "payout-requested",
+      "variant": "dashed",
+      "note": "Payout keyed by withdrawalId; duplicate ignored"
+    },
+    {
+      "id": "bank-call",
+      "from": "payout",
+      "to": "bank",
+      "y": 416,
+      "label": "pay out (attempt 1..3)",
+      "variant": "emphasis",
+      "note": "timeout; exponential backoff between attempts"
+    },
+    {
+      "id": "bank-reply",
+      "from": "bank",
+      "to": "payout",
+      "y": 482,
+      "label": "ok | timeout | declined",
+      "variant": "return"
+    },
+    {
+      "id": "publish-result",
+      "from": "payout",
+      "to": "kafka",
+      "y": 516,
+      "label": "payout.succeeded | payout.failed.v1",
+      "variant": "dashed",
+      "note": "topic payout.results"
+    },
+    {
+      "id": "consume-succeeded",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 596,
+      "label": "payout.succeeded.v1",
+      "variant": "dashed",
+      "note": "one tx: capture hold, ledger entry, Completed"
+    },
+    {
+      "id": "publish-completed",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 662,
+      "label": "wallet.withdrawal-completed.v1",
+      "variant": "dashed",
+      "note": "topic wallet.events"
+    },
+    {
+      "id": "notify-completed",
+      "from": "kafka",
+      "to": "notification",
+      "y": 728,
+      "label": "withdrawal-completed",
+      "variant": "dashed",
+      "note": "email customer"
+    },
+    {
+      "id": "consume-failed",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 808,
+      "label": "payout.failed.v1",
+      "variant": "dashed",
+      "note": "one tx: release hold, Withdrawal = Failed"
+    },
+    {
+      "id": "publish-failed",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 874,
+      "label": "wallet.withdrawal-failed.v1",
+      "variant": "dashed"
+    },
+    {
+      "id": "notify-failed",
+      "from": "kafka",
+      "to": "notification",
+      "y": 908,
+      "label": "withdrawal-failed",
+      "variant": "dashed",
+      "note": "email: funds returned"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "orange",
+      "title": "Unreliable partner",
+      "items": [
+        "The fake bank times out or fails about 1 call in 5",
+        "Transient failures are retried, up to 3 attempts with backoff",
+        "Out of attempts or declined: payout.failed.v1"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Compensation",
+      "items": [
+        "Wallet releases the hold, so the money is available again",
+        "The customer is told the funds were returned"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Idempotency",
+      "items": [
+        "Idempotency-Key on the API request",
+        "Payout is keyed by withdrawalId, so a redelivered request pays once"
+      ]
+    }
+  ]
+}

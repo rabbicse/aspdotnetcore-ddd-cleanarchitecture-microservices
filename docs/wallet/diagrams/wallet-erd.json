@@ -1,0 +1,487 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Wallet database (PostgreSQL)",
+    "locale": "en",
+    "output": "docs/wallet/diagrams/wallet-erd.html",
+    "quality_profile": "standard"
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "verified_customers",
+      "label": "verified_customers",
+      "sublabel": "Local read model of kyc.customer-verified.v1",
+      "tag": "Customers",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "verified_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "wallets",
+      "label": "wallets",
+      "sublabel": "One per verified customer",
+      "tag": "Money",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "key": [
+            "uk",
+            "fk"
+          ],
+          "references": "verified_customers.customer_id"
+        },
+        {
+          "name": "balance_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "version",
+          "type": "integer"
+        },
+        {
+          "name": "opened_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "holds",
+      "label": "holds",
+      "sublabel": "Funds reserved while a saga runs",
+      "tag": "Money",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "reason",
+          "type": "text"
+        },
+        {
+          "name": "reason_id",
+          "type": "uuid"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "closed_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "ledger_entries",
+      "label": "ledger_entries",
+      "sublabel": "Append only; each posting_id sums to zero",
+      "tag": "Money",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "posting_id",
+          "type": "uuid"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "kind",
+          "type": "text"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "transfers",
+      "label": "transfers",
+      "sublabel": "P2P saga state",
+      "tag": "Sagas",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "from_wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "to_wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "hold_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "holds.id"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "rejection_reason",
+          "type": "text"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "withdrawals",
+      "label": "withdrawals",
+      "sublabel": "Payout saga state",
+      "tag": "Sagas",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "hold_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "holds.id"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "bank_account_ref",
+          "type": "text"
+        },
+        {
+          "name": "status",
+          "type": "text"
+        },
+        {
+          "name": "failure_reason",
+          "type": "text"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "idempotency_keys",
+      "label": "idempotency_keys",
+      "sublabel": "Replays the first response for a repeated key",
+      "tag": "Messaging",
+      "row": 3,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "key",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "name": "request_hash",
+          "type": "text"
+        },
+        {
+          "name": "response_status",
+          "type": "integer"
+        },
+        {
+          "name": "response_body",
+          "type": "text"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "sublabel": "Consumed event ids, same transaction as the change",
+      "tag": "Messaging",
+      "row": 3,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "message_id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "event_name",
+          "type": "text"
+        },
+        {
+          "name": "processed_on",
+          "type": "timestamptz"
+        }
+      ]
+    },
+    {
+      "id": "outbox_messages",
+      "label": "outbox_messages",
+      "sublabel": "Same shape as KYC OutboxMessages",
+      "tag": "Messaging",
+      "row": 3,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "partition_key",
+          "type": "uuid"
+        },
+        {
+          "name": "payload",
+          "type": "text"
+        },
+        {
+          "name": "occurred_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "published_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "dead_lettered_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "attempts",
+          "type": "integer"
+        },
+        {
+          "name": "last_error",
+          "type": "varchar(2000)"
+        },
+        {
+          "name": "next_attempt_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "lock_id",
+          "type": "uuid"
+        },
+        {
+          "name": "locked_until_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "trace_parent",
+          "type": "varchar(55)"
+        },
+        {
+          "name": "trace_state",
+          "type": "varchar(512)"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "wallet_customer",
+      "from": "wallets",
+      "to": "verified_customers",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "label": "opened for"
+    },
+    {
+      "id": "hold_wallet",
+      "from": "holds",
+      "to": "wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "ledger_wallet",
+      "from": "ledger_entries",
+      "to": "wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "posted to"
+    },
+    {
+      "id": "transfer_from",
+      "from": "transfers",
+      "to": "wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "from"
+    },
+    {
+      "id": "transfer_to",
+      "from": "transfers",
+      "to": "wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "to"
+    },
+    {
+      "id": "transfer_hold",
+      "from": "transfers",
+      "to": "holds",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": false,
+      "label": "holds funds"
+    },
+    {
+      "id": "withdrawal_wallet",
+      "from": "withdrawals",
+      "to": "wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "withdrawal_hold",
+      "from": "withdrawals",
+      "to": "holds",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "identifying": false,
+      "label": "holds funds"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Money",
+      "items": [
+        "balance_minor and amount_minor are whole poisha (BDT minor units)",
+        "wallets.version is the optimistic concurrency token",
+        "A posting writes ledger rows with one posting_id that sum to zero"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Sagas",
+      "items": [
+        "transfers and withdrawals hold the saga state, so it survives restarts",
+        "Compensation sets holds.status to Released"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Messaging",
+      "items": [
+        "inbox_messages makes at-least-once delivery safe",
+        "outbox_messages is relayed to Kafka (wallet.events, screening.requests, payout.requests)"
+      ]
+    }
+  ]
+}

@@ -33,6 +33,10 @@ Most DDD samples stop at a to-do list with a repository pattern. This one goes f
 (customer **Know Your Customer** verification) implemented end to end, with the infrastructure, tests and
 operational concerns a production team would expect.
 
+The services around it build a small **digital wallet**, a business that must by law verify its customers (KYC), screen
+people and payments (AML) and tell customers what happened to their money (notifications): sign up, get screened, top
+up, send money to another customer and withdraw to a bank. See the [wallet storyline](docs/wallet/README.md).
+
 - **A rich domain model.** The `Customer` aggregate owns the KYC lifecycle (Pending → Verified / Rejected), guards
   its own invariants with self-validating value objects, and raises a domain event for every state change.
   The domain project has **zero package dependencies**, and a test fails the build if that ever changes.
@@ -154,7 +158,10 @@ Read the full story, including the consistency trade-offs, in the
 | Service | Status | What it does |
 |---|---|---|
 | [**KYC**](microservices/KYC) | ✅ Complete, tested, in CI | Customer registration and verification: the reference implementation of every pattern in this repo |
-| [**Ordering**](microservices/Ordering) | 🚧 In progress | Orders for verified customers, integrated with KYC through Kafka |
+| **Screening** (AML) | 🗺 Planned | Screens customers and transfers against a fake sanctions list; KYC verifies or rejects from the result |
+| **Wallet** | 🗺 Planned | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger |
+| **Payout** | 🗺 Planned | Pays withdrawals out through a fake bank that fails 1 call in 5: retries, backoff, compensation |
+| **Notification** | 🗺 Planned | Emails customers about their money; idempotent inbox, retries, dead-letter topic |
 | [**Identity**](microservices/Identity) | 🗺 Planned | Authentication and authorization backed by [Chabi](https://github.com/rabbicse/chabi), a lightweight identity server written in Go |
 
 ## ⚙️ Tech stack
@@ -179,9 +186,9 @@ These are the ones this repository depends on:
   Application-layer primitives such as `Result<T>`. [Source](https://github.com/rabbicse/mehedi.application.sharedkernel)
 - [![Mehedi.EventBus.Abstractions](https://img.shields.io/nuget/v/Mehedi.EventBus.Abstractions?label=Mehedi.EventBus.Abstractions&color=512BD4)](https://www.nuget.org/packages/Mehedi.EventBus.Abstractions)
   [![Mehedi.EventBus.Kafka](https://img.shields.io/nuget/v/Mehedi.EventBus.Kafka?label=Mehedi.EventBus.Kafka&color=512BD4)](https://www.nuget.org/packages/Mehedi.EventBus.Kafka)
-  Broker-agnostic event bus and its Kafka implementation, used by Ordering. [Source](https://github.com/rabbicse/mehedi.eventbus.kafka)
+  Broker-agnostic event bus and its Kafka implementation, for the wallet services. [Source](https://github.com/rabbicse/mehedi.eventbus.kafka)
 - [![Mehedi.Write.RDBMS.Infrastructure.Abstractions](https://img.shields.io/nuget/v/Mehedi.Write.RDBMS.Infrastructure.Abstractions?label=Mehedi.Write.RDBMS.Infrastructure.Abstractions&color=512BD4)](https://www.nuget.org/packages/Mehedi.Write.RDBMS.Infrastructure.Abstractions)
-  Write-side EF Core base classes, used by Ordering. [Source](https://github.com/rabbicse/mehedi.write.rdbms.infrastructure.abstructions)
+  Write-side EF Core base classes, for the wallet services. [Source](https://github.com/rabbicse/mehedi.write.rdbms.infrastructure.abstructions)
 
 **Coming next:** [Mehedi.Mediator](https://www.nuget.org/packages/Mehedi.Mediator), a small, fast in-process
 mediator, will replace MediatR across the services.
@@ -199,6 +206,7 @@ mediator, will replace MediatR across the services.
 | [Testing](microservices/KYC/docs/testing.md) | The test pyramid and how to run and write each kind of test |
 | [Decision records](microservices/KYC/docs/adr) | Why the key design decisions were made |
 | [Review findings](microservices/KYC/docs/review-findings.md) | Known issues: what was fixed and what is still open |
+| [Digital wallet](docs/wallet/README.md) | The showcase storyline: services, core cases, sagas, events and diagrams |
 | [Project wiki](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/wiki) | Concept guides, design walkthroughs, FAQ and roadmap |
 
 ## 🗺 Roadmap
@@ -215,8 +223,12 @@ mediator, will replace MediatR across the services.
 - [x] A root `devops/` folder with composable Docker Compose files
 - [ ] Drive the read-model and search projections from the outbox
 - [ ] Migrate from MediatR to Mehedi.Mediator
-- [ ] Ordering service consuming KYC events
-- [ ] Payments with a saga, then Notifications
+- [ ] [Digital wallet](docs/wallet/README.md): event contract and a KYC inbox
+- [ ] Wallet service: wallets for verified customers, top-up
+- [ ] Notification service: inbox, retries, dead-letter topic
+- [ ] Screening (AML) service and the P2P transfer saga
+- [ ] Payout service and the withdrawal saga with compensation
+- [ ] A storyline E2E test of all six core cases
 - [ ] Identity via Chabi and an API gateway (YARP)
 
 ## 🤝 Contributing
