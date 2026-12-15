@@ -19,7 +19,6 @@ public sealed class MongoReadSideTests(MongoFixture mongo) : IClassFixture<Mongo
 
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IConfiguration>(configuration); // NoSqlDbContext resolves it, as the host would provide.
         services.AddReadInfrastructureServices(configuration);
 
         return services.BuildServiceProvider();

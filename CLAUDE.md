@@ -32,8 +32,9 @@ dotnet ef migrations add <Name> \
 ```
 
 - Package versions live only in `Directory.Packages.props` (central package management); `PackageReference`s carry no `Version`.
-- Keep **MediatR on 12.4.x**: the `Mehedi.*` packages are compiled against it, and 12.5 changed `RequestHandlerDelegate`
-  so their `LoggingBehavior` fails at runtime with `MissingMethodException` (every request becomes a 500). It still compiles.
+- MediatR 12.5 changed `RequestHandlerDelegate`, and pipeline behaviors compiled against older MediatR (such as the one
+  in `Mehedi.Application.SharedKernel`) then fail at runtime with `MissingMethodException`, though everything still compiles.
+  That is why KYC registers its own `LoggingBehavior`; check a new behavior package against the MediatR version before adding it.
 - Tag Docker-dependent test classes `[Trait("Category", "Integration")]` (or `"E2E"`) so the fast filter excludes them.
 - CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against compose.
 
@@ -47,7 +48,7 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
   Don't look for their source here.
 - **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity and raises domain events.
 - **Application**: MediatR commands/queries under `UseCases/<Feature>/{Commands,Queries,DTOs,Events,Repositories}`.
-  Pipeline is `LoggingBehavior` (from the shared kernel) `→ ValidationBehavior → handler`; FluentValidation failures become RFC 9457 `400`s via
+  Pipeline is `LoggingBehavior → ValidationBehavior → handler` (both in `KYC.Application/Behaviors`); FluentValidation failures become RFC 9457 `400`s via
   `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);
   exceptions are for programmer/infrastructure errors.
 - **Infrastructure**: one project per technology, each with a `DependencyInjection.cs` `Add*InfrastructureServices`
