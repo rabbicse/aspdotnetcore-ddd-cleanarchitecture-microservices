@@ -14,7 +14,7 @@ the patterns that make large systems maintainable:
 flowchart LR
     client([Client]) -->|POST /api/customers| api[KYC.API]
     client -->|GET /api/customers| api
-    api -->|MediatR| app[Application<br/>handlers · validation]
+    api -->|Mehedi.Mediator| app[Application<br/>handlers · validation]
     app --> domain[Domain<br/>Customer aggregate]
     app -->|write| sql[(PostgreSQL / SQL Server)]
     sql -.->|domain event| mongo[(MongoDB<br/>read model)]

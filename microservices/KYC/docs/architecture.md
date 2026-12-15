@@ -20,7 +20,7 @@ flowchart TB
 | Layer | Responsibility | Must not |
 |---|---|---|
 | Domain | The `Customer` aggregate (KYC lifecycle: Pending → Verified/Rejected, soft delete), the `PersonName`, `DateOfBirth` and `Address` value objects, domain events, and the ports the aggregate needs (`ICustomerRepository`, `IUnitOfWork`). Has **no package references** (no MediatR, EF Core or shared-kernel NuGet); a test enforces that | Reference any package, EF, Mongo, HTTP, MediatR |
-| Application | Use cases as MediatR commands/queries; FluentValidation; pipeline behaviors; ports (`IEventProducer`, `ICacheService`, `IReadDbContext`); `DomainEventNotification<TEvent>`, which delivers domain events to MediatR handlers | Know which database or broker is behind a port |
+| Application | Use cases as Mehedi.Mediator commands/queries; FluentValidation; pipeline behaviors; ports (`IEventProducer`, `ICacheService`, `IReadDbContext`); `DomainEventNotification<TEvent>`, which delivers domain events to MediatR handlers | Know which database or broker is behind a port |
 | Infrastructure | Implements the ports; one project per technology | Contain business rules |
 | API | HTTP mapping, problem-details, health, composition root | Contain business rules |
 
@@ -56,7 +56,7 @@ stateDiagram-v2
 
 ## Request pipeline
 
-Every command and query passes through MediatR behaviors in this order:
+Every command and query passes through the mediator's pipeline behaviors (Mehedi.Mediator) in this order:
 
 `LoggingBehavior → ValidationBehavior → handler`
 
@@ -182,7 +182,7 @@ of work is one explicit transaction.
 ## Background jobs
 
 `POST /api/customers/async` validates the request, stores a job and returns `202` with `Location: /api/jobs/{id}`.
-A worker in the API process then runs it through the same MediatR pipeline as `POST /api/customers`. The job system is
+A worker in the API process then runs it through the same mediator pipeline as `POST /api/customers`. The job system is
 purpose-built (`KYC.BackgroundJobs.Infrastructure`) and replaced Hangfire.
 
 ```mermaid
@@ -275,7 +275,7 @@ flowchart LR
     proj -->|TryWrite| buf[["bounded Channel<br/>(Analytics:BufferCapacity)"]]
     buf --> writer["AnalyticsEventWriter<br/>BackgroundService"]
     writer -->|"bulk insert every BatchSize rows<br/>or FlushInterval"| ch[("ClickHouse<br/>kyc_customer_events")]
-    q["AnalyticsController → MediatR queries"] --> port["IKycAnalytics<br/>(ClickHouseKycAnalytics)"] -->|"SELECT … FINAL"| ch
+    q["AnalyticsController → mediator queries"] --> port["IKycAnalytics<br/>(ClickHouseKycAnalytics)"] -->|"SELECT … FINAL"| ch
 ```
 
 **Table.** `kyc_customer_events(event_id UUID, customer_id UUID, event_type, status, country, age_band LowCardinality(String),

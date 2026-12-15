@@ -1,16 +1,16 @@
 using FluentValidation;
-using MediatR;
+using Mehedi.Mediator;
 
 namespace KYC.Application.Behaviors;
 
 /// <summary>
-/// MediatR pipeline behavior that runs every registered FluentValidation validator for the request
+/// Mediator pipeline behavior that runs every registered FluentValidation validator for the request
 /// before the handler executes. If any rule fails, a <see cref="ValidationException"/> is thrown and
 /// the API layer translates it into an RFC 9457 problem-details response (HTTP 400).
 /// </summary>
 public sealed class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TRequest>> validators)
     : IPipelineBehavior<TRequest, TResponse>
-    where TRequest : notnull
+    where TRequest : IRequest<TResponse>
 {
     private readonly IValidator<TRequest>[] _validators = validators.ToArray();
 

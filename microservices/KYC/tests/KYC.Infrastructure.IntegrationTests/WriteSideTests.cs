@@ -8,7 +8,7 @@ using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.ValueObjects;
 using KYC.Infrastructure.IntegrationTests.Fixtures;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Services;
 using KYC.Domain.SeedWork;
 using Mehedi.Application.SharedKernel.Persistence;
@@ -72,7 +72,7 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         services.AddSingleton<DispatchedEvents>();
         services.AddSingleton<RecordingEventStore>();
         services.AddSingleton<IEventStoreRepository>(provider => provider.GetRequiredService<RecordingEventStore>());
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<RecordingCreatedHandler>());
+        services.AddMediator(typeof(RecordingCreatedHandler).Assembly);
         services.AddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
         services.AddSingleton(new IntegrationEventRegistry().RegisterFromAssembly(typeof(IntegrationEvent).Assembly));
         sql.AddWriteInfrastructure(services, configuration);
@@ -222,8 +222,8 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         Assert.Equal(KYC.Domain.Enums.KYCStatus.Rejected, rejected.Status);
         Assert.Equal("No match", rejected.RejectionReason);
 
-        Assert.Contains(eventStore.Stored, e => e.AggregateId == verifiedId && e.MessageType == "CustomerVerifiedDomainEvent");
-        Assert.Contains(eventStore.Stored, e => e.AggregateId == rejectedId && e.MessageType == "CustomerRejectedDomainEvent");
+        Assert.Contains(eventStore.Stored, e => e.AggregateId == verifiedId.ToString() && e.MessageType == "CustomerVerifiedDomainEvent");
+        Assert.Contains(eventStore.Stored, e => e.AggregateId == rejectedId.ToString() && e.MessageType == "CustomerRejectedDomainEvent");
     }
 
     [Fact]

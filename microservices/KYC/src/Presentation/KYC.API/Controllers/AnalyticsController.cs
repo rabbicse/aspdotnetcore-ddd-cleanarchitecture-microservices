@@ -1,7 +1,7 @@
 using KYC.API.Http;
 using KYC.Application.UseCases.Analytics.DTOs;
 using KYC.Application.UseCases.Analytics.Queries;
-using MediatR;
+using Mehedi.Mediator;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;

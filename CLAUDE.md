@@ -44,9 +44,10 @@ dotnet ef migrations add <Name> \
 ```
 
 - Package versions live only in `Directory.Packages.props` (central package management); `PackageReference`s carry no `Version`.
-- MediatR 12.5 changed `RequestHandlerDelegate`, and pipeline behaviors compiled against older MediatR (such as the one
-  in `Mehedi.Application.SharedKernel`) then fail at runtime with `MissingMethodException`, though everything still compiles.
-  That is why KYC registers its own `LoggingBehavior`; check a new behavior package against the MediatR version before adding it.
+- The mediator is [Mehedi.Mediator](https://github.com/rabbicse/mehedi.mediator) (MediatR-style API, no license key); never add
+  MediatR or Hangfire back. `AddMediator` is safe to call once per assembly (infrastructure projects register their own
+  notification handlers); behaviors are added in order with `AddOpenBehavior` and must constrain `TRequest : IRequest<TResponse>`.
+  Domain-event envelopes are plain records: Mehedi.Mediator needs no `INotification` marker.
 - Tag Docker-dependent test classes `[Trait("Category", "Integration")]` (or `"E2E"`) so the fast filter excludes them.
 - CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against the
   `devops/compose` stack (postgres + search + analytics overlays).
@@ -58,7 +59,7 @@ dotnet ef migrations add <Name> \
 Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → KYC.Domain`.
 
 - **The Domain has no package dependencies** (its own `SeedWork`: `AggregateRoot`, `Entity`, `ValueObject`, `IDomainEvent`,
-  `IUnitOfWork`; `ICustomerRepository` is the aggregate's port). Domain events are not MediatR notifications: the unit of work
+  `IUnitOfWork`; `ICustomerRepository` is the aggregate's port). Domain events are not mediator notifications: the unit of work
   (`KYC.Write.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
   projection handlers subscribe to that envelope. `DomainDependencyTests` fails if the Domain gains a dependency.
 - **The rest of the shared kernel comes from NuGet, not this repo.** Application-side types (`Result<T>`,
@@ -69,7 +70,7 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
   (`Register` → Pending → `Verify`/`Reject`; `UpdateDetails` resets to Pending; `Delete` is a soft delete). `PersonName`,
   `DateOfBirth` (`DateOnly`) and `Address` are self-validating value objects; broken business rules throw `DomainException`, which
   use cases return as `409`. Every state change raises an event. See "Domain model" in `docs/architecture.md`.
-- **Application**: MediatR commands/queries under `UseCases/<Feature>/{Commands,Queries,DTOs,Events,Repositories}`.
+- **Application**: Mehedi.Mediator commands/queries under `UseCases/<Feature>/{Commands,Queries,DTOs,Events,Repositories}`.
   Pipeline is `LoggingBehavior → ValidationBehavior → handler` (both in `KYC.Application/Behaviors`); FluentValidation failures become RFC 9457 `400`s via
   `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);
   exceptions are for programmer/infrastructure errors.

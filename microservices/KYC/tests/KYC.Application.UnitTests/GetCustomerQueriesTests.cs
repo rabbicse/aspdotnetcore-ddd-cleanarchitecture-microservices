@@ -20,7 +20,7 @@ public class GetCustomerByIdQueryHandlerTests
     {
         var id = Guid.NewGuid();
         var model = new CustomerQueryModel(id, "Ada", "Lovelace", new DateTime(1990, 5, 17));
-        _repository.GetByIdAsync(id).Returns(model);
+        _repository.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(model);
 
         var result = await _handler.Handle(new GetCustomerByIdQuery(id), CancellationToken.None);
 
@@ -33,7 +33,7 @@ public class GetCustomerByIdQueryHandlerTests
     public async Task An_unknown_customer_is_reported_as_not_found()
     {
         var id = Guid.NewGuid();
-        _repository.GetByIdAsync(id).Returns(Task.FromResult<CustomerQueryModel>(null!));
+        _repository.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<CustomerQueryModel>(null!));
 
         var result = await _handler.Handle(new GetCustomerByIdQuery(id), CancellationToken.None);
 
@@ -45,7 +45,7 @@ public class GetCustomerByIdQueryHandlerTests
     public async Task The_customer_is_cached_under_a_key_derived_from_its_id()
     {
         var id = Guid.NewGuid();
-        _repository.GetByIdAsync(id).Returns(new CustomerQueryModel(id, "Ada", "Lovelace", new DateTime(1990, 5, 17)));
+        _repository.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(new CustomerQueryModel(id, "Ada", "Lovelace", new DateTime(1990, 5, 17)));
 
         await _handler.Handle(new GetCustomerByIdQuery(id), CancellationToken.None);
 

@@ -1,3 +1,4 @@
+using Mehedi.Mediator;
 using KYC.Analytics.ClickHouse.Infrastructure.Feed;
 using KYC.Analytics.ClickHouse.Infrastructure.Storage;
 using KYC.Application.UseCases.Analytics.Repositories;
@@ -47,8 +48,8 @@ public static class DependencyInjection
         services.AddHostedService<AnalyticsEventWriter>();
         services.TryAddSingleton<IKycAnalytics, ClickHouseKycAnalytics>();
 
-        // Registers CustomerAnalyticsProjection (merged with the application layer's MediatR registration).
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly));
+        // Registers CustomerAnalyticsProjection (merged with the application layer's mediator registration).
+        services.AddMediator(typeof(DependencyInjection).Assembly);
 
         return services;
     }

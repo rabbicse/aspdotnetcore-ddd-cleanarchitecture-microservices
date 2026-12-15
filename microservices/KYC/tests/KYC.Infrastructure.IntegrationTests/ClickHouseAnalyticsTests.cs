@@ -224,7 +224,7 @@ public sealed class ClickHouseAnalyticsTests(ClickHouseFixture clickHouse) : ICl
     {
         await using var provider = BuildProvider(ClickHouseFixture.NewDatabaseName());
         var writer = provider.GetServices<IHostedService>().OfType<AnalyticsEventWriter>().Single();
-        var projection = provider.GetServices<MediatR.INotificationHandler<DomainEventNotification<CustomerCreatedDomainEvent>>>()
+        var projection = provider.GetServices<Mehedi.Mediator.INotificationHandler<DomainEventNotification<CustomerCreatedDomainEvent>>>()
             .OfType<CustomerAnalyticsProjection>().Single();
         var clock = new FixedClock(new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero));
         var customer = Customer.Register(

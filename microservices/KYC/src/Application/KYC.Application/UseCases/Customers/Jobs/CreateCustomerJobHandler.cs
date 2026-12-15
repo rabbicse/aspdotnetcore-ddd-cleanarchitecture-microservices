@@ -1,7 +1,7 @@
 using FluentValidation;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Domain.SeedWork;
-using MediatR;
+using Mehedi.Mediator;
 
 namespace KYC.Application.UseCases.Customers.Jobs;
 

@@ -1,16 +1,16 @@
 using System.Diagnostics;
-using MediatR;
+using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 
 namespace KYC.Application.Behaviors;
 
 /// <summary>
-/// Logs the start, end and duration of every MediatR request. Request contents are not logged, because
+/// Logs the start, end and duration of every mediator request. Request contents are not logged, because
 /// commands carry personal data.
 /// </summary>
 public sealed partial class LoggingBehavior<TRequest, TResponse>(ILogger<LoggingBehavior<TRequest, TResponse>> logger)
     : IPipelineBehavior<TRequest, TResponse>
-    where TRequest : notnull
+    where TRequest : IRequest<TResponse>
 {
     public async Task<TResponse> Handle(
         TRequest request,
@@ -21,7 +21,7 @@ public sealed partial class LoggingBehavior<TRequest, TResponse>(ILogger<Logging
         LogHandling(logger, name);
 
         var started = Stopwatch.GetTimestamp();
-        var response = await next(cancellationToken);
+        var response = await next();
 
         LogHandled(logger, name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return response;

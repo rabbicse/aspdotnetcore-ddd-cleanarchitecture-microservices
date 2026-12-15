@@ -1,3 +1,4 @@
+using Mehedi.Mediator;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Read.Mongo.Infrastructure.Repositories;
 using KYC.Read.Mongo.Infrastructure.Persistence;
@@ -32,8 +33,8 @@ public static class DependencyInjection
         var assembly = typeof(DependencyInjection).Assembly;
 
         return services
-            // Registers CustomerEventHandler (merged with the application layer's MediatR registration).
-            .AddMediatR(cfg => cfg.RegisterServicesFromAssembly(assembly))
+            // Registers CustomerEventHandler (merged with the application layer's mediator registration).
+            .AddMediator(assembly)
             .AddReadDbContext(connectionString)
             .AddReadOnlyRepositories();
     }
