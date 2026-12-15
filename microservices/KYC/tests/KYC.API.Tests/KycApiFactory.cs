@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions;
+using KYC.Application.UseCases.Analytics.Repositories;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
@@ -35,6 +36,9 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
 
     /// <summary>Stands in for the outbox table: what saving staged for publication, in order.</summary>
     public ConcurrentQueue<IntegrationEvent> Outbox { get; } = new();
+
+    /// <summary>Stands in for ClickHouse (analytics); <c>Analytics:Enabled</c> is false in Testing.</summary>
+    public FakeKycAnalytics Analytics { get; } = new();
 
     private static readonly CustomerIntegrationEventMapper Mapper = new();
 
@@ -88,11 +92,13 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<ICustomerQueryRepository>();
             services.RemoveAll<IUnitOfWork>();
             services.RemoveAll<ICacheService>();
+            services.RemoveAll<IKycAnalytics>();
 
             services.AddSingleton(repository);
             services.AddSingleton(queryRepository);
             services.AddSingleton(unitOfWork);
             services.AddSingleton<ICacheService, PassThroughCacheService>();
+            services.AddSingleton<IKycAnalytics>(Analytics);
         });
     }
 

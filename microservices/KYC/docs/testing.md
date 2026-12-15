@@ -3,7 +3,7 @@
 ```text
             ▲  few, slow     k6 load tests · End-to-end (compose stack)
            ╱ ╲
-          ╱   ╲              Integration (real SQL Server, MongoDB, Redis via Testcontainers)
+          ╱   ╲              Integration (real SQL Server, MongoDB, Redis, ClickHouse via Testcontainers)
          ╱     ╲
         ╱       ╲            API tests (whole HTTP pipeline in memory, fakes for I/O)
        ╱         ╲
@@ -13,10 +13,10 @@
 | Project | Needs Docker | Runs in CI | What it proves |
 |---|---|---|---|
 | `KYC.Domain.UnitTests` | no | yes | Aggregate invariants, address equality, domain events |
-| `KYC.Application.UnitTests` | no | yes | Validators, handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline |
-| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projection, DI wiring is valid, EF model matches migrations |
+| `KYC.Application.UnitTests` | no | yes | Validators (incl. analytics windows), handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline |
+| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projection, analytics row mapping / age bands / batching writer, DI wiring is valid, EF model matches migrations |
 | `KYC.API.Tests` | no | yes | Status codes, problem-details, content negotiation, OpenAPI document, liveness |
-| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | EF mapping against real SQL Server, Mongo queries, Redis cache behavior |
+| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | EF mapping against real SQL Server, Mongo queries, Redis cache behavior, ClickHouse schema, de-duplication and analytics queries (`clickhouse/clickhouse-server:25.8`) |
 | `KYC.EndToEndTests` | **yes** (stack) | yes | Create → read through the real running containers |
 | `tests/load/k6` | stack | smoke only | Latency and error-rate thresholds |
 

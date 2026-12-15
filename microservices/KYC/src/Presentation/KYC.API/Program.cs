@@ -3,6 +3,7 @@ using Hangfire;
 using Hangfire.PostgreSql;
 using KYC.API.Health;
 using KYC.API.Http;
+using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Application;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
@@ -35,6 +36,7 @@ builder.Services.AddWriteInfrastructureServices(builder.Configuration);
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration);
+builder.Services.AddAnalyticsInfrastructureServices(builder.Configuration);
 
 // ---- Health checks ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()

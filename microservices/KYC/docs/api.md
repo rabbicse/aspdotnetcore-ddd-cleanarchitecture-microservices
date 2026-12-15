@@ -16,6 +16,11 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 | `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
 | `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
 | `GET` | `/api/customers` | `200` array of customers | — |
+| `GET` | `/api/analytics/funnel` | `200` registrations, verified, rejected, pending, rate | `400`, `503` |
+| `GET` | `/api/analytics/verification-time` | `200` avg / median / p95 seconds to the first decision | `400`, `503` |
+| `GET` | `/api/analytics/daily` | `200` event counts per day and event type | `400`, `503` |
+| `GET` | `/api/analytics/by-country` | `200` funnel per country | `400`, `503` |
+| `GET` | `/api/analytics/by-age-band` | `200` funnel per age band | `400`, `503` |
 | `GET` | `/health/live` | `200` | — |
 | `GET` | `/health/ready` | `200` | `503` |
 
@@ -85,6 +90,42 @@ curl http://localhost:8080/api/customers
 
 Reads come from MongoDB through Redis, so a customer may take a moment to appear after creation
 (see [consistency](architecture.md#consistency)).
+
+## Analytics
+
+Aggregates from the ClickHouse fact table (see [analytics](architecture.md#analytics)). They answer `503` unless
+`Analytics:Enabled` is true, and they are eventually consistent with the customer endpoints (a second or two behind).
+
+Every endpoint takes an optional UTC window `?from=&to=` (ISO 8601; a value without an offset is UTC), half-open
+`[from, to)`. `to` defaults to now and `from` to 30 days before `to`. `from` must be before `to` and the window can
+span at most 366 days, otherwise `400` with the problem under `errors.From`.
+
+Funnel, verification time and the two breakdowns describe the **customers registered in the window** (a cohort), each
+counted once by its *first* decision, whenever that happened. `daily` instead counts every event that happened in the window.
+
+```bash
+curl 'http://localhost:8080/api/analytics/funnel?from=2026-01-01&to=2026-02-01'
+# {"from":"2026-01-01T00:00:00Z","to":"2026-02-01T00:00:00Z","registrations":4,"verified":2,"rejected":1,"pending":1,"verificationRate":0.5}
+
+curl 'http://localhost:8080/api/analytics/verification-time?from=2026-01-01&to=2026-02-01'
+# {"from":"...","to":"...","decided":3,"averageSeconds":8400,"medianSeconds":7200,"p95Seconds":14400}
+#   durations are null while no customer of the window has been decided
+
+curl 'http://localhost:8080/api/analytics/daily?from=2026-01-05&to=2026-01-07'
+# [{"day":"2026-01-05","eventType":"Created","count":1},{"day":"2026-01-05","eventType":"Verified","count":1}, ...]
+
+curl 'http://localhost:8080/api/analytics/by-country'
+# [{"key":"United Kingdom","registrations":2,"verified":1,"rejected":1,"verificationRate":0.5},
+#  {"key":"","registrations":1,...}]          "" = no country given at registration
+
+curl 'http://localhost:8080/api/analytics/by-age-band'
+# [{"key":"25-34","registrations":2,"verified":1,"rejected":0,"verificationRate":0.5}, ...]
+```
+
+- `verificationRate` = verified / registrations, rounded to 4 decimals (0 when there are no registrations).
+- Event types: `Created`, `Updated`, `Verified`, `Rejected`, `Deleted`. Age bands: `0-17`, `18-24`, `25-34`, `35-44`,
+  `45-54`, `55-64`, `65+`, at the time of registration.
+- Country and age band come from the registration; a later address change does not move a customer to another group.
 
 ## Errors
 

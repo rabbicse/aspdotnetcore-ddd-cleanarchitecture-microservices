@@ -7,7 +7,7 @@ Dependencies point inward. The Domain knows nothing about databases, HTTP or Kaf
 ```mermaid
 flowchart TB
     api["<b>KYC.API</b><br/>controllers · error handling · health · Program.cs"]
-    infra["<b>Infrastructures</b><br/>Write.MsSql · Read.Mongo · RedisCache · EventStore"]
+    infra["<b>Infrastructures</b><br/>Write.MsSql · Read.Mongo · RedisCache · EventStore · Analytics.ClickHouse"]
     app["<b>KYC.Application</b><br/>commands · queries · validators · behaviors"]
     dom["<b>KYC.Domain</b><br/>Customer · Address · domain events"]
     api --> infra
@@ -117,6 +117,7 @@ The query side never touches SQL Server.
 | EventStoreDB | Append-only audit trail of domain events | History and replay |
 | Kafka | Integration events to other services | Decoupling |
 | PostgreSQL | Hangfire job storage | Background jobs (`POST /api/customers/async`) |
+| ClickHouse (optional) | Analytics fact table of customer events, no personal data | Fast aggregates over the whole history ([analytics](#analytics)) |
 
 ## Consistency
 
@@ -130,6 +131,47 @@ The write and read models are **eventually consistent by construction**, and the
 For production use, add a transactional outbox (write the event to SQL in the same transaction and have a background
 relay deliver it to MongoDB/Kafka with retries). That is the single most valuable next architectural step; see
 [review findings](review-findings.md#open) and [ADR 0003](adr/0003-integration-event-publishing.md).
+
+## Analytics
+
+`KYC.Analytics.ClickHouse.Infrastructure` keeps a fact table of customer events in ClickHouse and answers the
+`/api/analytics/*` queries (funnel, time to decision, daily counts, breakdowns by country and age band) through the
+application port `IKycAnalytics`. It is off unless `Analytics:Enabled` is true; then the endpoints answer `503`.
+
+```mermaid
+flowchart LR
+    uow["Unit of work<br/>(after SQL commit)"] -->|"DomainEventNotification&lt;T&gt;"| proj["CustomerAnalyticsProjection<br/>event → row, no I/O"]
+    proj -->|TryWrite| buf[["bounded Channel<br/>(Analytics:BufferCapacity)"]]
+    buf --> writer["AnalyticsEventWriter<br/>BackgroundService"]
+    writer -->|"bulk insert every BatchSize rows<br/>or FlushInterval"| ch[("ClickHouse<br/>kyc_customer_events")]
+    q["AnalyticsController → MediatR queries"] --> port["IKycAnalytics<br/>(ClickHouseKycAnalytics)"] -->|"SELECT … FINAL"| ch
+```
+
+**Table.** `kyc_customer_events(event_id UUID, customer_id UUID, event_type, status, country, age_band LowCardinality(String),
+occurred_on DateTime64(3,'UTC'))`, `ENGINE = ReplacingMergeTree`, `PARTITION BY toYYYYMM(occurred_on)`,
+`ORDER BY (customer_id, occurred_on, event_id)`. The database and table are created with `IF NOT EXISTS` on first use
+(a failure is retried at the next use, so the API starts without ClickHouse). A redelivered event has the same sorting key,
+so merges keep one copy, and every query reads `FINAL` so duplicates are invisible even before a merge.
+
+**No personal data.** Analytics must not hold personal data, so a row has no name, no date of birth, no street, city or
+zip code and no rejection reason. The date of birth is reduced to an age band (`0-17`, `18-24`, `25-34`, … `65+`) computed
+on the day of the event, and the address to its country. Customer ids are the only identifiers, as in every other store.
+
+**Rows.** `Created`, `Updated` and `Deleted` events carry the customer's state, so their rows have a country and age band.
+`Verified` and `Rejected` events carry only the decision, so their rows leave those columns empty: the queries take a
+customer's country and age band from its `Created` row, which is also the definition used by the breakdowns
+("at registration"). Nothing has to be looked up when writing.
+
+**Queries.** Funnel, verification time and breakdowns describe a cohort, the customers whose `Created` event lies in the
+window, each classified by its first decision (`argMinIf`/`minIf` over the customer's rows). Verification time is the gap
+from `Created` to that first decision: `avg`, `quantileExact(0.5)` and `quantileExact(0.95)`. Daily counts are plain
+`count()` per `toDate(occurred_on)` and event type.
+
+**Consistency.** The feed is in-process and best effort, like the Mongo projection: the handler only enqueues (it never
+blocks or fails a request), the writer retries a failed insert `MaxInsertAttempts` times and then drops the batch with an
+error log, and a full buffer or a crash loses the rows still in memory. Analytics can therefore under-count, never
+over-count. The remedy, when it matters, is a replayable feed: a consumer of the outbox / the Kafka topic (or a backfill
+from EventStoreDB) that inserts the same rows; the table's de-duplication by event id already makes redelivery safe.
 
 ## Cross-cutting
 

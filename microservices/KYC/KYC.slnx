@@ -6,6 +6,7 @@
     <Project Path="src/Application/KYC.Application/KYC.Application.csproj" />
   </Folder>
   <Folder Name="/src/Infrastructures/">
+    <Project Path="src/Infrastructures/KYC.Analytics.ClickHouse.Infrastructure/KYC.Analytics.ClickHouse.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.EventDriven.Infrastructure/KYC.EventDriven.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/KYC.EventStore.EventStoreDB.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Read.Mongo.Infrastructure/KYC.Read.Mongo.Infrastructure.csproj" />
