@@ -6,6 +6,7 @@
     <PackageReference Include="Microsoft.Extensions.Configuration" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Testcontainers.Elasticsearch" />
     <PackageReference Include="Testcontainers.MongoDb" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Testcontainers.Redis" />
@@ -14,6 +15,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.RedisCache.Infrastructure\KYC.RedisCache.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructures\KYC.Search.Elasticsearch.Infrastructure\KYC.Search.Elasticsearch.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Write.MsSql.Infrastructure\KYC.Write.MsSql.Infrastructure.csproj" />
   </ItemGroup>
 

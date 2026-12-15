@@ -16,6 +16,7 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 | `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
 | `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
 | `GET` | `/api/customers` | `200` array of customers | — |
+| `GET` | `/api/customers/search?q=&status=&page=&pageSize=` | `200` one page of search hits | `400`, `503` |
 | `GET` | `/health/live` | `200` | — |
 | `GET` | `/health/ready` | `200` | `503` |
 
@@ -85,6 +86,42 @@ curl http://localhost:8080/api/customers
 
 Reads come from MongoDB through Redis, so a customer may take a moment to appear after creation
 (see [consistency](architecture.md#consistency)).
+
+## Search
+
+```bash
+curl "http://localhost:8080/api/customers/search?q=lovelase"                    # typo tolerant
+curl "http://localhost:8080/api/customers/search?q=lov&status=Verified&page=1&pageSize=20"   # prefix + filter
+```
+
+| Parameter | Rules |
+|---|---|
+| `q` | Required, 1..100 characters. Matched against first, last and full name: fuzzy (`AUTO`) and by prefix |
+| `status` | Optional: `Pending`, `Verified` or `Rejected` (any casing) |
+| `page` | Optional, >= 1 (default 1) |
+| `pageSize` | Optional, 1..100 (default 20). `page * pageSize` may not exceed 10,000 |
+
+```json
+{
+  "total": 1,
+  "page": 1,
+  "pageSize": 20,
+  "hits": [
+    {
+      "id": "3f2c9d0e-6c8a-4a0b-9b1e-2f6f1d7a5c11",
+      "fullName": "Ada Lovelace",
+      "status": "Pending",
+      "score": 2.87,
+      "highlights": ["Ada <em>Lovelace</em>"]
+    }
+  ]
+}
+```
+
+No match is `200` with an empty `hits` array. Invalid parameters are a `400` naming the field (`Query`, `Status`, `Page`,
+`PageSize`); an unreachable search engine is a `503`. Hits are best match first; `score` is only comparable within one
+response. Search is served by Elasticsearch and is eventually consistent with writes (see
+[search](architecture.md#search-elasticsearch)). Date of birth and street address are not searchable by design.
 
 ## Errors
 
