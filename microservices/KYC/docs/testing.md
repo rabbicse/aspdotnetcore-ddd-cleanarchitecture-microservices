@@ -34,17 +34,17 @@ dotnet test KYC.slnx --collect:"XPlat Code Coverage"                    # covera
 E2E tests skip themselves unless `KYC_E2E_BASE_URL` is set, so a plain `dotnet test` never fails for lack of a stack.
 
 ```bash
-docker compose up --build -d
+../../devops/scripts/up.sh all                       # the stack is defined in devops/ at the repository root
 KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests
-docker compose down --volumes
+../../devops/scripts/up.sh all down --volumes
 ```
 
 ### Load tests (k6)
 
 ```bash
-docker compose up --build -d
-docker compose --profile loadtest run --rm k6                              # smoke
-docker compose --profile loadtest run --rm -e SCENARIO=load k6             # steady load
+../../devops/scripts/up.sh all
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6                  # smoke
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm -e SCENARIO=load k6 # steady load
 ```
 
 Or with a local k6: `k6 run -e BASE_URL=http://localhost:8080 -e SCENARIO=stress tests/load/k6/customers.js`.

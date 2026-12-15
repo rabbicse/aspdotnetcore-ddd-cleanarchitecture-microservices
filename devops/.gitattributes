@@ -1,0 +1,5 @@
+# Shell scripts and templates are executed inside Linux containers: keep LF line endings on Windows checkouts.
+*.sh       text eol=lf
+*.template text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf

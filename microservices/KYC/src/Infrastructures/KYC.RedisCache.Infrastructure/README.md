@@ -1,14 +1,10 @@
 # Distributed Cache 
 ## Setup Redis Stack on docker
-The service is started by the shared compose file at [`docker-compose.yml`](../../../docker-compose.yml) in the KYC folder (see the [KYC README](../../../README.md)).
-and write the following command to run on local machine. Make sure you've installed Docker Engine for Linux or Docker Desktop for Windows/MacOS.
+The service is started by the shared compose base file [`devops/compose/compose.yml`](../../../../../devops/compose/compose.yml) at the repository root (see [`devops/README.md`](../../../../../devops/README.md)).
+To start the dependencies without the API, run from the repository root (Docker Engine on Linux or Docker Desktop on Windows/macOS):
 
 ```
-docker compose -f docker-compose-redis.yml up -d
+devops/scripts/up.sh -- up -d redis
 ```
 
-It will install on docker engine:
-- 1 redis server on port 6379
-- 1 redis insight ui console on port 8001
-
-To show redis insight ui console visit: http://localhost:8001
+Redis is then reachable from the host on `localhost:16379` (`KYC_REDIS_PORT`).

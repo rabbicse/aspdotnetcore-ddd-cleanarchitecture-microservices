@@ -75,14 +75,14 @@ multi-statement DDL job and gain nothing from transaction pooling.
 ## Analytics (ClickHouse)
 
 The database named in `ConnectionStrings:ClickHouse` (a plain identifier) and its table are created at first use, so the
-ClickHouse user needs `CREATE DATABASE`/`CREATE TABLE` on it, plus `INSERT` and `SELECT`. ClickHouse is not part of
-`docker-compose.yml` yet; to try analytics locally run `clickhouse/clickhouse-server:25.8` with a `kyc` user and set
-`Analytics__Enabled=true` and `ConnectionStrings__ClickHouse`.
+ClickHouse user needs `CREATE DATABASE`/`CREATE TABLE` on it, plus `INSERT` and `SELECT`. To try analytics locally, start the stack with the analytics overlay (`devops/scripts/up.sh analytics`), which
+runs ClickHouse 25.8 with a `kyc` user and sets `Analytics__Enabled=true` and `ConnectionStrings__ClickHouse` for the API.
 
 ## Secrets
 
 - Nothing sensitive is committed. `appsettings.Development.json` contains `CHANGE_ME` placeholders on purpose.
-- Docker: passwords come from `.env` (copy `.env.example`; `.env` is git-ignored).
+- Docker: passwords come from `devops/.env` at the repository root (copy `devops/.env.example`; `.env` is git-ignored).
+  The compose overlays in `devops/compose` set every connection string; see [`devops/README.md`](../../../devops/README.md#what-the-api-receives).
 - Local runs: `dotnet user-secrets` (see [getting started](getting-started.md#option-b--run-the-api-from-your-ide-dependencies-in-docker)).
 - Real deployments: your platform's secret store, mapped to environment variables.
 
@@ -91,6 +91,6 @@ ClickHouse user needs `CREATE DATABASE`/`CREATE TABLE` on it, plus `INSERT` and 
 | Environment | Used by | Notes |
 |---|---|---|
 | `Development` | IDE runs | Migrates on startup; OpenAPI enabled |
-| `Docker` | `docker compose` | Container hostnames, migrates on startup, no HTTPS redirect |
+| `Docker` | `devops/compose` stack | Container hostnames, migrates on startup, no HTTPS redirect |
 | `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers (`BackgroundJobs:Enabled=false`), OpenTelemetry and analytics disabled; infrastructure replaced by fakes |
 | anything else | production | Nothing migrated automatically |

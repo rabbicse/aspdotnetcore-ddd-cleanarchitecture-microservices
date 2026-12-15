@@ -1,0 +1,78 @@
+<#
+.SYNOPSIS
+  Compose the KYC stack from overlays and run a docker compose command against it (Windows PowerShell 5.1+ / pwsh).
+
+.DESCRIPTION
+  devops\scripts\up.ps1 [overlay ...] [-- <docker compose args>]
+  The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
+
+  Overlays: postgres (default) | mssql | search | analytics | observability | loadtest | all
+    "mssql" implies "postgres" (background jobs always live in PostgreSQL).
+    "all"   = postgres search analytics observability
+  Without "-- ...", the command is: up --build --detach --wait
+
+  Set $env:KYC_ENV_FILE to use an env file other than devops\.env.
+
+.EXAMPLE
+  .\devops\scripts\up.ps1 postgres search analytics observability
+.EXAMPLE
+  .\devops\scripts\up.ps1 all -- up -d postgres pgbouncer
+.EXAMPLE
+  .\devops\scripts\up.ps1 all loadtest -- --profile loadtest run --rm k6
+.EXAMPLE
+  .\devops\scripts\up.ps1 all -- down --volumes
+#>
+# No param() block on purpose: every argument (including "--" and docker flags) arrives in $args untouched.
+$ErrorActionPreference = 'Stop'
+
+$devopsDir  = Split-Path -Parent $PSScriptRoot
+$composeDir = Join-Path $devopsDir 'compose'
+$envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
+
+$want = @{ postgres = $false; mssql = $false; search = $false; analytics = $false; observability = $false; loadtest = $false }
+$any = $false
+$rest = @()
+for ($i = 0; $i -lt $args.Count; $i++) {
+    $a = [string]$args[$i]
+    if ($a -eq '--') {
+        if ($i + 1 -lt $args.Count) { $rest = @($args[($i + 1)..($args.Count - 1)]) }
+        break
+    }
+    switch ($a) {
+        'all'  { $want.postgres = $true; $want.search = $true; $want.analytics = $true; $want.observability = $true }
+        { $_ -in '-h', '--help', '-?' } { Get-Help $PSCommandPath -Detailed; exit 0 }
+        default {
+            if (-not $want.ContainsKey($a)) {
+                # First word that is not an overlay: it and everything after it go to docker compose.
+                # (PowerShell swallows a literal "--" before the script sees it, so this is how
+                # "up.ps1 all -- down -v" arrives: as "all down -v".)
+                $rest = @($args[$i..($args.Count - 1)])
+                break
+            }
+            $want[$a] = $true
+        }
+    }
+    if ($rest.Count -gt 0) { break }
+    $any = $true
+}
+
+if (-not $any -or $want.mssql) { $want.postgres = $true }
+if (-not $want.postgres -and -not $want.mssql) { $want.postgres = $true }
+
+if (-not (Test-Path $envFile)) {
+    Write-Error "Missing $envFile. Create it first:  Copy-Item devops\.env.example devops\.env  (then replace CHANGE_ME values)"
+    exit 1
+}
+
+# Order matters: later files override earlier ones (mssql must follow postgres).
+$files = @('-f', (Join-Path $composeDir 'compose.yml'))
+foreach ($name in 'postgres', 'mssql', 'search', 'analytics', 'observability', 'loadtest') {
+    if ($want[$name]) { $files += @('-f', (Join-Path $composeDir "compose.$name.yml")) }
+}
+
+if ($rest.Count -eq 0) { $rest = @('up', '--build', '--detach', '--wait') }
+
+$cmd = @('compose', '--env-file', $envFile) + $files + $rest
+Write-Host "+ docker $($cmd -join ' ')"
+& docker @cmd
+exit $LASTEXITCODE
