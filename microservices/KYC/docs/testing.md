@@ -3,7 +3,7 @@
 ```text
             ▲  few, slow     k6 load tests · End-to-end (compose stack)
            ╱ ╲
-          ╱   ╲              Integration (real SQL Server, MongoDB, Redis via Testcontainers)
+          ╱   ╲              Integration (real PostgreSQL, SQL Server, MongoDB, Redis, Elasticsearch, ClickHouse via Testcontainers)
          ╱     ╲
         ╱       ╲            API tests (whole HTTP pipeline in memory, fakes for I/O)
        ╱         ╲
@@ -13,10 +13,10 @@
 | Project | Needs Docker | Runs in CI | What it proves |
 |---|---|---|---|
 | `KYC.Domain.UnitTests` | no | yes | Aggregate invariants, address equality, domain events |
-| `KYC.Application.UnitTests` | no | yes | Validators, handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline |
-| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projection, DI wiring is valid, EF model matches migrations |
+| `KYC.Application.UnitTests` | no | yes | Validators (incl. analytics windows), handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline |
+| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projection, analytics row mapping / age bands / batching writer, DI wiring is valid, EF model matches the migrations of each write provider |
 | `KYC.API.Tests` | no | yes | Status codes, problem-details, content negotiation, OpenAPI document, liveness |
-| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | EF mapping against real SQL Server, Mongo queries, Redis cache behavior |
+| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | The write side (mapping, unit of work, outbox) against real PostgreSQL and SQL Server (`WriteSideTests`, run once per provider), Mongo queries, Redis cache behavior, Elasticsearch search, ClickHouse schema, de-duplication and analytics queries |
 | `KYC.EndToEndTests` | **yes** (stack) | yes | Create → read through the real running containers |
 | `tests/load/k6` | stack | smoke only | Latency and error-rate thresholds |
 
@@ -25,6 +25,7 @@
 ```bash
 dotnet test KYC.slnx --filter "Category!=Integration&Category!=E2E"    # seconds; no Docker
 dotnet test tests/KYC.Infrastructure.IntegrationTests                   # Docker required
+# Images: KYC_TEST_POSTGRES_IMAGE (default postgres:19-alpine), KYC_TEST_MSSQL_IMAGE (default mcr.microsoft.com/mssql/server:2022-latest)
 dotnet test KYC.slnx --collect:"XPlat Code Coverage"                    # coverage (coverlet)
 ```
 
@@ -33,17 +34,17 @@ dotnet test KYC.slnx --collect:"XPlat Code Coverage"                    # covera
 E2E tests skip themselves unless `KYC_E2E_BASE_URL` is set, so a plain `dotnet test` never fails for lack of a stack.
 
 ```bash
-docker compose up --build -d
+../../devops/scripts/up.sh all                       # the stack is defined in devops/ at the repository root
 KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests
-docker compose down --volumes
+../../devops/scripts/up.sh all down --volumes
 ```
 
 ### Load tests (k6)
 
 ```bash
-docker compose up --build -d
-docker compose --profile loadtest run --rm k6                              # smoke
-docker compose --profile loadtest run --rm -e SCENARIO=load k6             # steady load
+../../devops/scripts/up.sh all
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6                  # smoke
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm -e SCENARIO=load k6 # steady load
 ```
 
 Or with a local k6: `k6 run -e BASE_URL=http://localhost:8080 -e SCENARIO=stress tests/load/k6/customers.js`.

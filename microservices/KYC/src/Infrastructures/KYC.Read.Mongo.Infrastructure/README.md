@@ -5,11 +5,11 @@
 - Docker (For local environment)
 
 ## MongoDB Installation
-The service is started by the shared compose file at [`docker-compose.yml`](../../../docker-compose.yml) in the KYC folder (see the [KYC README](../../../README.md)).
-and write the following command to run on local machine. Make sure you've installed Docker Engine for Linux or Docker Desktop for Windows/MacOS.
+The service is started by the shared compose base file [`devops/compose/compose.yml`](../../../../../devops/compose/compose.yml) at the repository root (see [`devops/README.md`](../../../../../devops/README.md)).
+To start the dependencies without the API, run from the repository root (Docker Engine on Linux or Docker Desktop on Windows/macOS):
 
 ```
-docker compose -f docker-compose-mongodb.yml up -d
+devops/scripts/up.sh -- up -d mongo
 ```
 
 ## References

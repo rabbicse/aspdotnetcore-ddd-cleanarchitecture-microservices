@@ -8,14 +8,21 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 | Method | Path | Success | Errors |
 |---|---|---|---|
 | `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }` | `400`, `415`, `500` |
-| `POST` | `/api/customers/async` | `202`, body `{ "jobId": "<id>" }` | `400` |
-| `GET` | `/api/customers/jobs/{jobId}` | `200` Hangfire job state | — |
+| `POST` | `/api/customers/async` | `202` + `Location: /api/jobs/{id}`, body `{ "jobId": "<guid>" }`; optional `Idempotency-Key` header | `400` |
+| `GET` | `/api/jobs/{id}` | `200` job state (status, attempts, timestamps, result, error) | `404` |
+| `GET` | `/api/customers/jobs/{id}` | `308` redirect to `/api/jobs/{id}` (old address, kept for existing clients) | — |
 | `GET` | `/api/customers/{id}` | `200` customer (with `status`) | `404` |
 | `PUT` | `/api/customers/{id}` | `204`; a verified or rejected customer goes back to `Pending` | `400`, `404`, `409` |
 | `POST` | `/api/customers/{id}/verify` | `204` | `404`, `409` |
 | `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
 | `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
 | `GET` | `/api/customers` | `200` array of customers | — |
+| `GET` | `/api/customers/search?q=&status=&page=&pageSize=` | `200` one page of search hits | `400`, `503` |
+| `GET` | `/api/analytics/funnel` | `200` registrations, verified, rejected, pending, rate | `400`, `503` |
+| `GET` | `/api/analytics/verification-time` | `200` avg / median / p95 seconds to the first decision | `400`, `503` |
+| `GET` | `/api/analytics/daily` | `200` event counts per day and event type | `400`, `503` |
+| `GET` | `/api/analytics/by-country` | `200` funnel per country | `400`, `503` |
+| `GET` | `/api/analytics/by-age-band` | `200` funnel per age band | `400`, `503` |
 | `GET` | `/health/live` | `200` | — |
 | `GET` | `/health/ready` | `200` | `503` |
 
@@ -45,17 +52,59 @@ Content-Type: application/json
 
 ## Create in the background
 
-Validates immediately, then queues the work in Hangfire. Use it when the caller doesn't need the id right away.
+Validates immediately, then queues the registration as a background job (see
+[background jobs](architecture.md#background-jobs)). Use it when the caller doesn't need the id right away.
 
 ```bash
 curl -i -X POST http://localhost:8080/api/customers/async \
   -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: signup-7f3a' \
   -d '{"firstName":"Grace","lastName":"Hopper","dob":"1985-12-09"}'
-# HTTP/1.1 202 Accepted   {"jobId":"42"}
 ```
 
-Check its progress with `curl http://localhost:8080/api/customers/jobs/42`. The job and its retries are also visible
-on the Hangfire dashboard at `/hangfire` (local requests only).
+```http
+HTTP/1.1 202 Accepted
+Location: http://localhost:8080/api/Jobs/019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90
+Content-Type: application/json
+
+{ "jobId": "019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90" }
+```
+
+- **`Idempotency-Key`** (optional, 1 to 200 characters): sending the same request again with the same key returns the
+  job queued the first time (same `jobId`) and registers nobody twice. Use it when a client may retry after a timeout.
+  Keys are unique per job kind and are forgotten when the job is purged (7 days after it finished, by default).
+- A `400` means nothing was queued: the body is validated before the job is stored.
+
+Follow the job at the `Location`:
+
+```bash
+curl http://localhost:8080/api/jobs/019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90
+```
+
+```json
+{
+  "id": "019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90",
+  "kind": "customers.create.v1",
+  "status": "Succeeded",
+  "attempts": 1,
+  "maxAttempts": 5,
+  "createdAt": "2026-12-15T09:40:01.120+00:00",
+  "startedAt": "2026-12-15T09:40:01.131+00:00",
+  "finishedAt": "2026-12-15T09:40:01.214+00:00",
+  "nextAttemptAt": null,
+  "result": { "customerId": "3f2c9d0e-6c8a-4a0b-9b1e-2f6f1d7a5c11" },
+  "error": null
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `Queued` | Waiting for a worker. After a failed attempt, `error` says why and `nextAttemptAt` says when it is retried. |
+| `Running` | A worker is running it. |
+| `Succeeded` | Done; `result.customerId` is the new customer. |
+| `Failed` | Gave up: the input can never succeed (validation, business rule; no retry), or all `maxAttempts` failed. `error` says why. |
+
+Unknown ids (and jobs purged after their retention period) return `404` problem details.
 
 ## Verification lifecycle
 
@@ -85,6 +134,78 @@ curl http://localhost:8080/api/customers
 
 Reads come from MongoDB through Redis, so a customer may take a moment to appear after creation
 (see [consistency](architecture.md#consistency)).
+
+## Search
+
+```bash
+curl "http://localhost:8080/api/customers/search?q=lovelase"                    # typo tolerant
+curl "http://localhost:8080/api/customers/search?q=lov&status=Verified&page=1&pageSize=20"   # prefix + filter
+```
+
+| Parameter | Rules |
+|---|---|
+| `q` | Required, 1..100 characters. Matched against first, last and full name: fuzzy (`AUTO`) and by prefix |
+| `status` | Optional: `Pending`, `Verified` or `Rejected` (any casing) |
+| `page` | Optional, >= 1 (default 1) |
+| `pageSize` | Optional, 1..100 (default 20). `page * pageSize` may not exceed 10,000 |
+
+```json
+{
+  "total": 1,
+  "page": 1,
+  "pageSize": 20,
+  "hits": [
+    {
+      "id": "3f2c9d0e-6c8a-4a0b-9b1e-2f6f1d7a5c11",
+      "fullName": "Ada Lovelace",
+      "status": "Pending",
+      "score": 2.87,
+      "highlights": ["Ada <em>Lovelace</em>"]
+    }
+  ]
+}
+```
+
+No match is `200` with an empty `hits` array. Invalid parameters are a `400` naming the field (`Query`, `Status`, `Page`,
+`PageSize`); an unreachable search engine is a `503`. Hits are best match first; `score` is only comparable within one
+response. Search is served by Elasticsearch and is eventually consistent with writes (see
+[search](architecture.md#search-elasticsearch)). Date of birth and street address are not searchable by design.
+
+## Analytics
+
+Aggregates from the ClickHouse fact table (see [analytics](architecture.md#analytics)). They answer `503` unless
+`Analytics:Enabled` is true, and they are eventually consistent with the customer endpoints (a second or two behind).
+
+Every endpoint takes an optional UTC window `?from=&to=` (ISO 8601; a value without an offset is UTC), half-open
+`[from, to)`. `to` defaults to now and `from` to 30 days before `to`. `from` must be before `to` and the window can
+span at most 366 days, otherwise `400` with the problem under `errors.From`.
+
+Funnel, verification time and the two breakdowns describe the **customers registered in the window** (a cohort), each
+counted once by its *first* decision, whenever that happened. `daily` instead counts every event that happened in the window.
+
+```bash
+curl 'http://localhost:8080/api/analytics/funnel?from=2026-01-01&to=2026-02-01'
+# {"from":"2026-01-01T00:00:00Z","to":"2026-02-01T00:00:00Z","registrations":4,"verified":2,"rejected":1,"pending":1,"verificationRate":0.5}
+
+curl 'http://localhost:8080/api/analytics/verification-time?from=2026-01-01&to=2026-02-01'
+# {"from":"...","to":"...","decided":3,"averageSeconds":8400,"medianSeconds":7200,"p95Seconds":14400}
+#   durations are null while no customer of the window has been decided
+
+curl 'http://localhost:8080/api/analytics/daily?from=2026-01-05&to=2026-01-07'
+# [{"day":"2026-01-05","eventType":"Created","count":1},{"day":"2026-01-05","eventType":"Verified","count":1}, ...]
+
+curl 'http://localhost:8080/api/analytics/by-country'
+# [{"key":"United Kingdom","registrations":2,"verified":1,"rejected":1,"verificationRate":0.5},
+#  {"key":"","registrations":1,...}]          "" = no country given at registration
+
+curl 'http://localhost:8080/api/analytics/by-age-band'
+# [{"key":"25-34","registrations":2,"verified":1,"rejected":0,"verificationRate":0.5}, ...]
+```
+
+- `verificationRate` = verified / registrations, rounded to 4 decimals (0 when there are no registrations).
+- Event types: `Created`, `Updated`, `Verified`, `Rejected`, `Deleted`. Age bands: `0-17`, `18-24`, `25-34`, `35-44`,
+  `45-54`, `55-64`, `65+`, at the time of registration.
+- Country and age band come from the registration; a later address change does not move a customer to another group.
 
 ## Errors
 

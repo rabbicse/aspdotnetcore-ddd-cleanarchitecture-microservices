@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using KYC.Application.UseCases.Customers.DTOs;
-using Mehedi.EventBus;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -91,22 +93,25 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
         var created = await response.Content.ReadFromJsonAsync<CreatedCustomerResponse>();
 
         Assert.NotNull(created);
-        await isolated.Producer.Received(1).PublishAsync(
-            Arg.Is<IntegrationEvent>(@event => ((KYC.Application.UseCases.Customers.Events.CustomerCreatedEvent)@event).CustomerId == created.Id),
-            Arg.Any<CancellationToken>());
+        var announced = Assert.IsType<CustomerCreatedIntegrationEvent>(Assert.Single(isolated.Outbox));
+        Assert.Equal(created.Id, announced.CustomerId);
     }
 
     [Fact]
-    public async Task A_broker_outage_does_not_fail_the_registration()
+    public async Task Every_lifecycle_step_is_announced_in_order()
     {
         using var isolated = new KycApiFactory();
-        isolated.Producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("broker is down"));
         using var client = isolated.CreateClient();
 
         var response = await client.PostAsJsonAsync("/api/customers", ValidCustomer());
+        var created = await response.Content.ReadFromJsonAsync<CreatedCustomerResponse>();
+        await client.PostAsync($"/api/customers/{created!.Id}/verify", null);
+        await client.DeleteAsync($"/api/customers/{created.Id}");
 
-        await AssertStatusAsync(HttpStatusCode.Created, response);
+        Assert.Collection(isolated.Outbox,
+            e => Assert.IsType<CustomerCreatedIntegrationEvent>(e),
+            e => Assert.IsType<CustomerVerifiedIntegrationEvent>(e),
+            e => Assert.IsType<CustomerDeletedIntegrationEvent>(e));
     }
     #endregion
 
@@ -342,6 +347,196 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.GetAsync($"/api/customers/{id}"));
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.DeleteAsync($"/api/customers/{id}"));
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.PostAsync($"/api/customers/{id}/verify", content: null));
+    }
+    #endregion
+
+    #region Background registration (POST /api/customers/async, GET /api/jobs/{id})
+    private InMemoryJobs Jobs => factory.Services.GetRequiredService<InMemoryJobs>();
+
+    private async Task<HttpResponseMessage> PostAsyncRegistration(object body, string? idempotencyKey = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/customers/async")
+        {
+            Content = JsonContent.Create(body)
+        };
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        return await _client.SendAsync(request);
+    }
+
+    [Fact]
+    public async Task A_background_registration_returns_202_with_the_job_location_and_the_job_reports_the_customer()
+    {
+        var response = await PostAsyncRegistration(ValidCustomer("Grace", "Hopper"));
+
+        await AssertStatusAsync(HttpStatusCode.Accepted, response);
+        var jobId = (await ReadJsonAsync(response)).GetProperty("jobId").GetGuid();
+        Assert.Equal($"/api/jobs/{jobId}", response.Headers.Location?.AbsolutePath, ignoreCase: true);
+
+        var jobResponse = await _client.GetAsync(response.Headers.Location);
+        await AssertStatusAsync(HttpStatusCode.OK, jobResponse);
+        var job = await ReadJsonAsync(jobResponse);
+        Assert.Equal(jobId, job.GetProperty("id").GetGuid());
+        Assert.Equal("customers.create.v1", job.GetProperty("kind").GetString());
+        Assert.Equal("Succeeded", job.GetProperty("status").GetString());
+        Assert.Equal(1, job.GetProperty("attempts").GetInt32());
+        Assert.Equal(JsonValueKind.Null, job.GetProperty("error").ValueKind);
+
+        var customerId = job.GetProperty("result").GetProperty("customerId").GetGuid();
+        var customer = await ReadJsonAsync(await _client.GetAsync($"/api/customers/{customerId}"));
+        Assert.Equal("Grace", customer.GetProperty("firstName").GetString());
+    }
+
+    [Fact]
+    public async Task Repeating_a_background_registration_with_the_same_idempotency_key_returns_the_same_job()
+    {
+        var key = $"register-{Guid.NewGuid()}";
+
+        var first = await PostAsyncRegistration(ValidCustomer("Katherine", "Johnson"), key);
+        var aggregatesAfterFirst = factory.Aggregates.Count;
+        var second = await PostAsyncRegistration(ValidCustomer("Katherine", "Johnson"), key);
+
+        await AssertStatusAsync(HttpStatusCode.Accepted, first);
+        await AssertStatusAsync(HttpStatusCode.Accepted, second);
+        Assert.Equal(
+            (await ReadJsonAsync(first)).GetProperty("jobId").GetGuid(),
+            (await ReadJsonAsync(second)).GetProperty("jobId").GetGuid());
+        Assert.Equal(aggregatesAfterFirst, factory.Aggregates.Count);
+    }
+
+    [Fact]
+    public async Task An_invalid_background_registration_returns_400_and_queues_nothing()
+    {
+        var queuedBefore = Jobs.Count;
+
+        var response = await PostAsyncRegistration(ValidCustomer(firstName: ""));
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True((await ReadJsonAsync(response)).GetProperty("errors").TryGetProperty("FirstName", out _));
+        Assert.Equal(queuedBefore, Jobs.Count);
+    }
+
+    [Fact]
+    public async Task An_over_long_idempotency_key_returns_400()
+    {
+        var response = await PostAsyncRegistration(ValidCustomer(), new string('k', 201));
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.True((await ReadJsonAsync(response)).GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
+    }
+
+    [Fact]
+    public async Task An_unknown_job_returns_404_problem_details()
+    {
+        var response = await _client.GetAsync($"/api/jobs/{Guid.NewGuid()}");
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task The_old_job_status_route_redirects_permanently_to_the_jobs_resource()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var id = Guid.NewGuid();
+
+        var response = await client.GetAsync($"/api/customers/jobs/{id}");
+
+        await AssertStatusAsync(HttpStatusCode.PermanentRedirect, response);
+        Assert.Equal($"/api/jobs/{id}", response.Headers.Location?.OriginalString, ignoreCase: true);
+    }
+    #endregion
+
+    #region GET /api/customers/search
+    [Fact]
+    public async Task Search_finds_customers_by_name_with_paging_metadata()
+    {
+        var id = await RegisterAsync("Grace", "Hopperson");
+
+        var response = await _client.GetAsync("/api/customers/search?q=hopperson");
+
+        await AssertStatusAsync(HttpStatusCode.OK, response);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(1, body.GetProperty("page").GetInt32());
+        Assert.Equal(20, body.GetProperty("pageSize").GetInt32());
+        Assert.True(body.GetProperty("total").GetInt64() >= 1);
+        var hit = body.GetProperty("hits").EnumerateArray().Single(h => h.GetProperty("id").GetGuid() == id);
+        Assert.Equal("Grace Hopperson", hit.GetProperty("fullName").GetString());
+        Assert.Equal("Pending", hit.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Search_filters_by_status_ignoring_its_casing_and_pages_the_hits()
+    {
+        using var isolated = new KycApiFactory();
+        using var client = isolated.CreateClient();
+        foreach (var lastName in new[] { "Searchable", "Searchable", "Searchable" })
+        {
+            await AssertStatusAsync(HttpStatusCode.Created,
+                await client.PostAsJsonAsync("/api/customers", ValidCustomer("Ann", lastName)));
+        }
+
+        var verifiedId = isolated.Customers.Keys.First();
+        await AssertStatusAsync(HttpStatusCode.NoContent, await client.PostAsync($"/api/customers/{verifiedId}/verify", content: null));
+
+        var verified = await ReadJsonAsync(await client.GetAsync("/api/customers/search?q=searchable&status=verified"));
+        Assert.Equal(1, verified.GetProperty("total").GetInt64());
+        Assert.Equal(verifiedId, verified.GetProperty("hits")[0].GetProperty("id").GetGuid());
+
+        var secondPage = await ReadJsonAsync(await client.GetAsync("/api/customers/search?q=searchable&page=2&pageSize=2"));
+        Assert.Equal(3, secondPage.GetProperty("total").GetInt64());
+        Assert.Equal(1, secondPage.GetProperty("hits").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Search_with_no_match_returns_an_empty_page_not_404()
+    {
+        var response = await _client.GetAsync("/api/customers/search?q=nobody-has-this-name");
+
+        await AssertStatusAsync(HttpStatusCode.OK, response);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(0, body.GetProperty("total").GetInt64());
+        Assert.Equal(0, body.GetProperty("hits").GetArrayLength());
+    }
+
+    [Theory]
+    [InlineData("/api/customers/search", "Query")]
+    [InlineData("/api/customers/search?q=", "Query")]
+    [InlineData("/api/customers/search?q=ada&page=0", "Page")]
+    [InlineData("/api/customers/search?q=ada&pageSize=0", "PageSize")]
+    [InlineData("/api/customers/search?q=ada&pageSize=101", "PageSize")]
+    [InlineData("/api/customers/search?q=ada&status=Approved", "Status")]
+    public async Task Invalid_search_parameters_return_400_naming_the_field(string url, string field)
+    {
+        var response = await _client.GetAsync(url);
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        var body = await ReadJsonAsync(response);
+        Assert.True(body.GetProperty("errors").TryGetProperty(field, out _), $"Expected an error for {field}: {body}");
+    }
+
+    [Fact]
+    public async Task A_query_longer_than_100_characters_returns_400()
+    {
+        var response = await _client.GetAsync($"/api/customers/search?q={new string('a', 101)}");
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+    }
+
+    [Fact]
+    public async Task Search_returns_503_when_the_search_engine_is_down()
+    {
+        using var isolated = new KycApiFactory();
+        isolated.Search.Unavailable = true;
+        using var client = isolated.CreateClient();
+
+        var response = await client.GetAsync("/api/customers/search?q=ada");
+
+        await AssertStatusAsync(HttpStatusCode.ServiceUnavailable, response);
     }
     #endregion
 

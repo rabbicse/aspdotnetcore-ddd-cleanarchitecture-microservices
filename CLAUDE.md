@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A showcase of DDD, Clean Architecture, CQRS, event sourcing and event-driven microservices in ASP.NET Core / .NET 10.
 Each service under `microservices/` is self-contained (its own solution, `global.json`, `Directory.Build.props`,
-`Directory.Packages.props`, Dockerfile, compose file and docs). **KYC** is the only complete, tested service; run
+`Directory.Packages.props`, Dockerfile and docs). Local/CI infrastructure (Compose files, env template, Postgres/PgBouncer,
+observability configs, helper scripts) lives in the root `devops/` folder; see `devops/README.md`. **KYC** is the only complete, tested service; run
 every command below from `microservices/KYC`. `microservices/Ordering` (work in progress) and `microservices/Identity`
 (template scaffold) are early-stage and not yet wired into CI.
 
@@ -23,13 +24,21 @@ dotnet test  KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: u
 dotnet test  tests/KYC.Infrastructure.IntegrationTests                  # Testcontainers: needs Docker
 dotnet test  tests/KYC.Domain.UnitTests --filter "FullyQualifiedName~CustomerTests"   # single class/test
 
-cp .env.example .env && docker compose up --build                       # full stack, API on :8080
+# full stack (compose lives in <repo>/devops/compose; scripts layer the overlays; up.ps1 on Windows)
+cp ../../devops/.env.example ../../devops/.env && ../../devops/scripts/up.sh all   # API on :8080
 KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests   # E2E skips itself if the var is unset
-docker compose --profile loadtest run --rm k6                           # k6 smoke (SCENARIO=load|stress|spike)
+../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6    # k6 smoke (K6_SCENARIO=load|stress|spike)
+../../devops/scripts/up.sh all down --volumes                                # stop, delete data
 
+# Every model change needs a migration for BOTH write providers (a unit test per provider checks the snapshot):
 dotnet ef migrations add <Name> \
+  --project src/Infrastructures/KYC.Write.Postgres.Infrastructure \
+  --startup-project src/Presentation/KYC.API
+Database__Provider=SqlServer dotnet ef migrations add <Name> \
   --project src/Infrastructures/KYC.Write.MsSql.Infrastructure \
   --startup-project src/Presentation/KYC.API
+dotnet ef migrations add <Name> \
+  --project src/Infrastructures/KYC.BackgroundJobs.Infrastructure --output-dir Persistence/Migrations   # job store (PostgreSQL)
 ```
 
 - Package versions live only in `Directory.Packages.props` (central package management); `PackageReference`s carry no `Version`.
@@ -37,7 +46,10 @@ dotnet ef migrations add <Name> \
   in `Mehedi.Application.SharedKernel`) then fail at runtime with `MissingMethodException`, though everything still compiles.
   That is why KYC registers its own `LoggingBehavior`; check a new behavior package against the MediatR version before adding it.
 - Tag Docker-dependent test classes `[Trait("Category", "Integration")]` (or `"E2E"`) so the fast filter excludes them.
-- CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against compose.
+- CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against the
+  `devops/compose` stack (postgres + search + analytics overlays).
+- Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `search`,
+  `analytics`, `observability`, `loadtest`. Pass the same overlay list to every compose command; host ports are non-default.
 
 ## Architecture (KYC)
 
@@ -45,11 +57,11 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
 
 - **The Domain has no package dependencies** (its own `SeedWork`: `AggregateRoot`, `Entity`, `ValueObject`, `IDomainEvent`,
   `IUnitOfWork`; `ICustomerRepository` is the aggregate's port). Domain events are not MediatR notifications: the unit of work
-  (`KYC.Write.MsSql.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
+  (`KYC.Write.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
   projection handlers subscribe to that envelope. `DomainDependencyTests` fails if the Domain gains a dependency.
 - **The rest of the shared kernel comes from NuGet, not this repo.** Application-side types (`Result<T>`,
-  query-side repository ports, event bus abstractions, Hangfire/MediatR glue) come from `Mehedi.*` packages
-  (`Mehedi.Core.SharedKernel` for the query side, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`, `Mehedi.Hangfire.Extensions`).
+  query-side repository ports, event bus abstractions) come from `Mehedi.*` packages
+  (`Mehedi.Core.SharedKernel` for the query side, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`).
   Don't look for their source here.
 - **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity and runs the KYC lifecycle
   (`Register` → Pending → `Verify`/`Reject`; `UpdateDetails` resets to Pending; `Delete` is a soft delete). `PersonName`,
@@ -60,23 +72,39 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
   `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);
   exceptions are for programmer/infrastructure errors.
 - **Infrastructure**: one project per technology, each with a `DependencyInjection.cs` `Add*InfrastructureServices`
-  extension that `Program.cs` composes.
+  extension that `Program.cs` composes. The write side is `KYC.Write.Infrastructure` (provider-agnostic DbContext, mappings,
+  repository, unit of work, outbox) plus one thin project per database with `Use*` and its own migrations:
+  `KYC.Write.Postgres.Infrastructure` (default) and `KYC.Write.MsSql.Infrastructure`. `Database:Provider` (`Postgres` |
+  `SqlServer`) picks one in `KYC.API/Composition/WriteStoreRegistration.cs` (`AddWriteInfrastructureServices`). Never add
+  `EnableRetryOnFailure` (it would re-run the unit of work's dispatch); Postgres is reached through PgBouncer in
+  transaction mode, so keep the write side free of session state.
 
 ### Write and read paths (CQRS)
 
-- Write: handler builds the aggregate → EF Core saves to **SQL Server** → domain events are dispatched after save →
+- Write: handler builds the aggregate → EF Core saves to **PostgreSQL** (or SQL Server) → domain events are dispatched after save →
   handlers in `KYC.Read.Mongo.Infrastructure/EventHandlers` project into **MongoDB** and invalidate **Redis** keys;
-  events are also appended to **EventStoreDB** (stream `customer-{id}`). The handler then publishes an integration
-  event to **Kafka**, only *after* the SQL commit.
-- Read: queries never touch SQL Server. Cache-aside: Redis → on miss MongoDB → populate Redis.
-- Consistency is eventual and there is **no outbox**: projection or Kafka failures are logged, not retried. Don't
-  "fix" this by making the request fail; the documented next step is a transactional outbox (ADR 0003).
-- `POST /api/customers/async` enqueues a MediatR command via Hangfire (PostgreSQL storage).
-
+  events are also appended to **EventStoreDB** (stream `customer-{id}`). Integration events go through a **transactional
+  outbox**: the unit of work maps domain events (`IIntegrationEventMapper`) into `OutboxMessages` in the same transaction,
+  and `OutboxRelay` (`KYC.EventDriven.Infrastructure`) publishes them to Kafka topic `kyc.customers` with leases, ordering
+  and backoff. Wire names are versioned (`kyc.customer-*.v1`); headers carry `event-name`, `event-id`, `occurred-on` and
+  the W3C trace context. Never put personal data in an integration event.
+- Read: queries never touch the write database. Cache-aside: Redis → on miss MongoDB → populate Redis.
+- Consistency is eventual. Kafka delivery is at least once via the outbox; the MongoDB and Elasticsearch projections
+  still run in-process after the save, so their failures are logged, not retried. Don't "fix" this by making the request
+  fail; the next step is to drive projections from the outbox too (ADR 0003).
+- `POST /api/customers/async` queues a `CreateCustomerJob` through `IJobScheduler` (`KYC.Application/Abstractions/Jobs`) into
+  the purpose-built PostgreSQL job store (`KYC.BackgroundJobs.Infrastructure`, schema `jobs`, own migrations,
+  `ConnectionStrings:JobsConnection`): `SKIP LOCKED` claims, `LISTEN/NOTIFY` wake-ups, leases, retries with backoff;
+  `GET /api/jobs/{id}` reads the state. New job kinds: a `[JobKind("area.action.v1")]` payload + `IJobHandler<T>` registered
+  with `AddJobHandler<T, THandler>()`. Payloads are plain System.Text.Json; never store type names. Delivery is at least once.
+- Search: `KYC.Search.Elasticsearch.Infrastructure` indexes customers (alias `kyc-customers`) from the domain events;
+  `GET /api/customers/search`. Analytics: `KYC.Analytics.ClickHouse.Infrastructure` (`/api/analytics/*`, off unless
+  `Analytics:Enabled`). Telemetry: `KYC.Observability.Infrastructure` (OpenTelemetry over OTLP; keep OTel packages on
+  1.20.x, newer ones pull a .NET 11 `DiagnosticSource`).
 ### Environments and testing seams
 
-- `Testing` environment (used by `KYC.API.Tests` via `KycApiFactory`) skips Hangfire/Postgres; the factory swaps
-  databases and the broker for fakes. Add new endpoint tests to `CustomersApiTests`.
+- `Testing` environment (used by `KYC.API.Tests` via `KycApiFactory`) sets `BackgroundJobs:Enabled=false` (no workers);
+  the factory swaps databases, the broker and the job store (`InMemoryJobs`, runs jobs inline) for fakes. Add new endpoint tests to `CustomersApiTests`.
 - `Database:MigrateOnStartup=true` only in `Docker`; otherwise apply migrations explicitly.
 - `KYC.Infrastructure.UnitTests` contains a test that fails if the EF model changes without a new migration.
 - Code takes `TimeProvider`; use `FixedTimeProvider` in tests. Tests use xUnit + NSubstitute.

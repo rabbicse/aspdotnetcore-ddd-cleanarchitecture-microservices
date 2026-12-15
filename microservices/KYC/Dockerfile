@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1
 # Build context: this folder (microservices/KYC).  docker build -t kyc-api .
+# devops/compose/compose.yml builds it the same way.
+
+# ---- project files only ---------------------------------------------------------------------
+# Copies every *.csproj without listing them, so adding a project never breaks the image build.
+# This stage re-runs on any source change, but its output only changes when a project file does,
+# so the restore layer below stays cached.
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS projects
+WORKDIR /src
+COPY src/ src/
+RUN find src -type f ! -name '*.csproj' -delete && find src -type d -empty -delete
 
 # ---- build ----------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
@@ -7,13 +17,7 @@ WORKDIR /src
 
 # Restore first so the layer is cached until a project file or a package version changes.
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY src/Core/KYC.Domain/*.csproj src/Core/KYC.Domain/
-COPY src/Application/KYC.Application/*.csproj src/Application/KYC.Application/
-COPY src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/*.csproj src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/
-COPY src/Infrastructures/KYC.Read.Mongo.Infrastructure/*.csproj src/Infrastructures/KYC.Read.Mongo.Infrastructure/
-COPY src/Infrastructures/KYC.RedisCache.Infrastructure/*.csproj src/Infrastructures/KYC.RedisCache.Infrastructure/
-COPY src/Infrastructures/KYC.Write.MsSql.Infrastructure/*.csproj src/Infrastructures/KYC.Write.MsSql.Infrastructure/
-COPY src/Presentation/KYC.API/*.csproj src/Presentation/KYC.API/
+COPY --from=projects /src/src/ src/
 RUN dotnet restore src/Presentation/KYC.API/KYC.API.csproj
 
 COPY src/ src/

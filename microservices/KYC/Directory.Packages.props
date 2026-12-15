@@ -12,6 +12,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.16" />
@@ -23,32 +24,63 @@
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Application / infrastructure libraries">
     <PackageVersion Include="EventStore.Client.Grpc.Streams" Version="23.3.9" />
     <PackageVersion Include="FluentValidation" Version="12.2.0" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
-    <PackageVersion Include="Hangfire.AspNetCore" Version="1.8.25" />
-    <PackageVersion Include="Hangfire.PostgreSql" Version="1.20.8" />
+    <PackageVersion Include="ClickHouse.Client" Version="7.14.0" />
+    <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
     <PackageVersion Include="MediatR" Version="12.5.0" />
     <PackageVersion Include="MongoDB.Driver" Version="2.30.0" />
     <PackageVersion Include="Polly" Version="8.5.0" />
   </ItemGroup>
 
+  <!--
+    OpenTelemetry (docs/observability.md). Held at the 1.20 line: OpenTelemetry.Api 1.21+ depends on
+    System.Diagnostics.DiagnosticSource 11.0.0 (a .NET 11 package) for net10.0; 1.20.x needs only 10.0.x packages.
+    Npgsql.OpenTelemetry is deliberately absent: its current release needs Npgsql 10, which would upgrade Hangfire's Npgsql.
+    Npgsql already emits the "Npgsql" ActivitySource, which Observability:Traces:Npgsql subscribes to.
+  -->
+  <ItemGroup Label="Observability">
+    <PackageVersion Include="MongoDB.Driver.Core.Extensions.DiagnosticSources" Version="1.5.0" />
+    <PackageVersion Include="OpenTelemetry" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.2" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.20.2-beta.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.20.2" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.20.1" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.StackExchangeRedis" Version="1.20.1-beta.1" />
+  </ItemGroup>
+
   <ItemGroup Label="Mehedi shared packages">
     <PackageVersion Include="Mehedi.Application.SharedKernel" Version="1.0.20" />
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="1.0.7" />
-    <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="1.0.1" />
-    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="1.0.12" />
-    <PackageVersion Include="Mehedi.Hangfire.Extensions" Version="1.0.12" />
+  </ItemGroup>
+
+  <ItemGroup Label="PostgreSQL (write store and background jobs)">
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.1.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Search">
+    <!-- 8.x client line: talks to the Elasticsearch 8.x servers (8.15 in development and tests). -->
+    <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="8.19.29" />
+    <PackageVersion Include="Testcontainers.Elasticsearch" Version="4.1.0" />
   </ItemGroup>
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="coverlet.collector" Version="6.0.2" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="NSubstitute" Version="5.3.0" />
+    <PackageVersion Include="Testcontainers.ClickHouse" Version="4.1.0" />
+    <PackageVersion Include="Testcontainers.Kafka" Version="4.1.0" />
     <PackageVersion Include="Testcontainers.MongoDb" Version="4.1.0" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.1.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.1.0" />

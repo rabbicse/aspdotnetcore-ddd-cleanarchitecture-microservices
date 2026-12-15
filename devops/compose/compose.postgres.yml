@@ -1,0 +1,117 @@
+# PostgreSQL write store (the default) fronted by PgBouncer, plus the background-job connection.
+#
+#   API -> pgbouncer:6432 (transaction pooling)  -> postgres:5432   write model (EF Core / Npgsql)
+#   API -> postgres:5432 directly                                   background jobs (LISTEN/NOTIFY needs a session)
+#
+# Roles: "postgres" is the superuser (POSTGRES_ADMIN_PASSWORD) and is used only by the init script and by you;
+# "kyc" owns database "kyc" and is what the API and PgBouncer use (POSTGRES_PASSWORD).
+#
+# Also used together with compose.mssql.yml: in SQL Server mode Postgres still hosts the background jobs.
+
+services:
+  api:
+    environment:
+      Database__Provider: Postgres
+      # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions,
+      # so the client must not rely on session state. PgBouncer itself tracks protocol-level prepared
+      # statements (max_prepared_statements), so explicitly prepared commands still work.
+      ConnectionStrings__PostgresConnection: "Host=pgbouncer;Port=6432;Database=kyc;Username=kyc;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__JobsConnection: "Host=postgres;Port=5432;Database=kyc;Username=kyc;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+
+  postgres:
+    image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
+    networks: [kyc-net]
+    # Tuned for a developer laptop / CI runner (about 1-2 GB for the database), not for production.
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - wal_compression=zstd
+      - -c
+      # Asynchronous I/O through background workers (portable; io_uring needs host kernel support).
+      # Worker count is left at its default: PostgreSQL 19 sizes the pool dynamically (io_min/max_workers),
+      # PostgreSQL 18 uses io_workers, so naming either would break the other version.
+      - io_method=worker
+      - -c
+      - jit=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - track_io_timing=on
+      - -c
+      - log_min_duration_statement=500ms
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in devops/.env}"
+      POSTGRES_DB: postgres
+      # Read by init/01-kyc.sh on the first start (empty data volume) only.
+      KYC_DB_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env}"
+    ports:
+      - "127.0.0.1:${KYC_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      # PostgreSQL 18+ images keep PGDATA in a major-version subdirectory of /var/lib/postgresql.
+      - kyc-postgres-data:/var/lib/postgresql
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP probe: during first-start initialisation the server listens on the Unix socket only, so this
+      # turns healthy only after the init script has created role and database "kyc".
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U kyc -d kyc"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p1
+    networks: [kyc-net]
+    # Our entrypoint renders pgbouncer.ini and userlist.txt from the environment (nothing secret is
+    # committed), then execs pgbouncer.
+    entrypoint: ["/bin/sh", "/opt/kyc-pgbouncer/entrypoint.sh"]
+    command: []
+    environment:
+      PGBOUNCER_DB_HOST: postgres
+      PGBOUNCER_DB_PORT: "5432"
+      PGBOUNCER_DB_NAME: kyc
+      PGBOUNCER_DB_USER: kyc
+      PGBOUNCER_DB_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env}"
+      PGBOUNCER_MAX_CLIENT_CONN: "${PGBOUNCER_MAX_CLIENT_CONN:-500}"
+      PGBOUNCER_DEFAULT_POOL_SIZE: "${PGBOUNCER_DEFAULT_POOL_SIZE:-20}"
+      PGBOUNCER_MIN_POOL_SIZE: "${PGBOUNCER_MIN_POOL_SIZE:-2}"
+      PGBOUNCER_RESERVE_POOL_SIZE: "${PGBOUNCER_RESERVE_POOL_SIZE:-5}"
+      PGBOUNCER_MAX_DB_CONNECTIONS: "${PGBOUNCER_MAX_DB_CONNECTIONS:-60}"
+    ports:
+      - "127.0.0.1:${KYC_PGBOUNCER_PORT:-16432}:6432"
+    volumes:
+      - ../postgres/pgbouncer:/opt/kyc-pgbouncer:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # -U/-d name a real user so PgBouncer does not log "no such user" on every probe.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "6432", "-U", "kyc", "-d", "kyc"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  kyc-postgres-data:
+    name: kyc-postgres-data

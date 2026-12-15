@@ -21,7 +21,7 @@ flowchart TB
 |---|---|---|
 | Domain | Business rules, the aggregate lifecycle, domain events, its own ports | Reference any package. A test fails the build if it does. |
 | Application | Use cases as commands and queries, validation, pipeline behaviors, ports to the outside | Know which database or broker sits behind a port |
-| Infrastructure | Implementations of the ports: SQL Server, MongoDB, Redis, EventStoreDB, Kafka | Contain business rules |
+| Infrastructure | Implementations of the ports: PostgreSQL or SQL Server, MongoDB, Redis, EventStoreDB, Kafka, Elasticsearch, ClickHouse | Contain business rules |
 | API | HTTP mapping, RFC 9457 errors, health checks, wiring | Contain business rules |
 
 Each infrastructure project exposes a single `Add*InfrastructureServices` extension, so `Program.cs` reads as a
@@ -43,11 +43,13 @@ what other services need. See [[Events and Messaging]].
 
 | Store | Role |
 |---|---|
-| SQL Server | Source of truth for writes; transactions and constraints |
+| PostgreSQL (via PgBouncer) or SQL Server | Source of truth for writes and the outbox; transactions and constraints |
 | MongoDB | Denormalized read model shaped like the API response |
 | Redis | Cache-aside layer in front of MongoDB |
 | EventStoreDB | Append-only history of every domain event |
 | Kafka | Integration events to other services |
-| PostgreSQL | Background job storage |
+| PostgreSQL | Background job queue (`SKIP LOCKED`, `LISTEN/NOTIFY`) |
+| Elasticsearch | Typo-tolerant full-text customer search |
+| ClickHouse | Analytics: verification funnel, time to verify, daily and demographic breakdowns |
 
 Deep dive: [architecture guide](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/architecture.md) · [decision records](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/adr)

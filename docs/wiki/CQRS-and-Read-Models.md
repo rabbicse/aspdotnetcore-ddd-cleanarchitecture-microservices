@@ -4,7 +4,7 @@ Writes and reads have different shapes and different load, so they use different
 
 ```mermaid
 flowchart LR
-    cmd([Command]) --> agg[Customer aggregate] --> sql[(SQL Server)]
+    cmd([Command]) --> agg[Customer aggregate] --> sql[(PostgreSQL or SQL Server)]
     sql -. domain events .-> proj[Projection handlers] --> mongo[(MongoDB)]
     proj -. invalidate .-> redis[(Redis)]
     qry([Query]) --> redis
@@ -19,7 +19,7 @@ EF Core transaction. After the commit, the unit of work dispatches the aggregate
 ## Read side
 
 Projection handlers subscribe to the domain events and upsert a denormalized document in MongoDB, shaped exactly like
-the API response, then invalidate the matching Redis keys. Queries **never touch SQL Server**: they read Redis first
+the API response, then invalidate the matching Redis keys. Queries **never touch the write database**: they read Redis first
 and fall back to MongoDB on a miss, populating the cache.
 
 ## Eventual consistency, stated honestly
