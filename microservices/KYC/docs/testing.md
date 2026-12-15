@@ -67,6 +67,6 @@ Run load tests against an environment that resembles production — numbers from
 
 ## CI
 
-`.github/workflows/kyc-ci.yml` runs on changes under `src/microservices/KYC`:
+`.github/workflows/kyc-ci.yml` runs on changes under `microservices/KYC`:
 restore → build (warnings visible) → fast tests → integration tests → coverage artifact, then a second job that starts the
 compose stack, runs the E2E tests and a k6 smoke test.
