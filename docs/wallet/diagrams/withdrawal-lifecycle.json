@@ -1,0 +1,41 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Withdrawal Saga Lifecycle",
+    "output": "docs/wallet/diagrams/withdrawal-lifecycle.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "mainPath": ["requested", "payout_pending", "completed"],
+  "states": [
+    { "id": "requested", "type": "start", "label": "Requested", "sublabel": "POST /api/withdrawals", "tag": "Idempotency-Key", "step": "01",
+      "explanation": "Not enough available balance returns 409 and nothing is stored." },
+    { "id": "payout_pending", "type": "waiting", "label": "Payout Pending", "sublabel": "funds on hold", "tag": "awaiting bank", "step": "02",
+      "explanation": "One transaction places the hold, stores the Withdrawal and adds wallet.payout-requested.v1 (topic payout.requests) to the outbox." },
+    { "id": "bank_call", "type": "external", "label": "Bank Call", "sublabel": "Payout service · fake bank", "tag": "fails ~1 in 5",
+      "explanation": "Payout stores a Payout keyed by the withdrawal id, so a duplicate request is ignored. Timeouts and transient failures are retried with exponential backoff, up to 3 attempts, inside the Payout service." },
+    { "id": "completed", "type": "success", "label": "Completed", "sublabel": "hold captured · ledger posted", "tag": "terminal", "step": "03",
+      "explanation": "Wallet captures the hold, debits the wallet, writes the ledger entry and publishes wallet.withdrawal-completed.v1." },
+    { "id": "failed", "type": "failure", "label": "Failed", "sublabel": "hold released", "tag": "terminal",
+      "explanation": "Compensation: Wallet releases the hold and publishes wallet.withdrawal-failed.v1. The customer's available balance is restored." }
+  ],
+  "transitions": [
+    { "id": "requested-pending", "from": "requested", "to": "payout_pending", "label": "PlaceHold", "note": "wallet.payout-requested.v1" },
+    { "id": "pending-completed", "from": "payout_pending", "to": "completed", "label": "CaptureHold", "note": "payout.succeeded.v1", "variant": "emphasis" },
+    { "id": "pending-bank", "from": "payout_pending", "to": "bank_call", "label": "Payout calls bank", "variant": "dashed" },
+    { "id": "bank-pending", "from": "bank_call", "to": "payout_pending", "label": "result", "variant": "dashed" },
+    { "id": "pending-failed", "from": "payout_pending", "to": "failed", "label": "ReleaseHold", "note": "payout.failed.v1", "variant": "security" }
+  ],
+  "cards": [
+    { "dot": "amber", "title": "Unreliable partner", "items": [
+      "Fake bank times out or fails about 1 call in 5",
+      "Retries with backoff, up to 3 attempts, inside Payout",
+      "Declined or out of attempts → payout.failed.v1"
+    ]},
+    { "dot": "rose", "title": "Compensation", "items": [
+      "Holds, not debits, while waiting",
+      "Releasing the hold undoes the withdrawal"
+    ]}
+  ]
+}

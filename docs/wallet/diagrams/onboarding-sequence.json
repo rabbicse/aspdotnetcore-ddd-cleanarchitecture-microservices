@@ -1,0 +1,213 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Onboarding: KYC and AML screening by choreography",
+    "output": "docs/wallet/diagrams/onboarding-sequence.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "Customer app",
+      "sublabel": "signs up"
+    },
+    {
+      "id": "kyc",
+      "type": "backend",
+      "label": "KYC",
+      "sublabel": "Customer aggregate"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topics"
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "AML rules"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "wallets"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "email to Mailpit"
+    }
+  ],
+  "segments": [
+    {
+      "from": 152,
+      "to": 320,
+      "label": "Register"
+    },
+    {
+      "from": 332,
+      "to": 466,
+      "label": "Screen the customer"
+    },
+    {
+      "from": 478,
+      "to": 778,
+      "label": "Case 1: cleared"
+    },
+    {
+      "from": 790,
+      "to": 958,
+      "label": "Case 2: flagged"
+    }
+  ],
+  "messages": [
+    {
+      "id": "register",
+      "from": "app",
+      "to": "kyc",
+      "y": 170,
+      "label": "POST /api/customers",
+      "variant": "emphasis",
+      "note": "one tx: Customer (Pending) + outbox row"
+    },
+    {
+      "id": "created",
+      "from": "kyc",
+      "to": "app",
+      "y": 236,
+      "label": "201 Created (Pending)",
+      "variant": "return"
+    },
+    {
+      "id": "publish-created",
+      "from": "kyc",
+      "to": "kafka",
+      "y": 270,
+      "label": "kyc.customer-created.v1",
+      "variant": "dashed",
+      "note": "outbox relay, topic kyc.customers"
+    },
+    {
+      "id": "consume-created",
+      "from": "kafka",
+      "to": "screening",
+      "y": 350,
+      "label": "customer-created | -updated",
+      "variant": "dashed",
+      "note": "inbox dedupe; name vs fake sanctions list"
+    },
+    {
+      "id": "publish-result",
+      "from": "screening",
+      "to": "kafka",
+      "y": 416,
+      "label": "customer-cleared | -flagged.v1",
+      "variant": "dashed",
+      "note": "topic screening.results"
+    },
+    {
+      "id": "consume-cleared",
+      "from": "kafka",
+      "to": "kyc",
+      "y": 496,
+      "label": "screening.customer-cleared.v1",
+      "variant": "dashed",
+      "note": "Verify(): Pending → Verified"
+    },
+    {
+      "id": "publish-verified",
+      "from": "kyc",
+      "to": "kafka",
+      "y": 562,
+      "label": "kyc.customer-verified.v1",
+      "variant": "dashed"
+    },
+    {
+      "id": "consume-verified",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 596,
+      "label": "customer-verified",
+      "variant": "dashed",
+      "note": "store verified customer; open wallet, balance 0"
+    },
+    {
+      "id": "publish-opened",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 662,
+      "label": "wallet.opened.v1",
+      "variant": "dashed",
+      "note": "topic wallet.events"
+    },
+    {
+      "id": "notify-welcome",
+      "from": "kafka",
+      "to": "notification",
+      "y": 728,
+      "label": "wallet.opened.v1",
+      "variant": "dashed",
+      "note": "welcome email"
+    },
+    {
+      "id": "consume-flagged",
+      "from": "kafka",
+      "to": "kyc",
+      "y": 808,
+      "label": "customer-flagged.v1 (sanctions-match)",
+      "variant": "dashed",
+      "note": "Reject(sanctions-match): Pending → Rejected"
+    },
+    {
+      "id": "publish-rejected",
+      "from": "kyc",
+      "to": "kafka",
+      "y": 874,
+      "label": "kyc.customer-rejected.v1",
+      "variant": "dashed"
+    },
+    {
+      "id": "notify-rejected",
+      "from": "kafka",
+      "to": "notification",
+      "y": 908,
+      "label": "customer-rejected",
+      "variant": "dashed",
+      "note": "rejected email; no wallet is opened"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Choreography",
+      "items": [
+        "No service is in charge; each reacts to the event before it",
+        "Kafka is the only link between services"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Delivery",
+      "items": [
+        "Every event leaves through a transactional outbox",
+        "Every consumer stores the event id in an inbox, so redelivery is harmless"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Only verified customers get a wallet",
+      "items": [
+        "Wallet opens a wallet on kyc.customer-verified.v1 only",
+        "Events carry the customerId; Notification derives a fake address from it",
+        "A flag carries a reason code, never the matched personal data; Screening re-screens on kyc.customer-updated.v1"
+      ]
+    }
+  ]
+}

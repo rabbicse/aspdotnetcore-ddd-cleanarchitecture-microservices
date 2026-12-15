@@ -402,3 +402,9 @@ FodyWeavers.xsd
 TestResults/
 coverage/
 *.trx
+
+# Archify delivery receipts and locks (diagram sources and outputs are committed)
+docs/wallet/diagrams/*.delivery.json
+docs/wallet/diagrams/*.delivery-lock.json
+docs/wallet/diagrams/.archify-delivery*
+.archify/

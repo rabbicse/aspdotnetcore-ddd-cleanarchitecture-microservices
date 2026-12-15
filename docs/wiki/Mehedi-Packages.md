@@ -19,7 +19,7 @@ A broker-agnostic event bus and its Apache Kafka implementation. ·
 
 ## Mehedi.Write.RDBMS.Infrastructure.Abstractions
 [![NuGet](https://img.shields.io/nuget/v/Mehedi.Write.RDBMS.Infrastructure.Abstractions?color=512BD4)](https://www.nuget.org/packages/Mehedi.Write.RDBMS.Infrastructure.Abstractions)
-Write-side EF Core base classes, used by the Ordering service. · [Source](https://github.com/rabbicse/mehedi.write.rdbms.infrastructure.abstructions)
+Write-side EF Core base classes, for the wallet services. · [Source](https://github.com/rabbicse/mehedi.write.rdbms.infrastructure.abstructions)
 
 ## Coming next: Mehedi.Mediator
 [![NuGet](https://img.shields.io/nuget/v/Mehedi.Mediator?color=512BD4)](https://www.nuget.org/packages/Mehedi.Mediator)

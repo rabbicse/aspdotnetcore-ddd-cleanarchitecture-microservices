@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "P2P transfer: saga orchestrated by Wallet",
+    "output": "docs/wallet/diagrams/transfer-sequence.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "Sender app",
+      "sublabel": "sends money"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "saga owner"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topics"
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "AML rules"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "email to Mailpit"
+    }
+  ],
+  "segments": [
+    {
+      "from": 152,
+      "to": 352,
+      "label": "Request and hold"
+    },
+    {
+      "from": 364,
+      "to": 498,
+      "label": "Screen the transfer"
+    },
+    {
+      "from": 510,
+      "to": 722,
+      "label": "Case 4: cleared"
+    },
+    {
+      "from": 734,
+      "to": 902,
+      "label": "Case 5: flagged (compensation)"
+    }
+  ],
+  "messages": [
+    {
+      "id": "request",
+      "from": "app",
+      "to": "wallet",
+      "y": 170,
+      "label": "POST /api/transfers + Idempotency-Key",
+      "variant": "emphasis",
+      "note": "one tx: hold on sender, Transfer = Screening, outbox row"
+    },
+    {
+      "id": "accepted",
+      "from": "wallet",
+      "to": "app",
+      "y": 236,
+      "label": "202 Accepted (transferId)",
+      "variant": "return",
+      "note": "not enough funds: 409, nothing stored"
+    },
+    {
+      "id": "publish-request",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 302,
+      "label": "wallet.transfer-screening-requested.v1",
+      "variant": "dashed",
+      "note": "topic screening.requests"
+    },
+    {
+      "id": "consume-request",
+      "from": "kafka",
+      "to": "screening",
+      "y": 382,
+      "label": "screening requested",
+      "variant": "dashed",
+      "note": "amount > 50,000 or recipient flagged?"
+    },
+    {
+      "id": "publish-result",
+      "from": "screening",
+      "to": "kafka",
+      "y": 448,
+      "label": "transfer-cleared | -flagged.v1",
+      "variant": "dashed",
+      "note": "topic screening.results"
+    },
+    {
+      "id": "consume-cleared",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 528,
+      "label": "screening.transfer-cleared.v1",
+      "variant": "dashed",
+      "note": "one tx: capture hold, debit sender, credit recipient, 2 ledger entries, Completed"
+    },
+    {
+      "id": "publish-completed",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 606,
+      "label": "wallet.transfer-completed.v1",
+      "variant": "dashed",
+      "note": "topic wallet.events"
+    },
+    {
+      "id": "notify-completed",
+      "from": "kafka",
+      "to": "notification",
+      "y": 672,
+      "label": "transfer-completed",
+      "variant": "dashed",
+      "note": "email sender and recipient"
+    },
+    {
+      "id": "consume-flagged",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 752,
+      "label": "screening.transfer-flagged.v1",
+      "variant": "dashed",
+      "note": "one tx: release hold, Transfer = Rejected"
+    },
+    {
+      "id": "publish-rejected",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 818,
+      "label": "wallet.transfer-rejected.v1",
+      "variant": "dashed"
+    },
+    {
+      "id": "notify-rejected",
+      "from": "kafka",
+      "to": "notification",
+      "y": 852,
+      "label": "transfer-rejected",
+      "variant": "dashed",
+      "note": "email sender"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Orchestrated saga",
+      "items": [
+        "Wallet owns the process; the Transfer aggregate is the saga state",
+        "Both wallets live in the Wallet database, so posting is one ACID transaction"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Holds",
+      "items": [
+        "A hold lowers the available balance, not the balance",
+        "Releasing the hold is the compensating action"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Safety",
+      "items": [
+        "Idempotency-Key: a repeated request returns the first result",
+        "A row version on wallets stops two transfers spending the same money",
+        "Ledger entries of a posting sum to zero"
+      ]
+    }
+  ]
+}

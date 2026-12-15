@@ -1,0 +1,373 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Digital wallet: system architecture",
+    "output": "docs/wallet/diagrams/system-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "components": [
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Wallet client",
+      "sublabel": "web / mobile, REST",
+      "pos": [
+        400,
+        40
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "API gateway",
+      "sublabel": "YARP + Chabi tokens",
+      "tag": "planned",
+      "pos": [
+        400,
+        160
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "kyc",
+      "type": "backend",
+      "label": "KYC",
+      "sublabel": "Customer: Pending → Verified",
+      "tag": "done",
+      "pos": [
+        260,
+        300
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "kyc-read",
+      "type": "database",
+      "label": "KYC read side",
+      "sublabel": "MongoDB, cache, EventStoreDB, Elasticsearch",
+      "pos": [
+        20,
+        440
+      ],
+      "size": [
+        240,
+        60
+      ]
+    },
+    {
+      "id": "kyc-db",
+      "type": "database",
+      "label": "kyc DB",
+      "sublabel": "PostgreSQL, outbox",
+      "pos": [
+        20,
+        160
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "Screening (AML)",
+      "sublabel": "fake sanctions list, rules",
+      "pos": [
+        800,
+        300
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "screening-db",
+      "type": "database",
+      "label": "screening DB",
+      "sublabel": "PostgreSQL, inbox + outbox",
+      "pos": [
+        860,
+        160
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "ledger, holds, saga owner",
+      "emphasis": true,
+      "pos": [
+        520,
+        300
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "wallet-db",
+      "type": "database",
+      "label": "wallet DB",
+      "sublabel": "PostgreSQL, inbox + outbox",
+      "pos": [
+        640,
+        160
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "payout",
+      "type": "backend",
+      "label": "Payout",
+      "sublabel": "timeout, retry x3, backoff",
+      "pos": [
+        1050,
+        300
+      ],
+      "size": [
+        190,
+        60
+      ]
+    },
+    {
+      "id": "payout-db",
+      "type": "database",
+      "label": "payout DB",
+      "sublabel": "PostgreSQL, inbox + outbox",
+      "pos": [
+        1060,
+        160
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "bank",
+      "type": "external",
+      "label": "Fake bank partner",
+      "sublabel": "fails ~1 call in 5",
+      "pos": [
+        1070,
+        440
+      ],
+      "size": [
+        170,
+        64
+      ]
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "consumer only, DLQ",
+      "pos": [
+        520,
+        580
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "notification-db",
+      "type": "database",
+      "label": "notification DB",
+      "sublabel": "PostgreSQL, inbox",
+      "pos": [
+        260,
+        580
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "mailpit",
+      "type": "external",
+      "label": "Mailpit",
+      "sublabel": "fake inbox for email",
+      "pos": [
+        780,
+        580
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "the only link between services",
+      "emphasis": true,
+      "pos": [
+        320,
+        440
+      ],
+      "size": [
+        700,
+        64
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "client-gateway",
+      "from": "client",
+      "to": "gateway",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gateway-kyc",
+      "from": "gateway",
+      "to": "kyc",
+      "label": "register"
+    },
+    {
+      "id": "gateway-wallet",
+      "from": "gateway",
+      "to": "wallet",
+      "label": "top-up, transfer, withdraw",
+      "variant": "emphasis"
+    },
+    {
+      "id": "kyc-db-write",
+      "from": "kyc",
+      "to": "kyc-db",
+      "label": "write + outbox"
+    },
+    {
+      "id": "kyc-projections",
+      "from": "kyc",
+      "to": "kyc-read",
+      "label": "projections"
+    },
+    {
+      "id": "screening-db-write",
+      "from": "screening",
+      "to": "screening-db",
+      "label": "checks"
+    },
+    {
+      "id": "wallet-db-write",
+      "from": "wallet",
+      "to": "wallet-db",
+      "label": "ACID posting"
+    },
+    {
+      "id": "payout-db-write",
+      "from": "payout",
+      "to": "payout-db",
+      "label": "payouts"
+    },
+    {
+      "id": "notification-db-write",
+      "from": "notification",
+      "to": "notification-db",
+      "label": "sent log"
+    },
+    {
+      "id": "kyc-kafka",
+      "from": "kyc",
+      "to": "kafka",
+      "label": "kyc.customers",
+      "variant": "dashed"
+    },
+    {
+      "id": "screening-kafka",
+      "from": "screening",
+      "to": "kafka",
+      "label": "screening.results",
+      "variant": "dashed"
+    },
+    {
+      "id": "wallet-kafka",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.events, requests",
+      "variant": "dashed"
+    },
+    {
+      "id": "payout-kafka",
+      "from": "payout",
+      "to": "kafka",
+      "label": "payout.results",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "kafka-notification",
+      "from": "kafka",
+      "to": "notification",
+      "label": "customer events",
+      "variant": "dashed"
+    },
+    {
+      "id": "payout-bank",
+      "from": "payout",
+      "to": "bank",
+      "label": "HTTP payout"
+    },
+    {
+      "id": "notification-mailpit",
+      "from": "notification",
+      "to": "mailpit",
+      "label": "SMTP"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Async only between services",
+      "items": [
+        "Every service publishes through a transactional outbox and consumes through an idempotent inbox",
+        "Arrows to Kafka show each service's main topic; it also consumes the topics it needs (see the events data flow)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "One database per service",
+      "items": [
+        "One PostgreSQL server in compose, a separate database per service",
+        "No service reads another service's database"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Planned edge",
+      "items": [
+        "The YARP gateway with Chabi tokens comes last; until then clients call KYC and Wallet directly",
+        "Traces from every service go to Jaeger over OTLP"
+      ]
+    }
+  ]
+}

@@ -8,8 +8,10 @@ A showcase of DDD, Clean Architecture, CQRS, event sourcing and event-driven mic
 Each service under `microservices/` is self-contained (its own solution, `global.json`, `Directory.Build.props`,
 `Directory.Packages.props`, Dockerfile and docs). Local/CI infrastructure (Compose files, env template, Postgres/PgBouncer,
 observability configs, helper scripts) lives in the root `devops/` folder; see `devops/README.md`. **KYC** is the only complete, tested service; run
-every command below from `microservices/KYC`. `microservices/Ordering` (work in progress) and `microservices/Identity`
-(template scaffold) are early-stage and not yet wired into CI.
+every command below from `microservices/KYC`. `microservices/Identity` (template scaffold) is early-stage and not yet
+wired into CI. The planned services (Screening, Wallet, Payout, Notification) form a small digital wallet around KYC;
+`docs/wallet/README.md` is their design (core cases, sagas, topics, event names) and `docs/wallet/diagrams/` holds the
+Archify diagrams (`<name>.json` source → `.html` + `.svg`; Archify is installed as a project skill in `.claude/skills`).
 
 KYC's own docs are thorough; consult them rather than guessing: `docs/architecture.md`, `docs/testing.md`,
 `docs/configuration.md`, `docs/api.md`, `docs/review-findings.md` (known open issues), and `docs/adr/`.
