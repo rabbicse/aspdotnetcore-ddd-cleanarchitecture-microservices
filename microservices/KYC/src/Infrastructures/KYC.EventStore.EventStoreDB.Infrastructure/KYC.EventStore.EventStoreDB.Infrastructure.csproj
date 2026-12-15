@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <PackageReference Include="EventStore.Client.Grpc.Streams" />
+    <PackageReference Include="MediatR" />
     <PackageReference Include="Mehedi.Application.SharedKernel" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
