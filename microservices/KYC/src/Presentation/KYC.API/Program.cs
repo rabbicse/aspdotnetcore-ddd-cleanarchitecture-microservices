@@ -2,6 +2,7 @@ using System.IO.Compression;
 using KYC.API.Composition;
 using KYC.API.Health;
 using KYC.API.Http;
+using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Application;
 using KYC.BackgroundJobs.Infrastructure;
 using KYC.BackgroundJobs.Infrastructure.Persistence;
@@ -41,6 +42,7 @@ builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
 
 // ---- Observability (OpenTelemetry traces, metrics and logs over OTLP; off in Testing) ----------
 builder.AddObservability();
+builder.Services.AddAnalyticsInfrastructureServices(builder.Configuration);
 
 // ---- Health checks ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()

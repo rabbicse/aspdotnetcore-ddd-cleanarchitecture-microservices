@@ -28,6 +28,12 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Search:IndexAlias` | Alias that search reads and writes through (lowercase) | `kyc-customers` |
 | `Search:IndexVersion` | Version of the concrete index behind the alias (`{alias}-v{version}`); bump when the mapping changes | `1` |
 | `Search:RequestTimeout` | Timeout of one Elasticsearch request | `00:00:10` |
+| `ConnectionStrings:ClickHouse` | ClickHouse over HTTP (8123) for analytics; **required only when `Analytics:Enabled`** | `Host=localhost;Port=8123;Username=kyc;Password=CHANGE_ME;Database=kyc` |
+| `Analytics:Enabled` | Turns the analytics feed and endpoints on (otherwise they answer `503` and nothing touches ClickHouse) | `false` (default, and in `Testing`) |
+| `Analytics:BatchSize` | Rows per ClickHouse insert, at most (1–100000) | `500` |
+| `Analytics:FlushInterval` | Longest a row waits before its batch is written | `00:00:02` |
+| `Analytics:BufferCapacity` | Rows held in memory; when full, new rows are dropped and logged | `10000` |
+| `Analytics:MaxInsertAttempts` | Attempts per batch before it is dropped (retries are safe: the table de-duplicates) | `3` |
 | `eventsTopicName` | Kafka topic for integration events | `events` |
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
 | `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |
@@ -66,6 +72,13 @@ Retries on transient failures (`EnableRetryOnFailure`) stay **off** on purpose; 
 `AddWriteStore`. Apply migrations against PostgreSQL directly (or a session-mode pool) where possible: they are a
 multi-statement DDL job and gain nothing from transaction pooling.
 
+## Analytics (ClickHouse)
+
+The database named in `ConnectionStrings:ClickHouse` (a plain identifier) and its table are created at first use, so the
+ClickHouse user needs `CREATE DATABASE`/`CREATE TABLE` on it, plus `INSERT` and `SELECT`. ClickHouse is not part of
+`docker-compose.yml` yet; to try analytics locally run `clickhouse/clickhouse-server:25.8` with a `kyc` user and set
+`Analytics__Enabled=true` and `ConnectionStrings__ClickHouse`.
+
 ## Secrets
 
 - Nothing sensitive is committed. `appsettings.Development.json` contains `CHANGE_ME` placeholders on purpose.
@@ -79,5 +92,5 @@ multi-statement DDL job and gain nothing from transaction pooling.
 |---|---|---|
 | `Development` | IDE runs | Migrates on startup; OpenAPI enabled |
 | `Docker` | `docker compose` | Container hostnames, migrates on startup, no HTTPS redirect |
-| `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers (`BackgroundJobs:Enabled=false`) and OpenTelemetry disabled; infrastructure replaced by fakes |
+| `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers (`BackgroundJobs:Enabled=false`), OpenTelemetry and analytics disabled; infrastructure replaced by fakes |
 | anything else | production | Nothing migrated automatically |

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions;
 using KYC.Application.Abstractions.Jobs;
+using KYC.Application.UseCases.Analytics.Repositories;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
@@ -44,6 +45,8 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
     public InMemoryCustomerSearch Search { get; }
 
     public KycApiFactory() => Search = new InMemoryCustomerSearch(Customers);
+    /// <summary>Stands in for ClickHouse (analytics); <c>Analytics:Enabled</c> is false in Testing.</summary>
+    public FakeKycAnalytics Analytics { get; } = new();
 
     private static readonly CustomerIntegrationEventMapper Mapper = new();
 
@@ -97,6 +100,7 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<ICustomerQueryRepository>();
             services.RemoveAll<IUnitOfWork>();
             services.RemoveAll<ICacheService>();
+            services.RemoveAll<IKycAnalytics>();
 
             services.AddSingleton(repository);
             services.AddSingleton(queryRepository);
@@ -118,6 +122,7 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             {
                 services.Remove(initializer);
             }
+            services.AddSingleton<IKycAnalytics>(Analytics);
         });
     }
 
