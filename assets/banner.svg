@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="title desc">
+  <title id="title">DDD Clean Architecture Microservices</title>
+  <desc id="desc">Domain-Driven Design, Clean Architecture, CQRS, event sourcing and event-driven microservices on .NET 10</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <linearGradient id="core" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#512bd4"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#ffffff" fill-opacity="0.06"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="300" rx="24" fill="url(#bg)"/>
+  <rect width="1200" height="300" rx="24" fill="url(#dots)"/>
+
+  <g transform="translate(60,40) scale(1.1)">
+    <polygon points="100,20 169.3,60 169.3,140 100,180 30.7,140 30.7,60"
+             fill="none" stroke="url(#ring)" stroke-width="4" stroke-dasharray="10 7" stroke-linecap="round"/>
+    <polygon points="100,44 148.5,72 148.5,128 100,156 51.5,128 51.5,72"
+             fill="#512bd4" fill-opacity="0.25" stroke="#7c3aed" stroke-width="3"/>
+    <polygon points="100,68 127.7,84 127.7,116 100,132 72.3,116 72.3,84" fill="url(#core)"/>
+    <polygon points="100,84 113.9,92 113.9,108 100,116 86.1,108 86.1,92" fill="#ffffff" fill-opacity="0.9"/>
+    <g fill="#0b1020" stroke="url(#ring)" stroke-width="4">
+      <circle cx="100" cy="20" r="10"/><circle cx="169.3" cy="60" r="10"/><circle cx="169.3" cy="140" r="10"/>
+      <circle cx="100" cy="180" r="10"/><circle cx="30.7" cy="140" r="10"/><circle cx="30.7" cy="60" r="10"/>
+    </g>
+    <g fill="#22d3ee">
+      <circle cx="100" cy="20" r="4"/><circle cx="169.3" cy="60" r="4"/><circle cx="169.3" cy="140" r="4"/>
+      <circle cx="100" cy="180" r="4"/><circle cx="30.7" cy="140" r="4"/><circle cx="30.7" cy="60" r="4"/>
+    </g>
+  </g>
+
+  <g font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <text x="330" y="118" font-size="50" font-weight="700" fill="#ffffff">DDD · Clean Architecture</text>
+    <text x="330" y="176" font-size="50" font-weight="700" fill="#a5b4fc">Microservices on .NET 10</text>
+    <text x="332" y="222" font-size="22" fill="#cbd5e1">CQRS · Event Sourcing · Event-Driven · Kafka · Docker</text>
+  </g>
+</svg>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-labelledby="title">
+  <title id="title">DDD Clean Architecture Microservices</title>
+  <defs>
+    <linearGradient id="core" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#512bd4"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <!-- outer ring: services, joined by events -->
+  <polygon points="100,20 169.3,60 169.3,140 100,180 30.7,140 30.7,60"
+           fill="none" stroke="url(#ring)" stroke-width="4" stroke-dasharray="10 7" stroke-linecap="round"/>
+  <!-- middle ring: application and infrastructure -->
+  <polygon points="100,44 148.5,72 148.5,128 100,156 51.5,128 51.5,72"
+           fill="#512bd4" fill-opacity="0.18" stroke="#7c3aed" stroke-width="3"/>
+  <!-- core: the domain -->
+  <polygon points="100,68 127.7,84 127.7,116 100,132 72.3,116 72.3,84" fill="url(#core)"/>
+  <polygon points="100,84 113.9,92 113.9,108 100,116 86.1,108 86.1,92" fill="#ffffff" fill-opacity="0.9"/>
+  <!-- service nodes -->
+  <g fill="#0b1020" stroke="url(#ring)" stroke-width="4">
+    <circle cx="100" cy="20" r="10"/>
+    <circle cx="169.3" cy="60" r="10"/>
+    <circle cx="169.3" cy="140" r="10"/>
+    <circle cx="100" cy="180" r="10"/>
+    <circle cx="30.7" cy="140" r="10"/>
+    <circle cx="30.7" cy="60" r="10"/>
+  </g>
+  <g fill="#22d3ee">
+    <circle cx="100" cy="20" r="4"/>
+    <circle cx="169.3" cy="60" r="4"/>
+    <circle cx="169.3" cy="140" r="4"/>
+    <circle cx="100" cy="180" r="4"/>
+    <circle cx="30.7" cy="140" r="4"/>
+    <circle cx="30.7" cy="60" r="4"/>
+  </g>
+</svg>
