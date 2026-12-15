@@ -2,7 +2,7 @@ using KYC.Application.Abstractions;
 using KYC.EventDriven.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace KYC.Write.MsSql.Infrastructure.Outbox;
+namespace KYC.Write.Infrastructure.Outbox;
 
 /// <summary>
 /// The relay's view of the outbox table. Claiming is optimistic and works with any relational provider:

@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using Hangfire;
 using Hangfire.PostgreSql;
+using KYC.API.Composition;
 using KYC.API.Health;
 using KYC.API.Http;
 using KYC.Application;
@@ -8,8 +9,7 @@ using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.RedisCache.Infrastructure;
-using KYC.Write.MsSql.Infrastructure;
-using KYC.Write.MsSql.Infrastructure.Persistence;
+using KYC.Write.Infrastructure.Persistence;
 using Mehedi.Hangfire.Extensions;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -31,7 +31,7 @@ builder.Services.AddOpenApi();
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
 builder.Services.AddEventDrivenInfrastructureServices();
-builder.Services.AddWriteInfrastructureServices(builder.Configuration);
+builder.Services.AddWriteInfrastructureServices(builder.Configuration); // Database:Provider = Postgres | SqlServer
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration);
@@ -57,7 +57,7 @@ if (!isTesting)
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in) ------------------------------------------------------------
+// ---- Database migrations (opt-in; the provider's own migrations assembly) ---------------------
 if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     await using var scope = app.Services.CreateAsyncScope();
