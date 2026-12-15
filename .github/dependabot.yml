@@ -9,10 +9,23 @@ updates:
         patterns: ["Microsoft.*", "System.*"]
       testing:
         patterns: ["xunit*", "NSubstitute*", "Testcontainers*", "coverlet*"]
+    # The service targets .NET 10 (LTS). Packages versioned with the runtime stay on 10.x
+    # until the solution is deliberately retargeted.
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /microservices/KYC
     schedule:
       interval: weekly
+    ignore:
+      # Runtime/SDK images must match the target framework (net10.0).
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
