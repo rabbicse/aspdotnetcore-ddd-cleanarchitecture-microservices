@@ -1,0 +1,74 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Repository shape
+
+A showcase of DDD, Clean Architecture, CQRS, event sourcing and event-driven microservices in ASP.NET Core / .NET 10.
+Each service under `src/microservices/` is self-contained (its own solution, `global.json`, `Directory.Build.props`,
+`Directory.Packages.props`, Dockerfile, compose file and docs). **KYC** is the only complete, tested service; run
+every command below from `src/microservices/KYC`. `src/microservices/Identity` is an early scaffold, not yet wired into CI.
+
+KYC's own docs are thorough; consult them rather than guessing: `docs/architecture.md`, `docs/testing.md`,
+`docs/configuration.md`, `docs/api.md`, `docs/review-findings.md` (known open issues), and `docs/adr/`.
+
+## Commands (from `src/microservices/KYC`)
+
+Use `KYC.slnx` (the new XML solution format); `KYC.sln` is legacy.
+
+```bash
+dotnet build KYC.slnx
+dotnet test  KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: unit + in-memory API tests, no Docker
+dotnet test  tests/KYC.Infrastructure.IntegrationTests                  # Testcontainers: needs Docker
+dotnet test  tests/KYC.Domain.UnitTests --filter "FullyQualifiedName~CustomerTests"   # single class/test
+
+cp .env.example .env && docker compose up --build                       # full stack, API on :8080
+KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests   # E2E skips itself if the var is unset
+docker compose --profile loadtest run --rm k6                           # k6 smoke (SCENARIO=load|stress|spike)
+
+dotnet ef migrations add <Name> \
+  --project src/Infrastructures/KYC.Write.MsSql.Infrastructure \
+  --startup-project src/Presentation/KYC.API
+```
+
+- Package versions live only in `Directory.Packages.props` (central package management); `PackageReference`s carry no `Version`.
+- Keep **MediatR on 12.4.x**: the `Mehedi.*` packages are compiled against it, and 12.5 changed `RequestHandlerDelegate`
+  so their `LoggingBehavior` fails at runtime with `MissingMethodException` (every request becomes a 500). It still compiles.
+- Tag Docker-dependent test classes `[Trait("Category", "Integration")]` (or `"E2E"`) so the fast filter excludes them.
+- CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against compose.
+
+## Architecture (KYC)
+
+Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → KYC.Domain`.
+
+- **Shared kernel comes from NuGet, not this repo.** Base types (aggregate/entity base, domain events, `Result<T>`,
+  `IUnitOfWork`, repository ports, event bus abstractions, Hangfire/MediatR glue) come from `Mehedi.*` packages
+  (`Mehedi.Core.SharedKernel`, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`, `Mehedi.Hangfire.Extensions`).
+  Don't look for their source here.
+- **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity and raises domain events.
+- **Application**: MediatR commands/queries under `UseCases/<Feature>/{Commands,Queries,DTOs,Events,Repositories}`.
+  Pipeline is `LoggingBehavior` (from the shared kernel) `→ ValidationBehavior → handler`; FluentValidation failures become RFC 9457 `400`s via
+  `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);
+  exceptions are for programmer/infrastructure errors.
+- **Infrastructure**: one project per technology, each with a `DependencyInjection.cs` `Add*InfrastructureServices`
+  extension that `Program.cs` composes.
+
+### Write and read paths (CQRS)
+
+- Write: handler builds the aggregate → EF Core saves to **SQL Server** → domain events are dispatched after save →
+  handlers in `KYC.Read.Mongo.Infrastructure/EventHandlers` project into **MongoDB** and invalidate **Redis** keys;
+  events are also appended to **EventStoreDB** (stream `customer-{id}`). The handler then publishes an integration
+  event to **Kafka**, only *after* the SQL commit.
+- Read: queries never touch SQL Server. Cache-aside: Redis → on miss MongoDB → populate Redis.
+- Consistency is eventual and there is **no outbox**: projection or Kafka failures are logged, not retried. Don't
+  "fix" this by making the request fail; the documented next step is a transactional outbox (ADR 0003).
+- `POST /api/customers/async` enqueues a MediatR command via Hangfire (PostgreSQL storage).
+
+### Environments and testing seams
+
+- `Testing` environment (used by `KYC.API.Tests` via `KycApiFactory`) skips Hangfire/Postgres; the factory swaps
+  databases and the broker for fakes. Add new endpoint tests to `CustomersApiTests`.
+- `Database:MigrateOnStartup=true` only in `Docker`; otherwise apply migrations explicitly.
+- `KYC.Infrastructure.UnitTests` contains a test that fails if the EF model changes without a new migration.
+- Code takes `TimeProvider`; use `FixedTimeProvider` in tests. Tests use xUnit + NSubstitute.
+- Secrets come from `.env` / user-secrets / env vars, never `appsettings*.json`. Don't log personal data.

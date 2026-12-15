@@ -9,6 +9,7 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 |---|---|---|---|
 | `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }` | `400`, `415`, `500` |
 | `POST` | `/api/customers/async` | `202`, body `{ "jobId": "<id>" }` | `400` |
+| `GET` | `/api/customers/jobs/{jobId}` | `200` Hangfire job state | — |
 | `GET` | `/api/customers/{id}` | `200` customer | `404` |
 | `GET` | `/api/customers` | `200` array of customers | — |
 | `GET` | `/health/live` | `200` | — |
@@ -49,7 +50,8 @@ curl -i -X POST http://localhost:8080/api/customers/async \
 # HTTP/1.1 202 Accepted   {"jobId":"42"}
 ```
 
-The job and its retries are visible on the Hangfire dashboard at `/hangfire` (local requests only).
+Check its progress with `curl http://localhost:8080/api/customers/jobs/42`. The job and its retries are also visible
+on the Hangfire dashboard at `/hangfire` (local requests only).
 
 ## Read
 
