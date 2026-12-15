@@ -13,6 +13,10 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__SqlConnection`).
 | `ConnectionStrings:CacheConnection` | Redis | `localhost:6379` |
 | `ConnectionStrings:EventStoreDbConnection` | EventStoreDB | `esdb://localhost:2113?tls=false` |
 | `ConnectionStrings:Kafka` | Kafka bootstrap servers | `localhost:29092` |
+| `ConnectionStrings:Elasticsearch` | Elasticsearch node URL for customer search (**required**). With security on, put credentials in the user-info (`https://user:password@host:9200`) and supply it from secrets/env vars only | `http://localhost:9200` (Development), `http://elasticsearch:9200` (Docker) |
+| `Search:IndexAlias` | Alias that search reads and writes through (lowercase) | `kyc-customers` |
+| `Search:IndexVersion` | Version of the concrete index behind the alias (`{alias}-v{version}`); bump when the mapping changes | `1` |
+| `Search:RequestTimeout` | Timeout of one Elasticsearch request | `00:00:10` |
 | `ConnectionStrings:HangfireConnection` | PostgreSQL for Hangfire (not needed in `Testing`) | `Host=localhost;Port=5432;Database=hangfire;Username=postgres;Password=...;` |
 | `eventsTopicName` | Kafka topic for integration events | `events` |
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |

@@ -8,6 +8,7 @@ using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.RedisCache.Infrastructure;
+using KYC.Search.Elasticsearch.Infrastructure;
 using KYC.Write.MsSql.Infrastructure;
 using KYC.Write.MsSql.Infrastructure.Persistence;
 using Mehedi.Hangfire.Extensions;
@@ -35,6 +36,7 @@ builder.Services.AddWriteInfrastructureServices(builder.Configuration);
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration);
+builder.Services.AddSearchInfrastructureServices(builder.Configuration);
 
 // ---- Health checks ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()
