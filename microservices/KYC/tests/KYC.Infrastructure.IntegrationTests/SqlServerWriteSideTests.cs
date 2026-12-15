@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using KYC.Application.UseCases.Customers.Repositories;
+using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.ValueObjects;
@@ -7,7 +7,8 @@ using KYC.Infrastructure.IntegrationTests.Fixtures;
 using KYC.Write.MsSql.Infrastructure;
 using MediatR;
 using Mehedi.Application.SharedKernel.Services;
-using Mehedi.Core.SharedKernel;
+using KYC.Domain.SeedWork;
+using Mehedi.Application.SharedKernel.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,11 +21,12 @@ public sealed class DispatchedEvents
     public ConcurrentBag<CustomerCreatedDomainEvent> Created { get; } = [];
 }
 
-public sealed class RecordingCreatedHandler(DispatchedEvents log) : INotificationHandler<CustomerCreatedDomainEvent>
+public sealed class RecordingCreatedHandler(DispatchedEvents log) : INotificationHandler<DomainEventNotification<CustomerCreatedDomainEvent>>
 {
-    public Task Handle(CustomerCreatedDomainEvent notification, CancellationToken cancellationToken)
+    public Task Handle(
+        DomainEventNotification<CustomerCreatedDomainEvent> notification, CancellationToken cancellationToken)
     {
-        log.Created.Add(notification);
+        log.Created.Add(notification.DomainEvent);
         return Task.CompletedTask;
     }
 }
@@ -70,19 +72,18 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
     }
 
     private static Customer NewCustomer(string lastName = "Lovelace") =>
-        new("Ada", lastName, new DateTime(1990, 5, 17),
-            new Address("12 St James's Square", "London", "England", "United Kingdom", "SW1Y 4JH"));
+        Customer.Register("Ada", lastName, new DateTime(1990, 5, 17),
+            new Address("12 St James's Square", "London", "England", "United Kingdom", "SW1Y 4JH"), TimeProvider.System);
 
     [Fact]
     public async Task A_saved_customer_can_be_read_back_with_its_address()
     {
         using var provider = BuildProvider();
         await using var scope = provider.CreateAsyncScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ICustomerCommandRepository>();
+        var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
         var customer = NewCustomer();
-        customer.Create();
         await repository.AddAsync(customer);
         var saved = await unitOfWork.SaveChangesAsync();
 
@@ -102,13 +103,12 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
     {
         using var provider = BuildProvider();
         await using var scope = provider.CreateAsyncScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ICustomerCommandRepository>();
+        var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var dispatched = provider.GetRequiredService<DispatchedEvents>();
         var eventStore = provider.GetRequiredService<RecordingEventStore>();
 
         var customer = NewCustomer("Hopper");
-        customer.Create();
         await repository.AddAsync(customer);
         await unitOfWork.SaveChangesAsync();
 
@@ -128,10 +128,10 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
     {
         using var provider = BuildProvider();
         await using var scope = provider.CreateAsyncScope();
-        var repository = scope.ServiceProvider.GetRequiredService<ICustomerCommandRepository>();
+        var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
-        var customer = new Customer("Alan", "Turing", new DateTime(1985, 6, 23));
+        var customer = Customer.Register("Alan", "Turing", new DateTime(1985, 6, 23), null, TimeProvider.System);
         await repository.AddAsync(customer);
         await unitOfWork.SaveChangesAsync();
 
@@ -149,13 +149,13 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
         await using (var writeScope = provider.CreateAsyncScope())
         {
             var customer = NewCustomer("Johnson");
-            await writeScope.ServiceProvider.GetRequiredService<ICustomerCommandRepository>().AddAsync(customer);
+            await writeScope.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
             await writeScope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
             id = customer.Id;
         }
 
         await using var readScope = provider.CreateAsyncScope();
-        var loaded = await readScope.ServiceProvider.GetRequiredService<ICustomerCommandRepository>().GetByIdAsync(id);
+        var loaded = await readScope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(id);
 
         Assert.NotNull(loaded);
         Assert.Equal("Johnson", loaded.LastName);

@@ -3,7 +3,7 @@ using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using Mehedi.Application.SharedKernel.Services;
-using Mehedi.Core.SharedKernel;
+using KYC.Domain.SeedWork;
 using Mehedi.EventBus;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -34,12 +34,12 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureTestServices(services =>
         {
-            var commandRepository = Substitute.For<ICustomerCommandRepository>();
-            commandRepository.AddAsync(Arg.Any<Customer>()).Returns(call =>
+            var commandRepository = Substitute.For<ICustomerRepository>();
+            commandRepository.AddAsync(Arg.Any<Customer>(), Arg.Any<CancellationToken>()).Returns(call =>
             {
                 var customer = call.Arg<Customer>();
                 Customers[customer.Id] = new CustomerQueryModel(customer.Id, customer.FirstName, customer.LastName, customer.Dob);
-                return Task.FromResult(customer);
+                return Task.CompletedTask;
             });
 
             var queryRepository = Substitute.For<ICustomerQueryRepository>();
@@ -53,7 +53,7 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
 
             Producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>()).Returns(true);
 
-            services.RemoveAll<ICustomerCommandRepository>();
+            services.RemoveAll<ICustomerRepository>();
             services.RemoveAll<ICustomerQueryRepository>();
             services.RemoveAll<IUnitOfWork>();
             services.RemoveAll<ICacheService>();

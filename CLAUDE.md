@@ -43,11 +43,15 @@ dotnet ef migrations add <Name> \
 
 Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → KYC.Domain`.
 
-- **Shared kernel comes from NuGet, not this repo.** Base types (aggregate/entity base, domain events, `Result<T>`,
-  `IUnitOfWork`, repository ports, event bus abstractions, Hangfire/MediatR glue) come from `Mehedi.*` packages
-  (`Mehedi.Core.SharedKernel`, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`, `Mehedi.Hangfire.Extensions`).
+- **The Domain has no package dependencies** (its own `SeedWork`: `AggregateRoot`, `Entity`, `ValueObject`, `IDomainEvent`,
+  `IUnitOfWork`; `ICustomerRepository` is the aggregate's port). Domain events are not MediatR notifications: the unit of work
+  (`KYC.Write.MsSql.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
+  projection handlers subscribe to that envelope. `DomainDependencyTests` fails if the Domain gains a dependency.
+- **The rest of the shared kernel comes from NuGet, not this repo.** Application-side types (`Result<T>`,
+  query-side repository ports, event bus abstractions, Hangfire/MediatR glue) come from `Mehedi.*` packages
+  (`Mehedi.Core.SharedKernel` for the query side, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`, `Mehedi.Hangfire.Extensions`).
   Don't look for their source here.
-- **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity and raises domain events.
+- **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity. Create it with `Customer.Register(...)`, which also raises `CustomerCreatedDomainEvent`; no separate "create" call.
 - **Application**: MediatR commands/queries under `UseCases/<Feature>/{Commands,Queries,DTOs,Events,Repositories}`.
   Pipeline is `LoggingBehavior → ValidationBehavior → handler` (both in `KYC.Application/Behaviors`); FluentValidation failures become RFC 9457 `400`s via
   `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);

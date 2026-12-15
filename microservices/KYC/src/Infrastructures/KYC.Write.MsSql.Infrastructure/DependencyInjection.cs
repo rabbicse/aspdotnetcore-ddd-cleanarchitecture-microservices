@@ -1,9 +1,8 @@
-using KYC.Application.UseCases.Customers.Repositories;
+using KYC.Domain.Aggregates.CustomerAggregate;
+using KYC.Domain.SeedWork;
 using KYC.Write.MsSql.Infrastructure.Persistence;
 using KYC.Write.MsSql.Infrastructure.Repositories;
 using Mehedi.Application.SharedKernel.Persistence;
-using Mehedi.Core.SharedKernel;
-using Mehedi.Write.RDBMS.Infrastructure.Abstractions.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,6 +37,6 @@ public static class DependencyInjection
             // The unit of work commits the transaction, dispatches domain events and appends to the event store.
             .AddScoped<IUnitOfWork, UnitOfWork>()
 
-            .AddScoped<ICustomerCommandRepository, CustomerCommandRepository>();
+            .AddScoped<ICustomerRepository, CustomerRepository>();
     }
 }

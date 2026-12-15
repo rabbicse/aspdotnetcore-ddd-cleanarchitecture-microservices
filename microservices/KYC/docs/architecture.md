@@ -19,8 +19,8 @@ flowchart TB
 
 | Layer | Responsibility | Must not |
 |---|---|---|
-| Domain | Invariants (name length, date-of-birth range), domain events | Reference EF, Mongo, HTTP, MediatR handlers |
-| Application | Use cases as MediatR commands/queries; FluentValidation; pipeline behaviors; ports (`ICommandRepository`, `IUnitOfWork`, `IEventProducer`, `ICacheService`, `IReadDbContext`) | Know which database or broker is behind a port |
+| Domain | The `Customer` aggregate: invariants (name length, date-of-birth range), domain events, and the ports the aggregate needs (`ICustomerRepository`, `IUnitOfWork`). Has **no package references** (no MediatR, EF Core or shared-kernel NuGet); a test enforces that | Reference any package, EF, Mongo, HTTP, MediatR |
+| Application | Use cases as MediatR commands/queries; FluentValidation; pipeline behaviors; ports (`IEventProducer`, `ICacheService`, `IReadDbContext`); `DomainEventNotification<TEvent>`, which delivers domain events to MediatR handlers | Know which database or broker is behind a port |
 | Infrastructure | Implements the ports; one project per technology | Contain business rules |
 | API | HTTP mapping, problem-details, health, composition root | Contain business rules |
 
