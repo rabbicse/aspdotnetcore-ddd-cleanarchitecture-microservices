@@ -1,10 +1,10 @@
 using System.IO.Compression;
 using Hangfire;
 using Hangfire.PostgreSql;
-using KYC.API;
 using KYC.API.Health;
 using KYC.API.Http;
 using KYC.Application;
+using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.RedisCache.Infrastructure;
@@ -30,7 +30,7 @@ builder.Services.AddOpenApi();
 
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
-builder.Services.AddEventBus(builder.Configuration);
+builder.Services.AddEventDrivenInfrastructureServices();
 builder.Services.AddWriteInfrastructureServices(builder.Configuration);
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);

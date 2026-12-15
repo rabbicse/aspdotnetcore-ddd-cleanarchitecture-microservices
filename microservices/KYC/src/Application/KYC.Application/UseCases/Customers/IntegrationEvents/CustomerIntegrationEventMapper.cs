@@ -1,0 +1,37 @@
+using KYC.Application.Abstractions;
+using KYC.Domain.Aggregates.CustomerAggregate.Events;
+using KYC.Domain.SeedWork;
+
+namespace KYC.Application.UseCases.Customers.IntegrationEvents;
+
+/// <summary>Maps the customer aggregate's domain events to the integration events KYC publishes.</summary>
+public sealed class CustomerIntegrationEventMapper : IIntegrationEventMapper
+{
+    public IntegrationEvent? Map(IDomainEvent domainEvent)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+
+        // The domain event's id and time carry over, so a replay of the same fact is recognisable as the same event.
+        return domainEvent switch
+        {
+            CustomerCreatedDomainEvent created => new CustomerCreatedIntegrationEvent(
+                created.Id, created.FirstName, created.LastName, created.Status.ToString())
+            { EventId = created.EventId, OccurredOnUtc = created.OccurredOn },
+
+            CustomerUpdatedDomainEvent updated => new CustomerUpdatedIntegrationEvent(
+                updated.Id, updated.FirstName, updated.LastName, updated.Status.ToString())
+            { EventId = updated.EventId, OccurredOnUtc = updated.OccurredOn },
+
+            CustomerVerifiedDomainEvent verified => new CustomerVerifiedIntegrationEvent(verified.Id)
+            { EventId = verified.EventId, OccurredOnUtc = verified.OccurredOn },
+
+            CustomerRejectedDomainEvent rejected => new CustomerRejectedIntegrationEvent(rejected.Id)
+            { EventId = rejected.EventId, OccurredOnUtc = rejected.OccurredOn },
+
+            CustomerDeletedDomainEvent deleted => new CustomerDeletedIntegrationEvent(deleted.Id)
+            { EventId = deleted.EventId, OccurredOnUtc = deleted.OccurredOn },
+
+            _ => null,
+        };
+    }
+}

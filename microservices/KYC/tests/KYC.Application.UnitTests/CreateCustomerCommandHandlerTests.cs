@@ -1,16 +1,13 @@
 using KYC.Application.UnitTests.Support;
 using KYC.Application.UseCases.Customers.Commands;
 using KYC.Application.UseCases.Customers.DTOs;
-using KYC.Application.UseCases.Customers.Events;
 
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.SeedWork;
 using Mehedi.Application.SharedKernel.Enums;
-using Mehedi.EventBus;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 
 namespace KYC.Application.UnitTests;
 
@@ -20,7 +17,6 @@ public class CreateCustomerCommandHandlerTests
 
     private readonly ICustomerRepository _repository = Substitute.For<ICustomerRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
-    private readonly IEventProducer _producer = Substitute.For<IEventProducer>();
     private readonly CreateCustomerCommandHandler _handler;
 
     /// <summary>The customer the handler handed to the repository, if any.</summary>
@@ -34,12 +30,10 @@ public class CreateCustomerCommandHandlerTests
             return Task.CompletedTask;
         });
         _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(true);
-        _producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>()).Returns(true);
 
         _handler = new CreateCustomerCommandHandler(
             _repository,
             _unitOfWork,
-            _producer,
             NullLogger<CreateCustomerCommandHandler>.Instance,
             new FixedTimeProvider(Now));
     }
@@ -107,24 +101,7 @@ public class CreateCustomerCommandHandlerTests
     }
 
     [Fact]
-    public async Task The_integration_event_is_published_after_the_changes_are_saved()
-    {
-        var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
-
-        Received.InOrder(() =>
-        {
-            _repository.AddAsync(Arg.Any<Customer>(), Arg.Any<CancellationToken>());
-            _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
-            _producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>());
-        });
-
-        await _producer.Received(1).PublishAsync(
-            Arg.Is<IntegrationEvent>(@event => @event is CustomerCreatedEvent && ((CustomerCreatedEvent)@event).CustomerId == result.Value.Id),
-            Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task When_saving_fails_the_result_is_an_error_and_nothing_is_published()
+    public async Task When_saving_fails_the_result_is_an_error()
     {
         _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(false);
 
@@ -132,38 +109,6 @@ public class CreateCustomerCommandHandlerTests
 
         Assert.Equal(ResultStatus.Error, result.Status);
         Assert.NotEmpty(result.Errors);
-        await _producer.DidNotReceiveWithAnyArgs().PublishAsync(default!, default);
-    }
-
-    [Fact]
-    public async Task When_the_broker_throws_the_registration_still_succeeds()
-    {
-        _producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("broker is down"));
-
-        var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
-
-        Assert.Equal(ResultStatus.Ok, result.Status);
-    }
-
-    [Fact]
-    public async Task When_the_broker_does_not_persist_the_event_the_registration_still_succeeds()
-    {
-        _producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>()).Returns(false);
-
-        var result = await _handler.Handle(ValidCommand(), CancellationToken.None);
-
-        Assert.Equal(ResultStatus.Ok, result.Status);
-    }
-
-    [Fact]
-    public async Task Cancellation_while_publishing_is_not_swallowed()
-    {
-        _producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new OperationCanceledException());
-
-        await Assert.ThrowsAsync<OperationCanceledException>(
-            () => _handler.Handle(ValidCommand(), CancellationToken.None));
     }
 
     [Fact]
@@ -176,6 +121,5 @@ public class CreateCustomerCommandHandlerTests
         await Assert.ThrowsAsync<DomainException>(() => _handler.Handle(command, CancellationToken.None));
 
         await _unitOfWork.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
-        await _producer.DidNotReceiveWithAnyArgs().PublishAsync(default!, default);
     }
 }

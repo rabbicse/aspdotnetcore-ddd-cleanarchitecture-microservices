@@ -1,5 +1,7 @@
 using FluentValidation;
+using KYC.Application.Abstractions;
 using KYC.Application.Behaviors;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -20,6 +22,7 @@ public static class DependencyInjection
         var assembly = typeof(DependencyInjection).Assembly;
 
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
 
         return services
             .AddValidatorsFromAssembly(assembly)

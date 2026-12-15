@@ -2,6 +2,7 @@ using System.Reflection;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using Mehedi.Application.SharedKernel.Persistence;
 using KYC.Domain.SeedWork;
+using KYC.Write.MsSql.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace KYC.Write.MsSql.Infrastructure.Persistence;
@@ -60,5 +61,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
         // Domain events live on the aggregates in memory only.
         modelBuilder.Ignore<DomainEvent>();
+
+        // Integration events waiting to be published (transactional outbox).
+        modelBuilder.AddOutboxMessages();
     }
 }

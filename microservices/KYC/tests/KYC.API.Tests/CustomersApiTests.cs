@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using KYC.Application.UseCases.Customers.DTOs;
-using Mehedi.EventBus;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -91,22 +91,25 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
         var created = await response.Content.ReadFromJsonAsync<CreatedCustomerResponse>();
 
         Assert.NotNull(created);
-        await isolated.Producer.Received(1).PublishAsync(
-            Arg.Is<IntegrationEvent>(@event => ((KYC.Application.UseCases.Customers.Events.CustomerCreatedEvent)@event).CustomerId == created.Id),
-            Arg.Any<CancellationToken>());
+        var announced = Assert.IsType<CustomerCreatedIntegrationEvent>(Assert.Single(isolated.Outbox));
+        Assert.Equal(created.Id, announced.CustomerId);
     }
 
     [Fact]
-    public async Task A_broker_outage_does_not_fail_the_registration()
+    public async Task Every_lifecycle_step_is_announced_in_order()
     {
         using var isolated = new KycApiFactory();
-        isolated.Producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(new InvalidOperationException("broker is down"));
         using var client = isolated.CreateClient();
 
         var response = await client.PostAsJsonAsync("/api/customers", ValidCustomer());
+        var created = await response.Content.ReadFromJsonAsync<CreatedCustomerResponse>();
+        await client.PostAsync($"/api/customers/{created!.Id}/verify", null);
+        await client.DeleteAsync($"/api/customers/{created.Id}");
 
-        await AssertStatusAsync(HttpStatusCode.Created, response);
+        Assert.Collection(isolated.Outbox,
+            e => Assert.IsType<CustomerCreatedIntegrationEvent>(e),
+            e => Assert.IsType<CustomerVerifiedIntegrationEvent>(e),
+            e => Assert.IsType<CustomerDeletedIntegrationEvent>(e));
     }
     #endregion
 
