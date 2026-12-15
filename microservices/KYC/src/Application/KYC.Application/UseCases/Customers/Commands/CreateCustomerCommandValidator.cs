@@ -1,31 +1,39 @@
 using FluentValidation;
 using KYC.Application.UseCases.Customers.DTOs;
-using KYC.Domain.Aggregates.CustomerAggregate;
+using KYC.Domain.ValueObjects;
 
 namespace KYC.Application.UseCases.Customers.Commands;
 
-public class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCommand>
+/// <summary>
+/// Input rules shared by every command that carries customer details. They mirror the domain's value objects so
+/// a client gets every problem at once as a 400, before the domain is asked.
+/// </summary>
+public abstract class CustomerDetailsValidator<TCommand> : AbstractValidator<TCommand>
+    where TCommand : CustomerDetailsCommand
 {
-    public CreateCustomerCommandValidator(TimeProvider timeProvider)
+    protected CustomerDetailsValidator(TimeProvider timeProvider)
     {
         RuleFor(command => command.FirstName)
             .NotEmpty()
-            .MaximumLength(Customer.MaxNameLength);
+            .MaximumLength(PersonName.MaxLength);
 
         RuleFor(command => command.LastName)
             .NotEmpty()
-            .MaximumLength(Customer.MaxNameLength);
+            .MaximumLength(PersonName.MaxLength);
 
         RuleFor(command => command.Dob)
-            .Must(dob => dob.Date <= timeProvider.GetUtcNow().UtcDateTime.Date)
+            .Must(dob => DateOnly.FromDateTime(dob) <= DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime))
             .WithMessage("Date of birth cannot be in the future.")
-            .Must(dob => dob.Date >= Customer.MinimumDateOfBirth)
-            .WithMessage($"Date of birth cannot be before {Customer.MinimumDateOfBirth:yyyy-MM-dd}.");
+            .Must(dob => DateOnly.FromDateTime(dob) >= DateOfBirth.Minimum)
+            .WithMessage($"Date of birth cannot be before {DateOfBirth.Minimum:yyyy-MM-dd}.");
 
         When(command => command.CustomerAddress is not null, () =>
             RuleFor(command => command.CustomerAddress!).SetValidator(new AddressRequestValidator()));
     }
 }
+
+public sealed class CreateCustomerCommandValidator(TimeProvider timeProvider)
+    : CustomerDetailsValidator<CreateCustomerCommand>(timeProvider);
 
 public class AddressRequestValidator : AbstractValidator<AddressRequest>
 {

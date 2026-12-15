@@ -1,10 +1,14 @@
 using System.Collections.Concurrent;
+using KYC.Application.Abstractions;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
-using Mehedi.Application.SharedKernel.Services;
+using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.SeedWork;
+using KYC.Read.Mongo.Infrastructure.EventHandlers;
+using Mehedi.Application.SharedKernel.Services;
 using Mehedi.EventBus;
+using MediatR;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -17,12 +21,16 @@ namespace KYC.API.Tests;
 /// <summary>
 /// Hosts the real API pipeline (routing, model binding, MediatR, validation, exception handling, JSON)
 /// in memory. Only the infrastructure edges are replaced:
-/// the write repository and unit of work store customers in a dictionary that doubles as the read model,
+/// the write repository and unit of work keep the customers in a dictionary, and saving projects them into a second
+/// dictionary that plays the read model (what the Mongo projection does in production);
 /// the cache never caches, and the event producer is a substitute.
 /// </summary>
 public sealed class KycApiFactory : WebApplicationFactory<Program>
 {
-    /// <summary>Stands in for both SQL Server (write) and MongoDB (read).</summary>
+    /// <summary>Stands in for SQL Server (write).</summary>
+    public ConcurrentDictionary<Guid, Customer> Aggregates { get; } = new();
+
+    /// <summary>Stands in for MongoDB (read).</summary>
     public ConcurrentDictionary<Guid, CustomerQueryModel> Customers { get; } = new();
 
     public IEventProducer Producer { get; } = Substitute.For<IEventProducer>();
@@ -34,13 +42,15 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
 
         builder.ConfigureTestServices(services =>
         {
-            var commandRepository = Substitute.For<ICustomerRepository>();
-            commandRepository.AddAsync(Arg.Any<Customer>(), Arg.Any<CancellationToken>()).Returns(call =>
+            var repository = Substitute.For<ICustomerRepository>();
+            repository.AddAsync(Arg.Any<Customer>(), Arg.Any<CancellationToken>()).Returns(call =>
             {
                 var customer = call.Arg<Customer>();
-                Customers[customer.Id] = new CustomerQueryModel(customer.Id, customer.FirstName, customer.LastName, customer.Dob);
+                Aggregates[customer.Id] = customer;
                 return Task.CompletedTask;
             });
+            repository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
+                Task.FromResult(Aggregates.GetValueOrDefault(call.Arg<Guid>()) is { IsDeleted: false } customer ? customer : null));
 
             var queryRepository = Substitute.For<ICustomerQueryRepository>();
             queryRepository.GetByIdAsync(Arg.Any<Guid>()).Returns(call =>
@@ -48,8 +58,22 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             queryRepository.GetAllAsync().Returns(_ =>
                 Task.FromResult<IEnumerable<CustomerQueryModel>>(Customers.Values.ToList()));
 
+            // Saving "projects" what the aggregates raised, with the real projection code's mapping.
             var unitOfWork = Substitute.For<IUnitOfWork>();
-            unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(true);
+            unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                foreach (var customer in Aggregates.Values)
+                {
+                    foreach (var domainEvent in customer.DomainEvents)
+                    {
+                        Project(domainEvent);
+                    }
+
+                    customer.ClearDomainEvents();
+                }
+
+                return Task.FromResult(true);
+            });
 
             Producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>()).Returns(true);
 
@@ -59,11 +83,33 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<ICacheService>();
             services.RemoveAll<IEventProducer>();
 
-            services.AddSingleton(commandRepository);
+            services.AddSingleton(repository);
             services.AddSingleton(queryRepository);
             services.AddSingleton(unitOfWork);
             services.AddSingleton<ICacheService, PassThroughCacheService>();
             services.AddSingleton(Producer);
         });
+    }
+
+    private void Project(IDomainEvent domainEvent)
+    {
+        switch (domainEvent)
+        {
+            case CustomerCreatedDomainEvent created:
+                Customers[created.Id] = CustomerEventHandler.ToQueryModel(created);
+                break;
+            case CustomerUpdatedDomainEvent updated:
+                Customers[updated.Id] = CustomerEventHandler.ToQueryModel(updated);
+                break;
+            case CustomerVerifiedDomainEvent verified:
+                Customers[verified.Id] = Customers[verified.Id].WithStatus("Verified");
+                break;
+            case CustomerRejectedDomainEvent rejected:
+                Customers[rejected.Id] = Customers[rejected.Id].WithStatus("Rejected", rejected.Reason);
+                break;
+            case CustomerDeletedDomainEvent deleted:
+                Customers.TryRemove(deleted.Id, out _);
+                break;
+        }
     }
 }

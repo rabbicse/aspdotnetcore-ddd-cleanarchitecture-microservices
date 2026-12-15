@@ -1,140 +1,165 @@
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
+using KYC.Domain.Enums;
 using KYC.Domain.SeedWork;
 using KYC.Domain.ValueObjects;
 
 namespace KYC.Domain.Aggregates.CustomerAggregate;
 
 /// <summary>
-/// Customer aggregate root. All invariants are enforced here, so an invalid
-/// <see cref="Customer"/> can never be constructed or persisted. A customer is created with
-/// <see cref="Register"/>, which also records the fact as a domain event.
+/// Customer aggregate root: a person going through KYC (know your customer) verification.
 /// </summary>
+/// <remarks>
+/// <para>Lifecycle: <see cref="Register"/> creates a <see cref="KYCStatus.Pending"/> customer, which is then either
+/// <see cref="Verify">verified</see> or <see cref="Reject">rejected</see>. Changing the details of a verified or
+/// rejected customer sends it back to pending, because what was checked is no longer what is on file.
+/// A <see cref="Delete">deleted</see> customer accepts no further changes.</para>
+/// <para>Every state change raises a domain event. Value objects (<see cref="PersonName"/>, <see cref="DateOfBirth"/>,
+/// <see cref="ValueObjects.Address"/>) validate themselves, so the aggregate only guards its own rules.</para>
+/// </remarks>
 public sealed class Customer : AggregateRoot<Guid>
 {
-    /// <summary>Maximum length of <see cref="FirstName"/> and <see cref="LastName"/>.</summary>
-    public const int MaxNameLength = 100;
-
-    /// <summary>Earliest date of birth the domain accepts.</summary>
-    public static readonly DateTime MinimumDateOfBirth = new(1900, 1, 1);
+    /// <summary>Maximum length of <see cref="RejectionReason"/>.</summary>
+    public const int MaxRejectionReasonLength = 500;
 
     /// <summary>Required by EF Core. Not usable from application code.</summary>
     private Customer()
     {
-        FirstName = string.Empty;
-        LastName = string.Empty;
+        Name = null!;
+        DateOfBirth = null!;
         Address = Address.Empty;
     }
 
-    private Customer(Guid id, string firstName, string lastName, DateTime dob, Address address) : base(id)
+    private Customer(Guid id, PersonName name, DateOfBirth dateOfBirth, Address address) : base(id)
     {
-        FirstName = firstName;
-        LastName = lastName;
-        Dob = dob;
+        Name = name;
+        DateOfBirth = dateOfBirth;
         Address = address;
+        Status = KYCStatus.Pending;
     }
 
-    /// <summary>Gets the first name of the customer.</summary>
-    public string FirstName { get; private set; }
+    public PersonName Name { get; private set; }
 
-    /// <summary>Gets the last name of the customer.</summary>
-    public string LastName { get; private set; }
+    public DateOfBirth DateOfBirth { get; private set; }
 
-    /// <summary>Gets the date of birth of the customer.</summary>
-    public DateTime Dob { get; private set; }
-
-    /// <summary>Gets the address (value object) of the customer. Never null; empty when unknown.</summary>
+    /// <summary>Never null; <see cref="Address.Empty"/> when unknown.</summary>
     public Address Address { get; private set; }
 
-    /// <summary>
-    /// Registers a new customer with a newly generated id and raises <see cref="CustomerCreatedDomainEvent"/>.
-    /// </summary>
+    public KYCStatus Status { get; private set; }
+
+    /// <summary>Why verification failed. Only set while <see cref="Status"/> is <see cref="KYCStatus.Rejected"/>.</summary>
+    public string? RejectionReason { get; private set; }
+
+    public bool IsDeleted { get; private set; }
+
+    /// <summary>Registers a new, pending customer and raises <see cref="CustomerCreatedDomainEvent"/>.</summary>
     /// <param name="address">The address, or null when the customer supplied none.</param>
-    /// <param name="clock">Source of "today" for the date of birth rule and of the event time.</param>
-    /// <exception cref="ArgumentException">A name is empty or longer than <see cref="MaxNameLength"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The date of birth is in the future or before <see cref="MinimumDateOfBirth"/>.</exception>
-    public static Customer Register(
-        string firstName,
-        string lastName,
-        DateTime dob,
-        Address? address,
-        TimeProvider clock)
+    /// <param name="clock">Stamps the event.</param>
+    public static Customer Register(PersonName name, DateOfBirth dateOfBirth, Address? address, TimeProvider clock)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(dateOfBirth);
         ArgumentNullException.ThrowIfNull(clock);
-        var now = clock.GetUtcNow().UtcDateTime;
 
-        var customer = new Customer(
-            Guid.NewGuid(),
-            ValidateName(firstName, nameof(firstName)),
-            ValidateName(lastName, nameof(lastName)),
-            ValidateDateOfBirth(dob, now.Date),
-            address ?? Address.Empty);
-
-        customer.Raise(new CustomerCreatedDomainEvent(
-            customer.Id, customer.FirstName, customer.LastName, customer.Dob, customer.Address, now));
+        var customer = new Customer(Guid.NewGuid(), name, dateOfBirth, address ?? Address.Empty);
+        customer.Raise(new CustomerCreatedDomainEvent(customer, Now(clock)));
 
         return customer;
     }
 
-    /// <summary>Changes the customer's details and raises <see cref="CustomerUpdatedDomainEvent"/>.</summary>
-    /// <remarks>A rejected update changes nothing and raises no event.</remarks>
-    /// <exception cref="ArgumentException">A name is empty or longer than <see cref="MaxNameLength"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The date of birth is in the future or before <see cref="MinimumDateOfBirth"/>.</exception>
-    public void Update(string firstName, string lastName, DateTime dob, Address? address, TimeProvider clock)
+    /// <summary>
+    /// Replaces the customer's details and raises <see cref="CustomerUpdatedDomainEvent"/>. A verified or rejected
+    /// customer goes back to <see cref="KYCStatus.Pending"/>. Supplying the current details changes nothing and raises no event.
+    /// </summary>
+    /// <exception cref="DomainException">The customer is deleted.</exception>
+    public void UpdateDetails(PersonName name, DateOfBirth dateOfBirth, Address? address, TimeProvider clock)
     {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(dateOfBirth);
         ArgumentNullException.ThrowIfNull(clock);
-        var now = clock.GetUtcNow().UtcDateTime;
+        EnsureNotDeleted();
 
-        // Validate everything before changing anything, so a rejected update leaves the customer untouched.
-        var validFirstName = ValidateName(firstName, nameof(firstName));
-        var validLastName = ValidateName(lastName, nameof(lastName));
-        var validDob = ValidateDateOfBirth(dob, now.Date);
+        address ??= Address.Empty;
+        if (Name == name && DateOfBirth == dateOfBirth && Address == address)
+        {
+            return;
+        }
 
-        FirstName = validFirstName;
-        LastName = validLastName;
-        Dob = validDob;
-        Address = address ?? Address.Empty;
+        Name = name;
+        DateOfBirth = dateOfBirth;
+        Address = address;
+        Status = KYCStatus.Pending;
+        RejectionReason = null;
 
-        Raise(new CustomerUpdatedDomainEvent(Id, FirstName, LastName, Dob, Address, now));
+        Raise(new CustomerUpdatedDomainEvent(this, Now(clock)));
     }
 
-    /// <summary>
-    /// Records that the customer is being deleted and raises <see cref="CustomerDeletedDomainEvent"/> carrying
-    /// the final state. The caller removes the aggregate through <see cref="ICustomerRepository.Remove"/>.
-    /// </summary>
+    /// <summary>Marks a pending customer as verified and raises <see cref="CustomerVerifiedDomainEvent"/>.</summary>
+    /// <exception cref="DomainException">The customer is deleted or not pending.</exception>
+    public void Verify(TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        EnsureNotDeleted();
+        EnsurePending("verified");
+
+        Status = KYCStatus.Verified;
+
+        Raise(new CustomerVerifiedDomainEvent(Id, Now(clock)));
+    }
+
+    /// <summary>Marks a pending customer as rejected and raises <see cref="CustomerRejectedDomainEvent"/>.</summary>
+    /// <param name="reason">Why verification failed. Required, at most <see cref="MaxRejectionReasonLength"/> characters.</param>
+    /// <exception cref="DomainException">The reason is invalid, or the customer is deleted or not pending.</exception>
+    public void Reject(string reason, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        EnsureNotDeleted();
+        EnsurePending("rejected");
+
+        var trimmed = reason?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+        {
+            throw new DomainException("A rejection needs a reason.");
+        }
+
+        if (trimmed.Length > MaxRejectionReasonLength)
+        {
+            throw new DomainException($"The rejection reason must not be longer than {MaxRejectionReasonLength} characters.");
+        }
+
+        Status = KYCStatus.Rejected;
+        RejectionReason = trimmed;
+
+        Raise(new CustomerRejectedDomainEvent(Id, trimmed, Now(clock)));
+    }
+
+    /// <summary>Deletes the customer (soft delete) and raises <see cref="CustomerDeletedDomainEvent"/>.</summary>
+    /// <exception cref="DomainException">The customer is already deleted.</exception>
     public void Delete(TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
+        EnsureNotDeleted();
 
-        Raise(new CustomerDeletedDomainEvent(
-            Id, FirstName, LastName, Dob, Address, clock.GetUtcNow().UtcDateTime));
+        IsDeleted = true;
+
+        Raise(new CustomerDeletedDomainEvent(this, Now(clock)));
     }
 
-    private static string ValidateName(string? value, string parameterName)
+    private void EnsureNotDeleted()
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);
-
-        var trimmed = value.Trim();
-        if (trimmed.Length > MaxNameLength)
+        if (IsDeleted)
         {
-            throw new ArgumentException($"Must not be longer than {MaxNameLength} characters.", parameterName);
+            throw new DomainException("The customer has been deleted.");
         }
-
-        return trimmed;
     }
 
-    private static DateTime ValidateDateOfBirth(DateTime dob, DateTime today)
+    private void EnsurePending(string outcome)
     {
-        if (dob.Date > today)
+        if (Status != KYCStatus.Pending)
         {
-            throw new ArgumentOutOfRangeException(nameof(dob), dob, "Date of birth cannot be in the future.");
+            throw new DomainException(
+                $"Only a pending customer can be {outcome}; this customer is {Status.ToString().ToLowerInvariant()}.");
         }
-
-        if (dob.Date < MinimumDateOfBirth)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(dob), dob, $"Date of birth cannot be before {MinimumDateOfBirth:yyyy-MM-dd}.");
-        }
-
-        return dob;
     }
+
+    private static DateTime Now(TimeProvider clock) => clock.GetUtcNow().UtcDateTime;
 }

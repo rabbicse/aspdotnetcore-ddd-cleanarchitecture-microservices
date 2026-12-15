@@ -223,6 +223,128 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
     }
     #endregion
 
+    #region Verification lifecycle
+    private async Task<string> StatusOfAsync(Guid id)
+    {
+        var response = await _client.GetAsync($"/api/customers/{id}");
+        await AssertStatusAsync(HttpStatusCode.OK, response);
+        return (await ReadJsonAsync(response)).GetProperty("status").GetString()!;
+    }
+
+    [Fact]
+    public async Task A_new_customer_is_pending()
+    {
+        var id = await RegisterAsync();
+
+        Assert.Equal("Pending", await StatusOfAsync(id));
+    }
+
+    [Fact]
+    public async Task A_pending_customer_can_be_verified()
+    {
+        var id = await RegisterAsync();
+
+        var response = await _client.PostAsync($"/api/customers/{id}/verify", content: null);
+
+        await AssertStatusAsync(HttpStatusCode.NoContent, response);
+        Assert.Equal("Verified", await StatusOfAsync(id));
+    }
+
+    [Fact]
+    public async Task Verifying_twice_returns_409_with_the_domain_message()
+    {
+        var id = await RegisterAsync();
+        await _client.PostAsync($"/api/customers/{id}/verify", content: null);
+
+        var response = await _client.PostAsync($"/api/customers/{id}/verify", content: null);
+
+        await AssertStatusAsync(HttpStatusCode.Conflict, response);
+        var problem = await ReadJsonAsync(response);
+        Assert.Contains("pending", problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task A_pending_customer_can_be_rejected_with_a_reason()
+    {
+        var id = await RegisterAsync();
+
+        var response = await _client.PostAsJsonAsync($"/api/customers/{id}/reject", new { reason = "Documents do not match" });
+
+        await AssertStatusAsync(HttpStatusCode.NoContent, response);
+        var customer = await ReadJsonAsync(await _client.GetAsync($"/api/customers/{id}"));
+        Assert.Equal("Rejected", customer.GetProperty("status").GetString());
+        Assert.Equal("Documents do not match", customer.GetProperty("rejectionReason").GetString());
+    }
+
+    [Fact]
+    public async Task A_rejection_without_a_reason_returns_400()
+    {
+        var id = await RegisterAsync();
+
+        var response = await _client.PostAsJsonAsync($"/api/customers/{id}/reject", new { reason = "" });
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Equal("Pending", await StatusOfAsync(id));
+    }
+
+    [Fact]
+    public async Task Verifying_or_rejecting_an_unknown_customer_returns_404()
+    {
+        var unknown = Guid.NewGuid();
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, await _client.PostAsync($"/api/customers/{unknown}/verify", content: null));
+        await AssertStatusAsync(
+            HttpStatusCode.NotFound,
+            await _client.PostAsJsonAsync($"/api/customers/{unknown}/reject", new { reason = "No" }));
+    }
+
+    [Fact]
+    public async Task Updating_a_verified_customer_sends_it_back_to_pending()
+    {
+        var id = await RegisterAsync();
+        await _client.PostAsync($"/api/customers/{id}/verify", content: null);
+
+        var response = await _client.PutAsJsonAsync($"/api/customers/{id}", ValidCustomer("Grace", "Hopper"));
+
+        await AssertStatusAsync(HttpStatusCode.NoContent, response);
+        var customer = await ReadJsonAsync(await _client.GetAsync($"/api/customers/{id}"));
+        Assert.Equal("Pending", customer.GetProperty("status").GetString());
+        Assert.Equal("Grace", customer.GetProperty("firstName").GetString());
+    }
+
+    [Fact]
+    public async Task An_invalid_update_returns_400_and_changes_nothing()
+    {
+        var id = await RegisterAsync();
+
+        var response = await _client.PutAsJsonAsync($"/api/customers/{id}", ValidCustomer(firstName: ""));
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        var customer = await ReadJsonAsync(await _client.GetAsync($"/api/customers/{id}"));
+        Assert.Equal("Ada", customer.GetProperty("firstName").GetString());
+    }
+
+    [Fact]
+    public async Task Updating_an_unknown_customer_returns_404()
+    {
+        var response = await _client.PutAsJsonAsync($"/api/customers/{Guid.NewGuid()}", ValidCustomer());
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, response);
+    }
+
+    [Fact]
+    public async Task A_deleted_customer_disappears_and_cannot_be_changed()
+    {
+        var id = await RegisterAsync();
+
+        await AssertStatusAsync(HttpStatusCode.NoContent, await _client.DeleteAsync($"/api/customers/{id}"));
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, await _client.GetAsync($"/api/customers/{id}"));
+        await AssertStatusAsync(HttpStatusCode.NotFound, await _client.DeleteAsync($"/api/customers/{id}"));
+        await AssertStatusAsync(HttpStatusCode.NotFound, await _client.PostAsync($"/api/customers/{id}/verify", content: null));
+    }
+    #endregion
+
     #region Platform
     [Fact]
     public async Task The_liveness_probe_reports_healthy()

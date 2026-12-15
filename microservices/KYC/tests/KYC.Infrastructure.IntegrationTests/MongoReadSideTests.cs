@@ -24,8 +24,10 @@ public sealed class MongoReadSideTests(MongoFixture mongo) : IClassFixture<Mongo
         return services.BuildServiceProvider();
     }
 
+    // A date of birth is stored as midnight UTC (see CustomerEventHandler.ToQueryModel); an unspecified kind would be
+    // read back shifted by the machine's UTC offset.
     private static CustomerQueryModel NewModel(Guid id, string firstName = "Ada") =>
-        new(id, firstName, "Lovelace", new DateTime(1990, 5, 17));
+        new(id, firstName, "Lovelace", new DateTime(1990, 5, 17, 0, 0, 0, DateTimeKind.Utc));
 
     [Fact]
     public async Task An_upserted_customer_can_be_found_by_id()
@@ -44,7 +46,7 @@ public sealed class MongoReadSideTests(MongoFixture mongo) : IClassFixture<Mongo
         Assert.Equal(id, found.Id);
         Assert.Equal("Ada", found.FirstName);
         Assert.Equal("Lovelace", found.LastName);
-        Assert.Equal(new DateTime(1990, 5, 17), found.Dob);
+        Assert.Equal(new DateTime(1990, 5, 17, 0, 0, 0, DateTimeKind.Utc), found.Dob);
     }
 
     [Fact]

@@ -39,7 +39,7 @@ These were deliberately **not** changed because they need product or infrastruct
 | 2 | **No outbox.** A failed read-model projection or Kafka publish is only logged. | Transactional outbox + relay with retries ([ADR 0003](adr/0003-integration-event-publishing.md)). |
 | 3 | `GET /api/customers` is unpaged. | Add `skip/take` or cursor paging; cap page size. |
 | 4 | Hangfire serializes with `TypeNameHandling.All` (inside the `Mehedi.Hangfire.Extensions` package). | Avoid untrusted job payloads; review the package's serializer settings. |
-| 5 | Only create and read endpoints exist; the domain supports update and delete. | Expose them when needed (events already exist). |
+| 5 | Only create and read endpoints existed. | Done: update, verify, reject and soft delete are exposed (see `docs/api.md`). |
 | 6 | Namespaces inconsistent in the Mongo project (`KYC.Read.Infrastructure.*` vs `KYC.Read.Mongo.Infrastructure.*`). | Rename in a dedicated, mechanical commit. |
 | 7 | Mongo collection creation helper is never called (Mongo creates collections lazily). | Remove it or call it at startup. |
 | 8 | The Hangfire dashboard is local-only. | Add an authorization filter for real environments. |

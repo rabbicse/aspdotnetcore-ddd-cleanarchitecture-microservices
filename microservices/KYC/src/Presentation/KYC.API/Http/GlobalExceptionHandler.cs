@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FluentValidation;
+using KYC.Domain.SeedWork;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
@@ -40,6 +41,17 @@ internal sealed class GlobalExceptionHandler(
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "One or more validation errors occurred."
+            };
+        }
+        else if (exception is DomainException domainException)
+        {
+            // A business rule refused the request. Use cases normally turn this into a 409 themselves; this is the
+            // safety net for one that does not. The message is written for callers and carries no personal data.
+            problem = new ProblemDetails
+            {
+                Status = StatusCodes.Status422UnprocessableEntity,
+                Title = "The request breaks a business rule.",
+                Detail = domainException.Message
             };
         }
         else
