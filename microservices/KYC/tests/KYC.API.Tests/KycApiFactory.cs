@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions;
+using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
@@ -23,7 +24,8 @@ namespace KYC.API.Tests;
 /// in memory. Only the infrastructure edges are replaced:
 /// the write repository and unit of work keep the customers in a dictionary, and saving projects them into a second
 /// dictionary that plays the read model (what the Mongo projection does in production);
-/// the cache never caches, and integration events are collected in <see cref="Outbox"/> instead of an outbox table.
+/// the cache never caches, integration events are collected in <see cref="Outbox"/> instead of an outbox table,
+/// and background jobs run inline through <see cref="InMemoryJobs"/> instead of the PostgreSQL job store.
 /// </summary>
 public sealed class KycApiFactory : WebApplicationFactory<Program>
 {
@@ -40,7 +42,7 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        // Loads appsettings.Testing.json (placeholder connection strings, no Hangfire server).
+        // Loads appsettings.Testing.json (placeholder connection strings, BackgroundJobs:Enabled=false).
         builder.UseEnvironment("Testing");
 
         builder.ConfigureTestServices(services =>
@@ -93,6 +95,12 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             services.AddSingleton(queryRepository);
             services.AddSingleton(unitOfWork);
             services.AddSingleton<ICacheService, PassThroughCacheService>();
+
+            services.RemoveAll<IJobScheduler>();
+            services.RemoveAll<IJobStatusReader>();
+            services.AddSingleton<InMemoryJobs>();
+            services.AddSingleton<IJobScheduler>(provider => provider.GetRequiredService<InMemoryJobs>());
+            services.AddSingleton<IJobStatusReader>(provider => provider.GetRequiredService<InMemoryJobs>());
         });
     }
 

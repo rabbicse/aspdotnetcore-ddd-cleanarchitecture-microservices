@@ -1,0 +1,77 @@
+using KYC.Application.Abstractions.Jobs;
+using Microsoft.EntityFrameworkCore;
+
+namespace KYC.BackgroundJobs.Infrastructure.Persistence;
+
+/// <summary>
+/// The job store's EF Core model: one table, <c>jobs.jobs</c>, with snake_case columns so the hand-written claim SQL in
+/// <see cref="PostgresJobStore"/> stays readable. Migrations live in this project (history table <c>jobs.__ef_migrations_history</c>).
+/// </summary>
+public sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : DbContext(options)
+{
+    public const string Schema = "jobs";
+    public const string MigrationsHistoryTable = "__ef_migrations_history";
+
+    public DbSet<JobRecord> Jobs => Set<JobRecord>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+
+        modelBuilder.Entity<JobRecord>(job =>
+        {
+            job.ToTable("jobs", table =>
+            {
+                table.HasCheckConstraint("ck_jobs_attempts", "attempts >= 0 AND max_attempts >= 1");
+                table.HasCheckConstraint(
+                    "ck_jobs_status", "status IN ('Queued', 'Running', 'Succeeded', 'Failed', 'Cancelled')");
+            });
+
+            job.HasKey(j => j.Id).HasName("pk_jobs");
+
+            job.Property(j => j.Id).HasColumnName("id").ValueGeneratedNever();
+            job.Property(j => j.Kind).HasColumnName("kind").HasMaxLength(JobHandlerDescriptor.JobKindMaxLength).IsRequired();
+            job.Property(j => j.Payload).HasColumnName("payload").HasColumnType("jsonb").IsRequired();
+            job.Property(j => j.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16).IsRequired();
+            job.Property(j => j.Attempts).HasColumnName("attempts");
+            job.Property(j => j.MaxAttempts).HasColumnName("max_attempts");
+            job.Property(j => j.NextAttemptAt).HasColumnName("next_attempt_at");
+            job.Property(j => j.LockedBy).HasColumnName("locked_by").HasMaxLength(200);
+            job.Property(j => j.LockedUntil).HasColumnName("locked_until");
+            job.Property(j => j.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(JobLimits.IdempotencyKeyMaxLength);
+            job.Property(j => j.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
+            job.Property(j => j.StartedAt).HasColumnName("started_at");
+            job.Property(j => j.FinishedAt).HasColumnName("finished_at");
+            job.Property(j => j.Error).HasColumnName("error").HasMaxLength(JobLimits.ErrorMaxLength);
+            job.Property(j => j.ResultJson).HasColumnName("result").HasColumnType("jsonb");
+            job.Property(j => j.TraceParent).HasColumnName("trace_parent").HasMaxLength(128);
+
+            // Same key, same kind: one job (ON CONFLICT target). NULL keys never conflict.
+            job.HasIndex(j => new { j.Kind, j.IdempotencyKey })
+                .IsUnique()
+                .HasDatabaseName("ux_jobs_kind_idempotency_key");
+
+            // The claim query: due queued jobs in order. Partial, so finished jobs do not bloat it.
+            job.HasIndex(j => j.NextAttemptAt)
+                .HasFilter("status = 'Queued'")
+                .HasDatabaseName("ix_jobs_due");
+
+            // Lease recovery: running jobs whose lease ended.
+            job.HasIndex(j => j.LockedUntil)
+                .HasFilter("status = 'Running'")
+                .HasDatabaseName("ix_jobs_leases");
+
+            // Retention purge of finished jobs.
+            job.HasIndex(j => j.FinishedAt)
+                .HasFilter("finished_at IS NOT NULL")
+                .HasDatabaseName("ix_jobs_finished");
+        });
+    }
+}
+
+/// <summary>Size limits shared by the store and the API.</summary>
+public static class JobLimits
+{
+    public const int IdempotencyKeyMaxLength = 200;
+    public const int ErrorMaxLength = 2000;
+}

@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -345,6 +347,107 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.GetAsync($"/api/customers/{id}"));
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.DeleteAsync($"/api/customers/{id}"));
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.PostAsync($"/api/customers/{id}/verify", content: null));
+    }
+    #endregion
+
+    #region Background registration (POST /api/customers/async, GET /api/jobs/{id})
+    private InMemoryJobs Jobs => factory.Services.GetRequiredService<InMemoryJobs>();
+
+    private async Task<HttpResponseMessage> PostAsyncRegistration(object body, string? idempotencyKey = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/customers/async")
+        {
+            Content = JsonContent.Create(body)
+        };
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        return await _client.SendAsync(request);
+    }
+
+    [Fact]
+    public async Task A_background_registration_returns_202_with_the_job_location_and_the_job_reports_the_customer()
+    {
+        var response = await PostAsyncRegistration(ValidCustomer("Grace", "Hopper"));
+
+        await AssertStatusAsync(HttpStatusCode.Accepted, response);
+        var jobId = (await ReadJsonAsync(response)).GetProperty("jobId").GetGuid();
+        Assert.Equal($"/api/jobs/{jobId}", response.Headers.Location?.AbsolutePath, ignoreCase: true);
+
+        var jobResponse = await _client.GetAsync(response.Headers.Location);
+        await AssertStatusAsync(HttpStatusCode.OK, jobResponse);
+        var job = await ReadJsonAsync(jobResponse);
+        Assert.Equal(jobId, job.GetProperty("id").GetGuid());
+        Assert.Equal("customers.create.v1", job.GetProperty("kind").GetString());
+        Assert.Equal("Succeeded", job.GetProperty("status").GetString());
+        Assert.Equal(1, job.GetProperty("attempts").GetInt32());
+        Assert.Equal(JsonValueKind.Null, job.GetProperty("error").ValueKind);
+
+        var customerId = job.GetProperty("result").GetProperty("customerId").GetGuid();
+        var customer = await ReadJsonAsync(await _client.GetAsync($"/api/customers/{customerId}"));
+        Assert.Equal("Grace", customer.GetProperty("firstName").GetString());
+    }
+
+    [Fact]
+    public async Task Repeating_a_background_registration_with_the_same_idempotency_key_returns_the_same_job()
+    {
+        var key = $"register-{Guid.NewGuid()}";
+
+        var first = await PostAsyncRegistration(ValidCustomer("Katherine", "Johnson"), key);
+        var aggregatesAfterFirst = factory.Aggregates.Count;
+        var second = await PostAsyncRegistration(ValidCustomer("Katherine", "Johnson"), key);
+
+        await AssertStatusAsync(HttpStatusCode.Accepted, first);
+        await AssertStatusAsync(HttpStatusCode.Accepted, second);
+        Assert.Equal(
+            (await ReadJsonAsync(first)).GetProperty("jobId").GetGuid(),
+            (await ReadJsonAsync(second)).GetProperty("jobId").GetGuid());
+        Assert.Equal(aggregatesAfterFirst, factory.Aggregates.Count);
+    }
+
+    [Fact]
+    public async Task An_invalid_background_registration_returns_400_and_queues_nothing()
+    {
+        var queuedBefore = Jobs.Count;
+
+        var response = await PostAsyncRegistration(ValidCustomer(firstName: ""));
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.True((await ReadJsonAsync(response)).GetProperty("errors").TryGetProperty("FirstName", out _));
+        Assert.Equal(queuedBefore, Jobs.Count);
+    }
+
+    [Fact]
+    public async Task An_over_long_idempotency_key_returns_400()
+    {
+        var response = await PostAsyncRegistration(ValidCustomer(), new string('k', 201));
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.True((await ReadJsonAsync(response)).GetProperty("errors").TryGetProperty("Idempotency-Key", out _));
+    }
+
+    [Fact]
+    public async Task An_unknown_job_returns_404_problem_details()
+    {
+        var response = await _client.GetAsync($"/api/jobs/{Guid.NewGuid()}");
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task The_old_job_status_route_redirects_permanently_to_the_jobs_resource()
+    {
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var id = Guid.NewGuid();
+
+        var response = await client.GetAsync($"/api/customers/jobs/{id}");
+
+        await AssertStatusAsync(HttpStatusCode.PermanentRedirect, response);
+        Assert.Equal($"/api/jobs/{id}", response.Headers.Location?.OriginalString, ignoreCase: true);
     }
     #endregion
 

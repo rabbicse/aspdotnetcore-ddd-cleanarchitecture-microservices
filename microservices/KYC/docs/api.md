@@ -8,8 +8,9 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 | Method | Path | Success | Errors |
 |---|---|---|---|
 | `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }` | `400`, `415`, `500` |
-| `POST` | `/api/customers/async` | `202`, body `{ "jobId": "<id>" }` | `400` |
-| `GET` | `/api/customers/jobs/{jobId}` | `200` Hangfire job state | — |
+| `POST` | `/api/customers/async` | `202` + `Location: /api/jobs/{id}`, body `{ "jobId": "<guid>" }`; optional `Idempotency-Key` header | `400` |
+| `GET` | `/api/jobs/{id}` | `200` job state (status, attempts, timestamps, result, error) | `404` |
+| `GET` | `/api/customers/jobs/{id}` | `308` redirect to `/api/jobs/{id}` (old address, kept for existing clients) | — |
 | `GET` | `/api/customers/{id}` | `200` customer (with `status`) | `404` |
 | `PUT` | `/api/customers/{id}` | `204`; a verified or rejected customer goes back to `Pending` | `400`, `404`, `409` |
 | `POST` | `/api/customers/{id}/verify` | `204` | `404`, `409` |
@@ -45,17 +46,59 @@ Content-Type: application/json
 
 ## Create in the background
 
-Validates immediately, then queues the work in Hangfire. Use it when the caller doesn't need the id right away.
+Validates immediately, then queues the registration as a background job (see
+[background jobs](architecture.md#background-jobs)). Use it when the caller doesn't need the id right away.
 
 ```bash
 curl -i -X POST http://localhost:8080/api/customers/async \
   -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: signup-7f3a' \
   -d '{"firstName":"Grace","lastName":"Hopper","dob":"1985-12-09"}'
-# HTTP/1.1 202 Accepted   {"jobId":"42"}
 ```
 
-Check its progress with `curl http://localhost:8080/api/customers/jobs/42`. The job and its retries are also visible
-on the Hangfire dashboard at `/hangfire` (local requests only).
+```http
+HTTP/1.1 202 Accepted
+Location: http://localhost:8080/api/Jobs/019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90
+Content-Type: application/json
+
+{ "jobId": "019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90" }
+```
+
+- **`Idempotency-Key`** (optional, 1 to 200 characters): sending the same request again with the same key returns the
+  job queued the first time (same `jobId`) and registers nobody twice. Use it when a client may retry after a timeout.
+  Keys are unique per job kind and are forgotten when the job is purged (7 days after it finished, by default).
+- A `400` means nothing was queued: the body is validated before the job is stored.
+
+Follow the job at the `Location`:
+
+```bash
+curl http://localhost:8080/api/jobs/019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90
+```
+
+```json
+{
+  "id": "019b2a4e-8c1d-7c3e-9a51-6d0f2b7e4c90",
+  "kind": "customers.create.v1",
+  "status": "Succeeded",
+  "attempts": 1,
+  "maxAttempts": 5,
+  "createdAt": "2026-12-15T09:40:01.120+00:00",
+  "startedAt": "2026-12-15T09:40:01.131+00:00",
+  "finishedAt": "2026-12-15T09:40:01.214+00:00",
+  "nextAttemptAt": null,
+  "result": { "customerId": "3f2c9d0e-6c8a-4a0b-9b1e-2f6f1d7a5c11" },
+  "error": null
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `Queued` | Waiting for a worker. After a failed attempt, `error` says why and `nextAttemptAt` says when it is retried. |
+| `Running` | A worker is running it. |
+| `Succeeded` | Done; `result.customerId` is the new customer. |
+| `Failed` | Gave up: the input can never succeed (validation, business rule; no retry), or all `maxAttempts` failed. `error` says why. |
+
+Unknown ids (and jobs purged after their retention period) return `404` problem details.
 
 ## Verification lifecycle
 
