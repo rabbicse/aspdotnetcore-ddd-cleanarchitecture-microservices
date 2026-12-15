@@ -7,9 +7,10 @@ The stack is split into Compose files that you layer with `-f`; the helper scrip
 devops/
 ├── .env.example                 every variable; copy to devops/.env (git-ignored)
 ├── compose/
-│   ├── compose.yml              base: network kyc-net, the API, MongoDB, Redis, Kafka (KRaft), EventStoreDB
+│   ├── compose.yml              base: network kyc-net, the API, MongoDB, DistCache, Kafka (KRaft), EventStoreDB
 │   ├── compose.postgres.yml     PostgreSQL 19 + PgBouncer (default write store) and the background-job connection
 │   ├── compose.mssql.yml        SQL Server 2022 write store (layered on top of compose.postgres.yml)
+│   ├── compose.redis.yml        Redis 7 as the cache instead of DistCache (Cache__Provider=Redis)
 │   ├── compose.search.yml       Elasticsearch 8.15 single node
 │   ├── compose.analytics.yml    ClickHouse 25.8
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
@@ -49,7 +50,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Everything | `up.sh all` (= `postgres search analytics observability`) |
 | SQL Server write store | `up.sh mssql` (adds `postgres` automatically: jobs live there) |
 | SQL Server + everything | `up.sh mssql search analytics observability` |
-| Infrastructure only, API in your IDE | `up.sh all -- up -d mongo redis kafka eventstore postgres pgbouncer elasticsearch clickhouse otel-collector jaeger loki prometheus grafana` |
+| Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka eventstore postgres pgbouncer elasticsearch clickhouse otel-collector jaeger loki prometheus grafana` |
 | k6 smoke against a running stack | `up.sh all loadtest -- --profile loadtest run --rm k6` |
 | k6 other scenario | `K6_SCENARIO=load up.sh all loadtest -- --profile loadtest run --rm k6` (`smoke`, `load`, `stress`, `spike`) |
 | Show the merged configuration | `up.sh all -- config` |
@@ -86,7 +87,8 @@ Each overlay adds the settings for the services it starts (ASP.NET Core double-u
 |---|---|---|
 | `ASPNETCORE_ENVIRONMENT` | base | `Docker` |
 | `ConnectionStrings__NoSqlConnection` | base | `mongodb://mongo:27017` |
-| `ConnectionStrings__CacheConnection` | base | `redis:6379,abortConnect=false` |
+| `Cache__Provider` | redis `Redis` (unset = `DistCache`) | |
+| `ConnectionStrings__CacheConnection` | base; redis overrides it | `distcache:6379,password=${DISTCACHE_PASSWORD},abortConnect=false`; with redis `redis:6379,abortConnect=false` |
 | `ConnectionStrings__EventStoreDbConnection` | base | `esdb://eventstore:2113?tls=false` |
 | `ConnectionStrings__Kafka` | base | `kafka:9092` |
 | `Observability__Enabled` | base `false`, observability `true` | |
@@ -103,6 +105,10 @@ Each overlay adds the settings for the services it starts (ASP.NET Core double-u
 When an optional overlay is left out its connection string is simply absent, so the API should treat a missing
 `Elasticsearch` / `ClickHouse` connection string as "feature not configured" rather than fail at startup.
 
+The cache is the exception: the `redis` overlay swaps the API over to Redis, but the base file's `distcache` service
+still starts (unused), because an overlay can't remove a service. The `distcache` health check only proves the server
+is up (its CLI exits 0 even when authentication fails); the API's `/health/ready` cache check is the one that logs in.
+
 ## Ports
 
 All host ports bind to `127.0.0.1`. Most are deliberately not the product's default port, so the stack can run next
@@ -115,7 +121,8 @@ to databases already installed on the machine. Every one can be changed in `devo
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |
 | SQL Server | 11433 | `KYC_MSSQL_PORT` | `mssql:1433` |
 | MongoDB | 27117 | `KYC_MONGO_PORT` | `mongo:27017` |
-| Redis | 16379 | `KYC_REDIS_PORT` | `redis:6379` |
+| DistCache (Redis protocol) | 16379 | `KYC_DISTCACHE_PORT` | `distcache:6379` |
+| Redis (redis overlay) | 16380 | `KYC_REDIS_PORT` | `redis:6379` |
 | Kafka (host listener) | 29092 | `KYC_KAFKA_PORT` | `kafka:9092` |
 | EventStoreDB UI / gRPC | 12113 | `KYC_EVENTSTORE_PORT` | `eventstore:2113` |
 | Elasticsearch | 19200 | `KYC_ELASTICSEARCH_PORT` | `elasticsearch:9200` |
