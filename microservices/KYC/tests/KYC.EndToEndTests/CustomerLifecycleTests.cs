@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace KYC.EndToEndTests;
 
 /// <summary>
-/// The whole system, for real: SQL Server write model, MongoDB read model, Redis cache, Kafka,
+/// The whole system, for real: PostgreSQL write model, MongoDB read model, DistCache cache, Kafka,
 /// EventStoreDB and the PostgreSQL job store all running in the compose stack.
 /// </summary>
 [Trait("Category", "E2E")]

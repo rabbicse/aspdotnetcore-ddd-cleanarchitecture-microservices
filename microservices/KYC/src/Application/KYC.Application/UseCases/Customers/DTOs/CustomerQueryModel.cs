@@ -2,7 +2,7 @@ using Mehedi.Core.SharedKernel;
 
 namespace KYC.Application.UseCases.Customers.DTOs;
 
-/// <summary>The customer as the read side (MongoDB, Redis, API responses) sees it. Built by projecting domain events.</summary>
+/// <summary>The customer as the read side (MongoDB, the DistCache cache, API responses) sees it. Built by projecting domain events.</summary>
 public class CustomerQueryModel : IQueryModel<Guid>
 {
     public const string Pending = "Pending";

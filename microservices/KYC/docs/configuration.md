@@ -9,10 +9,11 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | Key | Purpose | Example |
 |---|---|---|
 | `Database:Provider` | Write database: `Postgres` (default when unset) or `SqlServer` | `Postgres` |
+| `Cache:Provider` | Cache server: `DistCache` (default when unset) or `Redis`; both speak the Redis protocol | `DistCache` |
 | `ConnectionStrings:PostgresConnection` | PostgreSQL write model (**required** when the provider is `Postgres`) | `Host=pgbouncer;Port=6432;Database=kyc;Username=kyc;Password=...;No Reset On Close=true;Max Auto Prepare=0;` |
 | `ConnectionStrings:SqlConnection` | SQL Server write model (**required** when the provider is `SqlServer`) | `Server=localhost,1433;Database=Kyc;User Id=sa;Password=...;TrustServerCertificate=True;` |
 | `ConnectionStrings:NoSqlConnection` | MongoDB read model | `mongodb://localhost:27017` |
-| `ConnectionStrings:CacheConnection` | Redis | `localhost:6379` |
+| `ConnectionStrings:CacheConnection` | The cache server selected by `Cache:Provider` (a StackExchange.Redis configuration string) | `localhost:16379,password=CHANGE_ME,abortConnect=false` |
 | `ConnectionStrings:EventStoreDbConnection` | EventStoreDB | `esdb://localhost:2113?tls=false` |
 | `ConnectionStrings:Kafka` | Kafka bootstrap servers | `localhost:29092` |
 | `ConnectionStrings:JobsConnection` | PostgreSQL for the background job store (**required**; connect directly, not through PgBouncer in transaction mode, because workers hold a `LISTEN` session) | `Host=localhost;Port=5432;Database=kyc_jobs;Username=postgres;Password=...;` |

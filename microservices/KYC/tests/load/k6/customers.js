@@ -10,8 +10,8 @@
 //   k6 run -e BASE_URL=http://localhost:8080 -e SCENARIO=load tests/load/k6/customers.js
 //
 // What one iteration does (a realistic read-heavy mix):
-//   1. POST /api/customers            register a customer          (write path: SQL Server -> Mongo -> Redis -> Kafka)
-//   2. GET  /api/customers/{id}       read it back (3 times)       (read path: Redis cache -> Mongo)
+//   1. POST /api/customers            register a customer          (write path: PostgreSQL -> Mongo -> DistCache -> Kafka)
+//   2. GET  /api/customers/{id}       read it back (3 times)       (read path: DistCache -> Mongo)
 //   3. GET  /api/customers            list, on ~2% of iterations   (unpaged: it returns ALL customers, so keep it rare)
 
 import http from 'k6/http';

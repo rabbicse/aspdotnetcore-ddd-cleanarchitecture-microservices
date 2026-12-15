@@ -7,7 +7,7 @@ Dependencies point inward. The Domain knows nothing about databases, HTTP or Kaf
 ```mermaid
 flowchart TB
     api["<b>KYC.API</b><br/>controllers · error handling · health · Program.cs"]
-    infra["<b>Infrastructures</b><br/>Write (Postgres · MsSql) · Read.Mongo · RedisCache · EventStore · BackgroundJobs · Observability · Search.Elasticsearch · Analytics.ClickHouse"]
+    infra["<b>Infrastructures</b><br/>Write (Postgres · MsSql) · Read.Mongo · Cache (DistCache · Redis) · EventStore · BackgroundJobs · Observability · Search.Elasticsearch · Analytics.ClickHouse"]
     app["<b>KYC.Application</b><br/>commands · queries · validators · behaviors"]
     dom["<b>KYC.Domain</b><br/>Customer · Address · domain events"]
     api --> infra
@@ -106,7 +106,7 @@ Key points:
 
 `GET /api/customers/{id}` and `GET /api/customers` use cache-aside:
 
-1. Look in Redis (`customer:{id}` / the list key).
+1. Look in the cache: DistCache by default, or Redis (`customer:{id}` / the list key).
 2. On a miss, read MongoDB, store the result with the configured expirations, return it.
 3. Domain-event handlers invalidate the relevant cache keys when the read model changes.
 
@@ -150,7 +150,7 @@ The query side never touches the write database.
 | PostgreSQL (default) or SQL Server (EF Core) | Source of truth for writes, outbox | Transactions, constraints |
 | MongoDB | Denormalized read model | Fast reads shaped like the API response |
 | Elasticsearch | Full-text search index (names, status, city, country only) | Typo-tolerant, prefix and ranked search |
-| Redis | Cache in front of MongoDB | Offload hot reads |
+| DistCache (default) or Redis, picked by `Cache:Provider`; both via the StackExchange.Redis client | Cache in front of MongoDB | Offload hot reads |
 | EventStoreDB | Append-only audit trail of domain events | History and replay |
 | Kafka | Integration events to other services | Decoupling |
 | PostgreSQL | Background job store (schema `jobs`) | Background jobs (`POST /api/customers/async`); see [below](#background-jobs) |
@@ -308,7 +308,7 @@ from EventStoreDB) that inserts the same rows; the table's de-duplication by eve
 
 - **Time:** code takes a `TimeProvider`, so tests control "now".
 - **Errors:** `Result<T>` for expected outcomes (not found, save failed); exceptions for programmer/infrastructure errors.
-- **Health:** `/health/live` (process up), `/health/ready` (write database, Redis and the job store's PostgreSQL reachable; the write check is still named `sql`).
+- **Health:** `/health/live` (process up), `/health/ready` (write database, the cache server and the job store's PostgreSQL reachable; the write check is still named `sql`, the cache check `distcache` or `redis`).
 - **Observability:** OpenTelemetry traces, metrics and logs over OTLP (`KYC.Observability.Infrastructure`); a request,
   its outbox message and the Kafka publish share one trace through the W3C context stored with the message. Structured
   logging with no personal data in log messages. See [observability](observability.md).
