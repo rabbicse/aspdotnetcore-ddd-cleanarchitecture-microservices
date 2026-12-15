@@ -2,13 +2,13 @@ using System.Reflection;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using Mehedi.Application.SharedKernel.Persistence;
 using KYC.Domain.SeedWork;
-using KYC.Write.MsSql.Infrastructure.Outbox;
+using KYC.Write.Infrastructure.Outbox;
 using Microsoft.EntityFrameworkCore;
 
-namespace KYC.Write.MsSql.Infrastructure.Persistence;
+namespace KYC.Write.Infrastructure.Persistence;
 
 /// <summary>
-/// The write model's EF Core context (SQL Server). Also the <see cref="IWriteDbContext"/> used by the
+/// The write model's EF Core context, independent of the database provider (PostgreSQL or SQL Server). Also the <see cref="IWriteDbContext"/> used by the
 /// shared <c>CommandRepository</c> and <c>UnitOfWork</c>.
 /// </summary>
 public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options), IWriteDbContext

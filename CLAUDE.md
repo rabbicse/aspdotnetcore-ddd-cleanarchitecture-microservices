@@ -27,7 +27,11 @@ cp .env.example .env && docker compose up --build                       # full s
 KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests   # E2E skips itself if the var is unset
 docker compose --profile loadtest run --rm k6                           # k6 smoke (SCENARIO=load|stress|spike)
 
+# Every model change needs a migration for BOTH write providers (a unit test per provider checks the snapshot):
 dotnet ef migrations add <Name> \
+  --project src/Infrastructures/KYC.Write.Postgres.Infrastructure \
+  --startup-project src/Presentation/KYC.API
+Database__Provider=SqlServer dotnet ef migrations add <Name> \
   --project src/Infrastructures/KYC.Write.MsSql.Infrastructure \
   --startup-project src/Presentation/KYC.API
 ```
@@ -45,7 +49,7 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
 
 - **The Domain has no package dependencies** (its own `SeedWork`: `AggregateRoot`, `Entity`, `ValueObject`, `IDomainEvent`,
   `IUnitOfWork`; `ICustomerRepository` is the aggregate's port). Domain events are not MediatR notifications: the unit of work
-  (`KYC.Write.MsSql.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
+  (`KYC.Write.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
   projection handlers subscribe to that envelope. `DomainDependencyTests` fails if the Domain gains a dependency.
 - **The rest of the shared kernel comes from NuGet, not this repo.** Application-side types (`Result<T>`,
   query-side repository ports, event bus abstractions, Hangfire/MediatR glue) come from `Mehedi.*` packages
@@ -60,15 +64,20 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
   `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);
   exceptions are for programmer/infrastructure errors.
 - **Infrastructure**: one project per technology, each with a `DependencyInjection.cs` `Add*InfrastructureServices`
-  extension that `Program.cs` composes.
+  extension that `Program.cs` composes. The write side is `KYC.Write.Infrastructure` (provider-agnostic DbContext, mappings,
+  repository, unit of work, outbox) plus one thin project per database with `Use*` and its own migrations:
+  `KYC.Write.Postgres.Infrastructure` (default) and `KYC.Write.MsSql.Infrastructure`. `Database:Provider` (`Postgres` |
+  `SqlServer`) picks one in `KYC.API/Composition/WriteStoreRegistration.cs` (`AddWriteInfrastructureServices`). Never add
+  `EnableRetryOnFailure` (it would re-run the unit of work's dispatch); Postgres is reached through PgBouncer in
+  transaction mode, so keep the write side free of session state.
 
 ### Write and read paths (CQRS)
 
-- Write: handler builds the aggregate → EF Core saves to **SQL Server** → domain events are dispatched after save →
+- Write: handler builds the aggregate → EF Core saves to **PostgreSQL** (or SQL Server) → domain events are dispatched after save →
   handlers in `KYC.Read.Mongo.Infrastructure/EventHandlers` project into **MongoDB** and invalidate **Redis** keys;
   events are also appended to **EventStoreDB** (stream `customer-{id}`). The handler then publishes an integration
   event to **Kafka**, only *after* the SQL commit.
-- Read: queries never touch SQL Server. Cache-aside: Redis → on miss MongoDB → populate Redis.
+- Read: queries never touch the write database. Cache-aside: Redis → on miss MongoDB → populate Redis.
 - Consistency is eventual and there is **no outbox**: projection or Kafka failures are logged, not retried. Don't
   "fix" this by making the request fail; the documented next step is a transactional outbox (ADR 0003).
 - `POST /api/customers/async` enqueues a MediatR command via Hangfire (PostgreSQL storage).

@@ -1,16 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- SQL Server for the write side: the UseSqlServer registration and the SQL Server migrations. -->
+
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="Microsoft.Extensions.Configuration" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\Application\KYC.Application\KYC.Application.csproj" />
-    <ProjectReference Include="..\..\Core\KYC.Domain\KYC.Domain.csproj" />
-    <ProjectReference Include="..\KYC.EventDriven.Infrastructure\KYC.EventDriven.Infrastructure.csproj" />
+    <ProjectReference Include="..\KYC.Write.Infrastructure\KYC.Write.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

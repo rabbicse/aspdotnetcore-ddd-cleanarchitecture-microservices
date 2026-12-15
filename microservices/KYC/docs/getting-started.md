@@ -59,18 +59,24 @@ Environment variables work too (`ConnectionStrings__SqlConnection=...`); they ov
 
 ## Database migrations
 
-The write model's schema is managed by EF Core migrations in `KYC.Write.MsSql.Infrastructure`.
+The write model's schema is managed by EF Core migrations, one set per provider: `KYC.Write.Postgres.Infrastructure`
+(the default, `Database:Provider=Postgres`) and `KYC.Write.MsSql.Infrastructure` (`Database:Provider=SqlServer`).
+Every model change needs a migration in both:
 
 ```bash
 dotnet tool restore            # or: dotnet tool install --global dotnet-ef
 dotnet ef migrations add AddCustomerEmail \
+  --project src/Infrastructures/KYC.Write.Postgres.Infrastructure \
+  --startup-project src/Presentation/KYC.API
+Database__Provider=SqlServer dotnet ef migrations add AddCustomerEmail \
   --project src/Infrastructures/KYC.Write.MsSql.Infrastructure \
   --startup-project src/Presentation/KYC.API
 ```
 
-Run it with `ASPNETCORE_ENVIRONMENT=Development` so the startup project finds its connection strings. A unit test
-(`WriteModelTests.The_migrations_are_up_to_date_with_the_model`) fails the build if you change the entity model
-and forget to add a migration.
+Run it with `ASPNETCORE_ENVIRONMENT=Development` so the startup project finds its connection strings; the
+`Database__Provider` variable makes the design-time host register the provider whose migrations you are adding. A unit
+test per provider (`WriteModelTests.The_migrations_are_up_to_date_with_the_model`) fails the build if you change the
+entity model and forget a migration.
 
 Migrations run automatically when `Database:MigrateOnStartup` is `true`. Leave it `false` in production and
 apply migrations as a deployment step (`dotnet ef database update` or a migration bundle).

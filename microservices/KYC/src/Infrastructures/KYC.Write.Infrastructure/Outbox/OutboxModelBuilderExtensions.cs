@@ -1,7 +1,7 @@
 using KYC.EventDriven.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace KYC.Write.MsSql.Infrastructure.Outbox;
+namespace KYC.Write.Infrastructure.Outbox;
 
 public static class OutboxModelBuilderExtensions
 {

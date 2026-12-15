@@ -3,7 +3,7 @@
 ```text
             ▲  few, slow     k6 load tests · End-to-end (compose stack)
            ╱ ╲
-          ╱   ╲              Integration (real SQL Server, MongoDB, Redis via Testcontainers)
+          ╱   ╲              Integration (real PostgreSQL, SQL Server, MongoDB, Redis via Testcontainers)
          ╱     ╲
         ╱       ╲            API tests (whole HTTP pipeline in memory, fakes for I/O)
        ╱         ╲
@@ -14,9 +14,9 @@
 |---|---|---|---|
 | `KYC.Domain.UnitTests` | no | yes | Aggregate invariants, address equality, domain events |
 | `KYC.Application.UnitTests` | no | yes | Validators, handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline |
-| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projection, DI wiring is valid, EF model matches migrations |
+| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projection, DI wiring is valid, EF model matches the migrations of each write provider |
 | `KYC.API.Tests` | no | yes | Status codes, problem-details, content negotiation, OpenAPI document, liveness |
-| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | EF mapping against real SQL Server, Mongo queries, Redis cache behavior |
+| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | The write side (mapping, unit of work, outbox) against real PostgreSQL and SQL Server (`WriteSideTests`, run once per provider), Mongo queries, Redis cache behavior |
 | `KYC.EndToEndTests` | **yes** (stack) | yes | Create → read through the real running containers |
 | `tests/load/k6` | stack | smoke only | Latency and error-rate thresholds |
 
@@ -25,6 +25,7 @@
 ```bash
 dotnet test KYC.slnx --filter "Category!=Integration&Category!=E2E"    # seconds; no Docker
 dotnet test tests/KYC.Infrastructure.IntegrationTests                   # Docker required
+# Images: KYC_TEST_POSTGRES_IMAGE (default postgres:19-alpine), KYC_TEST_MSSQL_IMAGE (default mcr.microsoft.com/mssql/server:2022-latest)
 dotnet test KYC.slnx --collect:"XPlat Code Coverage"                    # coverage (coverlet)
 ```
 

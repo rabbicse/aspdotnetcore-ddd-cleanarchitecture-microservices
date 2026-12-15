@@ -1,8 +1,8 @@
 using KYC.Domain.Aggregates.CustomerAggregate;
-using KYC.Write.MsSql.Infrastructure.Persistence;
+using KYC.Write.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-namespace KYC.Write.MsSql.Infrastructure.Repositories;
+namespace KYC.Write.Infrastructure.Repositories;
 
 /// <summary>EF Core implementation of <see cref="ICustomerRepository"/>. Nothing is stored until the unit of work is saved.</summary>
 public sealed class CustomerRepository(ApplicationDbContext dbContext) : ICustomerRepository
