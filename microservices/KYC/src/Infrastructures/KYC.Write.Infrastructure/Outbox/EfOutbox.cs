@@ -2,7 +2,7 @@ using KYC.Application.Abstractions;
 using KYC.EventDriven.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace KYC.Write.MsSql.Infrastructure.Outbox;
+namespace KYC.Write.Infrastructure.Outbox;
 
 /// <summary>
 /// Stages integration events in the <typeparamref name="TDbContext"/>. They are saved by the same

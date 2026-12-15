@@ -2,6 +2,7 @@ using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.RedisCache.Infrastructure;
 using KYC.RedisCache.Infrastructure.Services;
 using KYC.Write.MsSql.Infrastructure;
+using KYC.Write.Postgres.Infrastructure;
 using Mehedi.Application.SharedKernel.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,12 +19,21 @@ public class DependencyInjectionTests
             .Build();
 
     [Fact]
-    public void The_write_side_requires_a_sql_connection_string()
+    public void The_sql_server_write_side_requires_a_sql_connection_string()
     {
         var error = Assert.Throws<InvalidOperationException>(
-            () => new ServiceCollection().AddWriteInfrastructureServices(Config()));
+            () => new ServiceCollection().AddSqlServerWriteInfrastructureServices(Config()));
 
         Assert.Contains("SqlConnection", error.Message);
+    }
+
+    [Fact]
+    public void The_postgres_write_side_requires_a_postgres_connection_string()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddPostgresWriteInfrastructureServices(Config()));
+
+        Assert.Contains("PostgresConnection", error.Message);
     }
 
     [Fact]

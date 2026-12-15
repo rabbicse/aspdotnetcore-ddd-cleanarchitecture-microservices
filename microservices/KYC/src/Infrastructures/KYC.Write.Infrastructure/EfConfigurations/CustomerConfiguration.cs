@@ -3,7 +3,7 @@ using KYC.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace KYC.Write.MsSql.Infrastructure.EfConfigurations;
+namespace KYC.Write.Infrastructure.EfConfigurations;
 
 /// <summary>
 /// Maps the <see cref="Customer"/> aggregate onto the <c>Customer</c> table. Value objects are stored in the

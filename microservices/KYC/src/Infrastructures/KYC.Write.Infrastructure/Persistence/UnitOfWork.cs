@@ -7,7 +7,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
-namespace KYC.Write.MsSql.Infrastructure.Persistence;
+namespace KYC.Write.Infrastructure.Persistence;
 
 /// <summary>
 /// Commits the changes of one use case in a single database transaction. The integration events the changed
