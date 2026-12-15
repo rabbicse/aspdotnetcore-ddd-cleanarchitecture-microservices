@@ -1,0 +1,20 @@
+# k6 load test against the running stack. The service sits behind the "loadtest" profile so that
+# `up` never starts it; run it explicitly:
+#
+#   devops/scripts/up.sh postgres search analytics loadtest -- --profile loadtest run --rm k6
+#   K6_SCENARIO=load devops/scripts/up.sh ... loadtest -- --profile loadtest run --rm k6   # smoke|load|stress|spike
+
+services:
+  k6:
+    profiles: ["loadtest"]
+    image: grafana/k6:1.8.3
+    networks: [kyc-net]
+    command: ["run", "/scripts/customers.js"]
+    environment:
+      BASE_URL: http://api:8080
+      SCENARIO: ${K6_SCENARIO:-smoke}
+    volumes:
+      - ../../microservices/KYC/tests/load/k6:/scripts:ro
+    depends_on:
+      api:
+        condition: service_healthy

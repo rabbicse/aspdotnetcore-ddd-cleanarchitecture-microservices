@@ -11,47 +11,58 @@
 
 ## Option A — everything in Docker (recommended first run)
 
+The Docker setup lives in [`devops/`](../../../devops) at the repository root: a base compose file plus overlays
+(PostgreSQL + PgBouncer by default, SQL Server, Elasticsearch, ClickHouse, observability, k6) that the helper
+scripts layer for you. [`devops/README.md`](../../../devops/README.md) lists every combination, port and variable.
+
 ```bash
-cd microservices/KYC
-cp .env.example .env     # set MSSQL_SA_PASSWORD and POSTGRES_PASSWORD
-docker compose up --build
+# from the repository root
+cp devops/.env.example devops/.env      # replace every CHANGE_ME value
+devops/scripts/up.sh all                # Linux/macOS/Git Bash; Windows: .\devops\scripts\up.ps1 all
 ```
 
-The first start takes a few minutes (images, restore, build). When the API container reports healthy:
+The first start takes a few minutes (images, restore, build). `up.sh` returns when every container reports healthy:
 
 | What | Where |
 |---|---|
 | API | <http://localhost:8080> |
 | OpenAPI document | <http://localhost:8080/openapi/v1.json> |
 | Liveness / readiness | <http://localhost:8080/health/live> · <http://localhost:8080/health/ready> |
-| EventStoreDB UI | <http://localhost:2113> |
-| SQL Server / MongoDB / Redis / PostgreSQL | `localhost:1433` / `27017` / `6379` / `5432` |
+| EventStoreDB UI | <http://localhost:12113> |
+| Grafana / Jaeger / Prometheus | <http://localhost:13000> / <http://localhost:16686> / <http://localhost:19090> |
+| PostgreSQL / PgBouncer / MongoDB / Redis | `localhost:15432` / `16432` / `27117` / `16379` |
+| Elasticsearch / ClickHouse (HTTP) | `localhost:19200` / `18123` |
 | Kafka (from the host) | `localhost:29092` |
 
-The API applies EF Core migrations on startup (`Database:MigrateOnStartup=true` in the `Docker` environment), so
-the SQL database is created for you.
+Host ports are deliberately non-default so the stack can run next to locally installed databases; the full table
+(and how to change them) is in [`devops/README.md`](../../../devops/README.md#ports).
 
-Stop and keep the data: `docker compose down`. Stop and **delete** the data: `docker compose down --volumes`.
+The API applies database migrations on startup (`Database:MigrateOnStartup=true` in the `Docker` environment), so
+the database is created for you. For the SQL Server write store use `devops/scripts/up.sh mssql` instead.
+
+Stop and keep the data: `devops/scripts/up.sh all down`. Stop and **delete** the data: `devops/scripts/up.sh all down --volumes`.
 
 ## Option B — run the API from your IDE, dependencies in Docker
 
 Useful for debugging.
 
 ```bash
-cd microservices/KYC
-cp .env.example .env
-docker compose up -d mssql mongo redis postgres kafka eventstore      # everything except the API
+# from the repository root: every dependency, but not the API
+cp devops/.env.example devops/.env
+devops/scripts/up.sh all -- up -d mongo redis kafka eventstore postgres pgbouncer elasticsearch clickhouse \
+  otel-collector jaeger loki prometheus grafana
 ```
 
-Give the API the two passwords it cannot find in `appsettings.Development.json` (they are `CHANGE_ME` there on purpose).
-Use the same values as in `.env`:
+Point the API at the host ports, with the passwords from `devops/.env` (they are `CHANGE_ME` in
+`appsettings.Development.json` on purpose). The complete user-secrets list is in
+[`devops/README.md`](../../../devops/README.md#running-the-api-on-the-host-against-this-stack); for example:
 
 ```bash
-cd src/Presentation/KYC.API
-dotnet user-secrets set "ConnectionStrings:SqlConnection" \
-  "Server=localhost,1433;Database=Kyc;User Id=sa;Password=<MSSQL_SA_PASSWORD>;TrustServerCertificate=True;"
-dotnet user-secrets set "ConnectionStrings:HangfireConnection" \
-  "Host=localhost;Port=5432;Database=hangfire;Username=postgres;Password=<POSTGRES_PASSWORD>;"
+cd microservices/KYC/src/Presentation/KYC.API
+dotnet user-secrets set "ConnectionStrings:PostgresConnection" \
+  "Host=localhost;Port=16432;Database=kyc;Username=kyc;Password=<POSTGRES_PASSWORD>;No Reset On Close=true;Max Auto Prepare=0"
+dotnet user-secrets set "ConnectionStrings:JobsConnection" \
+  "Host=localhost;Port=15432;Database=kyc;Username=kyc;Password=<POSTGRES_PASSWORD>"
 dotnet run --launch-profile http          # http://localhost:5085
 ```
 
@@ -79,9 +90,9 @@ apply migrations as a deployment step (`dotnet ef database update` or a migratio
 
 | Symptom | Cause and fix |
 |---|---|
-| `docker compose up` stops with *Set MSSQL_SA_PASSWORD in .env* | You skipped `cp .env.example .env`. |
+| Compose stops with *Set POSTGRES_PASSWORD in devops/.env* (or another variable) | You skipped `cp devops/.env.example devops/.env`, or ran Compose without `--env-file devops/.env`. |
 | SQL Server container exits immediately | The password failed SQL Server's complexity rules (8+ characters with upper, lower, digit and symbol). |
-| API container restarts, logs show a connection error | A dependency was not ready yet. `docker compose ps` shows health; the API waits for SQL Server, MongoDB, Redis and PostgreSQL. |
+| API container restarts, logs show a connection error | A dependency was not ready yet. `devops/scripts/up.sh all -- ps` shows health; the API waits for every database it is configured for. More in [`devops/README.md`](../../../devops/README.md#troubleshooting). |
 | `/health/ready` returns 503 | SQL Server or Redis is unreachable; the JSON body names which check failed. |
 | `POST /api/customers` works but `GET` returns 404 right after | The read model (MongoDB) failed to update. Look for *Failed to project CustomerCreatedDomainEvent* in the API log; see [architecture](architecture.md#consistency). |
 | Hangfire dashboard (`/hangfire`) is 403 from a container | By design it only serves requests from the local machine. Add a Hangfire authorization filter if you need remote access. |

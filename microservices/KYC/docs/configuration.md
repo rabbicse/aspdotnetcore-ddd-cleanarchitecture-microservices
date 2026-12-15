@@ -24,7 +24,8 @@ A missing required setting fails fast at startup with a message that names the k
 ## Secrets
 
 - Nothing sensitive is committed. `appsettings.Development.json` contains `CHANGE_ME` placeholders on purpose.
-- Docker: passwords come from `.env` (copy `.env.example`; `.env` is git-ignored).
+- Docker: passwords come from `devops/.env` at the repository root (copy `devops/.env.example`; `.env` is git-ignored).
+  The compose overlays in `devops/compose` set every connection string; see [`devops/README.md`](../../../devops/README.md#what-the-api-receives).
 - Local runs: `dotnet user-secrets` (see [getting started](getting-started.md#option-b--run-the-api-from-your-ide-dependencies-in-docker)).
 - Real deployments: your platform's secret store, mapped to environment variables.
 
@@ -33,6 +34,6 @@ A missing required setting fails fast at startup with a message that names the k
 | Environment | Used by | Notes |
 |---|---|---|
 | `Development` | IDE runs | Migrates on startup; OpenAPI enabled |
-| `Docker` | `docker compose` | Container hostnames, migrates on startup, no HTTPS redirect |
+| `Docker` | `devops/compose` stack | Container hostnames, migrates on startup, no HTTPS redirect |
 | `Testing` | `KYC.API.Tests` | Dummy connection strings; Hangfire disabled; infrastructure replaced by fakes |
 | anything else | production | Nothing migrated automatically |
