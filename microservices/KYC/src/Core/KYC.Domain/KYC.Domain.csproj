@@ -1,7 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <ItemGroup>
-    <PackageReference Include="Mehedi.Core.SharedKernel" />
-  </ItemGroup>
+  <!-- The domain has no package dependencies on purpose: no MediatR, no EF Core, no shared-kernel NuGet. -->
 
 </Project>

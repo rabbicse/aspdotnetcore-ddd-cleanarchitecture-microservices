@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using KYC.Application.Abstractions;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Queries;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
@@ -21,8 +22,8 @@ public class CustomerEventHandlerTests
     public CustomerEventHandlerTests() =>
         _handler = new CustomerEventHandler(_synchronizeDb, _cache, NullLogger<CustomerEventHandler>.Instance);
 
-    private static CustomerCreatedDomainEvent CreatedEvent(Guid id) =>
-        new(id, "Ada", "Lovelace", new DateTime(1990, 5, 17), Address.Empty);
+    private static DomainEventNotification<CustomerCreatedDomainEvent> CreatedEvent(Guid id) =>
+        new(new CustomerCreatedDomainEvent(id, "Ada", "Lovelace", new DateTime(1990, 5, 17), Address.Empty, DateTime.UtcNow));
 
     [Fact]
     public async Task The_customer_is_projected_into_the_read_database()

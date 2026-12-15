@@ -1,7 +1,7 @@
 using System.Reflection;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using Mehedi.Application.SharedKernel.Persistence;
-using Mehedi.Core.SharedKernel;
+using KYC.Domain.SeedWork;
 using Microsoft.EntityFrameworkCore;
 
 namespace KYC.Write.MsSql.Infrastructure.Persistence;
@@ -59,6 +59,6 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
 
         // Domain events live on the aggregates in memory only.
-        modelBuilder.Ignore<BaseDomainEvent>();
+        modelBuilder.Ignore<DomainEvent>();
     }
 }

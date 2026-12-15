@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Queries;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
@@ -21,32 +22,35 @@ namespace KYC.Read.Mongo.Infrastructure.EventHandlers;
 public sealed class CustomerEventHandler(
     IReadDbContext readDb,
     ICacheService cacheService,
-    ILogger<CustomerEventHandler> logger) : INotificationHandler<CustomerCreatedDomainEvent>
+    ILogger<CustomerEventHandler> logger) : INotificationHandler<DomainEventNotification<CustomerCreatedDomainEvent>>
 {
-    public async Task Handle(CustomerCreatedDomainEvent notification, CancellationToken cancellationToken)
+    public async Task Handle(
+        DomainEventNotification<CustomerCreatedDomainEvent> notification, CancellationToken cancellationToken)
     {
+        var domainEvent = notification.DomainEvent;
+
         logger.LogInformation(
-            "Projecting {EventName} for customer {CustomerId}", nameof(CustomerCreatedDomainEvent), notification.Id);
+            "Projecting {EventName} for customer {CustomerId}", nameof(CustomerCreatedDomainEvent), domainEvent.Id);
 
         try
         {
             var queryModel = new CustomerQueryModel(
-                notification.Id,
-                notification.FirstName,
-                notification.LastName,
-                notification.Dob);
+                domainEvent.Id,
+                domainEvent.FirstName,
+                domainEvent.LastName,
+                domainEvent.Dob);
 
             await readDb.UpsertAsync(queryModel, filter => filter.Id == queryModel.Id);
 
             await cacheService.RemoveAsync(
                 GetAllCustomerQueryHandler.CacheKey,
-                GetCustomerByIdQueryHandler.CacheKeyFor(notification.Id));
+                GetCustomerByIdQueryHandler.CacheKeyFor(domainEvent.Id));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(
                 ex, "Failed to project {EventName} for customer {CustomerId} into the read database",
-                nameof(CustomerCreatedDomainEvent), notification.Id);
+                nameof(CustomerCreatedDomainEvent), domainEvent.Id);
         }
     }
 }

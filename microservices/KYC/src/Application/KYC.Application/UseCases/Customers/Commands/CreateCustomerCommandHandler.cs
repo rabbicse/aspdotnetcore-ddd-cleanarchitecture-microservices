@@ -1,11 +1,10 @@
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Events;
-using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
+using KYC.Domain.SeedWork;
 using KYC.Domain.ValueObjects;
 using MediatR;
 using Mehedi.Application.SharedKernel.Responses;
-using Mehedi.Core.SharedKernel;
 using Mehedi.EventBus;
 using Microsoft.Extensions.Logging;
 
@@ -21,7 +20,7 @@ namespace KYC.Application.UseCases.Customers.Commands;
 /// broker outage is logged but does not fail the request (see docs/adr/0003-integration-event-publishing.md).
 /// </remarks>
 public sealed class CreateCustomerCommandHandler(
-    ICustomerCommandRepository repository,
+    ICustomerRepository repository,
     IUnitOfWork unitOfWork,
     IEventProducer eventProducer,
     ILogger<CreateCustomerCommandHandler> logger,
@@ -39,12 +38,10 @@ public sealed class CreateCustomerCommandHandler(
             country: request.CustomerAddress?.Country,
             zipcode: request.CustomerAddress?.ZipCode);
 
-        var customer = new Customer(request.FirstName, request.LastName, request.Dob, address, timeProvider);
+        // Registering raises CustomerCreatedDomainEvent; the unit of work dispatches it after the commit.
+        var customer = Customer.Register(request.FirstName, request.LastName, request.Dob, address, timeProvider);
 
-        // Raises CustomerCreatedDomainEvent; it is dispatched by the unit of work after the commit.
-        customer.Create();
-
-        _ = await repository.AddAsync(customer);
+        await repository.AddAsync(customer, cancellationToken);
 
         var saved = await unitOfWork.SaveChangesAsync(cancellationToken);
         if (!saved)

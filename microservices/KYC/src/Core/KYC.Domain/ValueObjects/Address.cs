@@ -1,4 +1,4 @@
-﻿using Mehedi.Core.SharedKernel;
+using KYC.Domain.SeedWork;
 
 namespace KYC.Domain.ValueObjects;
 
@@ -7,16 +7,16 @@ namespace KYC.Domain.ValueObjects;
 /// Based on https://github.com/dotnet/eShop/blob/main/src/Ordering.Domain/AggregatesModel/OrderAggregate/Address.cs
 /// </summary>
 /// <remarks>
-/// Every component is stored as a non-null string (<see cref="string.Empty"/> when unknown) so the
+/// Every component is stored as a non-null, trimmed string (<see cref="string.Empty"/> when unknown) so the
 /// persisted shape stays stable and comparisons never have to deal with nulls.
 /// </remarks>
-public class Address : ValueObject
+public sealed class Address : ValueObject
 {
     /// <summary>An address with no information, used when a customer supplies none.</summary>
-    public static Address Empty => new();
+    public static Address Empty => new(null, null, null, null, null);
 
     /// <summary>Required by EF Core.</summary>
-    public Address() { }
+    private Address() { }
 
     public Address(string? street, string? city, string? state, string? country, string? zipcode)
     {
@@ -37,7 +37,7 @@ public class Address : ValueObject
     public bool IsEmpty =>
         Street.Length == 0 && City.Length == 0 && State.Length == 0 && Country.Length == 0 && ZipCode.Length == 0;
 
-    protected override IEnumerable<object> GetEqualityComponents()
+    protected override IEnumerable<object?> GetEqualityComponents()
     {
         yield return Street;
         yield return City;

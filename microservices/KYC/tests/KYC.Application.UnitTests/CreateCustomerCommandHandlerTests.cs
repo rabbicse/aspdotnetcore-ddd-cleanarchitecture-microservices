@@ -2,11 +2,11 @@ using KYC.Application.UnitTests.Support;
 using KYC.Application.UseCases.Customers.Commands;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Events;
-using KYC.Application.UseCases.Customers.Repositories;
+
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
+using KYC.Domain.SeedWork;
 using Mehedi.Application.SharedKernel.Enums;
-using Mehedi.Core.SharedKernel;
 using Mehedi.EventBus;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -18,7 +18,7 @@ public class CreateCustomerCommandHandlerTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly ICustomerCommandRepository _repository = Substitute.For<ICustomerCommandRepository>();
+    private readonly ICustomerRepository _repository = Substitute.For<ICustomerRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
     private readonly IEventProducer _producer = Substitute.For<IEventProducer>();
     private readonly CreateCustomerCommandHandler _handler;
@@ -28,10 +28,10 @@ public class CreateCustomerCommandHandlerTests
 
     public CreateCustomerCommandHandlerTests()
     {
-        _repository.AddAsync(Arg.Any<Customer>()).Returns(call =>
+        _repository.AddAsync(Arg.Any<Customer>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             _addedCustomer = call.Arg<Customer>();
-            return Task.FromResult(_addedCustomer);
+            return Task.CompletedTask;
         });
         _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(true);
         _producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -113,7 +113,7 @@ public class CreateCustomerCommandHandlerTests
 
         Received.InOrder(() =>
         {
-            _repository.AddAsync(Arg.Any<Customer>());
+            _repository.AddAsync(Arg.Any<Customer>(), Arg.Any<CancellationToken>());
             _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>());
             _producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>());
         });
