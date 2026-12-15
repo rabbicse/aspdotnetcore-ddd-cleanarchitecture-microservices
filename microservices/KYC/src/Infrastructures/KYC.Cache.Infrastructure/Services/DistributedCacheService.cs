@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Text;
 
-namespace KYC.RedisCache.Infrastructure.Services;
+namespace KYC.Cache.Infrastructure.Services;
 
 internal class DistributedCacheService : ICacheService
 {
