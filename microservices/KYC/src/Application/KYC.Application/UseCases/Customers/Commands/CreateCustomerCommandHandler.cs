@@ -2,7 +2,6 @@ using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Events;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
-using KYC.Domain.ValueObjects;
 using MediatR;
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.EventBus;
@@ -31,15 +30,9 @@ public sealed class CreateCustomerCommandHandler(
         CreateCustomerCommand request,
         CancellationToken cancellationToken)
     {
-        var address = new Address(
-            street: request.CustomerAddress?.Street,
-            city: request.CustomerAddress?.City,
-            state: request.CustomerAddress?.State,
-            country: request.CustomerAddress?.Country,
-            zipcode: request.CustomerAddress?.ZipCode);
-
         // Registering raises CustomerCreatedDomainEvent; the unit of work dispatches it after the commit.
-        var customer = Customer.Register(request.FirstName, request.LastName, request.Dob, address, timeProvider);
+        var customer = Customer.Register(
+            request.ToName(), request.ToDateOfBirth(timeProvider), request.ToAddress(), timeProvider);
 
         await repository.AddAsync(customer, cancellationToken);
 

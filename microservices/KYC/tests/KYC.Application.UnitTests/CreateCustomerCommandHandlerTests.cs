@@ -76,9 +76,9 @@ public class CreateCustomerCommandHandlerTests
         await _handler.Handle(ValidCommand(), CancellationToken.None);
 
         Assert.NotNull(_addedCustomer);
-        Assert.Equal("Ada", _addedCustomer.FirstName);
-        Assert.Equal("Lovelace", _addedCustomer.LastName);
-        Assert.Equal(new DateTime(1990, 5, 17), _addedCustomer.Dob);
+        Assert.Equal("Ada", _addedCustomer.Name.FirstName);
+        Assert.Equal("Lovelace", _addedCustomer.Name.LastName);
+        Assert.Equal(new DateOnly(1990, 5, 17), _addedCustomer.DateOfBirth.Value);
         Assert.Equal("London", _addedCustomer.Address.City);
         Assert.Equal("SW1Y 4JH", _addedCustomer.Address.ZipCode);
     }
@@ -173,7 +173,7 @@ public class CreateCustomerCommandHandlerTests
         var command = ValidCommand();
         command.Dob = Now.UtcDateTime.Date.AddDays(1);
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _handler.Handle(command, CancellationToken.None));
+        await Assert.ThrowsAsync<DomainException>(() => _handler.Handle(command, CancellationToken.None));
 
         await _unitOfWork.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
         await _producer.DidNotReceiveWithAnyArgs().PublishAsync(default!, default);

@@ -1,0 +1,11 @@
+namespace KYC.Domain.SeedWork;
+
+/// <summary>
+/// A business rule was violated: the request was understood, but the domain does not allow it
+/// (for example verifying a customer that has already been rejected).
+/// </summary>
+/// <remarks>
+/// Use cases translate this into an expected failure (<c>409 Conflict</c>); argument exceptions remain for
+/// programming errors such as a missing clock.
+/// </remarks>
+public class DomainException(string message) : Exception(message);

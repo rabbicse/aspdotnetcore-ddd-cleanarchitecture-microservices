@@ -51,7 +51,10 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
   query-side repository ports, event bus abstractions, Hangfire/MediatR glue) come from `Mehedi.*` packages
   (`Mehedi.Core.SharedKernel` for the query side, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`, `Mehedi.Hangfire.Extensions`).
   Don't look for their source here.
-- **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity. Create it with `Customer.Register(...)`, which also raises `CustomerCreatedDomainEvent`; no separate "create" call.
+- **Domain** (`src/Core/KYC.Domain`): the `Customer` aggregate is the sole authority on validity and runs the KYC lifecycle
+  (`Register` → Pending → `Verify`/`Reject`; `UpdateDetails` resets to Pending; `Delete` is a soft delete). `PersonName`,
+  `DateOfBirth` (`DateOnly`) and `Address` are self-validating value objects; broken business rules throw `DomainException`, which
+  use cases return as `409`. Every state change raises an event. See "Domain model" in `docs/architecture.md`.
 - **Application**: MediatR commands/queries under `UseCases/<Feature>/{Commands,Queries,DTOs,Events,Repositories}`.
   Pipeline is `LoggingBehavior → ValidationBehavior → handler` (both in `KYC.Application/Behaviors`); FluentValidation failures become RFC 9457 `400`s via
   `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);

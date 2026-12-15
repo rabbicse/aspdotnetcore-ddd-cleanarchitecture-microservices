@@ -10,7 +10,11 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 | `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }` | `400`, `415`, `500` |
 | `POST` | `/api/customers/async` | `202`, body `{ "jobId": "<id>" }` | `400` |
 | `GET` | `/api/customers/jobs/{jobId}` | `200` Hangfire job state | — |
-| `GET` | `/api/customers/{id}` | `200` customer | `404` |
+| `GET` | `/api/customers/{id}` | `200` customer (with `status`) | `404` |
+| `PUT` | `/api/customers/{id}` | `204`; a verified or rejected customer goes back to `Pending` | `400`, `404`, `409` |
+| `POST` | `/api/customers/{id}/verify` | `204` | `404`, `409` |
+| `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
+| `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
 | `GET` | `/api/customers` | `200` array of customers | — |
 | `GET` | `/health/live` | `200` | — |
 | `GET` | `/health/ready` | `200` | `503` |
@@ -52,6 +56,25 @@ curl -i -X POST http://localhost:8080/api/customers/async \
 
 Check its progress with `curl http://localhost:8080/api/customers/jobs/42`. The job and its retries are also visible
 on the Hangfire dashboard at `/hangfire` (local requests only).
+
+## Verification lifecycle
+
+A customer is registered as `Pending` and is then either verified or rejected. Only a pending customer can be
+verified or rejected; asking for any other transition is a `409` whose `detail` is the domain's explanation.
+
+```bash
+curl -X POST http://localhost:8080/api/customers/$ID/verify                     # 204, status Verified
+curl -X POST http://localhost:8080/api/customers/$ID/reject \
+  -H 'Content-Type: application/json' -d '{"reason":"Documents do not match"}'   # 204, status Rejected
+curl -X PUT http://localhost:8080/api/customers/$ID \
+  -H 'Content-Type: application/json' \
+  -d '{"firstName":"Ada","lastName":"Byron","dob":"1990-05-17"}'                # 204, status back to Pending
+curl -X DELETE http://localhost:8080/api/customers/$ID                          # 204, customer disappears
+```
+
+`PUT` replaces all details (omitting `customerAddress` clears it). Sending the current details changes nothing.
+Changing the details of a verified or rejected customer resets it to `Pending`, because what was checked is no longer what
+is on file. A deleted customer is kept in the database but is invisible to every query and accepts no changes (`404`).
 
 ## Read
 

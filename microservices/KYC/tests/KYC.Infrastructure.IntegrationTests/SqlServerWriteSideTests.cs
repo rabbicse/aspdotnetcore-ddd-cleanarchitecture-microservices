@@ -72,7 +72,7 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
     }
 
     private static Customer NewCustomer(string lastName = "Lovelace") =>
-        Customer.Register("Ada", lastName, new DateTime(1990, 5, 17),
+        Customer.Register(PersonName.Create("Ada", lastName), DateOfBirth.Create(new DateOnly(1990, 5, 17), TimeProvider.System),
             new Address("12 St James's Square", "London", "England", "United Kingdom", "SW1Y 4JH"), TimeProvider.System);
 
     [Fact]
@@ -92,9 +92,9 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
         // Read through a brand-new context so nothing comes from the change tracker.
         await using var verify = sql.CreateContext();
         var stored = await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == customer.Id);
-        Assert.Equal("Ada", stored.FirstName);
-        Assert.Equal("Lovelace", stored.LastName);
-        Assert.Equal(new DateTime(1990, 5, 17), stored.Dob);
+        Assert.Equal("Ada", stored.Name.FirstName);
+        Assert.Equal("Lovelace", stored.Name.LastName);
+        Assert.Equal(new DateOnly(1990, 5, 17), stored.DateOfBirth.Value);
         Assert.Equal(customer.Address, stored.Address);
     }
 
@@ -131,7 +131,8 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
         var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
-        var customer = Customer.Register("Alan", "Turing", new DateTime(1985, 6, 23), null, TimeProvider.System);
+        var customer = Customer.Register(
+            PersonName.Create("Alan", "Turing"), DateOfBirth.Create(new DateOnly(1985, 6, 23), TimeProvider.System), null, TimeProvider.System);
         await repository.AddAsync(customer);
         await unitOfWork.SaveChangesAsync();
 
@@ -158,6 +159,101 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
         var loaded = await readScope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(id);
 
         Assert.NotNull(loaded);
-        Assert.Equal("Johnson", loaded.LastName);
+        Assert.Equal("Johnson", loaded.Name.LastName);
+    }
+
+    /// <summary>Saves a new customer in its own scope and returns its id.</summary>
+    private static async Task<Guid> SaveNewCustomerAsync(ServiceProvider provider, string lastName)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var customer = NewCustomer(lastName);
+        await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        return customer.Id;
+    }
+
+    /// <summary>Loads a customer in a new scope, lets <paramref name="change"/> modify it, and saves.</summary>
+    private static async Task ChangeAsync(ServiceProvider provider, Guid id, Action<Customer> change)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var customer = await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(id);
+        Assert.NotNull(customer);
+        change(customer);
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_new_customer_is_stored_as_pending()
+    {
+        using var provider = BuildProvider();
+        var id = await SaveNewCustomerAsync(provider, "Pending");
+
+        await using var verify = sql.CreateContext();
+        var stored = await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == id);
+        Assert.Equal(KYC.Domain.Enums.KYCStatus.Pending, stored.Status);
+        Assert.Null(stored.RejectionReason);
+        Assert.False(stored.IsDeleted);
+    }
+
+    [Fact]
+    public async Task Verification_and_rejection_are_persisted_and_their_events_dispatched()
+    {
+        using var provider = BuildProvider();
+        var verifiedId = await SaveNewCustomerAsync(provider, "Verified");
+        var rejectedId = await SaveNewCustomerAsync(provider, "Rejected");
+        var eventStore = provider.GetRequiredService<RecordingEventStore>();
+
+        await ChangeAsync(provider, verifiedId, customer => customer.Verify(TimeProvider.System));
+        await ChangeAsync(provider, rejectedId, customer => customer.Reject("No match", TimeProvider.System));
+
+        await using var verify = sql.CreateContext();
+        var verified = await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == verifiedId);
+        var rejected = await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == rejectedId);
+        Assert.Equal(KYC.Domain.Enums.KYCStatus.Verified, verified.Status);
+        Assert.Equal(KYC.Domain.Enums.KYCStatus.Rejected, rejected.Status);
+        Assert.Equal("No match", rejected.RejectionReason);
+
+        Assert.Contains(eventStore.Stored, e => e.AggregateId == verifiedId && e.MessageType == "CustomerVerifiedDomainEvent");
+        Assert.Contains(eventStore.Stored, e => e.AggregateId == rejectedId && e.MessageType == "CustomerRejectedDomainEvent");
+    }
+
+    [Fact]
+    public async Task Updating_a_loaded_customer_saves_the_new_details_and_resets_the_status()
+    {
+        using var provider = BuildProvider();
+        var id = await SaveNewCustomerAsync(provider, "Before");
+        await ChangeAsync(provider, id, customer => customer.Verify(TimeProvider.System));
+
+        await ChangeAsync(provider, id, customer => customer.UpdateDetails(
+            PersonName.Create("Grace", "After"),
+            DateOfBirth.Create(new DateOnly(1985, 12, 9), TimeProvider.System),
+            null,
+            TimeProvider.System));
+
+        await using var verify = sql.CreateContext();
+        var stored = await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == id);
+        Assert.Equal("Grace", stored.Name.FirstName);
+        Assert.Equal("After", stored.Name.LastName);
+        Assert.Equal(new DateOnly(1985, 12, 9), stored.DateOfBirth.Value);
+        Assert.True(stored.Address.IsEmpty);
+        Assert.Equal(KYC.Domain.Enums.KYCStatus.Pending, stored.Status);
+    }
+
+    [Fact]
+    public async Task A_deleted_customer_stays_in_the_table_but_is_invisible_to_queries()
+    {
+        using var provider = BuildProvider();
+        var id = await SaveNewCustomerAsync(provider, "Deleted");
+
+        await ChangeAsync(provider, id, customer => customer.Delete(TimeProvider.System));
+
+        await using var verify = sql.CreateContext();
+        Assert.False(await verify.Customers.AnyAsync(c => c.Id == id));
+
+        var row = await verify.Customers.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == id);
+        Assert.True(row.IsDeleted);
+
+        await using var scope = provider.CreateAsyncScope();
+        Assert.Null(await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(id));
     }
 }

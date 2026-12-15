@@ -8,7 +8,8 @@ namespace KYC.Infrastructure.IntegrationTests.Fixtures;
 public sealed class SqlServerFixture : IAsyncLifetime
 {
     private readonly MsSqlContainer _container = new MsSqlBuilder()
-        .WithImage("mcr.microsoft.com/mssql/server:2022-latest")
+        // Override with KYC_TEST_MSSQL_IMAGE to use an image that is already pulled (offline or slow networks).
+        .WithImage(Environment.GetEnvironmentVariable("KYC_TEST_MSSQL_IMAGE") ?? "mcr.microsoft.com/mssql/server:2022-latest")
         .Build();
 
     public string ConnectionString => _container.GetConnectionString();
