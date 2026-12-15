@@ -48,7 +48,7 @@ dotnet ef migrations add <Name> \
 - Tag Docker-dependent test classes `[Trait("Category", "Integration")]` (or `"E2E"`) so the fast filter excludes them.
 - CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against the
   `devops/compose` stack (postgres + search + analytics overlays).
-- Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `search`,
+- Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
   `analytics`, `observability`, `loadtest`. Pass the same overlay list to every compose command; host ports are non-default.
 
 ## Architecture (KYC)
@@ -82,13 +82,17 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
 ### Write and read paths (CQRS)
 
 - Write: handler builds the aggregate → EF Core saves to **PostgreSQL** (or SQL Server) → domain events are dispatched after save →
-  handlers in `KYC.Read.Mongo.Infrastructure/EventHandlers` project into **MongoDB** and invalidate **Redis** keys;
+  handlers in `KYC.Read.Mongo.Infrastructure/EventHandlers` project into **MongoDB** and invalidate the **cache** (DistCache or Redis) keys;
   events are also appended to **EventStoreDB** (stream `customer-{id}`). Integration events go through a **transactional
   outbox**: the unit of work maps domain events (`IIntegrationEventMapper`) into `OutboxMessages` in the same transaction,
   and `OutboxRelay` (`KYC.EventDriven.Infrastructure`) publishes them to Kafka topic `kyc.customers` with leases, ordering
   and backoff. Wire names are versioned (`kyc.customer-*.v1`); headers carry `event-name`, `event-id`, `occurred-on` and
   the W3C trace context. Never put personal data in an integration event.
-- Read: queries never touch the write database. Cache-aside: Redis → on miss MongoDB → populate Redis.
+- Read: queries never touch the write database. Cache-aside: cache → on miss MongoDB → populate the cache. The cache server is
+  picked by `Cache:Provider` in `KYC.API/Composition/CacheRegistration.cs`: DistCache (default,
+  https://github.com/rabbicse/distcache) or Redis. Both speak the Redis protocol, so the shared `KYC.Cache.Infrastructure`
+  uses the StackExchange.Redis `IDistributedCache` and the provider projects (`KYC.Cache.DistCache/Redis.Infrastructure`)
+  are thin. `CacheTests` runs once per server (real `ghcr.io/rabbicse/distcache` and `redis` images); compose overlay `redis`.
 - Consistency is eventual. Kafka delivery is at least once via the outbox; the MongoDB and Elasticsearch projections
   still run in-process after the save, so their failures are logged, not retried. Don't "fix" this by making the request
   fail; the next step is to drive projections from the outbox too (ADR 0003).

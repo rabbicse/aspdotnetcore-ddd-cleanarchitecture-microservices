@@ -33,7 +33,7 @@ ID=$(curl -s -X POST http://localhost:8080/api/customers -H 'Content-Type: appli
   -d '{"firstName":"Ada","lastName":"Lovelace","dob":"1990-05-17"}' | sed -E 's/.*"id":"([^"]+)".*/\1/')
 
 curl -X POST http://localhost:8080/api/customers/$ID/verify      # 204: Pending -> Verified
-curl http://localhost:8080/api/customers/$ID                     # read model, served via Redis
+curl http://localhost:8080/api/customers/$ID                     # read model, served via the DistCache cache
 curl -X POST http://localhost:8080/api/customers/$ID/verify      # 409: already verified, the aggregate refuses
 curl "http://localhost:8080/api/customers/search?q=lovelase"     # typo-tolerant search on Elasticsearch
 curl http://localhost:8080/api/analytics/funnel                  # verification funnel from ClickHouse
@@ -46,7 +46,7 @@ API locally. The full walkthrough (user-secrets, migrations, troubleshooting) is
 [getting started guide](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/getting-started.md).
 
 ```bash
-devops/scripts/up.sh all -- up -d mongo redis kafka eventstore postgres pgbouncer elasticsearch clickhouse
+devops/scripts/up.sh all -- up -d mongo distcache kafka eventstore postgres pgbouncer elasticsearch clickhouse
 cd microservices/KYC
 dotnet build KYC.slnx
 dotnet test  KYC.slnx --filter "Category!=Integration&Category!=E2E"

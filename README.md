@@ -37,7 +37,7 @@ operational concerns a production team would expect.
   its own invariants with self-validating value objects, and raises a domain event for every state change.
   The domain project has **zero package dependencies**, and a test fails the build if that ever changes.
 - **CQRS with separate stores.** Writes go through EF Core to PostgreSQL (behind PgBouncer) or SQL Server, chosen by
-  one setting. Reads are served from a MongoDB read model behind a Redis cache-aside layer.
+  one setting. Reads are served from a MongoDB read model behind a cache-aside layer on [DistCache](https://github.com/rabbicse/distcache), a Redis-protocol cache written in Go (Redis stays available with one setting).
 - **Reliable integration events.** A transactional outbox stores every integration event in the same transaction as
   the aggregate; a relay delivers it to Apache Kafka in order, with retries. Every domain event is also appended to
   EventStoreDB.
@@ -64,8 +64,8 @@ cp devops/.env.example devops/.env     # replace every CHANGE_ME value
 devops/scripts/up.sh all               # Windows: .\devops\scripts\up.ps1 all   · API on http://localhost:8080
 ```
 
-`up.sh` returns once every container is healthy. Want less? `up.sh` alone starts the core (PostgreSQL, MongoDB, Redis,
-Kafka, EventStoreDB); add `search`, `analytics`, `observability` or `mssql` as you need them
+`up.sh` returns once every container is healthy. Want less? `up.sh` alone starts the core (PostgreSQL, MongoDB, DistCache,
+Kafka, EventStoreDB); add `search`, `analytics`, `observability`, `mssql` or `redis` as you need them
 (see [devops/README.md](devops/README.md)).
 
 Register a customer, then walk it through the KYC lifecycle:
@@ -78,7 +78,7 @@ curl -i -X POST http://localhost:8080/api/customers \
 # HTTP/1.1 201 Created   {"id":"3f2c9d0e-..."}
 
 curl -X POST http://localhost:8080/api/customers/3f2c9d0e-.../verify     # 204, status is now Verified
-curl http://localhost:8080/api/customers/3f2c9d0e-...                    # served from MongoDB via Redis
+curl http://localhost:8080/api/customers/3f2c9d0e-...                    # served from MongoDB via the DistCache cache
 curl "http://localhost:8080/api/customers/search?q=lovelase"             # typo-tolerant search finds Ada
 curl http://localhost:8080/api/analytics/funnel                          # registrations → verified, from ClickHouse
 ```
@@ -118,7 +118,7 @@ flowchart LR
         pg[(PostgreSQL / SQL Server<br/>+ outbox)]
     end
     subgraph read [Read side]
-        redis[(Redis cache)]
+        cache[(DistCache cache)]
         mongo[(MongoDB read model)]
         es[(Elasticsearch)]
     end
@@ -127,8 +127,8 @@ flowchart LR
     pg -. domain events .-> mongo
     pg -. domain events .-> es
     pg -. domain events .-> esdb[(EventStoreDB)]
-    app -->|cache-aside| redis
-    redis -.->|miss| mongo
+    app -->|cache-aside| cache
+    cache -.->|miss| mongo
     pg -->|outbox relay| kafka{{Apache Kafka}}
     kafka --> other([Other services])
     api -->|analytics| ch[(ClickHouse)]
@@ -140,7 +140,7 @@ devops/                            Compose files (base + overlays), env template
 microservices/KYC/src
 ├── Core/KYC.Domain                Aggregate, value objects, domain events. No dependencies.
 ├── Application/KYC.Application    Commands, queries, handlers, validators, pipeline behaviors
-├── Infrastructures/               One project per technology: Write (+Postgres, +MsSql), Read.Mongo, RedisCache,
+├── Infrastructures/               One project per technology: Write (+Postgres, +MsSql), Read.Mongo, Cache (DistCache, Redis),
 │                                  EventStore.EventStoreDB, EventDriven (outbox → Kafka), BackgroundJobs,
 │                                  Search.Elasticsearch, Analytics.ClickHouse, Observability
 └── Presentation/KYC.API           Controllers, RFC 9457 problem details, health checks, composition root
@@ -161,7 +161,7 @@ Read the full story, including the consistency trade-offs, in the
 
 - **Platform:** .NET 10, ASP.NET Core 10, C#, central package management, `.slnx` solutions
 - **Application:** MediatR pipeline, FluentValidation, `Result<T>`, RFC 9457 problem details, `TimeProvider`
-- **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server (write), MongoDB (read), Redis (cache), EventStoreDB (event store)
+- **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server (write), MongoDB (read), DistCache or Redis (cache), EventStoreDB (event store)
 - **Search and analytics:** Elasticsearch, ClickHouse
 - **Messaging and jobs:** Apache Kafka with a transactional outbox, a PostgreSQL job queue
 - **Observability:** OpenTelemetry, Jaeger, Prometheus, Loki, Grafana
