@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\KYC.Cache.Infrastructure\KYC.Cache.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
