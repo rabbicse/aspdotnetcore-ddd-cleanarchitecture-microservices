@@ -8,6 +8,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Infrastructures\KYC.BackgroundJobs.Infrastructure\KYC.BackgroundJobs.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.EventDriven.Infrastructure\KYC.EventDriven.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.EventStore.EventStoreDB.Infrastructure\KYC.EventStore.EventStoreDB.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />

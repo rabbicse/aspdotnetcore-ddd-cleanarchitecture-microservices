@@ -35,8 +35,6 @@
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageVersion Include="ClickHouse.Client" Version="7.14.0" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
-    <PackageVersion Include="Hangfire.AspNetCore" Version="1.8.25" />
-    <PackageVersion Include="Hangfire.PostgreSql" Version="1.20.8" />
     <PackageVersion Include="MediatR" Version="12.5.0" />
     <PackageVersion Include="MongoDB.Driver" Version="2.30.0" />
     <PackageVersion Include="Polly" Version="8.5.0" />
@@ -45,10 +43,9 @@
   <ItemGroup Label="Mehedi shared packages">
     <PackageVersion Include="Mehedi.Application.SharedKernel" Version="1.0.20" />
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="1.0.7" />
-    <PackageVersion Include="Mehedi.Hangfire.Extensions" Version="1.0.12" />
   </ItemGroup>
 
-  <ItemGroup Label="Postgres">
+  <ItemGroup Label="PostgreSQL (write store and background jobs)">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.1.0" />

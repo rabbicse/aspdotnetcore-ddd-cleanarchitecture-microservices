@@ -10,6 +10,7 @@ COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Core/KYC.Domain/*.csproj src/Core/KYC.Domain/
 COPY src/Application/KYC.Application/*.csproj src/Application/KYC.Application/
 COPY src/Infrastructures/KYC.EventDriven.Infrastructure/*.csproj src/Infrastructures/KYC.EventDriven.Infrastructure/
+COPY src/Infrastructures/KYC.BackgroundJobs.Infrastructure/*.csproj src/Infrastructures/KYC.BackgroundJobs.Infrastructure/
 COPY src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/*.csproj src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/
 COPY src/Infrastructures/KYC.Read.Mongo.Infrastructure/*.csproj src/Infrastructures/KYC.Read.Mongo.Infrastructure/
 COPY src/Infrastructures/KYC.RedisCache.Infrastructure/*.csproj src/Infrastructures/KYC.RedisCache.Infrastructure/
