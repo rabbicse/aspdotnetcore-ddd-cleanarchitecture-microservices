@@ -1,4 +1,4 @@
-using KYC.Application.Abstractions;
+using Mehedi.EventBus;
 
 namespace KYC.Application.UseCases.Customers.IntegrationEvents;
 
@@ -6,39 +6,34 @@ namespace KYC.Application.UseCases.Customers.IntegrationEvents;
 // Personal data stays inside KYC: no birth date, no address, and no rejection reason.
 // All of a customer's events share its id as partition key, so consumers see them in order.
 
-/// <summary>A customer registered; verification is pending.</summary>
-[IntegrationEventName("kyc.customer-created.v1")]
-public sealed record CustomerCreatedIntegrationEvent(Guid CustomerId, string FirstName, string LastName, string Status)
-    : IntegrationEvent
+/// <summary>The topics KYC publishes to.</summary>
+public static class KycTopics
 {
-    public override Guid GetPartitionKey() => CustomerId;
+    /// <summary>Every customer lifecycle event, keyed by customer id.</summary>
+    public const string Customers = "kyc.customers";
 }
+
+/// <summary>The base of the customer events: each is about one customer.</summary>
+public abstract record CustomerIntegrationEvent(Guid CustomerId) : IntegrationEvent;
+
+/// <summary>A customer registered; verification is pending.</summary>
+[EventName("kyc.customer-created.v1")]
+public sealed record CustomerCreatedIntegrationEvent(Guid CustomerId, string FirstName, string LastName, string Status)
+    : CustomerIntegrationEvent(CustomerId);
 
 /// <summary>A customer's details changed. The customer is Pending again, so it must be re-verified.</summary>
-[IntegrationEventName("kyc.customer-updated.v1")]
+[EventName("kyc.customer-updated.v1")]
 public sealed record CustomerUpdatedIntegrationEvent(Guid CustomerId, string FirstName, string LastName, string Status)
-    : IntegrationEvent
-{
-    public override Guid GetPartitionKey() => CustomerId;
-}
+    : CustomerIntegrationEvent(CustomerId);
 
 /// <summary>A customer passed verification.</summary>
-[IntegrationEventName("kyc.customer-verified.v1")]
-public sealed record CustomerVerifiedIntegrationEvent(Guid CustomerId) : IntegrationEvent
-{
-    public override Guid GetPartitionKey() => CustomerId;
-}
+[EventName("kyc.customer-verified.v1")]
+public sealed record CustomerVerifiedIntegrationEvent(Guid CustomerId) : CustomerIntegrationEvent(CustomerId);
 
 /// <summary>A customer failed verification.</summary>
-[IntegrationEventName("kyc.customer-rejected.v1")]
-public sealed record CustomerRejectedIntegrationEvent(Guid CustomerId) : IntegrationEvent
-{
-    public override Guid GetPartitionKey() => CustomerId;
-}
+[EventName("kyc.customer-rejected.v1")]
+public sealed record CustomerRejectedIntegrationEvent(Guid CustomerId) : CustomerIntegrationEvent(CustomerId);
 
 /// <summary>A customer was deleted; consumers should forget it.</summary>
-[IntegrationEventName("kyc.customer-deleted.v1")]
-public sealed record CustomerDeletedIntegrationEvent(Guid CustomerId) : IntegrationEvent
-{
-    public override Guid GetPartitionKey() => CustomerId;
-}
+[EventName("kyc.customer-deleted.v1")]
+public sealed record CustomerDeletedIntegrationEvent(Guid CustomerId) : CustomerIntegrationEvent(CustomerId);

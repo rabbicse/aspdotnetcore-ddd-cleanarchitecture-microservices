@@ -1,6 +1,7 @@
 # ADR 0003 — Publish integration events after commit; tolerate broker outage
 
-**Status:** accepted for now; superseded by an outbox when one is built
+**Status:** superseded. Integration events now go through a transactional outbox (Mehedi.EventBus.Outbox) and a
+relay with retries; see [ADR 0005](0005-projections-from-the-outbox.md).
 
 **Context.** Publishing before the SQL commit can announce data that never existed; failing the request after the
 commit tells the client a stored customer was not created.

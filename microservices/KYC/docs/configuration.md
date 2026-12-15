@@ -35,7 +35,6 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Analytics:FlushInterval` | Longest a row waits before its batch is written | `00:00:02` |
 | `Analytics:BufferCapacity` | Rows held in memory; when full, new rows are dropped and logged | `10000` |
 | `Analytics:MaxInsertAttempts` | Attempts per batch before it is dropped (retries are safe: the table de-duplicates) | `3` |
-| `eventsTopicName` | Kafka topic for integration events | `events` |
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
 | `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |
 | `Database:MigrateOnStartup` | Apply the selected provider's EF migrations at startup | `true` in Development/Docker, `false` otherwise |
@@ -47,7 +46,26 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Observability:Traces:RecordSqlText` | Put EF Core SQL on spans (`db.query.text`) | `false` |
 | `Observability:Traces:DropOrphanClientSpans` | Drop DB/cache/HTTP spans that have no parent (polling noise) | `true` |
 | `Observability:Traces:Npgsql` | Also trace raw Npgsql commands (mostly the job store; EF Core commands are traced anyway) | `false` |
-| `Messaging:Outbox:MetricsInterval` | How often the relay measures the backlog for the `kyc.outbox.*` gauges | `00:00:15` |
+| `Messaging:Kafka:BootstrapServers` | Kafka brokers; falls back to `ConnectionStrings:Kafka` when unset | (unset) |
+| `Messaging:Kafka:ClientId` | Client id the broker sees | `kyc-api`; `kyc-worker` in the worker |
+| `Messaging:Kafka:Settings:*` | Any librdkafka setting, passed through (for example `Settings:security.protocol`) | |
+| `Messaging:Outbox:RelayEnabled` | Run the outbox relay in this process | `true` in the API; `false` in `Testing` and in the worker |
+| `Messaging:Outbox:BatchSize` | Messages the relay claims per round (1-1000) | `50` |
+| `Messaging:Outbox:PollInterval` | How long the relay sleeps when nothing was due | `00:00:00.500` |
+| `Messaging:Outbox:LeaseDuration` | How long a claimed message stays locked to one relay | `00:00:30` |
+| `Messaging:Outbox:MaxAttempts` | Failed publishes before a message is dead-lettered in the table | `10` |
+| `Messaging:Outbox:InitialBackoff` / `MaxBackoff` | Retry delay after a failed publish (doubles each attempt) and its cap | `00:00:02` / `00:02:00` |
+| `Messaging:Outbox:PublishedRetention` / `InboxRetention` | Published outbox rows and the worker's inbox rows are deleted after this | `7.00:00:00` / `30.00:00:00` |
+| `Messaging:Outbox:MetricsInterval` | How often the relay measures the backlog for the `outbox.*` gauges | `00:00:15` |
+| `Messaging:Consumer:GroupId` | KYC.Worker's consumer group (its offsets and inbox rows are kept under it) | `kyc-projections` |
+| `Messaging:Consumer:MaxAttempts` | Attempts per message before it goes to the dead-letter topic | `5` |
+| `Messaging:Consumer:InitialBackoff` / `MaxBackoff` | Retry delay between attempts (doubles each time) and its cap | `00:00:01` / `00:00:30` |
+| `Messaging:Consumer:DeadLetterTopic` | Where failed messages go (`{topic}` is replaced) | `{topic}.dlq` |
+| `Messaging:Consumer:CreateMissingTopics` | Create the topic and its dead-letter topic at start (3 partitions) | `true` |
+
+KYC.Worker reads the same keys as the API for the write database, MongoDB, the cache, Elasticsearch (optional there:
+without `ConnectionStrings:Elasticsearch` it does not maintain the index), analytics and observability. It does not use
+the job store or EventStoreDB.
 
 A missing required setting fails fast at startup with a message that names the key.
 

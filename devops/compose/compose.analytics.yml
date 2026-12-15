@@ -9,6 +9,14 @@ services:
       clickhouse:
         condition: service_healthy
 
+  worker:
+    environment:
+      Analytics__Enabled: "true"
+      ConnectionStrings__ClickHouse: "Host=clickhouse;Port=8123;Username=kyc;Password=${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in devops/.env};Database=kyc"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+
   clickhouse:
     image: clickhouse/clickhouse-server:25.8
     networks: [kyc-net]

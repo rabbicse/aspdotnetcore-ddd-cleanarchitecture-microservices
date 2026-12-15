@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
-# Build context: this folder (microservices/KYC).  docker build -t kyc-api .
-# devops/compose/compose.yml builds it the same way.
+# Build context: this folder (microservices/KYC). One build, two images:
+#   docker build -t kyc-api .                      # the API (the last stage, the default)
+#   docker build -t kyc-worker --target worker .   # KYC.Worker, the read side's event processor
+# devops/compose/compose.yml builds both the same way.
 
 # ---- project files only ---------------------------------------------------------------------
 # Copies every *.csproj without listing them, so adding a project never breaks the image build.
@@ -18,11 +20,27 @@ WORKDIR /src
 # Restore first so the layer is cached until a project file or a package version changes.
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY --from=projects /src/src/ src/
-RUN dotnet restore src/Presentation/KYC.API/KYC.API.csproj
+RUN dotnet restore src/Presentation/KYC.API/KYC.API.csproj \
+ && dotnet restore src/Presentation/KYC.Worker/KYC.Worker.csproj
 
 COPY src/ src/
 RUN dotnet publish src/Presentation/KYC.API/KYC.API.csproj \
-      --configuration Release --no-restore --output /app/publish /p:UseAppHost=false
+      --configuration Release --no-restore --output /app/api /p:UseAppHost=false \
+ && dotnet publish src/Presentation/KYC.Worker/KYC.Worker.csproj \
+      --configuration Release --no-restore --output /app/worker /p:UseAppHost=false
+
+# ---- worker runtime -------------------------------------------------------------------------
+# The ASP.NET image too: the observability project references the ASP.NET Core shared framework.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS worker
+WORKDIR /app
+
+ENV DOTNET_ENVIRONMENT=Docker \
+    DOTNET_EnableDiagnostics=0
+
+COPY --from=build /app/worker .
+
+USER $APP_UID
+ENTRYPOINT ["dotnet", "KYC.Worker.dll"]
 
 # ---- runtime --------------------------------------------------------------------------------
 # Debian-based image: the Kafka client (librdkafka) needs glibc, so do not switch to Alpine.
@@ -33,7 +51,7 @@ ENV ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_ENVIRONMENT=Docker \
     DOTNET_EnableDiagnostics=0
 
-COPY --from=build /app/publish .
+COPY --from=build /app/api .
 
 # Run as the non-root "app" user that ships with the image.
 USER $APP_UID

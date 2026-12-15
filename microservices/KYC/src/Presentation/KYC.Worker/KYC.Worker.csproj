@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+
+  <!-- Consumes KYC's own integration events (topic kyc.customers) through the idempotent inbox and keeps the read side
+       in step: MongoDB read model, Elasticsearch index, ClickHouse analytics feed and the cache. -->
+  <PropertyGroup>
+    <UserSecretsId>6c0f5b8e-3a51-4d4b-9d77-0f0b2d6f3e21</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\KYC.Application\KYC.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.Analytics.ClickHouse.Infrastructure\KYC.Analytics.ClickHouse.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.EventDriven.Infrastructure\KYC.EventDriven.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.Observability.Infrastructure\KYC.Observability.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.Search.Elasticsearch.Infrastructure\KYC.Search.Elasticsearch.Infrastructure.csproj" />
+    <ProjectReference Include="..\KYC.Hosting\KYC.Hosting.csproj" />
+  </ItemGroup>
+
+</Project>

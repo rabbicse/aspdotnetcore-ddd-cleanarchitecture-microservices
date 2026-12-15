@@ -7,12 +7,12 @@ namespace KYC.Application.UseCases.Customers.IntegrationEvents;
 /// <summary>Maps the customer aggregate's domain events to the integration events KYC publishes.</summary>
 public sealed class CustomerIntegrationEventMapper : IIntegrationEventMapper
 {
-    public IntegrationEvent? Map(IDomainEvent domainEvent)
+    public OutgoingIntegrationEvent? Map(IDomainEvent domainEvent)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
         // The domain event's id and time carry over, so a replay of the same fact is recognisable as the same event.
-        return domainEvent switch
+        CustomerIntegrationEvent? integrationEvent = domainEvent switch
         {
             CustomerCreatedDomainEvent created => new CustomerCreatedIntegrationEvent(
                 created.Id, created.FirstName, created.LastName, created.Status.ToString())
@@ -33,5 +33,10 @@ public sealed class CustomerIntegrationEventMapper : IIntegrationEventMapper
 
             _ => null,
         };
+
+        // Keyed by customer: all of one customer's events land on one partition, in order.
+        return integrationEvent is null
+            ? null
+            : new OutgoingIntegrationEvent(KycTopics.Customers, integrationEvent.CustomerId.ToString(), integrationEvent);
     }
 }

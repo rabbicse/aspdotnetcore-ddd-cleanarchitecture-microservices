@@ -2,7 +2,8 @@ using ClickHouse.Client.Utility;
 using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Analytics.ClickHouse.Infrastructure.Feed;
 using KYC.Analytics.ClickHouse.Infrastructure.Storage;
-using KYC.Application.Abstractions;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
+using KYC.Application.UseCases.Customers.Projections;
 using KYC.Application.UseCases.Analytics.DTOs;
 using KYC.Application.UseCases.Analytics.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
@@ -38,6 +39,7 @@ public sealed class ClickHouseAnalyticsTests(ClickHouseFixture clickHouse) : ICl
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddAnalyticsInfrastructureServices(configuration);
+        services.AddAnalyticsFeedServices(configuration); // what KYC.Worker adds
         return services.BuildServiceProvider();
     }
 
@@ -220,12 +222,12 @@ public sealed class ClickHouseAnalyticsTests(ClickHouseFixture clickHouse) : ICl
     }
 
     [Fact]
-    public async Task Domain_events_flow_through_the_projection_and_writer_into_clickhouse()
+    public async Task Customer_events_flow_through_the_projection_and_writer_into_clickhouse()
     {
         await using var provider = BuildProvider(ClickHouseFixture.NewDatabaseName());
         var writer = provider.GetServices<IHostedService>().OfType<AnalyticsEventWriter>().Single();
-        var projection = provider.GetServices<Mehedi.Mediator.INotificationHandler<DomainEventNotification<CustomerCreatedDomainEvent>>>()
-            .OfType<CustomerAnalyticsProjection>().Single();
+        await using var scope = provider.CreateAsyncScope();
+        var projection = scope.ServiceProvider.GetServices<ICustomerProjection>().OfType<AnalyticsCustomerProjection>().Single();
         var clock = new FixedClock(new DateTimeOffset(2026, 1, 15, 8, 0, 0, TimeSpan.Zero));
         var customer = Customer.Register(
             PersonName.Create("Ada", "Lovelace"), DateOfBirth.Create(new DateOnly(1990, 5, 17), clock),
@@ -233,9 +235,12 @@ public sealed class ClickHouseAnalyticsTests(ClickHouseFixture clickHouse) : ICl
         customer.Verify(clock);
 
         await writer.StartAsync(CancellationToken.None);
-        await projection.Handle(new DomainEventNotification<CustomerCreatedDomainEvent>(customer.DomainEvents.OfType<CustomerCreatedDomainEvent>().Single()), CancellationToken.None);
-        await projection.Handle(new DomainEventNotification<CustomerVerifiedDomainEvent>(
-            customer.DomainEvents.OfType<CustomerVerifiedDomainEvent>().Single()), CancellationToken.None);
+        var mapper = new CustomerIntegrationEventMapper();
+        foreach (var domainEvent in customer.DomainEvents)
+        {
+            var @event = (CustomerIntegrationEvent)mapper.Map(domainEvent)!.Event;
+            await projection.ProjectAsync(new CustomerProjectionContext(@event, CustomerSnapshot.From(customer)), CancellationToken.None);
+        }
 
         var analytics = provider.GetRequiredService<IKycAnalytics>();
         IReadOnlyList<BreakdownRow> countries = [];

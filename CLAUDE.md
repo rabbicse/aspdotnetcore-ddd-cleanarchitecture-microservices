@@ -56,12 +56,13 @@ dotnet ef migrations add <Name> \
 
 ## Architecture (KYC)
 
-Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → KYC.Domain`.
+Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC.Application` → `KYC.Domain`. The two hosts share
+`KYC.Hosting` (write-database and cache-server selection).
 
 - **The Domain has no package dependencies** (its own `SeedWork`: `AggregateRoot`, `Entity`, `ValueObject`, `IDomainEvent`,
   `IUnitOfWork`; `ICustomerRepository` is the aggregate's port). Domain events are not mediator notifications: the unit of work
-  (`KYC.Write.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it, and
-  projection handlers subscribe to that envelope. `DomainDependencyTests` fails if the Domain gains a dependency.
+  (`KYC.Write.Infrastructure`) wraps each one in `KYC.Application.Abstractions.DomainEventNotification<T>` to publish it
+  in-process after the commit (only `CustomerMetricsHandler` listens; projections run in KYC.Worker). `DomainDependencyTests` fails if the Domain gains a dependency.
 - **The rest of the shared kernel comes from NuGet, not this repo.** Application-side types (`Result<T>`,
   query-side repository ports, event bus abstractions) come from `Mehedi.*` packages
   (`Mehedi.Core.SharedKernel` for the query side, `Mehedi.Application.SharedKernel`, `Mehedi.EventBus.*`).
@@ -76,29 +77,33 @@ Dependencies point inward: `KYC.API → Infrastructures → KYC.Application → 
   exceptions are for programmer/infrastructure errors.
 - **Infrastructure**: one project per technology, each with a `DependencyInjection.cs` `Add*InfrastructureServices`
   extension that `Program.cs` composes. The write side is `KYC.Write.Infrastructure` (provider-agnostic DbContext, mappings,
-  repository, unit of work, outbox) plus one thin project per database with `Use*` and its own migrations:
+  repository, unit of work, snapshot reader, and the `outbox_messages`/`inbox_messages` tables of Mehedi.EventBus.Outbox)
+  plus one thin project per database with `Use*` and its own migrations:
   `KYC.Write.Postgres.Infrastructure` (default) and `KYC.Write.MsSql.Infrastructure`. `Database:Provider` (`Postgres` |
-  `SqlServer`) picks one in `KYC.API/Composition/WriteStoreRegistration.cs` (`AddWriteInfrastructureServices`). Never add
+  `SqlServer`) picks one in `KYC.Hosting/WriteStoreRegistration.cs` (`AddWriteInfrastructureServices`). Never add
   `EnableRetryOnFailure` (it would re-run the unit of work's dispatch); Postgres is reached through PgBouncer in
   transaction mode, so keep the write side free of session state.
 
 ### Write and read paths (CQRS)
 
-- Write: handler builds the aggregate → EF Core saves to **PostgreSQL** (or SQL Server) → domain events are dispatched after save →
-  handlers in `KYC.Read.Mongo.Infrastructure/EventHandlers` project into **MongoDB** and invalidate the **cache** (DistCache or Redis) keys;
-  events are also appended to **EventStoreDB** (stream `customer-{id}`). Integration events go through a **transactional
-  outbox**: the unit of work maps domain events (`IIntegrationEventMapper`) into `OutboxMessages` in the same transaction,
-  and `OutboxRelay` (`KYC.EventDriven.Infrastructure`) publishes them to Kafka topic `kyc.customers` with leases, ordering
-  and backoff. Wire names are versioned (`kyc.customer-*.v1`); headers carry `event-name`, `event-id`, `occurred-on` and
-  the W3C trace context. Never put personal data in an integration event.
+- Write: handler builds the aggregate → the unit of work maps its domain events (`IIntegrationEventMapper` → topic, key,
+  event) and stages them with Mehedi.EventBus.Outbox's `IOutbox` → EF Core saves customer and `outbox_messages` rows in one
+  transaction (**PostgreSQL** or SQL Server) → after the commit, domain events go to EventStoreDB (stream `customer-{id}`).
+  The package's relay (hosted in the API) publishes to Kafka topic `kyc.customers` through Mehedi.EventBus.Kafka, keyed by
+  customer id, with leases, ordering and backoff. Integration events derive from `Mehedi.EventBus.IntegrationEvent` with
+  versioned `[EventName("kyc.customer-*.v1")]`; headers carry `event-name`, `event-id`, `occurred-on` and the W3C trace
+  context. Never put personal data in an integration event.
+- Projections: **KYC.Worker** consumes `kyc.customers` (group `kyc-projections`) behind the package's inbox filter
+  (`inbox_messages` in the write DB, same transaction). `CustomerProjectionHandler` (Application) reloads the customer's
+  current state (`ICustomerSnapshotReader`) and runs every `ICustomerProjection` (Mongo, Elasticsearch, ClickHouse), then
+  invalidates the cache. Projections must be idempotent and must throw on failure (retry, then `kyc.customers.dlq`).
 - Read: queries never touch the write database. Cache-aside: cache → on miss MongoDB → populate the cache. The cache server is
-  picked by `Cache:Provider` in `KYC.API/Composition/CacheRegistration.cs`: DistCache (default,
+  picked by `Cache:Provider` in `KYC.Hosting/CacheRegistration.cs`: DistCache (default,
   https://github.com/rabbicse/distcache) or Redis. Both speak the Redis protocol, so the shared `KYC.Cache.Infrastructure`
   uses the StackExchange.Redis `IDistributedCache` and the provider projects (`KYC.Cache.DistCache/Redis.Infrastructure`)
   are thin. `CacheTests` runs once per server (real `ghcr.io/rabbicse/distcache` and `redis` images); compose overlay `redis`.
-- Consistency is eventual. Kafka delivery is at least once via the outbox; the MongoDB and Elasticsearch projections
-  still run in-process after the save, so their failures are logged, not retried. Don't "fix" this by making the request
-  fail; the next step is to drive projections from the outbox too (ADR 0003).
+- Consistency is eventual (ADR 0005): reads lag writes by the relay poll, the broker hop and the projection. Don't
+  "fix" this by projecting inside the request.
 - `POST /api/customers/async` queues a `CreateCustomerJob` through `IJobScheduler` (`KYC.Application/Abstractions/Jobs`) into
   the purpose-built PostgreSQL job store (`KYC.BackgroundJobs.Infrastructure`, schema `jobs`, own migrations,
   `ConnectionStrings:JobsConnection`): `SKIP LOCKED` claims, `LISTEN/NOTIFY` wake-ups, leases, retries with backoff;

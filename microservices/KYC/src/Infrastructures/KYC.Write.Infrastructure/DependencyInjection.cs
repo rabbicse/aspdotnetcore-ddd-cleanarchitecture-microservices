@@ -1,11 +1,11 @@
-using KYC.Application.Abstractions;
+using KYC.Application.UseCases.Customers.Projections;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
-using KYC.EventDriven.Infrastructure;
-using KYC.Write.Infrastructure.Outbox;
 using KYC.Write.Infrastructure.Persistence;
 using KYC.Write.Infrastructure.Repositories;
 using Mehedi.Application.SharedKernel.Persistence;
+using Mehedi.EventBus;
+using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -19,7 +19,8 @@ public static class DependencyInjection
 {
     /// <summary>
     /// Registers <see cref="ApplicationDbContext"/> configured by <paramref name="configureProvider"/>, the unit of work,
-    /// the outbox and the command repositories.
+    /// the command repositories, the customer snapshot reader (for KYC.Worker's projections) and the transactional
+    /// outbox with its relay (Mehedi.EventBus.Outbox; <c>Messaging:Outbox:RelayEnabled</c> turns the relay off).
     /// </summary>
     /// <remarks>
     /// Do not enable <c>EnableRetryOnFailure()</c> in <paramref name="configureProvider"/>. The unit of work dispatches
@@ -31,6 +32,9 @@ public static class DependencyInjection
     {
         ArgumentNullException.ThrowIfNull(configureProvider);
 
+        // IOutbox stages integration events in ApplicationDbContext; the relay publishes them through the transport.
+        services.AddEventBus(bus => bus.AddOutbox<ApplicationDbContext>());
+
         return services
             .AddDbContext<ApplicationDbContext>(configureProvider)
 
@@ -40,10 +44,7 @@ public static class DependencyInjection
             // The unit of work commits the transaction, dispatches domain events and appends to the event store.
             .AddScoped<IUnitOfWork, UnitOfWork>()
 
-            // Integration events are stored in the same transaction, then a relay publishes them to Kafka.
-            .AddScoped<IIntegrationEventOutbox, EfOutbox<ApplicationDbContext>>()
-            .AddScoped<IOutboxStore, EfOutboxStore<ApplicationDbContext>>()
-
-            .AddScoped<ICustomerRepository, CustomerRepository>();
+            .AddScoped<ICustomerRepository, CustomerRepository>()
+            .AddScoped<ICustomerSnapshotReader, CustomerSnapshotReader>();
     }
 }
