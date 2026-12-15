@@ -55,6 +55,35 @@ public sealed class EfOutboxStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task The_trace_context_is_stored_with_the_message()
+    {
+        using (var request = new System.Diagnostics.Activity("request").SetIdFormat(System.Diagnostics.ActivityIdFormat.W3C).Start())
+        {
+            request.TraceStateString = "vendor=value";
+            await SeedAsync(Event("a"));
+        }
+
+        var stored = await NewContext().Set<OutboxMessage>().SingleAsync();
+        Assert.StartsWith("00-", stored.TraceParent);
+        Assert.Equal("vendor=value", stored.TraceState);
+    }
+
+    [Fact]
+    public async Task The_backlog_counts_pending_and_dead_lettered_messages_and_finds_the_oldest_pending()
+    {
+        await SeedAsync(Event("published", 60), Event("oldest-pending", 30), Event("pending", 5), Event("dead", 90));
+        await using var context = NewContext();
+        var store = new EfOutboxStore<MessagingContext>(context);
+        var all = await context.Set<OutboxMessage>().AsNoTracking().ToListAsync();
+        await store.MarkPublishedAsync(all.Single(m => m.Payload.Contains("\"published\"")), Now, default);
+        await store.MarkFailedAsync(all.Single(m => m.Payload.Contains("\"dead\"")), "boom", Now, Now, maxAttempts: 1, default);
+
+        var backlog = await ((IOutboxStore)store).GetBacklogAsync(default);
+
+        Assert.Equal(new OutboxBacklog(2, 1, Now.AddSeconds(-30)), backlog);
+    }
+
+    [Fact]
     public async Task Claims_due_messages_oldest_first_up_to_the_batch_size()
     {
         await SeedAsync(Event("newest", 1), Event("oldest", 30), Event("middle", 10));

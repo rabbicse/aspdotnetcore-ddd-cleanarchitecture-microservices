@@ -28,6 +28,15 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
 | `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |
 | `Database:MigrateOnStartup` | Apply the selected provider's EF migrations at startup | `true` in Development/Docker, `false` otherwise |
+| `Observability:Enabled` | Collect and export OpenTelemetry traces, metrics and logs | `true`; `false` in `Testing` |
+| `Observability:ServiceName` | `service.name` resource attribute | `kyc-api` |
+| `Observability:Otlp:Endpoint` | Collector address; `OTEL_EXPORTER_OTLP_ENDPOINT` wins when set | `http://localhost:4317` (Docker: `http://otel-collector:4317`) |
+| `Observability:Otlp:Protocol` | `grpc` or `http/protobuf`; `OTEL_EXPORTER_OTLP_PROTOCOL` wins when set | `grpc` |
+| `Observability:Traces:SamplingRatio` | Share of new traces kept (parent-based) | `1.0` |
+| `Observability:Traces:RecordSqlText` | Put EF Core SQL on spans (`db.query.text`) | `false` |
+| `Observability:Traces:DropOrphanClientSpans` | Drop DB/cache/HTTP spans that have no parent (polling noise) | `true` |
+| `Observability:Traces:Npgsql` | Also trace raw Npgsql commands (mostly the job store; EF Core commands are traced anyway) | `false` |
+| `Messaging:Outbox:MetricsInterval` | How often the relay measures the backlog for the `kyc.outbox.*` gauges | `00:00:15` |
 
 A missing required setting fails fast at startup with a message that names the key.
 
@@ -66,5 +75,5 @@ multi-statement DDL job and gain nothing from transaction pooling.
 |---|---|---|
 | `Development` | IDE runs | Migrates on startup; OpenAPI enabled |
 | `Docker` | `docker compose` | Container hostnames, migrates on startup, no HTTPS redirect |
-| `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers disabled (`BackgroundJobs:Enabled=false`); infrastructure replaced by fakes |
+| `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers (`BackgroundJobs:Enabled=false`) and OpenTelemetry disabled; infrastructure replaced by fakes |
 | anything else | production | Nothing migrated automatically |

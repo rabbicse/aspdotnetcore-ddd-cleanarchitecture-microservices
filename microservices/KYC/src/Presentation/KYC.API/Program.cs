@@ -7,6 +7,7 @@ using KYC.BackgroundJobs.Infrastructure;
 using KYC.BackgroundJobs.Infrastructure.Persistence;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
+using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.RedisCache.Infrastructure;
 using KYC.Write.Infrastructure.Persistence;
@@ -35,6 +36,9 @@ builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration);
 builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
+
+// ---- Observability (OpenTelemetry traces, metrics and logs over OTLP; off in Testing) ----------
+builder.AddObservability();
 
 // ---- Health checks ---------------------------------------------------------------------------
 builder.Services.AddHealthChecks()

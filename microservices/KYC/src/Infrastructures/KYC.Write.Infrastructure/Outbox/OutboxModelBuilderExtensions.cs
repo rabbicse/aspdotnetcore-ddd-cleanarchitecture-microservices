@@ -19,6 +19,10 @@ public static class OutboxModelBuilderExtensions
             entity.Property(message => message.Payload).IsRequired();
             entity.Property(message => message.LastError).HasMaxLength(OutboxMessage.MaxErrorLength);
 
+            // W3C trace context of the operation that staged the event (migration OutboxTraceContext).
+            entity.Property(message => message.TraceParent).HasMaxLength(OutboxMessage.MaxTraceParentLength);
+            entity.Property(message => message.TraceState).HasMaxLength(OutboxMessage.MaxTraceStateLength);
+
             // The relay's query: unpublished, due, oldest first.
             entity.HasIndex(message => new { message.PublishedOnUtc, message.DeadLetteredOnUtc, message.NextAttemptOnUtc })
                 .HasDatabaseName("IX_OutboxMessages_Due");

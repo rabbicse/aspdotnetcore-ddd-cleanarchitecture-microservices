@@ -25,6 +25,8 @@ public static class DependencyInjection
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
+        // Replaced by the observability infrastructure when it is enabled.
+        services.TryAddSingleton<IKycMetrics>(NullKycMetrics.Instance);
 
         // Background jobs this layer knows how to run (queued through IJobScheduler).
         services.AddJobHandler<CreateCustomerJob, CreateCustomerJobHandler>();
