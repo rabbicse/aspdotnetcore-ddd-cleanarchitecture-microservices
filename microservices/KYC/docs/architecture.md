@@ -7,7 +7,7 @@ Dependencies point inward. The Domain knows nothing about databases, HTTP or Kaf
 ```mermaid
 flowchart TB
     api["<b>KYC.API</b><br/>controllers · error handling · health · Program.cs"]
-    infra["<b>Infrastructures</b><br/>Write.MsSql · Read.Mongo · RedisCache · EventStore"]
+    infra["<b>Infrastructures</b><br/>Write (Postgres · MsSql) · Read.Mongo · RedisCache · EventStore"]
     app["<b>KYC.Application</b><br/>commands · queries · validators · behaviors"]
     dom["<b>KYC.Domain</b><br/>Customer · Address · domain events"]
     api --> infra
@@ -72,7 +72,7 @@ sequenceDiagram
     participant A as CustomersController
     participant H as CreateCustomerCommandHandler
     participant D as Customer (aggregate)
-    participant S as SQL Server
+    participant S as Write DB (PostgreSQL or SQL Server)
     participant P as Domain event handlers
     participant M as MongoDB
     participant E as EventStoreDB
@@ -105,18 +105,41 @@ Key points:
 2. On a miss, read MongoDB, store the result with the configured expirations, return it.
 3. Domain-event handlers invalidate the relevant cache keys when the read model changes.
 
-The query side never touches SQL Server.
+The query side never touches the write database.
 
 ## Data stores
 
 | Store | Role | Why |
 |---|---|---|
-| SQL Server (EF Core) | Source of truth for writes | Transactions, constraints |
+| PostgreSQL (default) or SQL Server (EF Core) | Source of truth for writes, outbox | Transactions, constraints |
 | MongoDB | Denormalized read model | Fast reads shaped like the API response |
 | Redis | Cache in front of MongoDB | Offload hot reads |
 | EventStoreDB | Append-only audit trail of domain events | History and replay |
 | Kafka | Integration events to other services | Decoupling |
-| PostgreSQL | Hangfire job storage | Background jobs (`POST /api/customers/async`) |
+| PostgreSQL (separate database) | Hangfire job storage | Background jobs (`POST /api/customers/async`) |
+
+## Write store: one model, two providers
+
+The write side is split so that the database is a deployment choice (`Database:Provider`, see
+[configuration](configuration.md#write-database)):
+
+| Project | Contains |
+|---|---|
+| `KYC.Write.Infrastructure` | Everything provider-agnostic: `ApplicationDbContext`, the entity configurations, `CustomerRepository`, `UnitOfWork`, the outbox (`EfOutbox`, `EfOutboxStore`, which uses only `ExecuteUpdate`) and `AddWriteStore(...)` |
+| `KYC.Write.Postgres.Infrastructure` | `UseNpgsql` (`AddPostgresWriteInfrastructureServices`) and the PostgreSQL migrations. **Default** |
+| `KYC.Write.MsSql.Infrastructure` | `UseSqlServer` (`AddSqlServerWriteInfrastructureServices`) and the SQL Server migrations |
+
+`KYC.API` composes them: `AddWriteInfrastructureServices(config)` (in `Composition/WriteStoreRegistration.cs`) reads
+`Database:Provider` and calls the provider's registration. Each provider sets its own assembly as the EF migrations
+assembly, so the two migration histories are independent; `Database.MigrateAsync()` at startup applies whichever one
+belongs to the configured provider. The mapping sticks to types both providers support (`date` for `DateOfBirth`,
+default string, `Guid` and `DateTime` mappings), and a unit test per provider fails when the model and that provider's
+migration snapshot drift apart, so every model change needs a migration in **both** projects.
+
+Neither provider enables `EnableRetryOnFailure()`: the unit of work dispatches domain events inside the execution
+strategy's block, and a retry would run it again with the events already cleared. On PostgreSQL the API is meant to
+reach the database through PgBouncer in transaction pooling mode; the write side keeps no session state, and each unit
+of work is one explicit transaction.
 
 ## Consistency
 
@@ -135,5 +158,5 @@ relay deliver it to MongoDB/Kafka with retries). That is the single most valuabl
 
 - **Time:** code takes a `TimeProvider`, so tests control "now".
 - **Errors:** `Result<T>` for expected outcomes (not found, save failed); exceptions for programmer/infrastructure errors.
-- **Health:** `/health/live` (process up), `/health/ready` (SQL Server and Redis reachable).
+- **Health:** `/health/live` (process up), `/health/ready` (write database and Redis reachable; the check is still named `sql`).
 - **Observability:** structured logging with no personal data in log messages.

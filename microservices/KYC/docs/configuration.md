@@ -2,13 +2,15 @@
 
 ASP.NET Core configuration layers, later wins: `appsettings.json` → `appsettings.{Environment}.json` →
 user-secrets (Development) → **environment variables** → command line.
-In environment variables, `:` becomes `__` (`ConnectionStrings__SqlConnection`).
+In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnection`).
 
 ## Settings
 
 | Key | Purpose | Example |
 |---|---|---|
-| `ConnectionStrings:SqlConnection` | SQL Server write model (**required**) | `Server=localhost,1433;Database=Kyc;User Id=sa;Password=...;TrustServerCertificate=True;` |
+| `Database:Provider` | Write database: `Postgres` (default when unset) or `SqlServer` | `Postgres` |
+| `ConnectionStrings:PostgresConnection` | PostgreSQL write model (**required** when the provider is `Postgres`) | `Host=pgbouncer;Port=6432;Database=kyc;Username=kyc;Password=...;No Reset On Close=true;Max Auto Prepare=0;` |
+| `ConnectionStrings:SqlConnection` | SQL Server write model (**required** when the provider is `SqlServer`) | `Server=localhost,1433;Database=Kyc;User Id=sa;Password=...;TrustServerCertificate=True;` |
 | `ConnectionStrings:NoSqlConnection` | MongoDB read model | `mongodb://localhost:27017` |
 | `ConnectionStrings:CacheConnection` | Redis | `localhost:6379` |
 | `ConnectionStrings:EventStoreDbConnection` | EventStoreDB | `esdb://localhost:2113?tls=false` |
@@ -17,9 +19,31 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__SqlConnection`).
 | `eventsTopicName` | Kafka topic for integration events | `events` |
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
 | `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |
-| `Database:MigrateOnStartup` | Apply EF migrations at startup | `true` in Development/Docker, `false` otherwise |
+| `Database:MigrateOnStartup` | Apply the selected provider's EF migrations at startup | `true` in Development/Docker, `false` otherwise |
 
 A missing required setting fails fast at startup with a message that names the key.
+
+## Write database
+
+`Database:Provider` selects the write store; an unknown value fails at startup. Only the selected provider's
+connection string is needed. Each provider has its own migrations (see [architecture](architecture.md#write-store-one-model-two-providers)).
+
+### PostgreSQL through PgBouncer
+
+In production the API reaches PostgreSQL through PgBouncer in **transaction** pooling mode: each transaction may run on
+a different server connection, so nothing may rely on session state. The write side doesn't (no `SET`, `LISTEN`,
+session advisory locks, temporary tables; every unit of work is one explicit transaction). Npgsql settings for the
+connection string:
+
+| Setting | Value | Why |
+|---|---|---|
+| `No Reset On Close` | `true` | PgBouncer resets server connections; Npgsql's `DISCARD ALL` on every close is wasted work |
+| `Max Auto Prepare` | `0` (the default) | Automatic prepared statements are per server connection. Raise it only with PgBouncer 1.21+ and `max_prepared_statements` > 0 |
+| `Pooling` | `true` (the default) | Npgsql's client pool in front of PgBouncer's pool is fine; size it with `Maximum Pool Size` |
+
+Retries on transient failures (`EnableRetryOnFailure`) stay **off** on purpose; see the comment on
+`AddWriteStore`. Apply migrations against PostgreSQL directly (or a session-mode pool) where possible: they are a
+multi-statement DDL job and gain nothing from transaction pooling.
 
 ## Secrets
 

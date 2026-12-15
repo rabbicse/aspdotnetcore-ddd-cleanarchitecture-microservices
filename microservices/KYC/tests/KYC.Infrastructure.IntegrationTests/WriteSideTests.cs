@@ -1,14 +1,13 @@
 using KYC.Application.Abstractions;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
 using KYC.EventDriven.Infrastructure;
-using KYC.Write.MsSql.Infrastructure.Outbox;
+using KYC.Write.Infrastructure.Outbox;
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.ValueObjects;
 using KYC.Infrastructure.IntegrationTests.Fixtures;
-using KYC.Write.MsSql.Infrastructure;
 using MediatR;
 using Mehedi.Application.SharedKernel.Services;
 using KYC.Domain.SeedWork;
@@ -55,13 +54,17 @@ public sealed class RecordingEventStore : IEventStoreRepository
     }
 }
 
+/// <summary>
+/// The write side against a real database. Each provider runs the same tests: see
+/// <see cref="SqlServerWriteSideTests"/> and <see cref="PostgresWriteSideTests"/>.
+/// </summary>
 [Trait("Category", "Integration")]
-public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
+public abstract class WriteSideTests(IWriteStoreFixture sql)
 {
     private ServiceProvider BuildProvider()
     {
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:SqlConnection"] = sql.ConnectionString })
+            .AddInMemoryCollection(sql.Settings)
             .Build();
 
         var services = new ServiceCollection();
@@ -72,7 +75,7 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<RecordingCreatedHandler>());
         services.AddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
         services.AddSingleton(new IntegrationEventRegistry().RegisterFromAssembly(typeof(IntegrationEvent).Assembly));
-        services.AddWriteInfrastructureServices(configuration);
+        sql.AddWriteInfrastructure(services, configuration);
 
         return services.BuildServiceProvider();
     }
@@ -312,7 +315,7 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
     }
 
     [Fact]
-    public async Task The_relay_store_claims_publishes_and_backs_off_on_SQL_Server()
+    public async Task The_relay_store_claims_publishes_and_backs_off()
     {
         using var provider = BuildProvider();
         var customer = NewCustomer("Relayed");
@@ -324,7 +327,7 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
 
         var now = DateTime.UtcNow.AddMinutes(1);
         await using var context = sql.CreateContext();
-        var store = new EfOutboxStore<KYC.Write.MsSql.Infrastructure.Persistence.ApplicationDbContext>(context);
+        var store = new EfOutboxStore<KYC.Write.Infrastructure.Persistence.ApplicationDbContext>(context);
 
         var claimed = (await store.ClaimBatchAsync(1000, TimeSpan.FromSeconds(30), now, default))
             .Single(m => m.PartitionKey == customer.Id);
@@ -348,3 +351,9 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
     }
     #endregion
 }
+
+[Trait("Category", "Integration")]
+public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : WriteSideTests(sql), IClassFixture<SqlServerFixture>;
+
+[Trait("Category", "Integration")]
+public sealed class PostgresWriteSideTests(PostgresFixture postgres) : WriteSideTests(postgres), IClassFixture<PostgresFixture>;

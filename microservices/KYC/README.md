@@ -5,7 +5,7 @@ the patterns that make large systems maintainable:
 
 - **Domain-Driven Design** — an aggregate (`Customer`) that enforces its own rules, plus value objects and domain events
 - **Clean Architecture** — dependencies point inward: `API → Infrastructure → Application → Domain`
-- **CQRS** — writes go to SQL Server, reads come from MongoDB, joined by domain events
+- **CQRS** — writes go to PostgreSQL (or SQL Server), reads come from MongoDB, joined by domain events
 - **Event-driven architecture** — domain events inside the service, integration events (Kafka) to other services
 - **Event store** — every domain event is appended to EventStoreDB
 - **Distributed caching** (Redis) and **background jobs** (Hangfire on PostgreSQL)
@@ -16,7 +16,7 @@ flowchart LR
     client -->|GET /api/customers| api
     api -->|MediatR| app[Application<br/>handlers · validation]
     app --> domain[Domain<br/>Customer aggregate]
-    app -->|write| sql[(SQL Server)]
+    app -->|write| sql[(PostgreSQL / SQL Server)]
     sql -.->|domain event| mongo[(MongoDB<br/>read model)]
     sql -.->|domain event| es[(EventStoreDB)]
     app -->|integration event| kafka{{Kafka}}
@@ -74,7 +74,9 @@ KYC/
 │   ├── Core/KYC.Domain/                         Customer aggregate, Address value object, domain events (no dependencies)
 │   ├── Application/KYC.Application/             Commands, queries, handlers, validators, pipeline behaviors
 │   ├── Infrastructures/
-│   │   ├── KYC.Write.MsSql.Infrastructure/      EF Core + SQL Server (write model, migrations, unit of work)
+│   │   ├── KYC.Write.Infrastructure/            EF Core write model: DbContext, mappings, unit of work, outbox
+│   │   ├── KYC.Write.Postgres.Infrastructure/   PostgreSQL provider + migrations (default)
+│   │   ├── KYC.Write.MsSql.Infrastructure/      SQL Server provider + migrations
 │   │   ├── KYC.Read.Mongo.Infrastructure/       MongoDB read model and the event handler that fills it
 │   │   ├── KYC.RedisCache.Infrastructure/       Redis-backed ICacheService
 │   │   └── KYC.EventStore.EventStoreDB.Infrastructure/   Appends domain events to EventStoreDB
@@ -83,7 +85,7 @@ KYC/
 │   ├── KYC.Domain.UnitTests/                    Aggregate and value-object rules
 │   ├── KYC.Application.UnitTests/               Handlers, validators, pipeline behavior (mocked ports)
 │   ├── KYC.Infrastructure.UnitTests/            Read-model projection, DI validation, EF model vs migrations
-│   ├── KYC.Infrastructure.IntegrationTests/     Real SQL Server, MongoDB, Redis in Docker (Testcontainers)
+│   ├── KYC.Infrastructure.IntegrationTests/     Real PostgreSQL, SQL Server, MongoDB, Redis in Docker (Testcontainers)
 │   ├── KYC.API.Tests/                           The real HTTP pipeline, in memory, no Docker
 │   ├── KYC.EndToEndTests/                       Black-box tests against the running compose stack
 │   └── load/k6/customers.js                     k6 load test (smoke / load / stress / spike)

@@ -1,5 +1,5 @@
 using KYC.EventDriven.Infrastructure;
-using KYC.Write.MsSql.Infrastructure.Outbox;
+using KYC.Write.Infrastructure.Outbox;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
