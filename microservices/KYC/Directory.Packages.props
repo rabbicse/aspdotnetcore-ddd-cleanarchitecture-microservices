@@ -12,6 +12,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Caching.StackExchangeRedis" Version="10.0.16" />
@@ -23,13 +24,17 @@
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup Label="Application / infrastructure libraries">
     <PackageVersion Include="EventStore.Client.Grpc.Streams" Version="23.3.9" />
     <PackageVersion Include="FluentValidation" Version="12.2.0" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
+    <PackageVersion Include="ClickHouse.Client" Version="7.14.0" />
+    <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
     <PackageVersion Include="Hangfire.AspNetCore" Version="1.8.25" />
     <PackageVersion Include="Hangfire.PostgreSql" Version="1.20.8" />
     <PackageVersion Include="MediatR" Version="12.5.0" />
@@ -40,8 +45,6 @@
   <ItemGroup Label="Mehedi shared packages">
     <PackageVersion Include="Mehedi.Application.SharedKernel" Version="1.0.20" />
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="1.0.7" />
-    <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="1.0.1" />
-    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="1.0.12" />
     <PackageVersion Include="Mehedi.Hangfire.Extensions" Version="1.0.12" />
   </ItemGroup>
 
@@ -49,6 +52,8 @@
     <PackageVersion Include="coverlet.collector" Version="6.0.2" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="NSubstitute" Version="5.3.0" />
+    <PackageVersion Include="Testcontainers.ClickHouse" Version="4.1.0" />
+    <PackageVersion Include="Testcontainers.Kafka" Version="4.1.0" />
     <PackageVersion Include="Testcontainers.MongoDb" Version="4.1.0" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.1.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.1.0" />

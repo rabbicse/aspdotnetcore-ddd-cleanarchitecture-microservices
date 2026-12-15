@@ -1,4 +1,7 @@
+using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate;
+using KYC.EventDriven.Infrastructure;
+using KYC.Write.MsSql.Infrastructure.Outbox;
 using KYC.Domain.SeedWork;
 using KYC.Write.MsSql.Infrastructure.Persistence;
 using KYC.Write.MsSql.Infrastructure.Repositories;
@@ -36,6 +39,10 @@ public static class DependencyInjection
 
             // The unit of work commits the transaction, dispatches domain events and appends to the event store.
             .AddScoped<IUnitOfWork, UnitOfWork>()
+
+            // Integration events are stored in the same transaction, then a relay publishes them to Kafka.
+            .AddScoped<IIntegrationEventOutbox, EfOutbox<ApplicationDbContext>>()
+            .AddScoped<IOutboxStore, EfOutboxStore<ApplicationDbContext>>()
 
             .AddScoped<ICustomerRepository, CustomerRepository>();
     }

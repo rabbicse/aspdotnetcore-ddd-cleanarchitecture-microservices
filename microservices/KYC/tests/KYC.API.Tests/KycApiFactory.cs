@@ -7,7 +7,7 @@ using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.SeedWork;
 using KYC.Read.Mongo.Infrastructure.EventHandlers;
 using Mehedi.Application.SharedKernel.Services;
-using Mehedi.EventBus;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
 using MediatR;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -23,7 +23,7 @@ namespace KYC.API.Tests;
 /// in memory. Only the infrastructure edges are replaced:
 /// the write repository and unit of work keep the customers in a dictionary, and saving projects them into a second
 /// dictionary that plays the read model (what the Mongo projection does in production);
-/// the cache never caches, and the event producer is a substitute.
+/// the cache never caches, and integration events are collected in <see cref="Outbox"/> instead of an outbox table.
 /// </summary>
 public sealed class KycApiFactory : WebApplicationFactory<Program>
 {
@@ -33,7 +33,10 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
     /// <summary>Stands in for MongoDB (read).</summary>
     public ConcurrentDictionary<Guid, CustomerQueryModel> Customers { get; } = new();
 
-    public IEventProducer Producer { get; } = Substitute.For<IEventProducer>();
+    /// <summary>Stands in for the outbox table: what saving staged for publication, in order.</summary>
+    public ConcurrentQueue<IntegrationEvent> Outbox { get; } = new();
+
+    private static readonly CustomerIntegrationEventMapper Mapper = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -66,6 +69,12 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
                 {
                     foreach (var domainEvent in customer.DomainEvents)
                     {
+                        // Like the real unit of work: stage the integration event, then project.
+                        if (Mapper.Map(domainEvent) is { } integrationEvent)
+                        {
+                            Outbox.Enqueue(integrationEvent);
+                        }
+
                         Project(domainEvent);
                     }
 
@@ -75,19 +84,15 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
                 return Task.FromResult(true);
             });
 
-            Producer.PublishAsync(Arg.Any<IntegrationEvent>(), Arg.Any<CancellationToken>()).Returns(true);
-
             services.RemoveAll<ICustomerRepository>();
             services.RemoveAll<ICustomerQueryRepository>();
             services.RemoveAll<IUnitOfWork>();
             services.RemoveAll<ICacheService>();
-            services.RemoveAll<IEventProducer>();
 
             services.AddSingleton(repository);
             services.AddSingleton(queryRepository);
             services.AddSingleton(unitOfWork);
             services.AddSingleton<ICacheService, PassThroughCacheService>();
-            services.AddSingleton(Producer);
         });
     }
 

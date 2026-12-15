@@ -1,3 +1,7 @@
+using KYC.Application.Abstractions;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
+using KYC.EventDriven.Infrastructure;
+using KYC.Write.MsSql.Infrastructure.Outbox;
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions;
 using KYC.Domain.Aggregates.CustomerAggregate;
@@ -66,6 +70,8 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
         services.AddSingleton<RecordingEventStore>();
         services.AddSingleton<IEventStoreRepository>(provider => provider.GetRequiredService<RecordingEventStore>());
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssemblyContaining<RecordingCreatedHandler>());
+        services.AddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
+        services.AddSingleton(new IntegrationEventRegistry().RegisterFromAssembly(typeof(IntegrationEvent).Assembly));
         services.AddWriteInfrastructureServices(configuration);
 
         return services.BuildServiceProvider();
@@ -256,4 +262,89 @@ public sealed class SqlServerWriteSideTests(SqlServerFixture sql) : IClassFixtur
         await using var scope = provider.CreateAsyncScope();
         Assert.Null(await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(id));
     }
+
+    #region Transactional outbox
+    [Fact]
+    public async Task Saving_writes_the_integration_events_to_the_outbox_in_the_same_transaction()
+    {
+        using var provider = BuildProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+        var customer = NewCustomer("Outboxed");
+        customer.Verify(TimeProvider.System);
+        await repository.AddAsync(customer);
+        await unitOfWork.SaveChangesAsync();
+
+        await using var verify = sql.CreateContext();
+        var messages = await verify.Set<OutboxMessage>().AsNoTracking()
+            .Where(m => m.PartitionKey == customer.Id).OrderBy(m => m.OccurredOnUtc).ThenBy(m => m.Name).ToListAsync();
+        Assert.Equal(["kyc.customer-created.v1", "kyc.customer-verified.v1"], messages.Select(m => m.Name).Order().ToArray());
+        Assert.All(messages, m => Assert.Null(m.PublishedOnUtc));
+        Assert.Contains($"\"customerId\":\"{customer.Id}\"", messages[0].Payload);
+    }
+
+    [Fact]
+    public async Task A_failed_save_leaves_no_outbox_message_behind()
+    {
+        using var provider = BuildProvider();
+        var customer = NewCustomer("Twice");
+
+        await using (var first = provider.CreateAsyncScope())
+        {
+            await first.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
+            await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        }
+
+        // Same id again: the primary key violation rolls the whole transaction back, outbox row included.
+        var duplicate = NewCustomer("Twice");
+        typeof(KYC.Domain.SeedWork.Entity<Guid>).GetProperty("Id")!.SetValue(duplicate, customer.Id);
+        await using (var second = provider.CreateAsyncScope())
+        {
+            await second.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(duplicate);
+            await Assert.ThrowsAnyAsync<DbUpdateException>(
+                () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync());
+        }
+
+        await using var verify = sql.CreateContext();
+        Assert.Equal(1, await verify.Set<OutboxMessage>().CountAsync(m => m.PartitionKey == customer.Id));
+    }
+
+    [Fact]
+    public async Task The_relay_store_claims_publishes_and_backs_off_on_SQL_Server()
+    {
+        using var provider = BuildProvider();
+        var customer = NewCustomer("Relayed");
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        }
+
+        var now = DateTime.UtcNow.AddMinutes(1);
+        await using var context = sql.CreateContext();
+        var store = new EfOutboxStore<KYC.Write.MsSql.Infrastructure.Persistence.ApplicationDbContext>(context);
+
+        var claimed = (await store.ClaimBatchAsync(1000, TimeSpan.FromSeconds(30), now, default))
+            .Single(m => m.PartitionKey == customer.Id);
+        Assert.DoesNotContain(
+            await store.ClaimBatchAsync(1000, TimeSpan.FromSeconds(30), now, default), m => m.Id == claimed.Id);
+
+        await store.MarkFailedAsync(claimed, "broker down", now, now.AddMinutes(5), maxAttempts: 10, default);
+        Assert.DoesNotContain(
+            await store.ClaimBatchAsync(1000, TimeSpan.FromSeconds(30), now.AddMinutes(1), default), m => m.Id == claimed.Id);
+
+        var retried = (await store.ClaimBatchAsync(1000, TimeSpan.FromSeconds(30), now.AddMinutes(6), default))
+            .Single(m => m.Id == claimed.Id);
+        Assert.Equal(1, retried.Attempts);
+        await store.MarkPublishedAsync(retried, now.AddMinutes(6), default);
+
+        await using var verify = sql.CreateContext();
+        var stored = await verify.Set<OutboxMessage>().AsNoTracking().SingleAsync(m => m.Id == claimed.Id);
+        Assert.NotNull(stored.PublishedOnUtc);
+        Assert.Null(stored.LockId);
+        Assert.Null(stored.DeadLetteredOnUtc);
+    }
+    #endregion
 }

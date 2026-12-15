@@ -10,18 +10,23 @@ using Microsoft.Extensions.Logging;
 namespace KYC.Write.MsSql.Infrastructure.Persistence;
 
 /// <summary>
-/// Commits the changes of one use case in a single database transaction and, once that has succeeded,
-/// publishes the domain events the changed aggregates raised and appends them to the event store.
+/// Commits the changes of one use case in a single database transaction. The integration events the changed
+/// aggregates raised are written to the outbox inside that transaction; once it has committed, the domain events are
+/// published in-process (read-model projection) and appended to the event store.
 /// </summary>
 /// <remarks>
-/// Domain events are collected before saving and cleared only after the commit. They are dispatched after the
+/// Domain events are collected before saving and cleared only after the commit. In-process dispatch happens after the
 /// commit, so a failing handler can never roll back the write; projection handlers log and swallow their own
-/// failures (see docs/architecture.md, "Consistency"). The event store is optional: without one registered
-/// (for example in tests) the events are only dispatched.
+/// failures (see docs/architecture.md, "Consistency"). Integration events are different: they are part of the
+/// transaction, so they are published if, and only if, the change committed, and the outbox relay retries until
+/// the broker accepts them. The event store is optional: without one registered (for example in tests) the events
+/// are only dispatched.
 /// </remarks>
 public sealed class UnitOfWork(
     ApplicationDbContext dbContext,
     IPublisher publisher,
+    IIntegrationEventMapper integrationEvents,
+    IIntegrationEventOutbox outbox,
     ILogger<UnitOfWork> logger,
     IEventStoreRepository? eventStore = null) : IUnitOfWork
 {
@@ -33,6 +38,12 @@ public sealed class UnitOfWork(
             .Where(aggregate => aggregate.DomainEvents.Count > 0)
             .ToList();
         var domainEvents = aggregates.SelectMany(aggregate => aggregate.DomainEvents).ToList();
+
+        // Staged now, saved by the same SaveChanges as the data.
+        foreach (var integrationEvent in domainEvents.Select(integrationEvents.Map).OfType<IntegrationEvent>())
+        {
+            outbox.Add(integrationEvent);
+        }
 
         var strategy = dbContext.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
