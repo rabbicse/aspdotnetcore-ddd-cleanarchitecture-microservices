@@ -1,0 +1,107 @@
+using Mehedi.Application.SharedKernel.Enums;
+using Mehedi.Application.SharedKernel.Responses;
+using Mehedi.EventBus;
+using Mehedi.Mediator;
+using Wallet.Application.UseCases.Transfers.Commands;
+using Wallet.Application.UseCases.Wallets.Commands;
+using Wallet.Application.UseCases.Withdrawals.Commands;
+
+namespace Wallet.Application.IntegrationEvents.Consumed;
+
+// Wallet.Worker's consumers. Each runs behind the idempotent inbox (same transaction as its change), so a redelivered
+// event is skipped, and each command is itself idempotent (a finished saga ignores a late or repeated result).
+// A command that does not succeed throws: the transport retries with backoff, then dead-letters the message to
+// wallet.dlq. A concurrency conflict succeeds on a retry; an unknown transfer or withdrawal ends in the dead-letter
+// topic for someone to look at.
+
+/// <summary>Case 1: <c>kyc.customer-verified.v1</c> opens the customer's wallet.</summary>
+public sealed class CustomerVerifiedConsumer(IMediator mediator) : IIntegrationEventHandler<CustomerVerifiedIntegrationEvent>
+{
+    public async Task HandleAsync(
+        CustomerVerifiedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(new OpenWalletCommand(@event.CustomerId, @event.OccurredOnUtc), cancellationToken)
+            .ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+}
+
+/// <summary>Cases 4 and 5: Screening's answer about a transfer completes it or rejects it (compensation).</summary>
+public sealed class TransferScreeningResultConsumer(IMediator mediator) :
+    IIntegrationEventHandler<TransferClearedIntegrationEvent>,
+    IIntegrationEventHandler<TransferFlaggedIntegrationEvent>
+{
+    public async Task HandleAsync(
+        TransferClearedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(new CompleteTransferCommand(@event.TransferId), cancellationToken).ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+
+    public async Task HandleAsync(
+        TransferFlaggedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(new RejectTransferCommand(@event.TransferId, @event.ReasonCode), cancellationToken)
+            .ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+}
+
+/// <summary>Case 6: Payout's answer about a withdrawal captures the hold or releases it (compensation).</summary>
+public sealed class PayoutResultConsumer(IMediator mediator) :
+    IIntegrationEventHandler<PayoutSucceededIntegrationEvent>,
+    IIntegrationEventHandler<PayoutFailedIntegrationEvent>
+{
+    public async Task HandleAsync(
+        PayoutSucceededIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(new CompleteWithdrawalCommand(@event.WithdrawalId), cancellationToken).ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+
+    public async Task HandleAsync(
+        PayoutFailedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(new FailWithdrawalCommand(@event.WithdrawalId, @event.ReasonCode), cancellationToken)
+            .ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+}
+
+/// <summary>Thrown when a consumed event's use case did not succeed, so the transport retries it (then dead-letters it).</summary>
+public sealed class ConsumerFailedException : Exception
+{
+    public ConsumerFailedException() { }
+
+    public ConsumerFailedException(string message) : base(message) { }
+
+    public ConsumerFailedException(string message, Exception innerException) : base(message, innerException) { }
+
+    /// <summary>The result status of the use case (for example <c>Conflict</c>, retried; <c>NotFound</c>, dead-lettered).</summary>
+    public ResultStatus Status { get; init; }
+}
+
+internal static class ConsumerResult
+{
+    public static void EnsureSucceeded<T>(Result<T> result, ConsumeContext context)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(context);
+        if (result.Status == ResultStatus.Ok)
+        {
+            return;
+        }
+
+        // Errors carry ids and rule messages only, never personal data.
+        throw new ConsumerFailedException(
+            $"{context.EventName} {context.EventId}: {result.Status}. {string.Join(" ", result.Errors)}")
+        {
+            Status = result.Status,
+        };
+    }
+}

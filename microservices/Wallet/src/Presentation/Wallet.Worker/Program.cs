@@ -3,7 +3,8 @@ using Wallet.Infrastructure;
 using Wallet.Infrastructure.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Wallet.Worker: the host of Wallet's Kafka consumers. A skeleton: its handlers only log (TODO).
+// Wallet.Worker: the host of Wallet's Kafka consumers: opens wallets (kyc.customer-verified.v1) and drives the transfer
+// and withdrawal sagas (screening.results, payout.results). Its outbox rows are published by Wallet.API's relay.
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------

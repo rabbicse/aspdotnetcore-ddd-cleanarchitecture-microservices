@@ -4,8 +4,15 @@ using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Wallet.Application.Abstractions;
 using Wallet.Application.IntegrationEvents;
+using Wallet.Domain.Customers;
+using Wallet.Domain.Ledger;
+using Wallet.Domain.Transfers;
+using Wallet.Domain.Wallets;
+using Wallet.Domain.Withdrawals;
 using Wallet.Infrastructure.Messaging;
+using Wallet.Infrastructure.Payments;
 using Wallet.Infrastructure.Persistence;
 
 namespace Wallet.Infrastructure;
@@ -26,7 +33,7 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers Wallet's infrastructure: the write store on PostgreSQL (<see cref="WalletDbContext"/>, the unit of work,
-    /// the "db" readiness check) and the event bus with Kafka as the transport and the transactional outbox, whose relay
+    /// the repositories, the ledger, the idempotency keys, the "db" readiness check), the fake card gateway, and the event bus with Kafka as the transport and the transactional outbox, whose relay
     /// publishes the staged events (<c>Messaging:Outbox:RelayEnabled</c>; on in Wallet.API, off in Wallet.Worker).
     /// </summary>
     /// <exception cref="InvalidOperationException"><c>ConnectionStrings:WalletConnection</c> is missing.</exception>
@@ -59,9 +66,15 @@ public static class DependencyInjection
             })
             .AddOutbox<WalletDbContext>());
 
-        // TODO(wallet): the repository, the idempotency-key table (key + stored response, written in the same
-        //   transaction as the change), optimistic concurrency on wallets.version, the ledger, and the fake card
-        //   gateway (always approves).
+        // The ports: repositories, the append-only ledger and the idempotency keys, all on the scoped WalletDbContext so
+        // one SaveChanges commits them together; and the fake card gateway (always approves, idempotent by top-up id).
+        services.AddScoped<IVerifiedCustomerRepository, VerifiedCustomerRepository>();
+        services.AddScoped<IWalletRepository, WalletRepository>();
+        services.AddScoped<ITransferRepository, TransferRepository>();
+        services.AddScoped<IWithdrawalRepository, WithdrawalRepository>();
+        services.AddScoped<ILedger, EfLedger>();
+        services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
+        services.AddSingleton<ICardGateway, FakeCardGateway>();
         return services;
     }
 

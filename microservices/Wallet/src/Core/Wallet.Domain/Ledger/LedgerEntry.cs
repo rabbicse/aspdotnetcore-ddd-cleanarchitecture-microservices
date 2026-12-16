@@ -95,6 +95,30 @@ public sealed class Posting
             (LedgerAccount.CardGateway, null, -amount.MinorUnits));
     }
 
+    /// <summary>A P2P transfer: the sender's wallet is debited, the recipient's credited.</summary>
+    /// <exception cref="DomainException">Both sides are the same wallet.</exception>
+    public static Posting Transfer(Guid transferId, Guid senderWalletId, Guid recipientWalletId, Money amount, DateTime now)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        if (senderWalletId == recipientWalletId)
+        {
+            throw new DomainException("A transfer needs two different wallets.");
+        }
+
+        return Create(transferId, PostingKind.Transfer, now,
+            (LedgerAccount.Wallet, senderWalletId, -amount.MinorUnits),
+            (LedgerAccount.Wallet, recipientWalletId, amount.MinorUnits));
+    }
+
+    /// <summary>A withdrawal: the wallet is debited, the bank (the money paid out) credited.</summary>
+    public static Posting Withdrawal(Guid withdrawalId, Guid walletId, Money amount, DateTime now)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        return Create(withdrawalId, PostingKind.Withdrawal, now,
+            (LedgerAccount.Wallet, walletId, -amount.MinorUnits),
+            (LedgerAccount.Bank, null, amount.MinorUnits));
+    }
+
     private static Posting Create(
         Guid postingId, PostingKind kind, DateTime now, params (LedgerAccount Account, Guid? WalletId, long Amount)[] lines)
     {
