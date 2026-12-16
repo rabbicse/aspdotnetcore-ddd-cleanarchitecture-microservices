@@ -222,6 +222,35 @@
       ]
     },
     {
+      "id": "audit",
+      "type": "backend",
+      "label": "Audit (Go)",
+      "sublabel": "envelope only, GET /api/audit",
+      "tag": "done",
+      "pos": [
+        1050,
+        580
+      ],
+      "size": [
+        190,
+        60
+      ]
+    },
+    {
+      "id": "audit-db",
+      "type": "database",
+      "label": "audit DB",
+      "sublabel": "ClickHouse, append only",
+      "pos": [
+        1050,
+        700
+      ],
+      "size": [
+        190,
+        60
+      ]
+    },
+    {
       "id": "kafka",
       "type": "messagebus",
       "label": "Kafka",
@@ -342,6 +371,26 @@
       "from": "notification",
       "to": "mailpit",
       "label": "SMTP"
+    },
+    {
+      "id": "kafka-audit",
+      "from": "kafka",
+      "to": "audit",
+      "label": "every topic",
+      "variant": "dashed"
+    },
+    {
+      "id": "audit-dlq",
+      "from": "audit",
+      "to": "kafka",
+      "label": "audit.dlq",
+      "variant": "dashed"
+    },
+    {
+      "id": "audit-db-write",
+      "from": "audit",
+      "to": "audit-db",
+      "label": "batch insert"
     }
   ],
   "cards": [
@@ -367,6 +416,14 @@
       "items": [
         "The YARP gateway with Chabi tokens comes last; until then clients call KYC and Wallet directly",
         "Traces from every service go to Jaeger over OTLP"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Audit trail",
+      "items": [
+        "Go service: records every event's envelope (id, name, key, times, trace id) in ClickHouse, never the payload",
+        "Read only through GET /api/audit; messages it can never store go to audit.dlq"
       ]
     }
   ]

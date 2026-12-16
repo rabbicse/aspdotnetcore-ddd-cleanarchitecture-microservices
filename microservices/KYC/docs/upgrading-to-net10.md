@@ -17,13 +17,15 @@
 
 ## Breaking changes
 
-1. `GET /api/customers` returns an array instead of a `Result` wrapper ([API notes](api.md#breaking-changes-versus-the-net-8-version)).
+1. `GET /api/customers` returns one page `{ total, page, pageSize, items }` instead of a `Result` wrapper
+   ([API notes](api.md#breaking-changes-versus-the-net-8-version)).
 2. `KYC.sln` and the `docker-composes/` folder are removed; use `KYC.slnx` and the compose files in
    [`devops/compose`](../../../devops/compose) (the single `docker-compose.yml` that replaced them has since moved there too).
 3. The stack needs an env file (`cp devops/.env.example devops/.env`, from the repository root).
 4. The old `.dockerignore` was replaced by a stricter one.
-5. Read model: the Mongo index is no longer unique. Drop the old index if one exists in your database:
-   `db.customers.dropIndexes()` and let the app recreate it.
+5. Read model: the app no longer creates the old `firstName` index (it was unique, which was wrong, and no query
+   uses it). Drop it if your database has one: `db.CustomerQueryModel.dropIndexes()`. The `_id` index is all the
+   queries need.
 6. EventStoreDB: events are now written to `customer-{aggregateId}` streams, with the event type name as the type
    and the serialized event as payload. Existing history in the old layout isn't migrated.
 7. Swagger UI is gone; use `/openapi/v1.json`.

@@ -12,7 +12,7 @@
 // What one iteration does (a realistic read-heavy mix):
 //   1. POST /api/customers            register a customer          (write path: PostgreSQL -> Mongo -> DistCache -> Kafka)
 //   2. GET  /api/customers/{id}       read it back (3 times)       (read path: DistCache -> Mongo)
-//   3. GET  /api/customers            list, on ~2% of iterations   (unpaged: it returns ALL customers, so keep it rare)
+//   3. GET  /api/customers?page=1&pageSize=20   first page of the list, on ~10% of iterations   (read path: DistCache -> Mongo)
 
 import http from 'k6/http';
 import { check, group, sleep } from 'k6';
@@ -78,7 +78,7 @@ export const options = {
     http_req_failed: ['rate<0.01'],                       // under 1% errors
     'http_req_duration{name:create}': ['p(95)<800'],      // writes: p95 under 800 ms
     'http_req_duration{name:get_by_id}': ['p(95)<300'],   // cached reads: p95 under 300 ms
-    'http_req_duration{name:list}': ['p(95)<1500'],       // unpaged list: p95 under 1.5 s
+    'http_req_duration{name:list}': ['p(95)<500'],        // one page of the list: p95 under 500 ms
     checks: ['rate>0.99'],
   },
 };
@@ -143,10 +143,15 @@ export default function () {
     });
   }
 
-  if (Math.random() < 0.02) {
+  if (Math.random() < 0.1) {
     group('list', () => {
-      const response = http.get(`${BASE_URL}/api/customers`, { tags: { name: 'list' } });
-      check(response, { 'list: status is 200': (r) => r.status === 200 });
+      // Paged (pageSize 1..100, default 20), so a list call costs the same however many customers exist.
+      const response = http.get(`${BASE_URL}/api/customers?page=1&pageSize=20`, { tags: { name: 'list' } });
+      check(response, {
+        'list: status is 200': (r) => r.status === 200,
+        'list: is one page of at most 20': (r) =>
+          r.status === 200 && r.json('page') === 1 && r.json('pageSize') === 20 && r.json('items').length <= 20,
+      });
     });
   }
 

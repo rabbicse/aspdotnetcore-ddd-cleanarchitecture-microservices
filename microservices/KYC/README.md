@@ -55,7 +55,7 @@ curl -i -X POST http://localhost:8080/api/customers \
 # {"id":"3f2c9d0e-..."}
 
 curl http://localhost:8080/api/customers/3f2c9d0e-...
-curl http://localhost:8080/api/customers
+curl "http://localhost:8080/api/customers?page=1&pageSize=20"   # paged: pageSize 1..100, default 20
 ```
 
 More examples (validation errors, background jobs, health checks) are in [`docs/api.md`](docs/api.md) and in the

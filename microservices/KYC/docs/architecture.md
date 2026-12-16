@@ -113,9 +113,15 @@ Key points:
 
 `GET /api/customers/{id}` and `GET /api/customers` use cache-aside:
 
-1. Look in the cache: DistCache by default, or Redis (`customer:{id}` / the list key).
+1. Look in the cache: DistCache by default, or Redis (`GetCustomerByIdQuery_{id}` / a list page).
 2. On a miss, read MongoDB, store the result with the configured expirations, return it.
 3. KYC.Worker invalidates the relevant cache keys after it has projected a change.
+
+The list is paged (skip/take, `pageSize` at most 100, ordered by `_id`; see [API](api.md#list)). Pages are cached under
+`GetAllCustomerQuery_{generation}_{page}_{pageSize}`, where the generation is itself cached under `GetAllCustomerQuery`.
+The worker removes only that one key, so after any change the next list request starts a new generation and the old
+pages are never read again; they simply expire. MongoDB needs no index beyond the built-in `_id` (lookups and the page
+order), and collections are created by the first write.
 
 The query side never touches the write database.
 
@@ -138,8 +144,9 @@ flowchart LR
     h --> mark["inbox_messages row<br/>same transaction"]
 ```
 
-- **Events carry no personal data**, so a projection cannot be built from the event alone. The handler loads the
-  customer's **current state** from the write database (`ICustomerSnapshotReader`, soft-deleted customers included) and
+- **Events carry at most the name** (only `kyc.customer-created.v1` and `-updated.v1`, for Screening; see
+  [ADR 0005](adr/0005-projections-from-the-outbox.md)), so a projection cannot be built from the event alone. The
+  handler loads the customer's **current state** from the write database (`ICustomerSnapshotReader`, soft-deleted customers included) and
   every `ICustomerProjection` writes that state. A late, repeated or reordered event therefore converges on the same
   result: the projections are idempotent upserts and deletes keyed by customer id.
 - **Inbox.** `Mehedi.EventBus.Outbox`'s inbox filter runs around the handler. It skips an event the consumer group has
