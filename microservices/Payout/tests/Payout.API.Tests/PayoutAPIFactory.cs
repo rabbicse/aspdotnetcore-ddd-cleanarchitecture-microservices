@@ -16,7 +16,7 @@ namespace Payout.API.Tests;
 /// (appsettings.Testing.json), and the PostgreSQL write store swapped for SQLite in memory (see KYC's
 /// <c>KycApiFactory</c>).
 /// </summary>
-public sealed class PayoutAPIFactory : WebApplicationFactory<Program>
+public class PayoutAPIFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 

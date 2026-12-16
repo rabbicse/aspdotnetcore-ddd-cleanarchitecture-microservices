@@ -23,4 +23,4 @@
   4. **Screening** (AML): onboarding screening, then the P2P transfer saga in Wallet
   5. **Payout**: the withdrawal saga with compensation when the fake bank fails
   6. A storyline E2E test through compose
-- **Identity** with [Chabi](https://github.com/rabbicse/chabi) and an API gateway (YARP)
+- **Identity** with [Chabi](https://github.com/rabbicse/chabi): done for Wallet, Screening and Payout; KYC and an API gateway (YARP) next

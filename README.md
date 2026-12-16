@@ -217,7 +217,7 @@ cross-service flows are in the [wallet design](docs/wallet/README.md).
 | [**Wallet**](microservices/Wallet) | 🧱 Skeleton | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger |
 | [**Payout**](microservices/Payout) | 🧱 Skeleton | Pays withdrawals out through a fake bank that fails 1 call in 5: retries, backoff, compensation |
 | [**Notification**](microservices/Notification) | 🧱 Skeleton | Emails customers about their money; idempotent inbox, retries, dead-letter topic |
-| [**Identity**](microservices/Identity) | 🗺 Planned | Authentication and authorization backed by [Chabi](https://github.com/rabbicse/chabi), a lightweight identity server written in Go |
+| [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | 🔌 Compose overlay `identity` | The identity provider, a Go identity server: users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
 
 ## ⚙️ Tech stack
 
@@ -265,6 +265,7 @@ These are the ones this repository depends on:
 | [Review findings](microservices/KYC/docs/review-findings.md) | Known issues: what was fixed and what is still open |
 | [Digital wallet](docs/wallet/README.md) | The showcase storyline: services, core cases, sagas, events and diagrams |
 | [Event contract](docs/events.md) | Every topic, key, event, payload field, header and dead-letter topic |
+| [Identity](docs/identity.md) | Chabi as identity provider: token flow, roles and permissions, dev tokens, the `identity` overlay |
 | [Adding a service](docs/wiki/How-to-add-a-service.md) | The checklist: layout, database, topics, compose, CI, diagrams |
 | [Project wiki](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/wiki) | Concept guides, design walkthroughs, FAQ and roadmap |
 
@@ -291,7 +292,8 @@ These are the ones this repository depends on:
 - [ ] Payout service and the withdrawal saga with compensation
 - [ ] A storyline E2E test of all six core cases
 - [ ] KYC documents and photos on MinIO (presigned upload and download)
-- [ ] Identity via Chabi and an API gateway (YARP)
+- [x] Identity via [Chabi](docs/identity.md): compose overlay, JWT validation in Wallet, Screening and Payout
+- [ ] JWT validation in KYC, and an API gateway (YARP)
 
 ## 🤝 Contributing
 

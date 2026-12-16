@@ -4,13 +4,21 @@
 #               "kyc-documents" (devops/minio/minio-init.sh)
 #
 # The official minio/minio images are no longer published; this uses the Pigsty community build of the same server
-# and client (pgsty/minio, pgsty/mc). Nothing is wired to it yet: KYC will hand out presigned upload/download URLs
-# and keep the document metadata in its write database (see devops/README.md, "MinIO").
+# and client (pgsty/minio, pgsty/mc). The KYC API hands out presigned upload/download URLs for customer documents and
+# keeps their metadata in its write database (docs/api.md, "Documents"). Without this overlay the document endpoints
+# answer 503 and the rest of the API works.
 
 services:
-  # Startup order only (no settings yet). "up --wait" fails on a one-shot container that exits unless another service
-  # waits for it, and the API is the future user of the bucket.
+  # The API signs URLs for the host-published endpoint (PublicUrl: the signature covers the host, so a browser on this
+  # machine can use them) and checks uploads through the internal one (ServiceUrl). It waits for minio-init, which
+  # creates the bucket and the least-privilege user it signs as.
   api:
+    environment:
+      Documents__S3__ServiceUrl: "http://minio:9000"
+      Documents__S3__PublicUrl: "http://localhost:${MINIO_API_PORT:-19900}"
+      Documents__S3__Bucket: "kyc-documents"
+      Documents__S3__AccessKey: "kyc-documents"
+      Documents__S3__SecretKey: "${KYC_DOCUMENTS_S3_SECRET:?Set KYC_DOCUMENTS_S3_SECRET in devops/.env}"
     depends_on:
       minio-init:
         condition: service_completed_successfully

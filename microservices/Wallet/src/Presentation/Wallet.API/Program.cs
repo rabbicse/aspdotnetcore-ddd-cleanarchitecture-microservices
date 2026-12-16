@@ -1,6 +1,7 @@
 using Wallet.API.Http;
 using Wallet.Application;
 using Wallet.Infrastructure;
+using Wallet.Infrastructure.Authentication;
 using Wallet.Infrastructure.Observability;
 using Wallet.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -17,6 +18,9 @@ builder.Services.AddOpenApi();
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
 builder.Services.AddWalletInfrastructureServices(builder.Configuration); // write store, outbox + relay to Kafka
+
+// ---- Authentication (Chabi bearer tokens; off in Testing) ------------------------------------
+builder.AddAuth();
 
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------
 builder.AddObservability();
@@ -37,16 +41,22 @@ app.UseStatusCodePages(); // empty 4xx/5xx responses get a problem-details body
 if (!app.Environment.IsProduction())
 {
     // OpenAPI document at /openapi/v1.json
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 // TLS is terminated in front of the containers (the gateway, later), so there is no HTTPS redirection.
 
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.MapControllers();
+app.MapMe();
 
 // Liveness: the process is up. Readiness: its dependencies answer.
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
+// Both stay anonymous: probes carry no token.
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") })
+    .AllowAnonymous();
 
 await app.RunAsync().ConfigureAwait(false);
 

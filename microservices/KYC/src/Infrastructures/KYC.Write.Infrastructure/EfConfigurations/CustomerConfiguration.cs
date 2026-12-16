@@ -8,11 +8,14 @@ namespace KYC.Write.Infrastructure.EfConfigurations;
 /// <summary>
 /// Maps the <see cref="Customer"/> aggregate onto the <c>Customer</c> table. Value objects are stored in the
 /// customer's row: <see cref="PersonName"/> and <see cref="DateOfBirth"/> as complex properties, <see cref="Address"/>
-/// as an owned type. Column names stay those of the original schema.
+/// as an owned type. Column names stay those of the original schema. <see cref="CustomerDocument"/>s go to their own
+/// <c>CustomerDocument</c> table.
 /// </summary>
 public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 {
     public const int StatusMaxLength = 20;
+    public const int DocumentKindMaxLength = 30;
+    public const int ContentTypeMaxLength = 100;
 
     public void Configure(EntityTypeBuilder<Customer> builder)
     {
@@ -42,6 +45,23 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 
         // Soft delete: deleted customers stay in the table but are invisible to every query.
         builder.HasQueryFilter(customer => !customer.IsDeleted);
+
+        // Documents are part of the aggregate: their own table, always loaded with the customer (owned entities need
+        // no Include), written through the private list behind Customer.Documents.
+        builder.OwnsMany(customer => customer.Documents, document =>
+        {
+            document.ToTable(nameof(CustomerDocument));
+            document.WithOwner().HasForeignKey("CustomerId");
+            document.HasKey(d => d.Id);
+            document.Property(d => d.Id).ValueGeneratedNever();
+            document.Property(d => d.Kind).HasConversion<string>().HasMaxLength(DocumentKindMaxLength);
+            document.Property(d => d.ContentType).HasMaxLength(ContentTypeMaxLength).IsRequired();
+            document.Property(d => d.Status).HasConversion<string>().HasMaxLength(StatusMaxLength);
+            document.HasIndex("CustomerId");
+        });
+        builder.Navigation(customer => customer.Documents)
+            .HasField("_documents")
+            .UsePropertyAccessMode(PropertyAccessMode.Field);
 
         builder.Ignore(customer => customer.DomainEvents);
     }

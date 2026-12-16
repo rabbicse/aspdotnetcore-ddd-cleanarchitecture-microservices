@@ -6,12 +6,13 @@
   devops\scripts\up.ps1 [overlay ...] [-- <docker compose args>]
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
-  Overlays: postgres (default) | mssql | redis | search | minio | analytics | audit | observability | loadtest | all
+  Overlays: postgres (default) | mssql | redis | search | minio | identity | analytics | audit | observability | loadtest | all
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
     "minio" adds MinIO object storage (bucket kyc-documents).
+    "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
     "audit" adds the audit trail (Go consumer + API on ClickHouse).
-    "all"   = postgres search minio analytics audit observability
+    "all"   = postgres search minio analytics audit observability (identity is opt-in: "all identity" turns KYC auth on)
   Without "-- ...", the command is: up --build --detach --wait
 
   Set $env:KYC_ENV_FILE to use an env file other than devops\.env.
@@ -32,7 +33,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -70,7 +71,7 @@ if (-not (Test-Path $envFile)) {
 # Order matters: later files override earlier ones (mssql must follow postgres).
 $files = @('-f', (Join-Path $composeDir 'compose.yml'))
 # ClickHouse serves both analytics and the audit trail; the audit services export traces when observability is on.
-$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio')
+$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'identity')
 if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
 $overlays += 'analytics', 'audit', 'observability'
 if ($want.audit -and $want.observability) { $overlays += 'audit.observability' }

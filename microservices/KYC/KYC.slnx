@@ -8,8 +8,10 @@
   <Folder Name="/src/Infrastructures/">
     <Project Path="src/Infrastructures/KYC.BackgroundJobs.Infrastructure/KYC.BackgroundJobs.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Analytics.ClickHouse.Infrastructure/KYC.Analytics.ClickHouse.Infrastructure.csproj" />
+    <Project Path="src/Infrastructures/KYC.Documents.S3.Infrastructure/KYC.Documents.S3.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.EventDriven.Infrastructure/KYC.EventDriven.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/KYC.EventStore.EventStoreDB.Infrastructure.csproj" />
+    <Project Path="src/Infrastructures/KYC.Identity.Infrastructure/KYC.Identity.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Observability.Infrastructure/KYC.Observability.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Read.Mongo.Infrastructure/KYC.Read.Mongo.Infrastructure.csproj" />
     <Project Path="src/Infrastructures/KYC.Cache.Infrastructure/KYC.Cache.Infrastructure.csproj" />

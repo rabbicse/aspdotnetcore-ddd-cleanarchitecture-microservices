@@ -21,6 +21,18 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>Maximum length of <see cref="RejectionReason"/>.</summary>
     public const int MaxRejectionReasonLength = 500;
 
+    /// <summary>The largest document a customer may upload, in bytes (10 MiB).</summary>
+    public const long MaxDocumentSize = 10 * 1024 * 1024;
+
+    /// <summary>How many documents (requested or uploaded) one customer may have.</summary>
+    public const int MaxDocuments = 20;
+
+    /// <summary>The media types a document may have: JPEG and PNG photos or scans, and PDF.</summary>
+    public static readonly IReadOnlySet<string> DocumentContentTypes =
+        new HashSet<string>(StringComparer.Ordinal) { "image/jpeg", "image/png", "application/pdf" };
+
+    private readonly List<CustomerDocument> _documents = [];
+
     /// <summary>Required by EF Core. Not usable from application code.</summary>
     private Customer()
     {
@@ -50,6 +62,9 @@ public sealed class Customer : AggregateRoot<Guid>
     public string? RejectionReason { get; private set; }
 
     public bool IsDeleted { get; private set; }
+
+    /// <summary>The documents the customer has supplied or is supplying, in the order they were requested.</summary>
+    public IReadOnlyList<CustomerDocument> Documents => _documents.AsReadOnly();
 
     /// <summary>Registers a new, pending customer and raises <see cref="CustomerCreatedDomainEvent"/>.</summary>
     /// <param name="address">The address, or null when the customer supplied none.</param>
@@ -143,6 +158,90 @@ public sealed class Customer : AggregateRoot<Guid>
 
         Raise(new CustomerDeletedDomainEvent(this, Now(clock)));
     }
+
+    /// <summary>
+    /// Starts a document upload: records a <see cref="DocumentStatus.Pending"/> document and raises
+    /// <see cref="CustomerDocumentUploadRequestedDomainEvent"/>. The status of the customer does not change.
+    /// </summary>
+    /// <param name="contentType">One of <see cref="DocumentContentTypes"/> (case-insensitive).</param>
+    /// <param name="size">The file size in bytes: at least 1, at most <see cref="MaxDocumentSize"/>.</param>
+    /// <returns>The new document; its id names the file in storage.</returns>
+    /// <exception cref="DomainException">
+    /// The customer is deleted or already has <see cref="MaxDocuments"/> documents, or the type or size is not allowed.
+    /// </exception>
+    public CustomerDocument RequestDocumentUpload(DocumentKind kind, string contentType, long size, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        EnsureNotDeleted();
+
+        if (!Enum.IsDefined(kind))
+        {
+            throw new DomainException($"Unknown document kind: {kind}.");
+        }
+
+        var type = NormaliseContentType(contentType);
+        if (!DocumentContentTypes.Contains(type))
+        {
+            throw new DomainException(
+                $"A document must be one of: {string.Join(", ", DocumentContentTypes.Order(StringComparer.Ordinal))}.");
+        }
+
+        if (size is < 1 or > MaxDocumentSize)
+        {
+            throw new DomainException($"A document must be between 1 byte and {MaxDocumentSize / (1024 * 1024)} MiB.");
+        }
+
+        if (_documents.Count >= MaxDocuments)
+        {
+            throw new DomainException($"A customer can have at most {MaxDocuments} documents.");
+        }
+
+        var now = Now(clock);
+        var document = new CustomerDocument(Guid.NewGuid(), kind, type, size, now);
+        _documents.Add(document);
+
+        Raise(new CustomerDocumentUploadRequestedDomainEvent(Id, document.Id, kind, type, size, now));
+
+        return document;
+    }
+
+    /// <summary>
+    /// Confirms that a requested document arrived in storage as declared, marks it
+    /// <see cref="DocumentStatus.Uploaded"/> and raises <see cref="CustomerDocumentUploadedDomainEvent"/>.
+    /// Confirming a document that is already uploaded changes nothing and raises no event.
+    /// </summary>
+    /// <param name="storedSize">The size of the stored file, in bytes.</param>
+    /// <param name="storedContentType">The media type the file was stored with.</param>
+    /// <exception cref="DomainException">
+    /// The customer is deleted, has no such document, or the stored file differs from what was declared.
+    /// </exception>
+    public void CompleteDocumentUpload(Guid documentId, long storedSize, string? storedContentType, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        EnsureNotDeleted();
+
+        var document = _documents.Find(d => d.Id == documentId)
+            ?? throw new DomainException($"The customer has no document {documentId}.");
+
+        if (document.Status == DocumentStatus.Uploaded)
+        {
+            return;
+        }
+
+        if (storedSize != document.Size || NormaliseContentType(storedContentType) != document.ContentType)
+        {
+            throw new DomainException(
+                "The stored file does not match the declared document: upload it again with the declared type and size.");
+        }
+
+        var now = Now(clock);
+        document.MarkUploaded(now);
+
+        Raise(new CustomerDocumentUploadedDomainEvent(Id, document.Id, document.Kind, now));
+    }
+
+    private static string NormaliseContentType(string? contentType) =>
+        contentType?.Trim().ToLowerInvariant() ?? string.Empty;
 
     private void EnsureNotDeleted()
     {

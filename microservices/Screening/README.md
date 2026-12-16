@@ -42,6 +42,7 @@ other services.
 Two hosts, two images (`--target api`, the default, and `--target worker`):
 
 - **Screening.API**: Read-only and optional: no service calls it (Kafka is the only link). Planned for demos and E2E assertions only, such as `GET /api/screening-checks/{id}`. Drop the API if that turns out unneeded.
+  Every endpoint but `/health/*` requires a Chabi access token (`Auth:*`, off in `Development` and `Testing`); `GET /api/me` echoes the caller. See [docs/identity.md](../../docs/identity.md).
 - **Screening.Worker**: runs the Kafka consumers. It is a web host only so it can answer `/health/live` and `/health/ready`.
 
 ## Persistence and messaging

@@ -8,10 +8,15 @@ using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Jobs;
 using KYC.Application.UseCases.Customers.Queries;
 using Mehedi.Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
 
+/// <summary>
+/// Customers. With auth on (docs/api.md) every endpoint needs a Chabi access token; list, verify, reject and delete
+/// also need the operator permissions <c>kyc:read</c> or <c>kyc:review</c>.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
 public class CustomersController(IMediator mediator) : ControllerBase
@@ -95,6 +100,7 @@ public class CustomersController(IMediator mediator) : ControllerBase
     /// <response code="200">One page of customers (possibly empty) with the total number of customers.</response>
     /// <response code="400">A parameter is out of range. The body lists the failing fields.</response>
     [HttpGet]
+    [Authorize(Policy = "kyc:read")]
     [ProducesResponseType<CustomerPage>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetAll(
@@ -136,6 +142,7 @@ public class CustomersController(IMediator mediator) : ControllerBase
     /// <response code="404">No customer has this id.</response>
     /// <response code="409">The customer is not pending (already verified or rejected) or was deleted.</response>
     [HttpPost("{id:guid}/verify")]
+    [Authorize(Policy = "kyc:review")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
@@ -152,6 +159,7 @@ public class CustomersController(IMediator mediator) : ControllerBase
     /// <response code="404">No customer has this id.</response>
     /// <response code="409">The customer is not pending (already verified or rejected) or was deleted.</response>
     [HttpPost("{id:guid}/reject")]
+    [Authorize(Policy = "kyc:review")]
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -171,6 +179,7 @@ public class CustomersController(IMediator mediator) : ControllerBase
     /// <response code="204">The customer is deleted.</response>
     /// <response code="404">No customer has this id (or it was already deleted).</response>
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = "kyc:review")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)

@@ -24,6 +24,7 @@ public sealed partial class CustomerProjectionHandler(
       IIntegrationEventHandler<CustomerUpdatedIntegrationEvent>,
       IIntegrationEventHandler<CustomerVerifiedIntegrationEvent>,
       IIntegrationEventHandler<CustomerRejectedIntegrationEvent>,
+      IIntegrationEventHandler<CustomerDocumentUploadedIntegrationEvent>,
       IIntegrationEventHandler<CustomerDeletedIntegrationEvent>
 {
     public Task HandleAsync(CustomerCreatedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken) =>
@@ -36,6 +37,9 @@ public sealed partial class CustomerProjectionHandler(
         ProjectAsync(@event, context, cancellationToken);
 
     public Task HandleAsync(CustomerRejectedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken) =>
+        ProjectAsync(@event, context, cancellationToken);
+
+    public Task HandleAsync(CustomerDocumentUploadedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken) =>
         ProjectAsync(@event, context, cancellationToken);
 
     public Task HandleAsync(CustomerDeletedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken) =>

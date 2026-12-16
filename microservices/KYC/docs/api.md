@@ -3,6 +3,26 @@
 Base URL when running with Docker: `http://localhost:8080`. The machine-readable contract is served at
 `/openapi/v1.json` (built-in .NET OpenAPI; paste it into any OpenAPI viewer).
 
+## Authentication
+
+With `Auth:Enabled=true` the API requires a [Chabi](../../../docs/identity.md) access token
+(`Authorization: Bearer <token>`, RS512, verified locally against Chabi's JWKS) on every endpoint except `/health/*`
+and `/openapi/v1.json`. Some endpoints also need an operator permission from the token's `permissions` claim:
+
+| Access | Endpoints |
+|---|---|
+| Anonymous | `GET /health/live`, `GET /health/ready`, `GET /openapi/v1.json` (outside Production) |
+| Any authenticated caller | `POST /api/customers`, `POST /api/customers/async`, `GET /api/customers/{id}`, `PUT /api/customers/{id}`, `POST .../documents`, `POST .../documents/{documentId}/complete` |
+| `kyc:read` | `GET /api/customers` (list), `GET /api/customers/search`, `GET /api/analytics/*`, `GET /api/jobs/{id}` (and its old address), `GET .../documents/{documentId}/download-url` |
+| `kyc:review` | `POST /api/customers/{id}/verify`, `POST /api/customers/{id}/reject`, `DELETE /api/customers/{id}` |
+
+No token, or an invalid one: `401` with `WWW-Authenticate: Bearer`. A valid token without the permission: `403`.
+Chabi's `operator` role carries both permissions. A customer's token is not yet limited to their own record (matching
+the token's `sub` to the customer is a follow-up).
+
+Auth is **off** in `Development`, `Docker` and `Testing` (`appsettings.*.json`): the compose stack turns it on only with
+the `identity` overlay, which sets `Auth__*` on the `api` service. The examples below omit the header.
+
 ## Endpoints
 
 | Method | Path | Success | Errors |
@@ -16,6 +36,9 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 | `POST` | `/api/customers/{id}/verify` | `204` | `404`, `409` |
 | `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
 | `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
+| `POST` | `/api/customers/{id}/documents` | `201` presigned upload: `documentId`, `uploadUrl`, `headers`, `expiresAt` (see [documents](#documents)) | `400`, `404`, `409`, `503` |
+| `POST` | `/api/customers/{id}/documents/{documentId}/complete` | `204` | `404`, `409`, `503` |
+| `GET` | `/api/customers/{id}/documents/{documentId}/download-url` | `200` presigned download: `url`, `expiresAt` | `404`, `503` |
 | `GET` | `/api/customers?page=&pageSize=` | `200` one page of customers (see [list](#list)) | `400` |
 | `GET` | `/api/customers/search?q=&status=&page=&pageSize=` | `200` one page of search hits | `400`, `503` |
 | `GET` | `/api/analytics/funnel` | `200` registrations, verified, rejected, pending, rate | `400`, `503` |
@@ -124,6 +147,35 @@ curl -X DELETE http://localhost:8080/api/customers/$ID                          
 `PUT` replaces all details (omitting `customerAddress` clears it). Sending the current details changes nothing.
 Changing the details of a verified or rejected customer resets it to `Pending`, because what was checked is no longer what
 is on file. A deleted customer is kept in the database but is invisible to every query and accepts no changes (`404`).
+
+## Documents
+
+Identity documents, selfies and proofs of address go straight between the client and object storage (MinIO, S3 API);
+the API only hands out short-lived presigned URLs and checks what arrived. Allowed: `image/jpeg`, `image/png`,
+`application/pdf`, 1 byte to 10 MiB, at most 20 documents per customer. Kinds: `IdentityDocument`, `Selfie`,
+`ProofOfAddress`. Uploading does not change the customer's verification status.
+
+```bash
+# 1. declare the file: kind, content type and exact size
+curl -s -X POST http://localhost:8080/api/customers/$ID/documents \
+  -H 'Content-Type: application/json' -d '{"kind":"Selfie","contentType":"image/jpeg","size":48213}'
+# 201 {"documentId":"…","uploadUrl":"http://localhost:19900/kyc-documents/customers/…?X-Amz-…","headers":{"Content-Type":"image/jpeg"},"expiresAt":"…"}
+
+# 2. upload it to the URL with the returned headers (the content type is part of the signature) before expiresAt (15 min)
+curl -s -X PUT "$UPLOAD_URL" -H 'Content-Type: image/jpeg' --data-binary @selfie.jpg
+
+# 3. confirm: KYC checks the stored size and type, then publishes kyc.customer-document-uploaded.v1
+curl -s -X POST http://localhost:8080/api/customers/$ID/documents/$DOC/complete   # 204
+
+# 4. a moment later (eventual consistency) it is listed on the customer and downloadable for 5 minutes
+curl -s http://localhost:8080/api/customers/$ID                                    # "documents":[{"documentId":…,"kind":"Selfie",…}]
+curl -s http://localhost:8080/api/customers/$ID/documents/$DOC/download-url        # {"url":"…","expiresAt":"…"}
+```
+
+- `409` on complete: nothing was uploaded yet, or the file differs from what was declared. A mismatched file is
+  deleted and the document stays pending; declare a new upload.
+- Completing twice is harmless (`204`, announced once). A pending document has no download URL (`404`).
+- `503`: document storage is not configured (`Documents:S3:ServiceUrl` unset, i.e. no `minio` overlay); nothing changes.
 
 ## Read
 
@@ -260,6 +312,7 @@ Validation failure (`400`):
 ```
 
 Not found (`404`): `{ "title": "Not Found", "status": 404, ... }`.
+Unauthenticated (`401`, empty body, `WWW-Authenticate: Bearer`) and forbidden (`403`): see [authentication](#authentication).
 Unexpected failure (`500`): a generic problem document with a `traceId`; details are only in the server log, never in the response.
 
 ## Breaking changes versus the .NET 8 version

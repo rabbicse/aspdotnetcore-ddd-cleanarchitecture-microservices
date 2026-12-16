@@ -28,6 +28,13 @@ public sealed class CustomerIntegrationEventMapper : IIntegrationEventMapper
             CustomerRejectedDomainEvent rejected => new CustomerRejectedIntegrationEvent(rejected.Id)
             { EventId = rejected.EventId, OccurredOnUtc = rejected.OccurredOn },
 
+            CustomerDocumentUploadedDomainEvent uploaded => new CustomerDocumentUploadedIntegrationEvent(
+                uploaded.Id, uploaded.DocumentId, uploaded.Kind.ToString())
+            { EventId = uploaded.EventId, OccurredOnUtc = uploaded.OccurredOn },
+
+            // CustomerDocumentUploadRequestedDomainEvent stays internal (event store only): nothing has happened yet
+            // that another service could act on.
+
             CustomerDeletedDomainEvent deleted => new CustomerDeletedIntegrationEvent(deleted.Id)
             { EventId = deleted.EventId, OccurredOnUtc = deleted.OccurredOn },
 

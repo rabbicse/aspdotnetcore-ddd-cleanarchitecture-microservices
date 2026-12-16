@@ -15,6 +15,7 @@ devops/
 │   ├── compose.redis.yml        Redis 7 as the cache instead of DistCache (Cache__Provider=Redis)
 │   ├── compose.search.yml       Elasticsearch 8.15 single node
 │   ├── compose.minio.yml        MinIO object storage + minio-init (bucket kyc-documents, its service user)
+│   ├── compose.identity.yml     Chabi identity provider + identity-init (tenant, operator role, wallet-app)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
 │   ├── compose.analytics.yml    KYC analytics on ClickHouse (database "kyc")
 │   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
@@ -22,6 +23,7 @@ devops/
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
+├── identity/identity-init.sh    Chabi tenant "wallet", role operator, application wallet-app (every start)
 ├── kafka/
 │   ├── topics.txt               every topic of docs/events.md: partitions and retention
 │   └── kafka-init.sh            creates the missing ones (every start)
@@ -29,7 +31,7 @@ devops/
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC dashboard
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
-│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification (first start and every start)
+│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, identity (first and every start)
 │   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
 ```
@@ -59,7 +61,8 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search minio analytics audit observability`) |
+| Everything | `up.sh all` (= `postgres search minio analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
+| Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
 | Audit trail | `up.sh postgres audit` (audit API on <http://localhost:8090>) |
 | SQL Server write store | `up.sh mssql` (adds `postgres` automatically: jobs live there) |
@@ -135,6 +138,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | KYC API | 8080 | `KYC_API_PORT` | `api:8080` |
 | KYC worker | none | | (no ports: consumes Kafka) |
 | Audit API (audit overlay) | 8090 | `AUDIT_API_PORT` | `audit-api:8080` |
+| Chabi (identity overlay) | 18080 | `CHABI_PORT` | `chabi:8080` |
 | Audit consumer | none | | health on `audit-consumer:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |
@@ -184,7 +188,7 @@ service waits for it, which is why each has at least one dependant.
 |---|---|---|---|---|
 | `kafka-init` | base | `kafka/kafka-init.sh` | every topic in `kafka/topics.txt` | `api`, `worker`, `audit-consumer` |
 | `postgres-init` | postgres | `postgres/init/02-services.sh` | the service roles and databases | `pgbouncer` |
-| `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` (start order only, until KYC uses it) |
+| `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
 
 ### Secrets in devops/.env
@@ -232,14 +236,15 @@ Every service has its own database on the one PostgreSQL server; no service read
 | `screening` | `screening` | `SCREENING_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=screening;Username=screening` |
 | `payout` | `payout` | `PAYOUT_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=payout;Username=payout` |
 | `notification` | `notification` | `NOTIFICATION_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=notification;Username=notification` |
+| `identity` (Chabi) | `identity` | `IDENTITY_DB_PASSWORD` | `postgres://identity:…@pgbouncer:6432/identity` |
 
-- `init/02-services.sh` creates the four service roles and databases (each role owns its database and its `public`
+- `init/02-services.sh` creates the five service roles and databases (each role owns its database and its `public`
   schema) and revokes `CONNECT` from `PUBLIC` on every service database and on `kyc`: a role can connect only to its
   own database. It runs on the first start of an empty volume (with `01-kyc.sh`) **and** on every start through the
   one-shot `postgres-init`, so an existing volume gets the new databases without being recreated, and a changed
   `<NAME>_DB_PASSWORD` is applied on the next `up` (Compose also restarts `postgres`, whose environment carries the
   passwords for the first-start run). It never drops anything.
-- PgBouncer serves all five databases in the same **transaction** mode. Each service database gets its own pool with
+- PgBouncer serves all six databases in the same **transaction** mode. Each service database gets its own pool with
   `max_db_connections=PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS` (20; `kyc` keeps 60), so all of them together stay under
   `max_connections=200`. PgBouncer logs in to PostgreSQL as the connecting role, so PostgreSQL's `CONNECT` rights still
   apply through the pooler. Use the same client settings as KYC: `No Reset On Close=true;Max Auto Prepare=0`, and a
@@ -283,14 +288,14 @@ docker run --rm --network kyc-net apache/kafka:3.9.0 /opt/kafka/bin/kafka-topics
 - Service user **`kyc-documents`** (secret `KYC_DOCUMENTS_S3_SECRET`) with policy `kyc-documents-rw`: `s3:ListBucket`
   on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on its objects, nothing else (no other bucket, no
   bucket settings, no admin API). The root credentials are for people and `minio-init` only.
-- **Intended use (not wired yet):** KYC will store identity documents and photos here without streaming them through
-  the API. The API checks the request, records the document's metadata (customer id, kind, object key, content type,
-  size, status) in its write database, and returns a short-lived **presigned PUT URL**; the client uploads straight to
-  MinIO. Downloads work the same way with a presigned GET URL. Object keys contain ids only (for example
-  `customers/{customerId}/{documentId}`), never names. When an upload is confirmed KYC publishes
-  `kyc.customer-document-uploaded.v1` carrying ids only (add it to [`docs/events.md`](../docs/events.md) then).
-  Inside the network the endpoint is `http://minio:9000` (path-style addressing); presigned URLs for a browser must be
-  signed for the host address, `http://localhost:19900`.
+- **How KYC uses it:** customer documents and photos never pass through the API. `POST
+  /api/customers/{id}/documents` records the document's metadata (kind, content type, size, status) in KYC's write
+  database and returns a short-lived **presigned PUT URL**; the client uploads straight to MinIO, then calls
+  `.../documents/{documentId}/complete`, and KYC checks the stored object's size and type (a mismatch is deleted) and
+  publishes `kyc.customer-document-uploaded.v1` with ids only. Downloads use a presigned GET URL. Object keys contain ids
+  only, `customers/{customerId}/documents/{documentId}`, never names. The API calls `http://minio:9000` (path-style)
+  and signs URLs for the host address, `http://localhost:19900` (`Documents:S3:PublicUrl`; the signature covers the
+  host). See [`microservices/KYC/docs/api.md`](../microservices/KYC/docs/api.md#documents).
 
 ```bash
 # the service user's view, from a throwaway client on the stack network
@@ -306,6 +311,19 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres:19-alpine \
   psql -h pgbouncer -p 6432 -U kyc -d pgbouncer -c 'SHOW POOLS;'
 ```
+
+### Chabi (identity provider)
+
+- Overlay `identity`: [Chabi](https://github.com/rabbicse/chabi) on <http://localhost:18080> (REST; gRPC off). It
+  publishes no image yet, so Compose builds it from its repository at the commit `CHABI_GIT_REF` (a few minutes the
+  first time); `CHABI_IMAGE` names a prebuilt image instead. Signing keys live in volume `kyc-chabi-data`.
+- Data: database **`identity`** (role `identity`, `IDENTITY_DB_PASSWORD`) on the shared PostgreSQL, through PgBouncer
+  in transaction mode (`CHABI_DB_PGBOUNCER=true`). Chabi migrates it on start. `CHABI_ADMIN_KEY` is its root key.
+- `identity-init` (every start, idempotent) creates tenant `wallet`, the permissions and the `operator` role, and the
+  public application `wallet-app`, and prints its `client_id`: the audience the APIs accept. Copy it to
+  `WALLET_APP_CLIENT_ID` in `devops/.env` after the first start (`up.sh identity -- logs identity-init`).
+- Emails (verification, password reset) are written to Chabi's log (`CHABI_MAILER=log`). Token flow, roles and how to
+  get a dev token: [docs/identity.md](../docs/identity.md).
 
 ### Elasticsearch and ClickHouse
 

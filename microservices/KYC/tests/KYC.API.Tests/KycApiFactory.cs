@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using KYC.Application.Abstractions.Documents;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UseCases.Analytics.Repositories;
 using KYC.Application.UseCases.Customers.DTOs;
@@ -29,7 +30,7 @@ namespace KYC.API.Tests;
 /// the cache never caches, integration events are collected in <see cref="Outbox"/> instead of an outbox table,
 /// and background jobs run inline through <see cref="InMemoryJobs"/> instead of the PostgreSQL job store.
 /// </summary>
-public sealed class KycApiFactory : WebApplicationFactory<Program>
+public class KycApiFactory : WebApplicationFactory<Program>
 {
     /// <summary>Stands in for SQL Server (write).</summary>
     public ConcurrentDictionary<Guid, Customer> Aggregates { get; } = new();
@@ -46,6 +47,9 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
     public KycApiFactory() => Search = new InMemoryCustomerSearch(Customers);
     /// <summary>Stands in for ClickHouse (analytics); <c>Analytics:Enabled</c> is false in Testing.</summary>
     public FakeKycAnalytics Analytics { get; } = new();
+
+    /// <summary>Stands in for S3 / MinIO (customer documents).</summary>
+    public FakeDocumentStorage Documents { get; } = new();
 
     private static readonly CustomerIntegrationEventMapper Mapper = new();
 
@@ -128,6 +132,8 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
                 services.Remove(initializer);
             }
             services.AddSingleton<IKycAnalytics>(Analytics);
+            services.RemoveAll<IDocumentStorage>();
+            services.AddSingleton<IDocumentStorage>(Documents);
         });
     }
 

@@ -405,6 +405,61 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         Assert.Null(await read.ServiceProvider.GetRequiredService<ICustomerSnapshotReader>().GetAsync(Guid.NewGuid(), default));
     }
     #endregion
+
+    #region Documents
+    [Fact]
+    public async Task Documents_are_saved_with_the_customer_and_loaded_with_it()
+    {
+        using var provider = BuildProvider();
+        var id = await SaveNewCustomerAsync(provider, "Documented");
+        Guid selfieId = default, passportId = default;
+
+        // A document added to a customer that is already stored: the owned row must be inserted, not updated.
+        await ChangeAsync(provider, id, customer =>
+        {
+            selfieId = customer.RequestDocumentUpload(Domain.Enums.DocumentKind.Selfie, "image/png", 10, TimeProvider.System).Id;
+            passportId = customer.RequestDocumentUpload(Domain.Enums.DocumentKind.IdentityDocument, "application/pdf", 20, TimeProvider.System).Id;
+        });
+        await ChangeAsync(provider, id, customer => customer.CompleteDocumentUpload(selfieId, 10, "image/png", TimeProvider.System));
+
+        await using var scope = provider.CreateAsyncScope();
+        var loaded = await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(id);
+
+        Assert.NotNull(loaded);
+        Assert.Equal(2, loaded.Documents.Count);
+        var selfie = Assert.Single(loaded.Documents, d => d.Id == selfieId);
+        Assert.Equal((Domain.Enums.DocumentKind.Selfie, "image/png", 10L, Domain.Enums.DocumentStatus.Uploaded),
+            (selfie.Kind, selfie.ContentType, selfie.Size, selfie.Status));
+        Assert.NotNull(selfie.UploadedAt);
+        Assert.Equal(Domain.Enums.DocumentStatus.Pending, Assert.Single(loaded.Documents, d => d.Id == passportId).Status);
+    }
+
+    [Fact]
+    public async Task The_upload_reaches_the_outbox_and_the_snapshot_lists_only_uploaded_documents()
+    {
+        using var provider = BuildProvider();
+        var id = await SaveNewCustomerAsync(provider, "Uploaded");
+        Guid uploadedId = default;
+        await ChangeAsync(provider, id, customer =>
+        {
+            uploadedId = customer.RequestDocumentUpload(Domain.Enums.DocumentKind.ProofOfAddress, "application/pdf", 5, TimeProvider.System).Id;
+            customer.RequestDocumentUpload(Domain.Enums.DocumentKind.Selfie, "image/jpeg", 6, TimeProvider.System);
+        });
+        await ChangeAsync(provider, id, customer => customer.CompleteDocumentUpload(uploadedId, 5, "application/pdf", TimeProvider.System));
+
+        await using var read = provider.CreateAsyncScope();
+        var snapshot = await read.ServiceProvider.GetRequiredService<ICustomerSnapshotReader>().GetAsync(id, default);
+        var listed = Assert.Single(snapshot!.Documents);
+        Assert.Equal((uploadedId, "ProofOfAddress", "application/pdf", 5L), (listed.DocumentId, listed.Kind, listed.ContentType, listed.Size));
+
+        await using var verify = sql.CreateContext();
+        var names = await verify.Set<OutboxMessage>().AsNoTracking()
+            .Where(m => m.Key == id.ToString())
+            .Select(m => m.EventName)
+            .ToListAsync();
+        Assert.Equal(1, names.Count(name => name == "kyc.customer-document-uploaded.v1"));
+    }
+    #endregion
 }
 
 [Trait("Category", "Integration")]

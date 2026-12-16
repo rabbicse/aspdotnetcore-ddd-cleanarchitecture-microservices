@@ -16,7 +16,7 @@ namespace Screening.API.Tests;
 /// (appsettings.Testing.json), and the PostgreSQL write store swapped for SQLite in memory (see KYC's
 /// <c>KycApiFactory</c>).
 /// </summary>
-public sealed class ScreeningAPIFactory : WebApplicationFactory<Program>
+public class ScreeningAPIFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 

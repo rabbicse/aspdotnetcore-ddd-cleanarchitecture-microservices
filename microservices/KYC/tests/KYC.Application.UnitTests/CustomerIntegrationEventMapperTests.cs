@@ -67,9 +67,31 @@ public class CustomerIntegrationEventMapperTests
     }
 
     [Fact]
+    public void An_uploaded_document_is_announced_with_ids_and_kind_only()
+    {
+        var customer = NewCustomer();
+        var document = customer.RequestDocumentUpload(Domain.Enums.DocumentKind.Selfie, "image/png", 10, Clock);
+        var requested = _mapper.Map(Last(customer));
+        customer.CompleteDocumentUpload(document.Id, 10, "image/png", Clock);
+        var domainEvent = (CustomerDocumentUploadedDomainEvent)Last(customer);
+
+        var outgoing = _mapper.Map(domainEvent);
+
+        Assert.Null(requested);
+        var uploaded = Assert.IsType<CustomerDocumentUploadedIntegrationEvent>(outgoing?.Event);
+        Assert.Equal(customer.Id, uploaded.CustomerId);
+        Assert.Equal(document.Id, uploaded.DocumentId);
+        Assert.Equal("Selfie", uploaded.Kind);
+        Assert.Equal(domainEvent.EventId, uploaded.EventId);
+        Assert.Equal(KycTopics.Customers, outgoing!.Topic);
+        Assert.Equal(customer.Id.ToString(), outgoing.Key);
+    }
+
+    [Fact]
     public void Personal_data_never_leaves_KYC()
     {
-        var forbidden = new[] { "Dob", "DateOfBirth", "Address", "Reason", "RejectionReason" };
+        // Document metadata stays in KYC too: other services learn that a document exists, never what is in it.
+        var forbidden = new[] { "Dob", "DateOfBirth", "Address", "Reason", "RejectionReason", "ContentType", "Size", "Url" };
 
         var leaks = typeof(CustomerIntegrationEventMapper).Assembly.GetTypes()
             .Where(type => typeof(IntegrationEvent).IsAssignableFrom(type) && !type.IsAbstract)
@@ -88,7 +110,7 @@ public class CustomerIntegrationEventMapperTests
             .Where(type => typeof(IntegrationEvent).IsAssignableFrom(type) && !type.IsAbstract)
             .ToList();
 
-        Assert.Equal(5, events.Count);
+        Assert.Equal(6, events.Count);
         Assert.All(events, type =>
             Assert.Matches(@"^kyc\.[a-z-]+\.v\d+$", type.GetCustomAttribute<EventNameAttribute>()?.Name ?? string.Empty));
     }

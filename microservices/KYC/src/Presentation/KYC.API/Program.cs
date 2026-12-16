@@ -5,9 +5,11 @@ using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Application;
 using KYC.BackgroundJobs.Infrastructure;
 using KYC.BackgroundJobs.Infrastructure.Persistence;
+using KYC.Documents.S3.Infrastructure;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Hosting;
+using KYC.Identity.Infrastructure;
 using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.Search.Elasticsearch.Infrastructure;
@@ -39,9 +41,16 @@ builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration); // Cache:Provider = DistCache | Redis
 builder.Services.AddSearchInfrastructureServices(builder.Configuration);
 builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
+// Customer documents on S3 / MinIO (Documents:S3); off, with 503s from the document endpoints, when not configured.
+builder.Services.AddDocumentStorageInfrastructureServices(builder.Configuration);
 
 // ---- Observability (OpenTelemetry traces, metrics and logs over OTLP; off in Testing) ----------
 builder.AddObservability();
+
+// ---- Authentication (Chabi bearer tokens; off in Testing, Development and Docker) -------------
+// Policies "kyc:read" and "kyc:review" require that permission; every other endpoint an authenticated caller.
+builder.AddAuth();
+
 builder.Services.AddAnalyticsInfrastructureServices(builder.Configuration);
 
 // ---- Health checks ---------------------------------------------------------------------------
@@ -68,7 +77,7 @@ app.UseResponseCompression();
 if (!app.Environment.IsProduction())
 {
     // OpenAPI document at /openapi/v1.json
-    app.MapOpenApi();
+    app.MapOpenApi().AllowAnonymous();
 }
 
 // Containers and the test host terminate TLS elsewhere.
@@ -77,13 +86,15 @@ if (!app.Environment.IsEnvironment("Docker") && !isTesting)
     app.UseHttpsRedirection();
 }
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
 
-// Liveness: the process is up. Readiness: its dependencies answer.
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
+// Liveness: the process is up. Readiness: its dependencies answer. Both stay anonymous: probes carry no token.
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") })
+    .AllowAnonymous();
 
 app.Run();
 

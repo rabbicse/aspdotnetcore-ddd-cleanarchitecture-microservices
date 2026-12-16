@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    One infrastructure project for now: observability, the write store (EF Core on PostgreSQL, with the outbox and
-    inbox tables of Mehedi.EventBus.Outbox) and Kafka (Mehedi.EventBus.Kafka). Split it per technology (like KYC) when
-    it grows.
+    One infrastructure project for now: observability, bearer-token authentication (Chabi), the write store
+    (EF Core on PostgreSQL, with the outbox and inbox tables of Mehedi.EventBus.Outbox) and Kafka
+    (Mehedi.EventBus.Kafka). Split it per technology (like KYC) when it grows.
   -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -15,6 +15,7 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />

@@ -16,7 +16,7 @@ namespace Wallet.API.Tests;
 /// (appsettings.Testing.json), and the PostgreSQL write store swapped for SQLite in memory (see KYC's
 /// <c>KycApiFactory</c>).
 /// </summary>
-public sealed class WalletAPIFactory : WebApplicationFactory<Program>
+public class WalletAPIFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 

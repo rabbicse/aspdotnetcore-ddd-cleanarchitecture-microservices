@@ -47,6 +47,7 @@ other services.
 Two hosts, two images (`--target api`, the default, and `--target worker`):
 
 - **Wallet.API**: Clients call Wallet directly (until the gateway exists): wallets, top-ups, transfers, withdrawals.
+  Every endpoint but `/health/*` requires a Chabi access token (`Auth:*`, off in `Development` and `Testing`); `GET /api/me` echoes the caller. See [docs/identity.md](../../docs/identity.md).
 - **Wallet.Worker**: runs the Kafka consumers. It is a web host only so it can answer `/health/live` and `/health/ready`.
 
 ## Persistence and messaging

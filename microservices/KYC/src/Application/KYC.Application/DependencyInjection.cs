@@ -58,6 +58,7 @@ public static class DependencyInjection
             .AddHandler<CustomerUpdatedIntegrationEvent, CustomerProjectionHandler>()
             .AddHandler<CustomerVerifiedIntegrationEvent, CustomerProjectionHandler>()
             .AddHandler<CustomerRejectedIntegrationEvent, CustomerProjectionHandler>()
+            .AddHandler<CustomerDocumentUploadedIntegrationEvent, CustomerProjectionHandler>()
             .AddHandler<CustomerDeletedIntegrationEvent, CustomerProjectionHandler>();
     }
 }

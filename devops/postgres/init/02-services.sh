@@ -1,7 +1,7 @@
 #!/bin/sh
-# One database per service: creates an owner role and a database for every planned service
-# (role name = database name). Passwords come from <SERVICE>_DB_PASSWORD (WALLET_DB_PASSWORD, ...);
-# nothing secret is stored in this file.
+# One database per service: creates an owner role and a database for every planned service, and "identity" for Chabi,
+# the identity provider (compose.identity.yml). Role name = database name. Passwords come from <SERVICE>_DB_PASSWORD
+# (WALLET_DB_PASSWORD, IDENTITY_DB_PASSWORD, ...); nothing secret is stored in this file.
 #
 # Idempotent, and it runs twice over:
 #   - by the postgres entrypoint (docker-entrypoint-initdb.d) on the first start of an empty volume, and
@@ -17,7 +17,7 @@ set -e
 
 # To add a service: append its name here, add <NAME>_DB_PASSWORD to compose.postgres.yml (postgres, postgres-init and
 # pgbouncer) and to devops/.env.example. See docs/wiki/How-to-add-a-service.md.
-SERVICE_DATABASES="wallet screening payout notification"
+SERVICE_DATABASES="wallet screening payout notification identity"
 
 for service in $SERVICE_DATABASES; do
   var="$(printf '%s' "$service" | tr '[:lower:]' '[:upper:]')_DB_PASSWORD"
