@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The use cases with their ports substituted (NSubstitute) and a fixed clock. No database, no broker. -->
+  <ItemGroup>
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Application\Wallet.Application\Wallet.Application.csproj" />
+  </ItemGroup>
+
+</Project>

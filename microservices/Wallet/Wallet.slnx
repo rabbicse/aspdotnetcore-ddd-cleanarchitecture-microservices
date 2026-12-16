@@ -14,7 +14,9 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Wallet.Domain.UnitTests/Wallet.Domain.UnitTests.csproj" />
+    <Project Path="tests/Wallet.Application.UnitTests/Wallet.Application.UnitTests.csproj" />
     <Project Path="tests/Wallet.Infrastructure.UnitTests/Wallet.Infrastructure.UnitTests.csproj" />
+    <Project Path="tests/Wallet.Infrastructure.IntegrationTests/Wallet.Infrastructure.IntegrationTests.csproj" />
     <Project Path="tests/Wallet.API.Tests/Wallet.API.Tests.csproj" />
     <Project Path="tests/Wallet.Worker.Tests/Wallet.Worker.Tests.csproj" />
   </Folder>

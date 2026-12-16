@@ -29,8 +29,8 @@ public sealed partial class UnitOfWork(
     /// <summary>PostgreSQL's <c>unique_violation</c>.</summary>
     private const string PostgresUniqueViolation = "23505";
 
-    /// <summary>SQLite's <c>SQLITE_CONSTRAINT</c> (the tests' in-memory database).</summary>
-    private const int SqliteConstraint = 19;
+    /// <summary>How SQLite (the tests' in-memory database, no SQLSTATE) reports a unique violation.</summary>
+    private const string SqliteUniqueViolation = "UNIQUE constraint failed";
 
     public async Task<bool> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
@@ -78,8 +78,7 @@ public sealed partial class UnitOfWork(
     internal static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is DbException inner
         && (inner.SqlState == PostgresUniqueViolation
-            || (inner.ErrorCode == SqliteConstraint
-                && inner.Message.Contains("UNIQUE constraint failed", StringComparison.Ordinal)));
+            || (inner.SqlState is null && inner.Message.Contains(SqliteUniqueViolation, StringComparison.Ordinal)));
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Unit of work committed, {RowsAffected} rows affected")]
     private static partial void LogCommitted(ILogger logger, int rowsAffected);

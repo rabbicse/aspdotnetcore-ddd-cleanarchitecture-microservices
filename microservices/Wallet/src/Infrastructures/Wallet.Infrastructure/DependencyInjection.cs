@@ -66,15 +66,27 @@ public static class DependencyInjection
             })
             .AddOutbox<WalletDbContext>());
 
-        // The ports: repositories, the append-only ledger and the idempotency keys, all on the scoped WalletDbContext so
-        // one SaveChanges commits them together; and the fake card gateway (always approves, idempotent by top-up id).
+        services.AddWalletRepositories();
+
+        // The fake card gateway: always approves, idempotent by top-up id.
+        services.AddSingleton<ICardGateway, FakeCardGateway>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the ports on the scoped <see cref="WalletDbContext"/> (repositories, the append-only ledger, the
+    /// idempotency keys), so one <c>SaveChanges</c> commits them together. Part of
+    /// <see cref="AddWalletInfrastructureServices"/>; public for tests that wire the write store by hand.
+    /// </summary>
+    public static IServiceCollection AddWalletRepositories(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
         services.AddScoped<IVerifiedCustomerRepository, VerifiedCustomerRepository>();
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<ITransferRepository, TransferRepository>();
         services.AddScoped<IWithdrawalRepository, WithdrawalRepository>();
         services.AddScoped<ILedger, EfLedger>();
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
-        services.AddSingleton<ICardGateway, FakeCardGateway>();
         return services;
     }
 
