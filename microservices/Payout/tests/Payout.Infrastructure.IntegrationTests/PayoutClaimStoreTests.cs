@@ -1,12 +1,14 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Npgsql;
+using Xunit.Abstractions;
 
 namespace Payout.Infrastructure.IntegrationTests;
 
 /// <summary>The claim on real PostgreSQL: FOR UPDATE SKIP LOCKED and leases.</summary>
 [Collection(PostgresGroup.Name)]
 [Trait("Category", "Integration")]
-public sealed class PayoutClaimStoreTests(PostgresFixture database) : IAsyncLifetime
+public sealed class PayoutClaimStoreTests(PostgresFixture database, ITestOutputHelper output) : IAsyncLifetime
 {
     public Task InitializeAsync() => database.ResetAsync();
 
@@ -30,7 +32,10 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database) : IAsyncLife
             Assert.NotNull(await command.ExecuteScalarAsync());
         }
 
-        var claims = await harness.ClaimAsync("processor-b", 10).WaitAsync(TimeSpan.FromSeconds(10)); // no waiting on the lock
+        var stopwatch = Stopwatch.StartNew();
+        var claims = await harness.ClaimAsync("processor-b", 10).WaitAsync(TimeSpan.FromSeconds(10));
+        output.WriteLine($"claim beside a locked row took {stopwatch.ElapsedMilliseconds} ms");
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(3), "the claim waited on the locked row"); // no waiting
 
         Assert.Equal(
             new[] { free1.PayoutId, free2.PayoutId }.Order(),
@@ -81,11 +86,15 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database) : IAsyncLife
         var bank = new HookedBank(_ => Task.Delay(5));
         await using var harness = new PostgresHarness(database, bank);
         const int Payouts = 60;
+        var seeding = Stopwatch.StartNew();
         for (var i = 0; i < Payouts; i++)
         {
             await harness.RequestAsync();
         }
 
+        output.WriteLine($"seeding {Payouts} payouts took {seeding.ElapsedMilliseconds} ms");
+
+        var stopwatch = Stopwatch.StartNew();
         await Task.WhenAll(Enumerable.Range(1, 4).Select(n => Task.Run(async () =>
         {
             var processor = harness.Processor($"processor-{n}");
@@ -93,6 +102,7 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database) : IAsyncLife
             {
             }
         })));
+        output.WriteLine($"{Payouts} payouts by 4 processors took {stopwatch.ElapsedMilliseconds} ms");
 
         Assert.Equal(Payouts, bank.Calls);
         var outbox = await harness.OutboxAsync();

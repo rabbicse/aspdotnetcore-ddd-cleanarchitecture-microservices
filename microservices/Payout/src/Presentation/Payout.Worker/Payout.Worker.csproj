@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!--
-    Payout.Worker: will run Payout's Kafka consumers (through the idempotent inbox) and its outbox relay.
+    Payout.Worker: runs Payout's Kafka consumer (through the idempotent inbox) and the durable payout processor.
     A web host rather than a bare generic host, only so it can answer /health/live and /health/ready for the
     container health check; it maps no other endpoints.
   -->
