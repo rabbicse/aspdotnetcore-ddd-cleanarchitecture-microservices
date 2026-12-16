@@ -1,10 +1,12 @@
 using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
+using PayoutAggregate = Payout.Domain.Payouts.Payout;
 
 namespace Payout.Infrastructure.Persistence;
 
 /// <summary>
-/// Payout's write model on PostgreSQL (database <c>payout</c>). Holds the transactional outbox (integration events
+/// Payout's write model on PostgreSQL (database <c>payout</c>): table <c>payouts</c> (the aggregate, which doubles as
+/// the processor's work queue). Holds the transactional outbox (integration events
 /// waiting for the relay) and the idempotent inbox (events Payout.Worker has handled), both from Mehedi.EventBus.Outbox.
 /// </summary>
 /// <remarks>
@@ -18,13 +20,17 @@ public class PayoutDbContext : DbContext
     /// <summary>For derived contexts (tests).</summary>
     protected PayoutDbContext(DbContextOptions options) : base(options) { }
 
+    /// <summary>The payouts, one per withdrawal.</summary>
+    public DbSet<PayoutAggregate> Payouts => Set<PayoutAggregate>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         base.OnModelCreating(modelBuilder);
 
-        // TODO(payout): the aggregates' configurations (IEntityTypeConfiguration in this assembly, applied with
-        //   modelBuilder.ApplyConfigurationsFromAssembly), each ignoring the in-memory DomainEvents of BaseEntity.
+        // The aggregates' configurations (IEntityTypeConfiguration in this assembly), each ignoring the in-memory
+        // DomainEvents of BaseEntity.
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PayoutDbContext).Assembly);
 
         // outbox_messages: staged in the same transaction as the change, published to Kafka by the relay.
         // inbox_messages: the ids of the events Payout.Worker has handled, written in the handler's transaction.

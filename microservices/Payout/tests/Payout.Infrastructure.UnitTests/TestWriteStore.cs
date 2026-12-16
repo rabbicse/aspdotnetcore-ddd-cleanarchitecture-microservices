@@ -11,7 +11,7 @@ using Payout.Infrastructure.Persistence;
 
 namespace Payout.Infrastructure.UnitTests;
 
-/// <summary>A stand-in aggregate: the skeleton has none yet.</summary>
+/// <summary>A stand-in aggregate, to test the unit of work apart from the Payout aggregate.</summary>
 public sealed class TestAggregate : AggregateRoot<Guid>
 {
     private TestAggregate() { }

@@ -106,6 +106,30 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Reading_payouts_needs_the_payout_read_permission()
+    {
+        var path = new Uri($"/api/payouts/{Guid.NewGuid()}", UriKind.Relative);
+
+        using (var anonymous = factory.CreateClient())
+        using (var response = await anonymous.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        using (var customer = ClientWith(factory.Token(Audience, permissions: [])))
+        using (var response = await customer.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using (var operatorClient = ClientWith(factory.Token(Audience)))
+        using (var response = await operatorClient.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode); // allowed in; no such payout
+        }
+    }
+
     private HttpClient ClientWith(string token)
     {
         var client = factory.CreateClient();
@@ -122,7 +146,7 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
 
         public Factory() => _key = new RsaSecurityKey(_rsa) { KeyId = "test-key" };
 
-        public string Token(string audience, string tokenUse = "access", DateTime? expires = null)
+        public string Token(string audience, string tokenUse = "access", DateTime? expires = null, string[]? permissions = null)
         {
             var expiresAt = expires ?? DateTime.UtcNow.AddMinutes(15);
             return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -139,7 +163,7 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
                     ["client_id"] = audience,
                     ["token_use"] = tokenUse,
                     ["roles"] = Roles,
-                    ["permissions"] = Permissions,
+                    ["permissions"] = permissions ?? Permissions,
                 },
             });
         }

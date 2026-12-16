@@ -31,6 +31,8 @@
   -->
   <ItemGroup Label="Transitive pins">
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!-- Via Testcontainers (tests only): GHSA-mggc-4xg6-vcxf, GHSA-q939-rpr3-3284. As in KYC. -->
+    <PackageVersion Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
   <!-- Application libraries. Mehedi.Mediator replaces MediatR (never add MediatR or Hangfire). -->
@@ -74,8 +76,10 @@
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
