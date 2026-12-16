@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/src/Core/">
+    <Project Path="src/Core/Wallet.Domain/Wallet.Domain.csproj" />
+  </Folder>
+  <Folder Name="/src/Application/">
+    <Project Path="src/Application/Wallet.Application/Wallet.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Infrastructures/">
+    <Project Path="src/Infrastructures/Wallet.Infrastructure/Wallet.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Presentation/">
+    <Project Path="src/Presentation/Wallet.API/Wallet.API.csproj" />
+    <Project Path="src/Presentation/Wallet.Worker/Wallet.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Wallet.Domain.UnitTests/Wallet.Domain.UnitTests.csproj" />
+    <Project Path="tests/Wallet.API.Tests/Wallet.API.Tests.csproj" />
+    <Project Path="tests/Wallet.Worker.Tests/Wallet.Worker.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="Dockerfile" />
+    <File Path="README.md" />
+  </Folder>
+</Solution>

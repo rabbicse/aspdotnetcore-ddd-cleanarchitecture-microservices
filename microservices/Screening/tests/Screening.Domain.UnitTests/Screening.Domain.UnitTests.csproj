@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Core\Screening.Domain\Screening.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

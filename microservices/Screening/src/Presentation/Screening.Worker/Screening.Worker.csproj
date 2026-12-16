@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Screening.Worker: will run Screening's Kafka consumers (through the idempotent inbox) and its outbox relay.
+    A web host rather than a bare generic host, only so it can answer /health/live and /health/ready for the
+    container health check; it maps no other endpoints.
+  -->
+  <PropertyGroup>
+    <UserSecretsId>6f2c8a14-9d3e-4b57-8e1a-7b5d3f9c2a05</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\Screening.Application\Screening.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Screening.Infrastructure\Screening.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
