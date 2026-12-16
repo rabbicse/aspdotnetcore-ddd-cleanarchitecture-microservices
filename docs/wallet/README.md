@@ -27,7 +27,7 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 | **Payout** | 🗺 Planned | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
 | **Notification** | 🗺 Planned | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
 | **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
-| **Identity + gateway** | 🗺 Later | — | [Chabi](https://github.com/rabbicse/chabi) tokens, YARP gateway |
+| **Identity + gateway** | 🔌 Identity: compose overlay; gateway later | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
 
 Rules every service follows, the same as KYC:
 
@@ -190,7 +190,7 @@ so one trace follows a transfer through every service in Jaeger.
 4. **Screening**: onboarding screening (cases 1–2), then transfer screening; P2P transfer saga in Wallet (cases 4–5).
 5. **Payout** and the withdrawal saga (case 6).
 6. A storyline E2E test through compose that runs all six cases, and a k6 scenario for transfers.
-7. Identity (Chabi) and the YARP gateway.
+7. Identity (Chabi: [done](../identity.md) for the skeleton APIs, KYC next) and the YARP gateway.
 
 The **Audit** trail is already built (it needs only the event envelope, so it was done first) and records every
 service's events as soon as its topic is added to the audit consumer.

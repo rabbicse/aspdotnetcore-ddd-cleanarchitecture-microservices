@@ -58,6 +58,10 @@ Add `devops/compose/compose.<service>.yml` with the API and worker:
 - Add the overlay name to **both** `devops/scripts/up.sh` and `devops/scripts/up.ps1` (same order in both), and to
   `all` if it should start with everything. Check with `devops/scripts/up.sh <overlays> -- config --quiet`.
 - Document the overlay, port and variables in `devops/README.md`.
+- An API verifies Chabi tokens: copy `Infrastructure/Authentication` from Wallet (`builder.AddAuth()`, `Auth:Enabled`
+  off in `Testing`) and set `Auth__Authority=http://chabi:8080`, `Auth__Issuer=${CHABI_ISSUER:-http://localhost:18080}`,
+  `Auth__Audiences__0=${WALLET_APP_CLIENT_ID}` and `Auth__RequireHttpsMetadata=false` in the overlay. See
+  [`docs/identity.md`](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/identity.md).
 
 ## 5. CI workflow
 
