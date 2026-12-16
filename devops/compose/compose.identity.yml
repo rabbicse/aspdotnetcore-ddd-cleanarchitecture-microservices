@@ -1,0 +1,80 @@
+# Identity provider: Chabi (https://github.com/rabbicse/chabi), a Go identity server that issues RS512-signed JWT access
+# tokens. The APIs verify them locally against its JWKS (docs/identity.md).
+#   chabi          REST on chabi:8080, host http://localhost:${CHABI_PORT:-18080}; signing keys in volume kyc-chabi-data
+#   identity-init  one-shot, every start: tenant "wallet", the operator role and its permissions, and the public
+#                  application "wallet-app", whose client_id it prints (devops/identity/identity-init.sh)
+#
+# Storage: database "identity" (role "identity", IDENTITY_DB_PASSWORD) on the shared PostgreSQL, created by
+# postgres/init/02-services.sh and reached through PgBouncer in transaction mode (CHABI_DB_PGBOUNCER=true). Needs
+# compose.postgres.yml, which the helper scripts always include.
+#
+# Chabi publishes no container image yet, so Compose builds it from its repository at a pinned commit (CHABI_GIT_REF).
+# The first build takes a few minutes. Set CHABI_IMAGE to use a prebuilt image instead.
+
+services:
+  # Startup order only, as with minio-init: "up --wait" fails on a one-shot container that exits unless another
+  # service waits for it. The KYC API will verify Chabi tokens (docs/identity.md, "KYC").
+  api:
+    depends_on:
+      identity-init:
+        condition: service_completed_successfully
+
+  chabi:
+    build:
+      context: "https://github.com/rabbicse/chabi.git#${CHABI_GIT_REF:-b4e28d3ee1c50f868bd3f202fa32b518db961ac7}:src"
+      args:
+        VERSION: "${CHABI_GIT_REF:-b4e28d3ee1c50f868bd3f202fa32b518db961ac7}"
+    image: ${CHABI_IMAGE:-chabi:local}
+    networks: [kyc-net]
+    environment:
+      CHABI_ADMIN_KEY: "${CHABI_ADMIN_KEY:?Set CHABI_ADMIN_KEY in devops/.env}"
+      # The "iss" of every token: the public URL. Containers reach Chabi at http://chabi:8080 but validate this value.
+      CHABI_ISSUER: "${CHABI_ISSUER:-http://localhost:18080}"
+      CHABI_ACCESS_TOKEN_ALG: RS512
+      CHABI_DB_DRIVER: postgres
+      CHABI_DB_DSN: "postgres://identity:${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}@pgbouncer:6432/identity?sslmode=disable"
+      CHABI_DB_PGBOUNCER: "true"
+      CHABI_DB_MAX_OPEN_CONNS: "20"
+      # REST only: no gRPC listener.
+      CHABI_GRPC_ADDR: ""
+      # Emails (verification, password reset) go to the log: development only.
+      CHABI_MAILER: log
+      CHABI_LOG_FORMAT: json
+    ports:
+      - "127.0.0.1:${CHABI_PORT:-18080}:8080"
+    volumes:
+      # Signing keys (/data/keys). Losing the volume invalidates every issued token; sessions survive.
+      - kyc-chabi-data:/data
+    healthcheck:
+      # The image is distroless (no shell, no curl); Chabi checks its own /readyz.
+      test: ["CMD", "/usr/local/bin/chabi", "healthcheck"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      # Role and database "identity" exist (with the current password) once this has run.
+      postgres-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  identity-init:
+    image: ${IDENTITY_INIT_IMAGE:-curlimages/curl:8.17.0}
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/identity-init.sh"]
+    command: []
+    volumes:
+      - ../identity/identity-init.sh:/identity-init.sh:ro
+    environment:
+      CHABI_URL: "http://chabi:8080"
+      CHABI_ADMIN_KEY: "${CHABI_ADMIN_KEY:?Set CHABI_ADMIN_KEY in devops/.env}"
+    depends_on:
+      chabi:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  kyc-chabi-data:
+    name: kyc-chabi-data

@@ -27,4 +27,4 @@ design walkthroughs and answers to the questions people ask most.
 - **Screening, Wallet, Payout, Notification** (planned): a small digital wallet around KYC: AML screening, top-up,
   P2P transfers and withdrawals as sagas, and customer notifications. See the
   [wallet storyline](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/wallet/README.md).
-- **Identity** (planned): authentication and authorization with [Chabi](https://github.com/rabbicse/chabi).
+- **Identity**: [Chabi](https://github.com/rabbicse/chabi) is the identity provider (compose overlay `identity`); the APIs verify its JWTs. See [identity.md](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/identity.md).

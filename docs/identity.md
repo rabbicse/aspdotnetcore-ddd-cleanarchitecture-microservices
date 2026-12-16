@@ -1,0 +1,117 @@
+# Identity: Chabi
+
+The platform's identity provider is [Chabi](https://github.com/rabbicse/chabi), a Go identity server. It owns users,
+passwords, sessions, roles and permissions. The services own none of that: each API only **verifies the access tokens**
+Chabi issues, locally, against Chabi's public keys. No service calls Chabi on a request.
+
+## What Chabi issues
+
+| | |
+|---|---|
+| Access token | JWT signed **RS512** (`CHABI_ACCESS_TOKEN_ALG`), `kid` in the header, 15 minutes by default |
+| Claims | `iss` (= `CHABI_ISSUER`), `sub` (user id), `aud` and `client_id` (the application signed in through), `tid` (tenant), `sid` (session), `roles`, `permissions`, `token_use: "access"` |
+| Keys | `GET /.well-known/jwks.json` (each key listed once per algorithm); discovery at `/.well-known/openid-configuration` |
+| Refresh token | Opaque `chr_…`, single use, rotated on every refresh |
+| Grants | Direct login (`POST /api/v1/auth/login`), authorization code + PKCE, refresh, client credentials |
+
+An ID token (OpenID Connect, `token_use: "id"`) is signed by the same keys and has the same issuer and audience; the
+APIs refuse it.
+
+## Token flow
+
+```text
+client (web, mobile, curl) --email+password, client_id--> Chabi /api/v1/auth/login --> access + refresh token
+client --Authorization: Bearer <access token>--> Wallet / Screening / Payout API (KYC: not yet)
+API: signature (JWKS, cached; re-read on an unknown kid, at most every 30 s), alg = RS512, iss, aud, exp/nbf,
+     token_use = access  -->  401 if any fails; then the endpoint checks permissions or ownership --> 403
+```
+
+Everything goes through the public application **`wallet-app`** (no client secret: web and mobile clients cannot keep
+one). Its `client_id` is the `aud` of every user token and the one audience the APIs accept.
+
+## Roles and permissions
+
+Tenant `wallet`, created by `identity-init` (`devops/identity/identity-init.sh`):
+
+| Who | How they are recognised | Can |
+|---|---|---|
+| Customer | Any user signed in through `wallet-app`; no role | Act on their own resources only: the API compares the token's `sub` with the resource's owner |
+| Operator (back office) | Role `operator` | `kyc:read`, `kyc:review` (verify, reject), `screening:read`, `screening:review`, `wallet:read`, `payout:read` |
+| Service | Not used | Services talk over Kafka only; none calls another over HTTP |
+
+Per service:
+
+| Service | Customer | Operator permission |
+|---|---|---|
+| KYC | registers and updates their own customer record | `kyc:read` (list, search, analytics), `kyc:review` (verify, reject) |
+| Wallet | their own wallet, top-ups, transfers, withdrawals | `wallet:read` |
+| Screening | — | `screening:read`, `screening:review` |
+| Payout | — (withdrawals go through Wallet) | `payout:read` |
+
+Wallet, Screening and Payout verify tokens today; KYC does not yet (its open review finding #1).
+
+An endpoint asks for a permission with
+`.RequireAuthorization(policy => policy.RequireClaim("permissions", "kyc:review"))`. Roles and permissions in a token
+are a snapshot: a change shows in the next token (at the latest after 15 minutes).
+
+## In the services
+
+Wallet, Screening and Payout share the same wiring, `Infrastructure/Authentication/AuthenticationExtensions.cs`
+(`builder.AddAuth()`), configured by the `Auth` section:
+
+| Setting | Meaning | Compose value |
+|---|---|---|
+| `Auth:Enabled` | Require a token on every endpoint but `/health/*` (and `/openapi` outside Production) | `true`; `false` in `Development` and `Testing` |
+| `Auth:Authority` | Chabi's base URL as the service reaches it; JWKS = `{Authority}/.well-known/jwks.json` | `http://chabi:8080` |
+| `Auth:Issuer` | Expected `iss` (Chabi's `CHABI_ISSUER`); defaults to the authority | `http://localhost:18080` |
+| `Auth:Audiences` | Accepted `aud` values | `[ WALLET_APP_CLIENT_ID ]` (`Auth__Audiences__0`) |
+| `Auth:Algorithms` | Pinned algorithms | `[ "RS512" ]` |
+| `Auth:ClockSkew` | Tolerance on `exp`/`nbf` | `00:00:05` |
+| `Auth:RequireHttpsMetadata` | Refuse an `http://` authority | `false` (local stack only) |
+
+`GET /api/me` returns the caller's `sub`, `client_id`, `tid`, roles and permissions: a quick check of a token. The
+startup fails when auth is on and the authority or the audiences are missing. Each API's `AuthTests` proves a request
+without a token gets `401` with auth on and passes in `Testing`.
+
+## Run it and get a dev token
+
+```bash
+cp devops/.env.example devops/.env        # set CHABI_ADMIN_KEY (openssl rand -hex 32) and IDENTITY_DB_PASSWORD
+devops/scripts/up.sh identity             # PostgreSQL + PgBouncer + Chabi (built from source the first time)
+devops/scripts/up.sh identity -- logs identity-init   # prints WALLET_APP_CLIENT_ID=app_…; copy it to devops/.env
+
+CHABI=http://localhost:18080 CLIENT_ID=app_…
+curl -s -X POST $CHABI/api/v1/auth/register -H 'Content-Type: application/json' \
+  -d "{\"client_id\":\"$CLIENT_ID\",\"email\":\"ada@example.com\",\"password\":\"dev-password-1\",\"name\":\"Ada\"}"
+TOKEN=$(curl -s -X POST $CHABI/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d "{\"client_id\":\"$CLIENT_ID\",\"email\":\"ada@example.com\",\"password\":\"dev-password-1\"}" \
+  | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:<api-port>/api/me
+```
+
+Make Ada an operator (root key; the role id comes from the roles list), then log in again for a token with the
+permissions:
+
+```bash
+T=$(curl -s $CHABI/api/v1/tenants -H "Authorization: Bearer $CHABI_ADMIN_KEY" | tr '{' '\n' | grep '"slug":"wallet"' | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+curl -s "$CHABI/api/v1/tenants/$T/roles" -H "Authorization: Bearer $CHABI_ADMIN_KEY"          # find "operator"
+curl -s -X PUT "$CHABI/api/v1/tenants/$T/users/<user id>/roles/<role id>" -H "Authorization: Bearer $CHABI_ADMIN_KEY"
+```
+
+To run an API from the IDE against the stack: `Auth__Enabled=true Auth__Authority=http://localhost:18080
+Auth__Audiences__0=$CLIENT_ID Auth__RequireHttpsMetadata=false`.
+
+## Compose overlay
+
+`devops/compose/compose.identity.yml` (overlay `identity`, part of `all`): Chabi on `127.0.0.1:18080`, built from its
+repository at `CHABI_GIT_REF` because it publishes no image yet; database `identity` on the shared PostgreSQL through
+PgBouncer; signing keys in volume `kyc-chabi-data`; emails go to the log. `identity-init` runs on every start. See
+[devops/README.md](../devops/README.md#chabi-identity-provider).
+
+## Known gaps (Chabi)
+
+- **No published image**: Compose builds from source at a pinned commit.
+- **The `client_id` is generated**, so the audience is known only after the first start (copy it to `devops/.env`).
+- **No default role for self-registered users**: customers are recognised by audience and ownership, not by a role.
+- **Client-credentials tokens carry no roles or scopes, and `aud` is the caller itself**: fine today (no HTTP between
+  services); a gateway or a back-office job would need audience and scopes for machine clients.

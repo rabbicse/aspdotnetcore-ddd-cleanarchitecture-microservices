@@ -6,7 +6,7 @@
 # Roles: "postgres" is the superuser (POSTGRES_ADMIN_PASSWORD) and is used only by the init scripts and by you;
 # "kyc" owns database "kyc" and is what the API and PgBouncer use (POSTGRES_PASSWORD).
 # One database per service: "wallet", "screening", "payout" and "notification", each owned by the role of the same name
-# (<NAME>_DB_PASSWORD), created by init/02-services.sh, both on the first start and by the one-shot postgres-init on
+# (<NAME>_DB_PASSWORD), and "identity" for Chabi (compose.identity.yml), created by init/02-services.sh, both on the first start and by the one-shot postgres-init on
 # every start. A service reaches its database through PgBouncer (pgbouncer:6432, transaction mode) like KYC does, and
 # should depend on postgres-init (service_completed_successfully).
 #
@@ -87,6 +87,7 @@ services:
       SCREENING_DB_PASSWORD: "${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env}"
       PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
+      IDENTITY_DB_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
     ports:
       - "127.0.0.1:${KYC_POSTGRES_PORT:-15432}:5432"
     volumes:
@@ -119,6 +120,7 @@ services:
       SCREENING_DB_PASSWORD: "${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env}"
       PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
+      IDENTITY_DB_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
     volumes:
       - ../postgres/init:/docker-entrypoint-initdb.d:ro
     depends_on:
@@ -145,12 +147,13 @@ services:
       PGBOUNCER_RESERVE_POOL_SIZE: "${PGBOUNCER_RESERVE_POOL_SIZE:-5}"
       PGBOUNCER_MAX_DB_CONNECTIONS: "${PGBOUNCER_MAX_DB_CONNECTIONS:-60}"
       # The service databases (init/02-services.sh): role = database name, transaction pooling like kyc.
-      PGBOUNCER_SERVICE_DATABASES: "wallet screening payout notification"
+      PGBOUNCER_SERVICE_DATABASES: "wallet screening payout notification identity"
       PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS: "${PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS:-20}"
       PGBOUNCER_WALLET_PASSWORD: "${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
       PGBOUNCER_SCREENING_PASSWORD: "${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env}"
       PGBOUNCER_PAYOUT_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       PGBOUNCER_NOTIFICATION_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
+      PGBOUNCER_IDENTITY_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
     ports:
       - "127.0.0.1:${KYC_PGBOUNCER_PORT:-16432}:6432"
     volumes:

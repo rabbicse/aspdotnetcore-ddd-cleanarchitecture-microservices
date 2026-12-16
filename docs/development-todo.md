@@ -15,7 +15,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - The Kafka consumer reads `event-name` and string keys (EventBus 3.0).
   - KYC has an inbox.
   - `docs/events.md` is the event contract.
-- **Identity** is still the `dotnet new webapi` template (WeatherForecast). Treat it as a placeholder.
+- **Identity** is [Chabi](identity.md), run by the compose overlay `identity`; the template scaffold is gone. Wallet, Screening and Payout verify its tokens; KYC does not yet.
 - **Audit** (Go, ClickHouse) is built and merged; it is in the system and events diagrams.
 - **Wallet, Notification, Screening and Payout are skeletons:** layout, health endpoints, tests and CI, no business logic.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
@@ -40,7 +40,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - #3: page `GET /api/customers` (skip/take, `pageSize` 1..100, default 20).
   - #6: Mongo namespace rename (already consistent; marked resolved).
   - #7: the unused collection helper (removed; only the built-in `_id` index is needed).
-- [ ] KYC finding #1 (auth) waits for Identity.
+- [ ] KYC finding #1 (auth): verify Chabi tokens in KYC (see [identity.md](identity.md)).
 
 ## 2. Shared groundwork for new services
 
@@ -146,7 +146,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 ## 9. Identity and gateway
 
-- [ ] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens.
+- [x] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens: overlay `identity`, JWT validation in Wallet, Screening and Payout ([identity.md](identity.md)).
+- [ ] KYC verifies Chabi tokens (`Auth:*`, `operator` permissions on verify/reject).
 - [ ] YARP gateway: route KYC and Wallet, check JWTs. This also resolves KYC finding #1.
 - [ ] Clients switch to the gateway.
 
