@@ -3,7 +3,7 @@ using Mehedi.EventBus;
 namespace Payout.Application.IntegrationEvents;
 
 // The events Payout publishes to topic "payout.results": its public contract (docs/events.md). Keyed by withdrawalId.
-// Nothing raises them yet; PayoutIntegrationEventMapper will map the domain events to them once the aggregates exist.
+// PayoutIntegrationEventMapper maps the aggregate's outcome events to them; the unit of work stages them in the outbox.
 
 /// <summary>The bank accepted the payout.</summary>
 [EventName("payout.succeeded.v1")]

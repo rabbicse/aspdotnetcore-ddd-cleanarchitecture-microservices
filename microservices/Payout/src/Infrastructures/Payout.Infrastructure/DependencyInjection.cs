@@ -4,9 +4,16 @@ using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents;
+using Payout.Application.UseCases.Payouts.Processing;
+using Payout.Application.UseCases.Payouts.Queries;
+using Payout.Domain.Payouts;
+using Payout.Infrastructure.Bank;
 using Payout.Infrastructure.Messaging;
 using Payout.Infrastructure.Persistence;
+using Payout.Infrastructure.Processing;
 
 namespace Payout.Infrastructure;
 
@@ -43,6 +50,9 @@ public static class DependencyInjection
         // would re-run the unit of work). Put "No Reset On Close=true;Max Auto Prepare=0" in the connection string.
         services.AddDbContext<PayoutDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<Mehedi.Core.SharedKernel.IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IPayoutRepository, PayoutRepository>();
+        services.AddScoped<IPayoutQueries, PayoutQueries>();
+        services.AddScoped<IPayoutClaimStore, PayoutClaimStore>();
         services.AddHealthChecks().AddDbContextCheck<PayoutDbContext>("db", tags: ["ready"]);
 
         // Integration events: staged in the write transaction (IOutbox), relayed to Kafka.
@@ -59,8 +69,49 @@ public static class DependencyInjection
             })
             .AddOutbox<PayoutDbContext>());
 
-        // TODO(payout): the fake bank client (times out or fails ~1 in 5), retries with exponential backoff (3 attempts)
-        //   through a PostgreSQL job store like KYC.BackgroundJobs.Infrastructure (never Hangfire).
+        return services;
+    }
+
+    /// <summary>
+    /// Registers Payout.Worker's durable payout processor (<see cref="PayoutProcessor"/>, settings
+    /// <c>Payout:Processor</c>) and the bank it calls: the <see cref="FakeBank"/> (<c>Payout:FakeBank</c>), which fails
+    /// about one call in five. <c>Payout:Processor:Enabled=false</c> registers everything but runs no processor
+    /// (Testing, where tests drive <see cref="PayoutProcessor.ProcessDueAsync"/> themselves).
+    /// </summary>
+    public static IServiceCollection AddPayoutProcessor(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions<PayoutProcessingOptions>()
+            .Bind(configuration.GetSection(PayoutProcessingOptions.SectionName))
+            .Validate(options => options.MaxAttempts >= 1, "Payout:Processor:MaxAttempts must be at least 1.")
+            .Validate(options => options.BaseDelay > TimeSpan.Zero && options.MaxDelay >= options.BaseDelay,
+                "Payout:Processor:BaseDelay must be positive and MaxDelay at least BaseDelay.")
+            .Validate(options => options.Jitter is >= 0 and <= 1, "Payout:Processor:Jitter must be between 0 and 1.")
+            .Validate(options => options.BatchSize >= 1, "Payout:Processor:BatchSize must be at least 1.")
+            .Validate(options => options.BankTimeout > TimeSpan.Zero && options.Lease > options.BankTimeout * 2,
+                "Payout:Processor:Lease must be more than twice the BankTimeout (it covers the call and both saves).")
+            .ValidateOnStart();
+        services.AddOptions<FakeBankOptions>()
+            .Bind(configuration.GetSection(FakeBankOptions.SectionName))
+            .Validate(options => options.FailureRate is >= 0 and <= 1 && options.DeclineShare is >= 0 and <= 1,
+                "Payout:FakeBank:FailureRate and DeclineShare must be between 0 and 1.")
+            .ValidateOnStart();
+
+        // The bank keeps its idempotency memory for the life of the process: one instance.
+        services.TryAddSingleton<IBankClient, FakeBank>();
+
+        // One attempt of one claimed payout, run per payout in a scope of its own.
+        services.TryAddSingleton<JitterSource>();
+        services.TryAddScoped<PayoutAttemptRunner>();
+        services.TryAddSingleton<PayoutProcessor>();
+
+        if (configuration.GetValue($"{PayoutProcessingOptions.SectionName}:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<PayoutProcessor>());
+        }
+
         return services;
     }
 

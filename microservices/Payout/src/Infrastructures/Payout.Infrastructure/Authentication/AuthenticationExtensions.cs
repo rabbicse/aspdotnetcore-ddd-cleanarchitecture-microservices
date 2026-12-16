@@ -22,6 +22,12 @@ public static class AuthenticationExtensions
 
     public const string JwksHttpClientName = "chabi-jwks";
 
+    /// <summary>Operator permission: read payouts (<c>GET /api/payouts/*</c>). Also the name of its policy.</summary>
+    public const string ReadPermission = "payout:read";
+
+    /// <summary>The permissions that are also authorization policies of the same name (the token's <c>permissions</c> claim).</summary>
+    public static readonly IReadOnlyList<string> Permissions = [ReadPermission];
+
     /// <summary>Registers authentication and authorization. With <c>Auth:Enabled=false</c> every endpoint is anonymous.</summary>
     public static TBuilder AddAuth<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
@@ -33,6 +39,12 @@ public static class AuthenticationExtensions
         var authorization = builder.Services.AddAuthorizationBuilder();
         if (!options.Enabled)
         {
+            // The permission policies exist (endpoints name them) but allow everyone.
+            foreach (var permission in Permissions)
+            {
+                authorization.AddPolicy(permission, policy => policy.RequireAssertion(_ => true));
+            }
+
             builder.Services.AddAuthentication();
             return builder;
         }
@@ -95,6 +107,12 @@ public static class AuthenticationExtensions
             });
 
         authorization.SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        foreach (var permission in Permissions)
+        {
+            authorization.AddPolicy(
+                permission, policy => policy.RequireAuthenticatedUser().RequireClaim("permissions", permission));
+        }
+
         return builder;
     }
 
