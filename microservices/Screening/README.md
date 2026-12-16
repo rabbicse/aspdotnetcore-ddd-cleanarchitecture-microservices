@@ -53,8 +53,8 @@ Screening/
 ├── Screening.slnx, global.json, Directory.*.props,
 │   Dockerfile, .dockerignore, README.md
 ├── src/
-│   ├── Core/Screening.Domain/                      # no package dependencies; SeedWork only
-│   ├── Application/Screening.Application/          # Mehedi.Mediator, logging + validation pipeline
+│   ├── Core/Screening.Domain/                      # Mehedi.Core.SharedKernel only (+ local AggregateRoot, DomainException)
+│   ├── Application/Screening.Application/          # Mehedi.Mediator; logging (Application.SharedKernel) + validation pipeline
 │   ├── Infrastructures/Screening.Infrastructure/   # AddScreeningInfrastructureServices, OpenTelemetry
 │   └── Presentation/
 │       ├── Screening.API/                          # OpenAPI, RFC 9457 errors, /health/*

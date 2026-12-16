@@ -11,7 +11,8 @@ Create `microservices/<Service>/` as a self-contained unit, like `microservices/
 
 - Its own `<Service>.slnx`, `global.json`, `Directory.Build.props`, `Directory.Packages.props` (central package
   management), `Dockerfile` (targets for the API and, if it consumes events, the worker) and `docs/`.
-- `src/Core/<Service>.Domain` (no package dependencies, its own SeedWork), `src/Application/<Service>.Application`,
+- `src/Core/<Service>.Domain` (only `Mehedi.Core.SharedKernel`, plus a thin SeedWork for what it lacks),
+  `src/Application/<Service>.Application` (`Mehedi.Application.SharedKernel` for `LoggingBehavior`),
   one infrastructure project per technology with a `DependencyInjection.cs`, `src/Presentation/<Service>.API` and
   `<Service>.Worker`, and `tests/` with a dependency test that keeps the Domain clean.
 - Keep only what a core case needs. Mongo, Elasticsearch, ClickHouse and EventStoreDB are KYC's read-side showcase;

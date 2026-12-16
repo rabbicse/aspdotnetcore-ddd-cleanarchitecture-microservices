@@ -51,8 +51,8 @@ Payout/
 ├── Payout.slnx, global.json, Directory.*.props,
 │   Dockerfile, .dockerignore, README.md
 ├── src/
-│   ├── Core/Payout.Domain/                         # no package dependencies; SeedWork only
-│   ├── Application/Payout.Application/             # Mehedi.Mediator, logging + validation pipeline
+│   ├── Core/Payout.Domain/                         # Mehedi.Core.SharedKernel only (+ local AggregateRoot, DomainException)
+│   ├── Application/Payout.Application/             # Mehedi.Mediator; logging (Application.SharedKernel) + validation pipeline
 │   ├── Infrastructures/Payout.Infrastructure/      # AddPayoutInfrastructureServices, OpenTelemetry
 │   └── Presentation/
 │       ├── Payout.API/                             # OpenAPI, RFC 9457 errors, /health/*

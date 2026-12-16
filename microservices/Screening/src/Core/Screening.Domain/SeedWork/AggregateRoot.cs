@@ -1,26 +1,30 @@
+using Mehedi.Core.SharedKernel;
+
 namespace Screening.Domain.SeedWork;
 
-/// <summary>Base class for aggregate roots. Collects the domain events raised by the aggregate's behaviour.</summary>
+/// <summary>
+/// Base class for aggregate roots, built on Mehedi.Core.SharedKernel: <see cref="BaseEntity{TKey}"/> holds the id and
+/// the raised domain events (<c>AddDomainEvent</c>, <c>DomainEvents</c>, <c>ClearDomainEvents</c>), and
+/// <see cref="IAggregateRoot"/> lets infrastructure collect those events when the aggregate is saved.
+/// This class only adds what the package lacks: two aggregates of the same type are equal when their ids are equal.
+/// </summary>
 /// <typeparam name="TId">The identifier type.</typeparam>
-public abstract class AggregateRoot<TId> : Entity<TId>, IAggregateRoot where TId : IEquatable<TId>
+public abstract class AggregateRoot<TId> : BaseEntity<TId>, IAggregateRoot, IEquatable<AggregateRoot<TId>>
+    where TId : IEquatable<TId>
 {
-    private readonly List<IDomainEvent> _domainEvents = [];
-
-    /// <summary>Required by EF Core.</summary>
+    /// <summary>Required by EF Core. <see cref="BaseEntity{TKey}"/> assigns an id from <c>GenerateNewId</c>.</summary>
     protected AggregateRoot() { }
 
-    protected AggregateRoot(TId id) : base(id) { }
+    protected AggregateRoot(TId id) : base(id) => ArgumentNullException.ThrowIfNull(id);
 
-    /// <inheritdoc />
-    public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
+    public bool Equals(AggregateRoot<TId>? other) =>
+        other is not null && other.GetType() == GetType() && Id.Equals(other.Id);
 
-    /// <inheritdoc />
-    public void ClearDomainEvents() => _domainEvents.Clear();
+    public override bool Equals(object? obj) => Equals(obj as AggregateRoot<TId>);
 
-    /// <summary>Records that something happened. Dispatched (or staged in the outbox) when the aggregate is saved.</summary>
-    protected void Raise(IDomainEvent domainEvent)
-    {
-        ArgumentNullException.ThrowIfNull(domainEvent);
-        _domainEvents.Add(domainEvent);
-    }
+    public override int GetHashCode() => HashCode.Combine(GetType(), Id);
+
+    public static bool operator ==(AggregateRoot<TId>? left, AggregateRoot<TId>? right) => Equals(left, right);
+
+    public static bool operator !=(AggregateRoot<TId>? left, AggregateRoot<TId>? right) => !Equals(left, right);
 }

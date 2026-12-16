@@ -14,7 +14,9 @@ wired into CI. `microservices/Audit` is the audit trail, written in **Go** (its 
 run `go test ./...` and `go test -tags integration ./internal/...` from there. The planned services (Screening, Wallet, Payout, Notification) form a small digital wallet around KYC. Each exists as a
 **skeleton** with KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests,
 `<s>-ci.yml`; Notification has no API) and no business logic yet; build and test it with `dotnet test <S>.slnx` from
-`microservices/<S>`. EF, outbox and inbox are TODOs until the Mehedi.EventBus 3.x packages are on NuGet.
+`microservices/<S>`. Unlike KYC, the skeletons build on the shared kernels: the Domain's only dependency is
+`Mehedi.Core.SharedKernel` (a thin local SeedWork keeps `AggregateRoot` and `DomainException`), and the Application uses
+`Mehedi.Application.SharedKernel`'s `LoggingBehavior` (`ValidationBehavior` stays local). EF, outbox and inbox are TODOs until the Mehedi.EventBus 3.x packages are on NuGet.
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
 `screening`, `payout`, `notification`; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction

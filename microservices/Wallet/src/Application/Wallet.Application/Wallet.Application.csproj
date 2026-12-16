@@ -3,6 +3,7 @@
   <!-- Use cases go under UseCases/<Feature>/{Commands,Queries,...}, handled through Mehedi.Mediator (never MediatR). -->
   <ItemGroup>
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="Mehedi.Application.SharedKernel" />
     <PackageReference Include="Mehedi.Mediator" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
