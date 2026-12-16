@@ -3,7 +3,7 @@ using Screening.Infrastructure;
 using Screening.Infrastructure.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Screening.Worker: the host of Screening's Kafka consumers. A skeleton: no consumers yet.
+// Screening.Worker: the host of Screening's Kafka consumers. A skeleton: its handlers only log (TODO).
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------
@@ -11,14 +11,15 @@ builder.Services.AddApplications();
 builder.Services.AddScreeningInfrastructureServices(builder.Configuration);
 
 // ---- Consuming -------------------------------------------------------------------------------
-// TODO(messaging): once Mehedi.EventBus.Kafka 3.x is on nuget.org, register the consumers here, inbox outermost
-//   (see KYC.Worker): kyc.customers (customer-created, customer-updated), screening.requests.
+// Inbox outermost (see KYC.Worker): kyc.customers (customer-created, customer-updated) and screening.requests;
+// retried, then dead-lettered to screening.dlq. Messaging:Consumer:Enabled=false in Testing.
+builder.Services.AddScreeningConsumers(builder.Configuration);
 
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------
 builder.AddObservability();
 
 // ---- Health checks ---------------------------------------------------------------------------
-// TODO: tag the database and broker checks "ready" once they exist.
+// The database check ("db", tag "ready") is registered by the infrastructure.
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
