@@ -1,0 +1,63 @@
+name: Web CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    paths:
+      - "clients/web/**"
+      - "devops/compose/compose.web.yml"
+      - ".github/workflows/web-ci.yml"
+  pull_request:
+    paths:
+      - "clients/web/**"
+      - "devops/compose/compose.web.yml"
+      - ".github/workflows/web-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WEB_DIR: clients/web
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  # Lint, type check, unit tests (Vitest), production build, then the container image.
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.WEB_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ env.WEB_DIR }}/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Build image
+        run: docker build -t wallet-web:ci .
