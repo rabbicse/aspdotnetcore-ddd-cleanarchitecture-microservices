@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The write store, unit of work, outbox staging and consumer settings. SQLite in memory: no Docker needed. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Infrastructures\Screening.Infrastructure\Screening.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,9 +1,10 @@
 using Notification.Application;
 using Notification.Infrastructure;
 using Notification.Infrastructure.Observability;
+using Notification.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Notification.Worker: the host of Notification's Kafka consumers. A skeleton: no consumers yet.
+// Notification.Worker: the host of Notification's Kafka consumers. A skeleton: its handlers only log (TODO).
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------
@@ -11,17 +12,21 @@ builder.Services.AddApplications();
 builder.Services.AddNotificationInfrastructureServices(builder.Configuration);
 
 // ---- Consuming -------------------------------------------------------------------------------
-// TODO(messaging): once Mehedi.EventBus.Kafka 3.x is on nuget.org, register the consumers here, inbox outermost
-//   (see KYC.Worker): wallet.events (all), kyc.customers (customer-rejected); dead-letter to notification.dlq.
+// Inbox outermost (see KYC.Worker): wallet.events (all) and kyc.customers (customer-rejected); retried, then
+// dead-lettered to notification.dlq. Messaging:Consumer:Enabled=false in Testing.
+builder.Services.AddNotificationConsumers(builder.Configuration);
 
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------
 builder.AddObservability();
 
 // ---- Health checks ---------------------------------------------------------------------------
-// TODO: tag the database and broker checks "ready" once they exist.
+// The database check ("db", tag "ready") is registered by the infrastructure.
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+// ---- Database migrations (opt-in: Database:MigrateOnStartup) ----------------------------------
+await app.Services.MigrateNotificationDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // Liveness: the process is up. Readiness: its dependencies answer. No other endpoints.
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });

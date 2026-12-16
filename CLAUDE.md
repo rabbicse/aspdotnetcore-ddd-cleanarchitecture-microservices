@@ -16,7 +16,12 @@ run `go test ./...` and `go test -tags integration ./internal/...` from there. T
 `<s>-ci.yml`; Notification has no API) and no business logic yet; build and test it with `dotnet test <S>.slnx` from
 `microservices/<S>`. Unlike KYC, the skeletons build on the shared kernels: the Domain's only dependency is
 `Mehedi.Core.SharedKernel` (a thin local SeedWork keeps `AggregateRoot` and `DomainException`), and the Application uses
-`Mehedi.Application.SharedKernel`'s `LoggingBehavior` (`ValidationBehavior` stays local). EF, outbox and inbox are TODOs until the Mehedi.EventBus 3.x packages are on NuGet.
+`Mehedi.Application.SharedKernel`'s `LoggingBehavior` (`ValidationBehavior` stays local). Messaging is wired like KYC's, on
+Mehedi.EventBus.Abstractions/Kafka 3.2.0 and Mehedi.EventBus.Outbox 1.0.0: a `<S>DbContext` on the service's PostgreSQL
+database with the outbox and inbox tables (Notification: inbox only) and an EF migration (`dotnet ef ... --output-dir
+Persistence/Migrations`), a unit of work that stages mapped domain events through `IOutbox`, the relay in the API, and
+the Worker consuming its topics behind the inbox (dead letters to `<s>.dlq`) with log-only placeholder handlers (TODO).
+`Testing` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`) and the test factories use SQLite.
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
 `screening`, `payout`, `notification`; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction

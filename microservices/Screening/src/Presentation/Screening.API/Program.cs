@@ -2,6 +2,7 @@ using Screening.API.Http;
 using Screening.Application;
 using Screening.Infrastructure;
 using Screening.Infrastructure.Observability;
+using Screening.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Screening.API: the HTTP composition root. A skeleton: no business endpoints yet.
@@ -15,16 +16,19 @@ builder.Services.AddOpenApi();
 
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
-builder.Services.AddScreeningInfrastructureServices(builder.Configuration);
+builder.Services.AddScreeningInfrastructureServices(builder.Configuration); // write store, outbox + relay to Kafka
 
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------
 builder.AddObservability();
 
 // ---- Health checks ---------------------------------------------------------------------------
-// TODO: tag the database (and broker) checks "ready" once persistence is wired.
+// The database check ("db", tag "ready") is registered by the infrastructure.
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();
+
+// ---- Database migrations (opt-in: Database:MigrateOnStartup) ----------------------------------
+await app.Services.MigrateScreeningDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // ---- Pipeline --------------------------------------------------------------------------------
 app.UseExceptionHandler();

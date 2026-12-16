@@ -3,7 +3,7 @@ using Payout.Infrastructure;
 using Payout.Infrastructure.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Payout.Worker: the host of Payout's Kafka consumers. A skeleton: no consumers yet.
+// Payout.Worker: the host of Payout's Kafka consumers. A skeleton: its handlers only log (TODO).
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------
@@ -11,14 +11,15 @@ builder.Services.AddApplications();
 builder.Services.AddPayoutInfrastructureServices(builder.Configuration);
 
 // ---- Consuming -------------------------------------------------------------------------------
-// TODO(messaging): once Mehedi.EventBus.Kafka 3.x is on nuget.org, register the consumers here, inbox outermost
-//   (see KYC.Worker): payout.requests (wallet.payout-requested).
+// Inbox outermost (see KYC.Worker): payout.requests (wallet.payout-requested); retried, then dead-lettered to
+// payout.dlq. Messaging:Consumer:Enabled=false in Testing.
+builder.Services.AddPayoutConsumers(builder.Configuration);
 
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------
 builder.AddObservability();
 
 // ---- Health checks ---------------------------------------------------------------------------
-// TODO: tag the database and broker checks "ready" once they exist.
+// The database check ("db", tag "ready") is registered by the infrastructure.
 builder.Services.AddHealthChecks();
 
 var app = builder.Build();

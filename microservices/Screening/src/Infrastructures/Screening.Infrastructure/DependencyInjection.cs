@@ -1,5 +1,12 @@
+using Mehedi.EventBus;
+using Mehedi.EventBus.Kafka;
+using Mehedi.EventBus.Outbox;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Screening.Application.IntegrationEvents;
+using Screening.Infrastructure.Messaging;
+using Screening.Infrastructure.Persistence;
 
 namespace Screening.Infrastructure;
 
@@ -11,20 +18,72 @@ public static class DependencyInjection
     /// <summary>The Kafka bootstrap servers' connection string name (<c>ConnectionStrings:Kafka</c>), as in KYC.</summary>
     public const string KafkaConnectionStringName = "Kafka";
 
-    /// <summary>Registers Screening's infrastructure. A skeleton: nothing is wired yet.</summary>
+    /// <summary>Settings of the Kafka connection (<see cref="KafkaOptions"/>).</summary>
+    public const string KafkaSectionName = "Messaging:Kafka";
+
+    /// <summary>Settings of the outbox relay (<see cref="OutboxOptions"/>; <c>RelayEnabled</c> turns it off).</summary>
+    public const string OutboxSectionName = "Messaging:Outbox";
+
+    /// <summary>
+    /// Registers Screening's infrastructure: the write store on PostgreSQL (<see cref="ScreeningDbContext"/>, the unit of work,
+    /// the "db" readiness check) and the event bus with Kafka as the transport and the transactional outbox, whose relay
+    /// publishes the staged events (<c>Messaging:Outbox:RelayEnabled</c>; on in Screening.API, off in Screening.Worker).
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><c>ConnectionStrings:ScreeningConnection</c> is missing.</exception>
     public static IServiceCollection AddScreeningInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        // TODO(persistence): EF Core DbContext on PostgreSQL (database "screening", reached through PgBouncer in transaction
-        //   mode: no session state, never EnableRetryOnFailure), its migrations, the repository and the unit of work.
-        //   Add a "db" readiness health check (AddDbContextCheck, tag "ready").
-        // TODO(messaging): Mehedi.EventBus 3.x once it is on nuget.org: the transactional outbox (domain events mapped to
-        //   versioned integration events, published by the relay) and the idempotent inbox for consumed events.
-        //   Headers as in KYC: event-name, event-id, occurred-on and the W3C trace context.
+        var connectionString = configuration.GetConnectionString(ConnectionStringName)
+            ?? throw new InvalidOperationException(
+                $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
+
+        // PostgreSQL through PgBouncer in transaction mode: no session state, and never EnableRetryOnFailure (a retry
+        // would re-run the unit of work). Put "No Reset On Close=true;Max Auto Prepare=0" in the connection string.
+        services.AddDbContext<ScreeningDbContext>(options => options.UseNpgsql(connectionString));
+        services.AddScoped<Mehedi.Core.SharedKernel.IUnitOfWork, UnitOfWork>();
+        services.AddHealthChecks().AddDbContextCheck<ScreeningDbContext>("db", tags: ["ready"]);
+
+        // Integration events: staged in the write transaction (IOutbox), relayed to Kafka.
+        services.AddOptions<OutboxOptions>().Bind(configuration.GetSection(OutboxSectionName));
+        services.AddEventBus(bus => bus
+            .AddEventsFromAssembly(typeof(ScreeningTopics).Assembly)
+            .AddKafka(options =>
+            {
+                configuration.GetSection(KafkaSectionName).Bind(options);
+                if (string.IsNullOrWhiteSpace(options.BootstrapServers))
+                {
+                    options.BootstrapServers = configuration.GetConnectionString(KafkaConnectionStringName) ?? string.Empty;
+                }
+            })
+            .AddOutbox<ScreeningDbContext>());
+
         // TODO(screening): the seeded fake sanctions list and the name matcher; keep only a customer's flagged status
         //   (never the matched personal data) for the transfer rule "recipient flagged at onboarding".
+        return services;
+    }
+
+    /// <summary>
+    /// Registers Screening.Worker's consumer: the handlers in Screening.Application behind the idempotent inbox (outermost
+    /// filter, same database), and the Kafka consumer group on the topics of <see cref="ConsumerSettings"/>. Failures
+    /// are retried with backoff, then dead-lettered to <c>screening.dlq</c>. <c>Messaging:Consumer:Enabled=false</c>
+    /// registers the handlers but runs no consumer (Testing).
+    /// </summary>
+    public static IServiceCollection AddScreeningConsumers(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var bus = services.AddEventBus(bus => bus
+            .AddInbox<ScreeningDbContext>()
+            .AddHandlersFromAssembly(typeof(ScreeningTopics).Assembly));
+
+        if (configuration.GetValue(ConsumerSettings.EnabledKey, defaultValue: true))
+        {
+            bus.AddKafkaConsumer(consumer => ConsumerSettings.Apply(configuration, consumer));
+        }
+
         return services;
     }
 }
