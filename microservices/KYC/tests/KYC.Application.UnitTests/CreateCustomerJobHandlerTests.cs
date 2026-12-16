@@ -6,7 +6,7 @@ using KYC.Application.UseCases.Customers.Commands;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Jobs;
 using KYC.Domain.SeedWork;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Responses;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;

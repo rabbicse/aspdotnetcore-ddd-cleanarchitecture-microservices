@@ -1,7 +1,7 @@
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Responses;
 using Microsoft.Extensions.Logging;
 

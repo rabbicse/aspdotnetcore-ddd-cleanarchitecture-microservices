@@ -30,6 +30,12 @@ public static class DependencyInjection
     /// <summary>Activity source of the background job workers (see KYC.BackgroundJobs.Infrastructure.JobsTelemetry).</summary>
     public const string BackgroundJobsActivitySourceName = "KYC.BackgroundJobs";
 
+    /// <summary>Publish and process spans of Mehedi.EventBus (the outbox relay's sends and the worker's handling).</summary>
+    public const string EventBusActivitySourceName = "Mehedi.EventBus";
+
+    /// <summary>The outbox relay's meter (published, failed, dead-lettered, backlog and oldest pending age).</summary>
+    public const string OutboxMeterName = "Mehedi.EventBus.Outbox";
+
     public const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
     public const string OtlpProtocolVariable = "OTEL_EXPORTER_OTLP_PROTOCOL";
 
@@ -118,6 +124,7 @@ public static class DependencyInjection
             .AddSource(KycDiagnostics.ActivitySourceName)
             .AddSource(MongoActivitySourceName)
             .AddSource(BackgroundJobsActivitySourceName)
+            .AddSource(EventBusActivitySourceName)
             .AddAspNetCoreInstrumentation(aspNetCore =>
             {
                 // Probes hit the health endpoints every few seconds; their spans are noise.
@@ -148,6 +155,7 @@ public static class DependencyInjection
 
         return metrics
             .AddMeter(KycDiagnostics.MeterName)
+            .AddMeter(OutboxMeterName)
             .AddAspNetCoreInstrumentation()
             .AddHttpClientInstrumentation()
             .AddRuntimeInstrumentation();

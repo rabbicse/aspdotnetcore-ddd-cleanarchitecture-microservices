@@ -11,6 +11,14 @@ services:
       redis:
         condition: service_healthy
 
+  worker:
+    environment:
+      Cache__Provider: Redis
+      ConnectionStrings__CacheConnection: "redis:6379,abortConnect=false"
+    depends_on:
+      redis:
+        condition: service_healthy
+
   redis:
     image: redis:7-alpine
     # A cache, so memory is capped and least-recently-used keys are evicted.

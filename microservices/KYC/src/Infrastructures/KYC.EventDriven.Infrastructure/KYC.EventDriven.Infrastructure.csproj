@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Publishes KYC's integration events: outbox relay, event registry and the Kafka transport. -->
+  <!-- KYC's event bus: its integration events, the Kafka transport (Mehedi.EventBus.Kafka) and the outbox settings.
+       The outbox and inbox tables live in the write store (KYC.Write.Infrastructure). -->
   <ItemGroup>
-    <PackageReference Include="Confluent.Kafka" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+    <PackageReference Include="Mehedi.EventBus.Kafka" />
+    <PackageReference Include="Mehedi.EventBus.Outbox" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
-    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />
   </ItemGroup>
 
   <ItemGroup>

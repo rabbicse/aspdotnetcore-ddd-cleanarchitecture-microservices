@@ -1,8 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
 using Elastic.Clients.Elasticsearch;
 using Elastic.Transport;
+using KYC.Application.UseCases.Customers.Projections;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Search.Elasticsearch.Infrastructure.Index;
+using KYC.Search.Elasticsearch.Infrastructure.Projections;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -16,7 +18,7 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers customer search on Elasticsearch: the client, <see cref="ICustomerSearch"/> (query side), the projection
-    /// that keeps the index in step with the domain events, and the startup index creation.
+    /// that keeps the index in step with the customers (run by KYC.Worker), and the startup index creation.
     /// </summary>
     /// <remarks>
     /// <c>ConnectionStrings:Elasticsearch</c> is the node URL, e.g. <c>http://localhost:9200</c>. Credentials, when the
@@ -45,8 +47,7 @@ public static class DependencyInjection
         services.AddSingleton<ICustomerSearchIndex>(provider => provider.GetRequiredService<ElasticsearchCustomerSearch>());
         services.AddHostedService<SearchIndexInitializer>();
 
-        // Registers CustomerSearchProjection (merged with the application layer's MediatR registration).
-        services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly));
+        services.AddScoped<ICustomerProjection, SearchCustomerProjection>();
 
         return services;
     }

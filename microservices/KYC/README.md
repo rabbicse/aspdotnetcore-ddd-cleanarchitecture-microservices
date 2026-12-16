@@ -14,12 +14,16 @@ the patterns that make large systems maintainable:
 flowchart LR
     client([Client]) -->|POST /api/customers| api[KYC.API]
     client -->|GET /api/customers| api
-    api -->|MediatR| app[Application<br/>handlers · validation]
+    api -->|Mehedi.Mediator| app[Application<br/>handlers · validation]
     app --> domain[Domain<br/>Customer aggregate]
     app -->|write| sql[(PostgreSQL / SQL Server)]
-    sql -.->|domain event| mongo[(MongoDB<br/>read model)]
+    app -->|outbox row, same transaction| sql
     sql -.->|domain event| es[(EventStoreDB)]
-    app -->|integration event| kafka{{Kafka}}
+    sql -.->|outbox relay| kafka{{Kafka<br/>kyc.customers}}
+    kafka -->|inbox| worker[KYC.Worker]
+    worker -->|project current state| mongo[(MongoDB<br/>read model)]
+    worker -.-> search[(Elasticsearch)]
+    worker -.->|invalidate| cache
     app -->|cache-aside reads| cache[(DistCache)]
     cache -.-> mongo
     api -->|background jobs| jobs[(PostgreSQL<br/>job store)]
@@ -78,25 +82,29 @@ KYC/
 │   ├── Core/KYC.Domain/                         Customer aggregate, Address value object, domain events (no dependencies)
 │   ├── Application/KYC.Application/             Commands, queries, handlers, validators, pipeline behaviors
 │   ├── Infrastructures/
-│   │   ├── KYC.Write.Infrastructure/            EF Core write model: DbContext, mappings, unit of work, outbox
+│   │   ├── KYC.Write.Infrastructure/            EF Core write model: DbContext, mappings, unit of work, outbox and inbox tables
 │   │   ├── KYC.Write.Postgres.Infrastructure/   PostgreSQL provider + migrations (default)
 │   │   ├── KYC.Write.MsSql.Infrastructure/      SQL Server provider + migrations
-│   │   ├── KYC.Read.Mongo.Infrastructure/       MongoDB read model and the event handler that fills it
+│   │   ├── KYC.Read.Mongo.Infrastructure/       MongoDB read model and its projection (run by KYC.Worker)
+│   │   ├── KYC.EventDriven.Infrastructure/      Event bus on Kafka (Mehedi.EventBus 3.0) and the outbox settings
 │   │   ├── KYC.Cache.Infrastructure/           ICacheService (cache-aside), shared by both cache providers
 │   │   ├── KYC.Cache.DistCache.Infrastructure/ DistCache provider (default)
 │   │   ├── KYC.Cache.Redis.Infrastructure/     Redis provider (Cache:Provider=Redis)
 │   │   └── KYC.EventStore.EventStoreDB.Infrastructure/   Appends domain events to EventStoreDB
-│   └── Presentation/KYC.API/                    Controllers, error handling, health checks, Program.cs
+│   └── Presentation/
+│       ├── KYC.API/                             Controllers, error handling, health checks, Program.cs; runs the outbox relay
+│       ├── KYC.Worker/                          Consumes kyc.customers through the inbox and updates every read model
+│       └── KYC.Hosting/                         Composition shared by both hosts (write database, cache server)
 ├── tests/
 │   ├── KYC.Domain.UnitTests/                    Aggregate and value-object rules
 │   ├── KYC.Application.UnitTests/               Handlers, validators, pipeline behavior (mocked ports)
-│   ├── KYC.Infrastructure.UnitTests/            Read-model projection, DI validation, EF model vs migrations
+│   ├── KYC.Infrastructure.UnitTests/            Projections, event bus wiring, DI validation, EF model vs migrations
 │   ├── KYC.Infrastructure.IntegrationTests/     Real PostgreSQL, SQL Server, MongoDB, DistCache, Redis, Elasticsearch, ClickHouse in Docker (Testcontainers)
 │   ├── KYC.API.Tests/                           The real HTTP pipeline, in memory, no Docker
 │   ├── KYC.EndToEndTests/                       Black-box tests against the running compose stack
 │   └── load/k6/customers.js                     k6 load test (smoke / load / stress / spike)
 ├── docs/                                        You are here
-├── Dockerfile                                   Image for the API (compose files: ../../devops/compose)
+├── Dockerfile                                   Images for the API and (target worker) KYC.Worker (compose files: ../../devops/compose)
 └── Directory.Build.props · Directory.Packages.props · global.json · KYC.slnx
 ```
 

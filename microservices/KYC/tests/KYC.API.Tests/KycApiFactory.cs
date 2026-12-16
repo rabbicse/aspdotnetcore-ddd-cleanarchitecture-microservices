@@ -1,17 +1,16 @@
 using System.Collections.Concurrent;
-using KYC.Application.Abstractions;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UseCases.Analytics.Repositories;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
-using KYC.Domain.Aggregates.CustomerAggregate.Events;
+using KYC.Application.UseCases.Customers.Projections;
 using KYC.Domain.SeedWork;
-using KYC.Read.Mongo.Infrastructure.EventHandlers;
+using KYC.Read.Mongo.Infrastructure.Projections;
 using KYC.Search.Elasticsearch.Infrastructure.Index;
 using Mehedi.Application.SharedKernel.Services;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
-using MediatR;
+using Mehedi.EventBus;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -23,10 +22,10 @@ using NSubstitute;
 namespace KYC.API.Tests;
 
 /// <summary>
-/// Hosts the real API pipeline (routing, model binding, MediatR, validation, exception handling, JSON)
+/// Hosts the real API pipeline (routing, model binding, mediator, validation, exception handling, JSON)
 /// in memory. Only the infrastructure edges are replaced:
 /// the write repository and unit of work keep the customers in a dictionary, and saving projects them into a second
-/// dictionary that plays the read model (what the Mongo projection does in production);
+/// dictionary that plays the read model (what KYC.Worker's Mongo projection does in production, a moment later);
 /// the cache never caches, integration events are collected in <see cref="Outbox"/> instead of an outbox table,
 /// and background jobs run inline through <see cref="InMemoryJobs"/> instead of the PostgreSQL job store.
 /// </summary>
@@ -68,7 +67,7 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
                 Task.FromResult(Aggregates.GetValueOrDefault(call.Arg<Guid>()) is { IsDeleted: false } customer ? customer : null));
 
             var queryRepository = Substitute.For<ICustomerQueryRepository>();
-            queryRepository.GetByIdAsync(Arg.Any<Guid>()).Returns(call =>
+            queryRepository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Customers.GetValueOrDefault(call.Arg<Guid>())!));
             queryRepository.GetAllAsync().Returns(_ =>
                 Task.FromResult<IEnumerable<CustomerQueryModel>>(Customers.Values.ToList()));
@@ -77,19 +76,19 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             var unitOfWork = Substitute.For<IUnitOfWork>();
             unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             {
-                foreach (var customer in Aggregates.Values)
+                foreach (var customer in Aggregates.Values.Where(customer => customer.DomainEvents.Count > 0))
                 {
+                    // Like the real unit of work: stage the integration events.
                     foreach (var domainEvent in customer.DomainEvents)
                     {
-                        // Like the real unit of work: stage the integration event, then project.
-                        if (Mapper.Map(domainEvent) is { } integrationEvent)
+                        if (Mapper.Map(domainEvent) is { } outgoing)
                         {
-                            Outbox.Enqueue(integrationEvent);
+                            Outbox.Enqueue(outgoing.Event);
                         }
-
-                        Project(domainEvent);
                     }
 
+                    // Like the worker: project the customer's current state with the real projection's mapping.
+                    Project(customer);
                     customer.ClearDomainEvents();
                 }
 
@@ -126,25 +125,15 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
         });
     }
 
-    private void Project(IDomainEvent domainEvent)
+    private void Project(Customer customer)
     {
-        switch (domainEvent)
+        var snapshot = CustomerSnapshot.From(customer);
+        if (snapshot.IsDeleted)
         {
-            case CustomerCreatedDomainEvent created:
-                Customers[created.Id] = CustomerEventHandler.ToQueryModel(created);
-                break;
-            case CustomerUpdatedDomainEvent updated:
-                Customers[updated.Id] = CustomerEventHandler.ToQueryModel(updated);
-                break;
-            case CustomerVerifiedDomainEvent verified:
-                Customers[verified.Id] = Customers[verified.Id].WithStatus("Verified");
-                break;
-            case CustomerRejectedDomainEvent rejected:
-                Customers[rejected.Id] = Customers[rejected.Id].WithStatus("Rejected", rejected.Reason);
-                break;
-            case CustomerDeletedDomainEvent deleted:
-                Customers.TryRemove(deleted.Id, out _);
-                break;
+            Customers.TryRemove(customer.Id, out _);
+            return;
         }
+
+        Customers[customer.Id] = MongoCustomerProjection.ToQueryModel(snapshot);
     }
 }

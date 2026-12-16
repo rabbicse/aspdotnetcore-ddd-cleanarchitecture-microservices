@@ -3,7 +3,6 @@
   <!-- KYC analytics on ClickHouse: the event fact table, the batched in-process feed and the IKycAnalytics queries. -->
   <ItemGroup>
     <PackageReference Include="ClickHouse.Client" />
-    <PackageReference Include="MediatR" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
     <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />

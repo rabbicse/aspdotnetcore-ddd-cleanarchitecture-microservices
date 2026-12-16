@@ -35,6 +35,8 @@ In Docker the API needs only `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:
 | `Observability:Traces:Npgsql` | `false` | Subscribes to Npgsql's `Npgsql` source (mostly the job store's raw SQL) |
 | `Messaging:Outbox:MetricsInterval` | `00:00:15` | How often the relay counts the backlog for the outbox gauges, only while they are collected |
 
+KYC.Worker reads the same `Observability:*` settings; its `ServiceName` is `kyc-worker`.
+
 The other standard `OTEL_*` variables (`OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_HEADERS`, ...) work as usual.
 
 ## Traces
@@ -46,38 +48,37 @@ The other standard `OTEL_*` variables (`OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTE
 | EF Core | SQL Server commands, without SQL text by default |
 | MongoDB (`MongoDB.Driver.Core.Extensions.DiagnosticSources`) | read-model commands, without command text |
 | DistCache via StackExchange.Redis (`OpenTelemetry.Instrumentation.StackExchangeRedis`) | cache commands; the cache's connection is registered with the instrumentation when `RedisCache` creates it |
-| `KYC` | the outbox relay's publish spans (below) |
+| `Mehedi.EventBus` | the Kafka producer's publish spans (relay, API) and the dispatcher's process spans (KYC.Worker); below |
 
-### One trace from request to Kafka
+### One trace from request to read model
 
-The transactional outbox decouples the request from the publish: the message is written in the request's SQL
-transaction and a background relay publishes it later. To keep that one story:
+The transactional outbox decouples the request from the publish, and KYC.Worker projects the event later still. The
+`Mehedi.EventBus` packages keep that one story:
 
-1. When the unit of work stages an integration event, `OutboxMessage.From` stores the current span's W3C context in
-   the new `OutboxMessages.TraceParent` / `TraceState` columns (migration `OutboxTraceContext`). Outside any trace
-   (a test, a job whose request carried no trace) both stay `NULL`.
-2. The relay starts one span per message, **as a child of that stored context**, so it appears under the original
-   request in the same trace:
+1. When the unit of work stages an integration event, the outbox stores the current span's W3C context in the
+   `outbox_messages.TraceParent` / `TraceState` columns. Outside any trace (a test, a job whose request carried no
+   trace) both stay `NULL`.
+2. The relay hands the stored context to the Kafka producer, which starts a **producer span as its child**, so the
+   publish appears under the original request:
 
    | Attribute | Value |
    |---|---|
-   | span name | `publish kyc.customers` |
+   | span name | `publish kyc.customer-created.v1` (the event's wire name) |
    | span kind | `Producer` |
    | `messaging.system` | `kafka` |
-   | `messaging.operation.type` / `messaging.operation.name` | `send` / `publish` |
+   | `messaging.operation.type` | `send` |
    | `messaging.destination.name` | the topic, `kyc.customers` |
    | `messaging.message.id` | the event id |
-   | `kyc.event.name` | the wire name, e.g. `kyc.customer-created.v1` |
-   | `kyc.outbox.attempt` | 1 for the first attempt |
-   | on failure | status `Error`, `error.type`, and an `exception` event |
+   | `messaging.kafka.message.key` | the customer id |
+   | `messaging.destination.partition.id`, `messaging.kafka.offset` | where the broker stored it |
 
-3. `KafkaMessagePublisher` writes the `traceparent` (and `tracestate`) **Kafka headers** from the publish span, so a
-   consumer that extracts them continues the trace as a child of the producer span. Without a span (tracing off) it
-   forwards the stored context unchanged.
+3. The producer writes the `traceparent` (and `tracestate`) **Kafka headers** from that span. KYC.Worker's dispatcher
+   starts a `process kyc.customer-created.v1` **consumer span** as its child (`messaging.consumer.group.name` =
+   `kyc-projections`), and the snapshot read, the MongoDB and Elasticsearch writes and the inbox insert nest under it.
 
 ### Noise control
 
-The relay polls the outbox every second. Each poll is a database query with no parent span, which would otherwise be a
+The relay polls the outbox every half second. Each poll is a database query with no parent span, which would otherwise be a
 one-span trace every second. `DropOrphanClientSpans` drops **client** spans that start a trace of their own; server,
 producer and every span inside a request or a relay publish are unaffected. Each background job attempt is its own span (source `KYC.BackgroundJobs`), parented to the
 `traceparent` stored when the job was queued, so the database work a job does is kept and shows up under the request
@@ -90,12 +91,15 @@ that queued it.
 | `kyc.customers.registered` | counter | `{customer}` | | customers registered |
 | `kyc.customers.verified` | counter | `{customer}` | | customers that passed verification |
 | `kyc.customers.rejected` | counter | `{customer}` | | customers that failed verification |
-| `kyc.outbox.published` | counter | `{message}` | `kyc.event.name`, `messaging.destination.name` | messages the broker accepted |
-| `kyc.outbox.publish.failures` | counter | `{message}` | as above + `error.type` | failed publish attempts |
-| `kyc.outbox.publish.duration` | histogram | `s` | as above (+ `error.type` on failure) | time to publish one message |
-| `kyc.outbox.pending` | gauge | `{message}` | | messages waiting to be published |
-| `kyc.outbox.dead_lettered` | gauge | `{message}` | | messages given up on (need an operator) |
-| `kyc.outbox.oldest_pending.age` | gauge | `s` | | age of the oldest waiting message: the end-to-end publish lag |
+| `outbox.messages.published` | counter | `{message}` | `event.name`, `messaging.destination.name` | messages the broker accepted |
+| `outbox.messages.failed` | counter | `{message}` | as above | failed publish attempts |
+| `outbox.messages.dead_lettered` | counter | `{message}` | as above | messages given up on after `Messaging:Outbox:MaxAttempts` |
+| `outbox.publish.duration` | histogram | `s` | as above | time to publish one message |
+| `outbox.messages.pending` | gauge | `{message}` | | messages waiting to be published |
+| `outbox.messages.dead_lettered.current` | gauge | `{message}` | | dead-lettered rows in the table (need an operator) |
+| `outbox.oldest_pending.age` | gauge | `s` | | age of the oldest waiting message: the end-to-end publish lag |
+
+The `outbox.*` instruments come from the meter `Mehedi.EventBus.Outbox` (the relay, in the API).
 
 The customer counters are incremented by `CustomerMetricsHandler` (Application) through the `IKycMetrics` port, from
 the domain events the unit of work dispatches **after** the commit, so a rolled-back change is never counted. With
@@ -105,8 +109,8 @@ observability off the port is a no-op. The outbox gauges are measured by the rel
 Plus the standard instruments: ASP.NET Core (`http.server.request.duration`, ...), HttpClient
 (`http.client.request.duration`, ...) and .NET runtime (`dotnet.gc.*`, `dotnet.thread_pool.*`, ...).
 
-Alerts worth having: `kyc.outbox.oldest_pending.age` above a minute, `kyc.outbox.dead_lettered` above zero, and a rising
-`kyc.outbox.publish.failures` rate.
+Alerts worth having: `outbox.oldest_pending.age` above a minute, `outbox.messages.dead_lettered.current` above zero, a
+rising `outbox.messages.failed` rate, and any message on `kyc.customers.dlq` (the worker's dead letters).
 
 ## Logs
 
@@ -119,12 +123,12 @@ personal data: identifiers only, never names, birth dates, addresses or rejectio
 The collector and the backends are run by the compose stack (another piece of work); with the usual Grafana stack:
 
 - **Traces** (Tempo or Jaeger): search for service `kyc-api`. A `POST /api/customers` trace shows the EF Core insert,
-  the MongoDB projection, the cache invalidation, the EventStoreDB append and, a moment later, the
-  `publish kyc.customers` producer span. In Grafana, Explore → Tempo → `{ resource.service.name = "kyc-api" }`; in
+  the EventStoreDB append and, a moment later, the `publish kyc.customer-created.v1` producer span, followed by
+  `kyc-worker`'s `process` span with the projection's database calls. In Grafana, Explore → Tempo → `{ resource.service.name = "kyc-api" }`; in
   Jaeger, pick `kyc-api` in the service list.
 - **Metrics** (Prometheus/Mimir): the collector's Prometheus exporter turns the dots into underscores and adds unit
-  suffixes, so `kyc.outbox.pending` becomes `kyc_outbox_pending` and `kyc.outbox.publish.duration` becomes
-  `kyc_outbox_publish_duration_seconds_bucket`. Example: `sum(rate(kyc_customers_registered_total[5m]))`.
+  suffixes, so `outbox.messages.pending` becomes `outbox_messages_pending` and `outbox.publish.duration` becomes
+  `outbox_publish_duration_seconds_bucket`. Example: `sum(rate(kyc_customers_registered_total[5m]))`.
 - **Logs** (Loki): `{service_name="kyc-api"}`; from a log line, follow its `trace_id` to the trace.
 
 To try it without the stack, run a Jaeger all-in-one with OTLP enabled and point the API at it:
@@ -150,11 +154,8 @@ All versions live in `Directory.Packages.props` (`ItemGroup Label="Observability
 
 `KYC.Infrastructure.UnitTests`:
 
-- `EventDriven/TraceContextPropagationTests`: the trace context is captured into the outbox message and written to the
-  Kafka headers (substituted `IProducer`).
-- `EventDriven/OutboxRelayTelemetryTests`: the relay's producer span and its attributes and parent (`ActivityListener`),
-  and the outbox counters, histogram and gauges (`MeterListener`).
-- `EventDriven/EfOutboxStoreTests`: the trace context round-trips through the table; the backlog query.
+- The outbox's and the Kafka transport's spans and instruments are tested in their own packages
+  (Mehedi.EventBus.Outbox, Mehedi.EventBus.Kafka).
 - `Observability/ObservabilityTests`: disabled registers nothing that exports; enabled registers the providers and wires
   the cache (StackExchange.Redis) connection; OTLP endpoint and protocol precedence; the
   orphan-span sampler; EF Core spans without SQL text by default; the customer counters.

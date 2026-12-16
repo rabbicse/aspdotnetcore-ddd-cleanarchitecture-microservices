@@ -1,67 +1,44 @@
-using Confluent.Kafka;
-using KYC.Application.Abstractions;
-using KYC.EventDriven.Infrastructure.Kafka;
+using KYC.Application.UseCases.Customers.IntegrationEvents;
+using Mehedi.EventBus;
+using Mehedi.EventBus.Kafka;
+using Mehedi.EventBus.Outbox;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
-using System.Diagnostics.Metrics;
 
 namespace KYC.EventDriven.Infrastructure;
 
-/// <summary>Dependency injection for event-driven integration: integration events leave KYC through a transactional outbox.</summary>
+/// <summary>
+/// Dependency injection for event-driven integration on Mehedi.EventBus 3.0: integration events leave KYC through the
+/// transactional outbox (registered by the write store) and travel over Kafka.
+/// </summary>
 public static class DependencyInjection
 {
+    /// <summary>Settings of the Kafka connection (<see cref="KafkaOptions"/>).</summary>
+    public const string KafkaSectionName = "Messaging:Kafka";
+
+    /// <summary>Settings of the outbox relay (<see cref="OutboxOptions"/>).</summary>
+    public const string OutboxSectionName = "Messaging:Outbox";
+
     /// <summary>
-    /// Registers the event registry, the Kafka producer and publisher, and the background relay that moves
-    /// outbox messages to Kafka. The outbox's storage is provided by the write-side infrastructure
-    /// (<see cref="IOutboxStore"/> and <see cref="IIntegrationEventOutbox"/>).
+    /// Registers the event bus with KYC's integration events and Kafka as the transport, and binds the outbox settings.
+    /// The broker address is <c>Messaging:Kafka:BootstrapServers</c>, or the <c>ConnectionStrings:Kafka</c> connection
+    /// string when that is not set. Returns the bus so a host can add consumers.
     /// </summary>
-    public static IServiceCollection AddEventDrivenInfrastructureServices(this IServiceCollection services)
+    public static EventBusBuilder AddEventDrivenInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
     {
-        services.TryAddSingleton(TimeProvider.System);
+        ArgumentNullException.ThrowIfNull(configuration);
 
-        // Every integration event KYC defines, under its stable wire name.
-        services.AddSingleton(new IntegrationEventRegistry().RegisterFromAssembly(typeof(IntegrationEvent).Assembly));
+        services.AddOptions<OutboxOptions>().Bind(configuration.GetSection(OutboxSectionName));
 
-        services.AddOptions<KafkaOptions>()
-            .BindConfiguration(KafkaOptions.SectionName)
-            // The broker address is a connection string like the others (ConnectionStrings:Kafka) unless set explicitly.
-            .PostConfigure<IConfiguration>((options, config) =>
+        return services.AddEventBus(bus => bus
+            .AddEventsFromAssembly(typeof(KycTopics).Assembly)
+            .AddKafka(options =>
             {
+                configuration.GetSection(KafkaSectionName).Bind(options);
                 if (string.IsNullOrWhiteSpace(options.BootstrapServers))
                 {
-                    options.BootstrapServers = config.GetConnectionString("Kafka") ?? string.Empty;
+                    options.BootstrapServers = configuration.GetConnectionString("Kafka") ?? string.Empty;
                 }
-            })
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddOptions<OutboxOptions>()
-            .BindConfiguration(OutboxOptions.SectionName)
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
-        services.TryAddSingleton<IProducer<string, string>>(provider =>
-        {
-            var settings = provider.GetRequiredService<IOptions<KafkaOptions>>().Value;
-            return new ProducerBuilder<string, string>(new ProducerConfig
-            {
-                BootstrapServers = settings.BootstrapServers,
-                ClientId = settings.ClientId,
-                Acks = Acks.All,
-                EnableIdempotence = true,
-                MessageTimeoutMs = 10_000,
-                AllowAutoCreateTopics = true,
-            }).Build();
-        });
-        services.TryAddSingleton<IMessagePublisher, KafkaMessagePublisher>();
-
-        // The relay's spans and metrics ("KYC" source and meter); collected only when observability is enabled.
-        services.TryAddSingleton(provider => new OutboxTelemetry(provider.GetService<IMeterFactory>()));
-
-        // The relay does nothing when Messaging:Outbox:Enabled is false (the in-process API tests have no broker).
-        services.AddHostedService<OutboxRelay>();
-
-        return services;
+            }));
     }
 }

@@ -1,6 +1,6 @@
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Responses;
 
 namespace KYC.Application.UseCases.Customers.Queries;

@@ -68,6 +68,17 @@ dotnet run --launch-profile http          # http://localhost:5085
 
 Environment variables work too (`ConnectionStrings__SqlConnection=...`); they override every JSON file.
 
+Reads come from the read models, which **KYC.Worker** fills from the Kafka events, so run it next to the API (it has its
+own user-secrets; it needs no job-store connection):
+
+```bash
+cd microservices/KYC/src/Presentation/KYC.Worker
+dotnet user-secrets set "ConnectionStrings:PostgresConnection" \
+  "Host=localhost;Port=16432;Database=kyc;Username=kyc;Password=<POSTGRES_PASSWORD>;No Reset On Close=true;Max Auto Prepare=0"
+dotnet user-secrets set "ConnectionStrings:CacheConnection" "localhost:16379,password=<DISTCACHE_PASSWORD>,abortConnect=false"
+dotnet run                                # start the API first: it applies the migrations
+```
+
 ## Database migrations
 
 The write model's schema is managed by EF Core migrations in `KYC.Write.MsSql.Infrastructure`.

@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using KYC.API.Composition;
 using KYC.API.Health;
 using KYC.API.Http;
 using KYC.Analytics.ClickHouse.Infrastructure;
@@ -8,6 +7,7 @@ using KYC.BackgroundJobs.Infrastructure;
 using KYC.BackgroundJobs.Infrastructure.Persistence;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
+using KYC.Hosting;
 using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.Search.Elasticsearch.Infrastructure;
@@ -31,7 +31,8 @@ builder.Services.AddOpenApi();
 
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
-builder.Services.AddEventDrivenInfrastructureServices();
+// Integration events: staged in the write transaction (outbox), relayed to Kafka. Projections run in KYC.Worker.
+builder.Services.AddEventDrivenInfrastructureServices(builder.Configuration);
 builder.Services.AddWriteInfrastructureServices(builder.Configuration); // Database:Provider = Postgres | SqlServer
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);

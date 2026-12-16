@@ -1,4 +1,4 @@
-using KYC.API.Composition;
+using KYC.Hosting;
 using Mehedi.Application.SharedKernel.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

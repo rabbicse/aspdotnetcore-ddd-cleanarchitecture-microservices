@@ -281,7 +281,7 @@
       "id": 7,
       "type": "stat",
       "title": "Outbox pending messages",
-      "description": "Gauge kyc.outbox.pending (messages written to the transactional outbox and not yet published). Rename here if the API uses a different instrument name.",
+      "description": "Gauge outbox.messages.pending from the Mehedi.EventBus.Outbox relay (messages written to the transactional outbox and not yet published).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -305,7 +305,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(kyc_outbox_pending{job=~\"$job\"})",
+          "expr": "sum(outbox_messages_pending{job=~\"$job\"})",
           "legendFormat": "pending"
         }
       ],
@@ -354,7 +354,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(kyc_outbox_pending{job=~\"$job\"})",
+          "expr": "sum(outbox_messages_pending{job=~\"$job\"})",
           "legendFormat": "pending"
         }
       ],

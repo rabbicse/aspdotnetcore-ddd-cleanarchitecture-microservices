@@ -1,6 +1,6 @@
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Responses;
 
 namespace KYC.Application.UseCases.Customers.Commands;
