@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
+using KYC.Application.UseCases.Customers.Queries;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -209,22 +210,87 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
         var first = await RegisterAsync("Ada", "Lovelace");
         var second = await RegisterAsync("Grace", "Hopper");
 
-        var response = await _client.GetAsync("/api/customers");
+        var response = await _client.GetAsync($"/api/customers?pageSize={GetAllCustomerQuery.MaxPageSize}");
 
         await AssertStatusAsync(HttpStatusCode.OK, response);
-        var customers = await ReadJsonAsync(response);
-        var ids = customers.EnumerateArray().Select(customer => customer.GetProperty("id").GetGuid()).ToList();
+        var page = await ReadJsonAsync(response);
+        var ids = page.GetProperty("items").EnumerateArray().Select(customer => customer.GetProperty("id").GetGuid()).ToList();
         Assert.Contains(first, ids);
         Assert.Contains(second, ids);
     }
 
     [Fact]
-    public async Task The_list_is_a_plain_array_not_a_result_wrapper()
+    public async Task The_list_is_a_page_with_its_metadata_and_the_documented_defaults()
     {
         var response = await _client.GetAsync("/api/customers");
 
+        await AssertStatusAsync(HttpStatusCode.OK, response);
         var body = await ReadJsonAsync(response);
-        Assert.Equal(JsonValueKind.Array, body.ValueKind);
+        Assert.Equal(JsonValueKind.Object, body.ValueKind);
+        Assert.Equal(1, body.GetProperty("page").GetInt32());
+        Assert.Equal(20, body.GetProperty("pageSize").GetInt32());
+        Assert.True(body.GetProperty("total").GetInt64() >= 0);
+        Assert.Equal(JsonValueKind.Array, body.GetProperty("items").ValueKind);
+    }
+
+    [Fact]
+    public async Task The_list_is_paged_without_repeating_or_skipping_a_customer()
+    {
+        // An isolated factory, so the total is exactly what this test registered.
+        await using var isolated = new KycApiFactory();
+        using var client = isolated.CreateClient();
+        var registered = new List<Guid>();
+        for (var i = 0; i < 5; i++)
+        {
+            var created = await client.PostAsJsonAsync("/api/customers", ValidCustomer("Ann", $"Paged{i}"));
+            await AssertStatusAsync(HttpStatusCode.Created, created);
+            registered.Add((await created.Content.ReadFromJsonAsync<CreatedCustomerResponse>())!.Id);
+        }
+
+        var seen = new List<Guid>();
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            var page = await ReadJsonAsync(await client.GetAsync($"/api/customers?page={number}&pageSize=2"));
+            Assert.Equal(5, page.GetProperty("total").GetInt64());
+            Assert.Equal(number, page.GetProperty("page").GetInt32());
+            Assert.Equal(2, page.GetProperty("pageSize").GetInt32());
+            var items = page.GetProperty("items").EnumerateArray().Select(customer => customer.GetProperty("id").GetGuid()).ToList();
+            Assert.Equal(number < 3 ? 2 : 1, items.Count);
+            seen.AddRange(items);
+        }
+
+        Assert.Equal(registered.Order(), seen.Order());
+        Assert.Equal(seen.Count, seen.Distinct().Count());
+
+        var pastTheEnd = await ReadJsonAsync(await client.GetAsync("/api/customers?page=4&pageSize=2"));
+        Assert.Empty(pastTheEnd.GetProperty("items").EnumerateArray());
+        Assert.Equal(5, pastTheEnd.GetProperty("total").GetInt64());
+    }
+
+    [Theory]
+    [InlineData("/api/customers?page=0", "Page")]
+    [InlineData("/api/customers?page=-1", "Page")]
+    [InlineData("/api/customers?page=100001", "Page")]
+    [InlineData("/api/customers?pageSize=0", "PageSize")]
+    [InlineData("/api/customers?pageSize=101", "PageSize")]
+    [InlineData("/api/customers?page=abc", "page")]
+    public async Task Invalid_list_parameters_return_400_naming_the_field(string url, string field)
+    {
+        var response = await _client.GetAsync(url);
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await ReadJsonAsync(response);
+        Assert.True(problem.GetProperty("errors").TryGetProperty(field, out _), $"Expected an error for {field}.");
+    }
+
+    [Fact]
+    public async Task The_largest_allowed_page_size_is_accepted()
+    {
+        var response = await _client.GetAsync($"/api/customers?page={GetAllCustomerQuery.MaxPage}&pageSize={GetAllCustomerQuery.MaxPageSize}");
+
+        await AssertStatusAsync(HttpStatusCode.OK, response);
+        Assert.Empty((await ReadJsonAsync(response)).GetProperty("items").EnumerateArray());
     }
     #endregion
 

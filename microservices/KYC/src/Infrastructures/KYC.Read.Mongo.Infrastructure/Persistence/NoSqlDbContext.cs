@@ -1,7 +1,5 @@
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
-using KYC.Application.UseCases.Customers.DTOs;
-using Mehedi.Application.SharedKernel.Extensions;
 using Mehedi.Application.SharedKernel.Persistence;
 using Mehedi.Core.SharedKernel;
 using Microsoft.Extensions.Logging;
@@ -17,6 +15,10 @@ namespace KYC.Read.Mongo.Infrastructure.Persistence;
 /// MongoDB implementation of <see cref="IReadDbContext"/>: one collection per query model type, named after the type.
 /// Writes are retried with exponential back-off and jitter.
 /// </summary>
+/// <remarks>
+/// Collections are not created up front: MongoDB creates one on its first write. The only index the queries need is
+/// the built-in one on <c>_id</c> (lookups by id, and the sort order of every page).
+/// </remarks>
 public sealed class NoSqlDbContext : IReadDbContext
 {
     private const string DatabaseName = "KYC";
@@ -24,7 +26,6 @@ public sealed class NoSqlDbContext : IReadDbContext
     private static readonly ReplaceOptions UpsertOptions = new() { IsUpsert = true };
 
     private readonly IMongoDatabase _database;
-    private readonly ILogger<NoSqlDbContext> _logger;
     private readonly AsyncRetryPolicy _retryPolicy;
 
     /// <summary>Connects to <paramref name="connectionString"/> (the client pools connections; register as a singleton).</summary>
@@ -39,7 +40,6 @@ public sealed class NoSqlDbContext : IReadDbContext
             new DiagnosticsActivityEventSubscriber(new InstrumentationOptions { CaptureCommandText = false }));
 
         _database = new MongoClient(settings).GetDatabase(DatabaseName);
-        _logger = logger;
         _retryPolicy = CreateRetryPolicy(logger);
     }
 
@@ -123,7 +123,12 @@ public sealed class NoSqlDbContext : IReadDbContext
 
         var collection = GetCollection<TQueryModel>();
         var total = await collection.CountDocumentsAsync(filter);
-        var items = await collection.Find(filter).Skip((pageNumber - 1) * pageSize).Limit(pageSize).ToListAsync();
+        // Sorted on _id (always indexed) so that skip/limit pages are stable; unsorted, the order is unspecified.
+        var items = await collection.Find(filter)
+            .Sort(Builders<TQueryModel>.Sort.Ascending("_id"))
+            .Skip((pageNumber - 1) * pageSize)
+            .Limit(pageSize)
+            .ToListAsync();
         return (total, items);
     }
 
@@ -150,35 +155,6 @@ public sealed class NoSqlDbContext : IReadDbContext
     #endregion
 
     #region Setup
-
-    /// <summary>Creates the collections of every query model in the application assembly, and their indexes.</summary>
-    public async Task CreateCollectionsAsync(CancellationToken cancellationToken = default)
-    {
-        using var cursor = await _database.ListCollectionNamesAsync(cancellationToken: cancellationToken);
-        var existing = await cursor.ToListAsync(cancellationToken);
-
-        foreach (var name in GetCollectionNamesFromAssembly())
-        {
-            if (!existing.Exists(collection => collection.Equals(name, StringComparison.OrdinalIgnoreCase)))
-            {
-                _logger.LogInformation("MongoDB: creating collection {Name}", name);
-                await _database.CreateCollectionAsync(name, cancellationToken: cancellationToken);
-            }
-        }
-
-        // Not unique: many customers share a first name.
-        var index = new CreateIndexModel<CustomerQueryModel>(
-            Builders<CustomerQueryModel>.IndexKeys.Ascending(model => model.FirstName),
-            new CreateIndexOptions { Unique = false });
-        await GetCollection<CustomerQueryModel>().Indexes.CreateOneAsync(index, cancellationToken: cancellationToken);
-    }
-
-    private static List<string> GetCollectionNamesFromAssembly() =>
-        typeof(CustomerQueryModel).Assembly
-            .GetAllTypesOf<IQueryModel>()
-            .Select(type => type.Name)
-            .Distinct()
-            .ToList();
 
     private static AsyncRetryPolicy CreateRetryPolicy(ILogger logger) =>
         Policy

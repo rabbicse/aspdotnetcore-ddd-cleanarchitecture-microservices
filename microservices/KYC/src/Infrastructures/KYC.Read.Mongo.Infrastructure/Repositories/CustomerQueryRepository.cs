@@ -13,13 +13,6 @@ namespace KYC.Read.Mongo.Infrastructure.Repositories;
 public class CustomerQueryRepository(IReadDbContext readDbContext) : ICustomerQueryRepository
 {
     /// <inheritdoc />
-    public async Task<IEnumerable<CustomerQueryModel>> GetAllAsync()
-    {
-        var (_, customers) = await readDbContext.GetAllCollectionAsync<CustomerQueryModel>();
-        return customers;
-    }
-
-    /// <inheritdoc />
     public async Task<PagedResult<CustomerQueryModel>> GetAllCollectionAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -28,6 +21,7 @@ public class CustomerQueryRepository(IReadDbContext readDbContext) : ICustomerQu
     }
 
     /// <inheritdoc />
+    /// <remarks>Ordered by id, so consecutive pages neither repeat nor skip a customer while the data is unchanged.</remarks>
     public async Task<PagedResult<CustomerQueryModel>> GetCollectionAsync(
         int pageNumber = 1, int pageSize = 100, CancellationToken cancellationToken = default)
     {

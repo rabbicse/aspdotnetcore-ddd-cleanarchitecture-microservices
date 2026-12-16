@@ -69,8 +69,14 @@ public sealed class KycApiFactory : WebApplicationFactory<Program>
             var queryRepository = Substitute.For<ICustomerQueryRepository>();
             queryRepository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Customers.GetValueOrDefault(call.Arg<Guid>())!));
-            queryRepository.GetAllAsync().Returns(_ =>
-                Task.FromResult<IEnumerable<CustomerQueryModel>>(Customers.Values.ToList()));
+            queryRepository.GetCollectionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+            {
+                // Like the Mongo repository: ordered by id, skip/take.
+                var (page, pageSize) = (call.ArgAt<int>(0), call.ArgAt<int>(1));
+                var all = Customers.Values.OrderBy(customer => customer.Id).ToList();
+                return Task.FromResult(new Mehedi.Core.SharedKernel.PagedResult<CustomerQueryModel>(
+                    all.Count, all.Skip((page - 1) * pageSize).Take(pageSize)));
+            });
 
             // Saving "projects" what the aggregates raised, with the real projection code's mapping.
             var unitOfWork = Substitute.For<IUnitOfWork>();

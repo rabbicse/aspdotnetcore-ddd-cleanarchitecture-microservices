@@ -60,9 +60,9 @@ public sealed class MongoReadSideTests(MongoFixture mongo) : IClassFixture<Mongo
         await synchronizeDb.UpsertAsync(NewModel(id, "Augusta"), filter => filter.Id == id);
 
         await using var scope = provider.CreateAsyncScope();
-        var all = await scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>().GetAllAsync();
+        var all = await scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>().GetAllCollectionAsync();
 
-        var matching = Assert.Single(all.Where(customer => customer?.Id == id));
+        var matching = Assert.Single(all.Items.Where(customer => customer?.Id == id));
         Assert.Equal("Augusta", matching!.FirstName);
     }
 
@@ -78,10 +78,63 @@ public sealed class MongoReadSideTests(MongoFixture mongo) : IClassFixture<Mongo
         await synchronizeDb.UpsertAsync(NewModel(second, "Sam"), filter => filter.Id == second);
 
         await using var scope = provider.CreateAsyncScope();
-        var all = (await scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>().GetAllAsync()).ToList();
+        var all = (await scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>().GetAllCollectionAsync()).Items;
 
         Assert.Contains(all, customer => customer?.Id == first);
         Assert.Contains(all, customer => customer?.Id == second);
+    }
+
+    [Fact]
+    public async Task Pages_are_stable_and_cover_every_customer_exactly_once()
+    {
+        using var provider = BuildProvider();
+        var synchronizeDb = provider.GetRequiredService<IReadDbContext>();
+        foreach (var id in Enumerable.Range(0, 7).Select(_ => Guid.NewGuid()))
+        {
+            await synchronizeDb.UpsertAsync(NewModel(id, "Paged"), filter => filter.Id == id);
+        }
+
+        await using var scope = provider.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>();
+        var expected = (await repository.GetAllCollectionAsync()).Items.Select(customer => customer.Id).ToList();
+
+        // Other tests in this class share the collection, so compare against everything that is there.
+        const int pageSize = 3;
+        var seen = new List<Guid>();
+        for (var page = 1; ; page++)
+        {
+            var result = await repository.GetCollectionAsync(page, pageSize);
+            Assert.Equal(expected.Count, result.Total);
+            Assert.True(result.Items.Count <= pageSize);
+            if (result.Items.Count == 0)
+            {
+                break;
+            }
+
+            seen.AddRange(result.Items.Select(customer => customer.Id));
+        }
+
+        Assert.Equal(expected.Order(), seen.Order());
+        Assert.Equal(seen.Count, seen.Distinct().Count());
+
+        // Stable: the same page twice returns the same customers in the same order.
+        var again = await repository.GetCollectionAsync(2, pageSize);
+        Assert.Equal(seen.Skip(pageSize).Take(pageSize), again.Items.Select(customer => customer.Id));
+    }
+
+    [Fact]
+    public async Task A_page_past_the_end_is_empty_but_still_counts_the_customers()
+    {
+        using var provider = BuildProvider();
+        var synchronizeDb = provider.GetRequiredService<IReadDbContext>();
+        var id = Guid.NewGuid();
+        await synchronizeDb.UpsertAsync(NewModel(id), filter => filter.Id == id);
+
+        await using var scope = provider.CreateAsyncScope();
+        var result = await scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>().GetCollectionAsync(100_000, 100);
+
+        Assert.Empty(result.Items);
+        Assert.True(result.Total >= 1);
     }
 
     [Fact]

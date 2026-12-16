@@ -3,7 +3,9 @@ using Mehedi.EventBus;
 namespace KYC.Application.UseCases.Customers.IntegrationEvents;
 
 // The events KYC publishes to topic "kyc.customers". They are the public contract of the service (docs/events.md).
-// Personal data stays inside KYC: no birth date, no address, and no rejection reason.
+// Ids, statuses and times only, with one exception: created and updated carry the name (FirstName, LastName) because
+// Screening screens it. No other event may carry it, and none carries a birth date, address or rejection reason
+// (ADR 0005, "Personal data in integration events").
 // All of a customer's events share its id as partition key, so consumers see them in order.
 
 /// <summary>The topics KYC publishes to.</summary>
