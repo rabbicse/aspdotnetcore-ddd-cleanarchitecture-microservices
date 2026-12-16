@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Light and dark follow the system setting. The accent is a deep green (the green of the
+ * Bangladesh flag, for a taka wallet); status colours are kept for status only.
+ */
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-muted: #efede7;
+  --border: #dedad1;
+  --text: #1c1b18;
+  --text-muted: #5f5c54;
+  --accent: #00694d;
+  --accent-hover: #005740;
+  --accent-text: #ffffff;
+  --accent-soft: #e1f0ea;
+  --ok: #17703f;
+  --ok-soft: #e3f3e8;
+  --warn: #8a5a00;
+  --warn-soft: #fbf0d7;
+  --bad: #b42318;
+  --bad-soft: #fde8e6;
+  --focus: #1f6feb;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121411;
+    --surface: #1a1d19;
+    --surface-muted: #222620;
+    --border: #30352e;
+    --text: #ecece6;
+    --text-muted: #a3a69c;
+    --accent: #4cc497;
+    --accent-hover: #6dd3ac;
+    --accent-text: #08261b;
+    --accent-soft: #183327;
+    --ok: #5fd08f;
+    --ok-soft: #173023;
+    --warn: #f0bf5a;
+    --warn-soft: #342a14;
+    --bad: #ff8a7f;
+    --bad-soft: #3a1c19;
+    --focus: #79a8ff;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Bengali", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

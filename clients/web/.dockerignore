@@ -1,0 +1,9 @@
+node_modules
+.next
+coverage
+e2e-results
+.env*
+!.env.example
+Dockerfile
+.dockerignore
+*.tsbuildinfo
