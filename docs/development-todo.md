@@ -10,14 +10,14 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - KYC uses Mehedi.Mediator, EventBus 3.0 with an outbox and inbox, and `KYC.Worker` drives the read models.
   - Review findings #3 (paged `GET /api/customers`), #6 and #7 are resolved; only #1 (auth) is open.
   - Tests: 374 fast and 73 integration, green; the E2E suite was updated for the paged list but not rerun.
-- **CI is still blocked** on unpublished `Mehedi.*` packages: Application.SharedKernel 2.0.0, Core.SharedKernel 2.0.0, EventBus.Kafka 3.0.0 and EventBus.Outbox 1.0.0. EventBus.Abstractions 3.0.1 is published.
+- **The `Mehedi.*` packages are on nuget.org:** Mediator 1.0.0, Core.SharedKernel 2.0.0, Application.SharedKernel 2.0.0, EventBus.Abstractions 3.2.0, EventBus.Kafka 3.2.0 and EventBus.Outbox 1.0.0. KYC uses EventBus 3.1.0; the skeletons use 3.2.0.
 - **Build-order step 1 of the wallet design is mostly done:**
   - The Kafka consumer reads `event-name` and string keys (EventBus 3.0).
   - KYC has an inbox.
   - `docs/events.md` is the event contract.
 - **Identity** is still the `dotnet new webapi` template (WeatherForecast). Treat it as a placeholder.
 - **Audit** (Go, ClickHouse) is built and merged; it is in the system and events diagrams.
-- **Wallet, Notification, Screening and Payout are skeletons:** layout, health endpoints, tests and CI, no business logic.
+- **Wallet, Notification, Screening and Payout are skeletons:** layout, health endpoints, tests and CI, plus EF Core on PostgreSQL, the outbox, the inbox and Kafka consumers with placeholder handlers; no business logic.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
 - **Not built yet:** the services' business logic, the gateway, the root compose and both clients.
 
@@ -28,7 +28,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [ ] **(you)** Re-run the `Mehedi.Core.SharedKernel` v2.0.0 release.
 - [ ] Push `Mehedi.Application.SharedKernel` branch `remove-mediatr`. It releases as 2.0.1.
 - [ ] Merge abstractions [#4](https://github.com/rabbicse/mehedi.eventbus.abstractions/pull/4) and kafka [#3](https://github.com/rabbicse/mehedi.eventbus.kafka/pull/3). The workflow auto-bumps them to 3.0.1.
-- [ ] Tag `mehedi.eventbus.outbox` `v1.0.0`.
+- [x] Tag `mehedi.eventbus.outbox` `v1.0.0`.
 - [ ] Bump KYC `Directory.Packages.props` to the released versions. Check that CI passes on PR #29.
 
 ## 1. Land KYC
@@ -48,7 +48,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Every topic, key, event name and payload field, and who produces and consumes it.
   - Which events may carry personal data.
 - [x] Service skeletons for Wallet, Notification, Screening and Payout: KYC's slim layout (Domain / Application / Infrastructure / API / Worker), health endpoints, OpenTelemetry, architecture and health tests, Dockerfile. Notification has no API.
-- [ ] Wire EF Core, the outbox and the inbox into the skeletons once the Mehedi.EventBus 3.x packages are on NuGet.
+- [x] Wire EF Core, the outbox and the inbox into the skeletons (Mehedi.EventBus 3.2.0, Outbox 1.0.0). Notification has the inbox only.
 - [x] Postgres: one database per service, through `devops/postgres` init scripts plus PgBouncer entries.
 - [x] Kafka: create topics up front in compose (an init container), instead of relying on `CreateMissingTopics`.
 - [x] CI: one workflow per service (`<service>-ci.yml`) with path filters, modelled on `kyc-ci.yml`. Workflow files go over SSH, because the `gh` token lacks `workflow` scope.
