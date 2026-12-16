@@ -3,6 +3,7 @@ using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Queries;
 using KYC.Application.UseCases.Customers.Repositories;
 using Mehedi.Application.SharedKernel.Enums;
+using Mehedi.Core.SharedKernel;
 using NSubstitute;
 
 namespace KYC.Application.UnitTests;
@@ -70,39 +71,83 @@ public class GetAllCustomerQueryHandlerTests
     public GetAllCustomerQueryHandlerTests() => _handler = new GetAllCustomerQueryHandler(_repository, _cache);
 
     [Fact]
-    public async Task All_customers_are_returned()
+    public async Task The_requested_page_is_returned_with_the_total()
     {
         var customers = new[]
         {
             new CustomerQueryModel(Guid.NewGuid(), "Ada", "Lovelace", new DateTime(1990, 5, 17)),
             new CustomerQueryModel(Guid.NewGuid(), "Grace", "Hopper", new DateTime(1985, 12, 9))
         };
-        _repository.GetAllAsync().Returns(Task.FromResult<IEnumerable<CustomerQueryModel>>(customers));
+        _repository.GetCollectionAsync(3, 2, Arg.Any<CancellationToken>())
+            .Returns(new PagedResult<CustomerQueryModel>(42, customers));
 
-        var result = await _handler.Handle(new GetAllCustomerQuery(), CancellationToken.None);
+        var result = await _handler.Handle(new GetAllCustomerQuery(3, 2), CancellationToken.None);
 
         Assert.Equal(ResultStatus.Ok, result.Status);
-        Assert.Equal(customers, result.Value);
+        Assert.Equal(42, result.Value.Total);
+        Assert.Equal(3, result.Value.Page);
+        Assert.Equal(2, result.Value.PageSize);
+        Assert.Equal(customers, result.Value.Items);
     }
 
     [Fact]
-    public async Task No_customers_is_an_empty_successful_result()
+    public async Task The_defaults_are_page_1_of_20()
     {
-        _repository.GetAllAsync().Returns(Task.FromResult<IEnumerable<CustomerQueryModel>>([]));
+        _repository.GetCollectionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(PagedResult.Empty<CustomerQueryModel>());
 
         var result = await _handler.Handle(new GetAllCustomerQuery(), CancellationToken.None);
 
+        await _repository.Received(1).GetCollectionAsync(1, 20, Arg.Any<CancellationToken>());
         Assert.Equal(ResultStatus.Ok, result.Status);
-        Assert.Empty(result.Value);
+        Assert.Empty(result.Value.Items);
+        Assert.Equal(0, result.Value.Total);
     }
 
     [Fact]
-    public async Task The_list_is_cached_under_the_shared_list_key()
+    public async Task Pages_are_cached_under_the_list_generation_shared_with_the_projection()
     {
-        _repository.GetAllAsync().Returns(Task.FromResult<IEnumerable<CustomerQueryModel>>([]));
+        _repository.GetCollectionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(PagedResult.Empty<CustomerQueryModel>());
 
-        await _handler.Handle(new GetAllCustomerQuery(), CancellationToken.None);
+        await _handler.Handle(new GetAllCustomerQuery(2, 50), CancellationToken.None);
 
-        Assert.Equal(new[] { GetAllCustomerQueryHandler.CacheKey }, _cache.RequestedKeys);
+        // First the generation (the key the projection removes), then the page within that generation.
+        Assert.Equal(2, _cache.RequestedKeys.Count);
+        Assert.Equal(GetAllCustomerQueryHandler.CacheKey, _cache.RequestedKeys[0]);
+        Assert.StartsWith(GetAllCustomerQueryHandler.CacheKey + "_", _cache.RequestedKeys[1]);
+        Assert.EndsWith("_2_50", _cache.RequestedKeys[1]);
     }
+}
+
+public class GetAllCustomerQueryValidatorTests
+{
+    private readonly GetAllCustomerQueryValidator _validator = new();
+
+    [Fact]
+    public void The_defaults_are_valid() =>
+        Assert.True(_validator.Validate(new GetAllCustomerQuery()).IsValid);
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(1, 100)]
+    [InlineData(100_000, 100)]
+    public void Pages_and_page_sizes_in_range_are_valid(int page, int pageSize) =>
+        Assert.True(_validator.Validate(new GetAllCustomerQuery(page, pageSize)).IsValid);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(100_001)]
+    public void A_page_outside_1_to_100000_is_invalid(int page) =>
+        Assert.Contains(_validator.Validate(new GetAllCustomerQuery(page)).Errors,
+            error => error.PropertyName == nameof(GetAllCustomerQuery.Page));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(101)]
+    public void A_page_size_outside_1_to_100_is_invalid(int pageSize) =>
+        Assert.Contains(_validator.Validate(new GetAllCustomerQuery(PageSize: pageSize)).Errors,
+            error => error.PropertyName == nameof(GetAllCustomerQuery.PageSize));
 }

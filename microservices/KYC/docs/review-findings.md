@@ -39,11 +39,11 @@ These were deliberately **not** changed because they need product or infrastruct
 |---|---|---|
 | 1 | **No authentication/authorization.** Anyone who can reach the API can create and read customers (PII). | Add JWT bearer auth and policies before any real deployment. |
 | 2 | ~~**No outbox.** A failed read-model projection or Kafka publish is only logged.~~ | **Resolved:** integration events go through a transactional outbox (Mehedi.EventBus.Outbox), and KYC.Worker drives every projection from them through an inbox, with retries and a dead-letter topic ([ADR 0005](adr/0005-projections-from-the-outbox.md)). |
-| 3 | `GET /api/customers` is unpaged. | Add `skip/take` or cursor paging; cap page size. |
+| 3 | ~~`GET /api/customers` is unpaged.~~ | **Resolved:** skip/take paging, `page` 1..100,000 (default 1) and `pageSize` 1..100 (default 20), validated (`400`); returns `{ total, page, pageSize, items }` in a stable order (by `_id`); see [API](api.md#list). |
 | 4 | ~~Hangfire serializes with `TypeNameHandling.All` (inside the `Mehedi.Hangfire.Extensions` package).~~ | **Resolved:** Hangfire removed; see [background jobs](architecture.md#background-jobs). |
 | 5 | Only create and read endpoints existed. | Done: update, verify, reject and soft delete are exposed (see `docs/api.md`). |
-| 6 | Namespaces inconsistent in the Mongo project (`KYC.Read.Infrastructure.*` vs `KYC.Read.Mongo.Infrastructure.*`). | Rename in a dedicated, mechanical commit. |
-| 7 | Mongo collection creation helper is never called (Mongo creates collections lazily). | Remove it or call it at startup. |
+| 6 | ~~Namespaces inconsistent in the Mongo project (`KYC.Read.Infrastructure.*` vs `KYC.Read.Mongo.Infrastructure.*`).~~ | **Resolved:** every file in the project is under `KYC.Read.Mongo.Infrastructure.*`, and nothing in the solution refers to the old namespace. |
+| 7 | ~~Mongo collection creation helper is never called (Mongo creates collections lazily).~~ | **Resolved:** removed. Collections are created by the first write; the only index the queries need is the built-in `_id` (lookups and page order). The `firstName` index it would have created is gone, as no query used it. |
 | 8 | ~~The Hangfire dashboard is local-only.~~ | **Resolved:** no dashboard any more; `GET /api/jobs/{id}` (covered by item 1 once authentication exists). |
 | 9 | ~~The `Mehedi.*` packages are pinned at 1.0.0, the API they were written against.~~ | **Resolved:** shared kernels 2.0, Mehedi.Mediator 1.0 (MediatR removed), Mehedi.EventBus 3.0 with Kafka 3.0 and Outbox 1.0. |
 

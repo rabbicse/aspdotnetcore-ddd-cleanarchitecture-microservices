@@ -16,7 +16,7 @@ Base URL when running with Docker: `http://localhost:8080`. The machine-readable
 | `POST` | `/api/customers/{id}/verify` | `204` | `404`, `409` |
 | `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
 | `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
-| `GET` | `/api/customers` | `200` array of customers | — |
+| `GET` | `/api/customers?page=&pageSize=` | `200` one page of customers (see [list](#list)) | `400` |
 | `GET` | `/api/customers/search?q=&status=&page=&pageSize=` | `200` one page of search hits | `400`, `503` |
 | `GET` | `/api/analytics/funnel` | `200` registrations, verified, rejected, pending, rate | `400`, `503` |
 | `GET` | `/api/analytics/verification-time` | `200` avg / median / p95 seconds to the first decision | `400`, `503` |
@@ -129,11 +129,45 @@ is on file. A deleted customer is kept in the database but is invisible to every
 
 ```bash
 curl http://localhost:8080/api/customers/3f2c9d0e-6c8a-4a0b-9b1e-2f6f1d7a5c11
-curl http://localhost:8080/api/customers
+curl "http://localhost:8080/api/customers?page=1&pageSize=20"   # paged: pageSize 1..100, default 20
 ```
 
 Reads come from MongoDB through the DistCache cache, so a customer may take a moment to appear after creation
 (see [consistency](architecture.md#consistency)).
+
+### List
+
+`GET /api/customers` returns one page at a time (skip/take paging over the read model):
+
+| Parameter | Rules |
+|---|---|
+| `page` | Optional, 1..100,000 (default 1) |
+| `pageSize` | Optional, 1..100 (default 20); larger values are rejected, not clamped |
+
+```json
+{
+  "total": 42,
+  "page": 1,
+  "pageSize": 20,
+  "items": [
+    {
+      "id": "3f2c9d0e-6c8a-4a0b-9b1e-2f6f1d7a5c11",
+      "firstName": "Ada",
+      "lastName": "Lovelace",
+      "dob": "1990-05-17T00:00:00Z",
+      "status": "Pending",
+      "fullName": "Ada Lovelace"
+    }
+  ]
+}
+```
+
+`total` counts every customer, across all pages. Customers come in a stable order (by id, not by registration time),
+so walking `page = 1, 2, ...` while nothing changes visits each customer once; a page past the end is `200` with an
+empty `items` array. Invalid parameters (out of range or not a number) are a `400` problem document naming the field
+(`Page`, `PageSize`, or the raw query parameter name when it is not a number). Pages are cached like single
+customers; any change to a customer makes every cached page stale at once
+(see [read flow](architecture.md#read-flow)).
 
 ## Search
 
@@ -230,7 +264,8 @@ Unexpected failure (`500`): a generic problem document with a `traceId`; details
 
 ## Breaking changes versus the .NET 8 version
 
-- `GET /api/customers` now returns a plain JSON array. Previously it returned a `Result` wrapper object.
+- `GET /api/customers` is paged and returns `{ total, page, pageSize, items }` (20 per page by default, at most 100).
+  The .NET 8 version returned a `Result` wrapper object around every customer, and an intermediate version a plain array.
 - Error bodies are problem-details documents, not ad-hoc objects.
 - Swagger UI (Swashbuckle) is gone; use `/openapi/v1.json`. Point Scalar, Swagger UI or Postman at it if you want a UI.
 

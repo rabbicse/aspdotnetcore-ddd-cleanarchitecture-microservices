@@ -103,6 +103,15 @@ public sealed class CustomerLifecycleTests : IClassFixture<KycStack>
     }
 
     [E2EFact]
+    public async Task A_list_page_larger_than_the_cap_is_rejected_with_problem_details()
+    {
+        var response = await _stack.Client.GetAsync("/api/customers?pageSize=101");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [E2EFact]
     public async Task An_invalid_background_registration_is_rejected_before_it_is_queued()
     {
         var response = await _stack.Client.PostAsJsonAsync(

@@ -50,6 +50,14 @@
       "row": 2
     },
     {
+      "id": "audit-out",
+      "type": "backend",
+      "label": "Audit",
+      "sublabel": "dead letters",
+      "stage": 0,
+      "row": 3
+    },
+    {
       "id": "notification-out",
       "type": "backend",
       "label": "Notification",
@@ -80,6 +88,14 @@
       "sublabel": "key: withdrawalId",
       "stage": 1,
       "row": 2
+    },
+    {
+      "id": "t-audit-dlq",
+      "type": "messagebus",
+      "label": "audit.dlq",
+      "sublabel": "key: original key",
+      "stage": 1,
+      "row": 3
     },
     {
       "id": "t-dlq",
@@ -155,12 +171,28 @@
       "row": 1
     },
     {
+      "id": "audit-in",
+      "type": "backend",
+      "label": "Audit (Go)",
+      "sublabel": "every topic",
+      "stage": 4,
+      "row": 2
+    },
+    {
       "id": "payout-in",
       "type": "backend",
       "label": "Payout",
       "sublabel": "consumes",
       "stage": 4,
       "row": 3
+    },
+    {
+      "id": "audit-store",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "audit.audit_events",
+      "stage": 4,
+      "row": 4
     }
   ],
   "flows": [
@@ -181,6 +213,12 @@
       "from": "payout-out",
       "to": "t-payout-res",
       "label": "succeeded/failed"
+    },
+    {
+      "id": "audit-pub-dlq",
+      "from": "audit-out",
+      "to": "t-audit-dlq",
+      "label": "unstorable msg"
     },
     {
       "id": "notification-pub-dlq",
@@ -217,6 +255,12 @@
     {
       "id": "dlq-to-ops",
       "from": "t-dlq",
+      "to": "ops",
+      "label": "inspect"
+    },
+    {
+      "id": "audit-dlq-to-ops",
+      "from": "t-audit-dlq",
       "to": "ops",
       "label": "inspect"
     },
@@ -269,6 +313,18 @@
       "from": "t-payout-req",
       "to": "payout-in",
       "label": "payout request"
+    },
+    {
+      "id": "kyc-to-audit",
+      "from": "t-kyc",
+      "to": "audit-in",
+      "label": "all, envelope only"
+    },
+    {
+      "id": "audit-write",
+      "from": "audit-in",
+      "to": "audit-store",
+      "label": "append only"
     }
   ],
   "cards": [
@@ -292,6 +348,14 @@
       "title": "Saga traffic (bold)",
       "items": [
         "Wallet sends commands on screening.requests and payout.requests; the replies come back on screening.results and payout.results"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Audit trail (Go)",
+      "items": [
+        "Consumes every domain topic (kyc.customers today; each wallet topic is added as its service lands) and stores the envelope only: event id, name, key, times, trace id, never the payload",
+        "Read through GET /api/audit; a message it can never store goes to audit.dlq"
       ]
     }
   ]
