@@ -12,9 +12,13 @@ devops/
 │   ├── compose.mssql.yml        SQL Server 2022 write store (layered on top of compose.postgres.yml)
 │   ├── compose.redis.yml        Redis 7 as the cache instead of DistCache (Cache__Provider=Redis)
 │   ├── compose.search.yml       Elasticsearch 8.15 single node
-│   ├── compose.analytics.yml    ClickHouse 25.8
+│   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
+│   ├── compose.analytics.yml    KYC analytics on ClickHouse (database "kyc")
+│   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
+│   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
+├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC dashboard
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
@@ -47,7 +51,8 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search analytics observability`) |
+| Everything | `up.sh all` (= `postgres search analytics audit observability`) |
+| Audit trail | `up.sh postgres audit` (audit API on <http://localhost:8090>) |
 | SQL Server write store | `up.sh mssql` (adds `postgres` automatically: jobs live there) |
 | SQL Server + everything | `up.sh mssql search analytics observability` |
 | Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka eventstore postgres pgbouncer elasticsearch clickhouse otel-collector jaeger loki prometheus grafana` |
@@ -64,7 +69,9 @@ docker compose --env-file devops/.env \
   -f devops/compose/compose.yml \
   -f devops/compose/compose.postgres.yml \
   -f devops/compose/compose.search.yml \
+  -f devops/compose/compose.clickhouse.yml \
   -f devops/compose/compose.analytics.yml \
+  -f devops/compose/compose.audit.yml \
   up --build --detach --wait
 ```
 
@@ -118,6 +125,8 @@ to databases already installed on the machine. Every one can be changed in `devo
 |---|---|---|---|
 | KYC API | 8080 | `KYC_API_PORT` | `api:8080` |
 | KYC worker | none | | (no ports: consumes Kafka) |
+| Audit API (audit overlay) | 8090 | `AUDIT_API_PORT` | `audit-api:8080` |
+| Audit consumer | none | | health on `audit-consumer:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |
 | SQL Server | 11433 | `KYC_MSSQL_PORT` | `mssql:1433` |
@@ -183,6 +192,11 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 
 - Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled.
 - ClickHouse 25.8 with user `kyc` / database `kyc` created from the environment; `curl -u kyc:<pwd> 'http://localhost:18123/?query=SELECT%201'`.
+  `kyc` is the server's administrator.
+- The audit overlay's one-shot `audit-init` runs `devops/clickhouse/audit-init.sh` on every start: it creates database
+  `audit`, user `audit_writer` (create table, insert, select) and user `audit_reader` (select), and resets their
+  passwords from `AUDIT_CLICKHOUSE_WRITER_PASSWORD` / `AUDIT_CLICKHOUSE_READER_PASSWORD`. Neither can alter or delete
+  rows. See `microservices/Audit/README.md`.
 
 ### Observability
 
