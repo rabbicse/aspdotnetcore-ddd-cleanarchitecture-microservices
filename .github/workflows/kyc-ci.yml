@@ -6,11 +6,13 @@ on:
     paths:
       - "microservices/KYC/**"
       - "devops/**"
+      - "microservices/Audit/**"
       - ".github/workflows/kyc-ci.yml"
   pull_request:
     paths:
       - "microservices/KYC/**"
       - "devops/**"
+      - "microservices/Audit/**"
       - ".github/workflows/kyc-ci.yml"
   workflow_dispatch:
 
@@ -83,7 +85,8 @@ jobs:
           path: ${{ env.KYC_DIR }}/TestResults
           if-no-files-found: warn
 
-  # Bring up the compose stack from devops/compose (PostgreSQL + PgBouncer write store, Elasticsearch, ClickHouse)
+  # Bring up the compose stack from devops/compose (PostgreSQL + PgBouncer write store, Elasticsearch, ClickHouse,
+  # the audit trail)
   # and test it from the outside, then run a short k6 smoke load test.
   end-to-end:
     name: End-to-end and load smoke
@@ -92,7 +95,7 @@ jobs:
     timeout-minutes: 40
     env:
       # Overlays passed to every compose command (same list each time, so ps/logs/down see every service).
-      KYC_OVERLAYS: postgres search analytics loadtest
+      KYC_OVERLAYS: postgres search analytics audit loadtest
     defaults:
       run:
         shell: bash
@@ -103,6 +106,12 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+
+      # For the audit trail's end-to-end test (microservices/Audit, Go).
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: microservices/Audit/go.mod
+          cache-dependency-path: microservices/Audit/go.sum
 
       - name: Create devops/.env from the template
         working-directory: .
@@ -124,6 +133,13 @@ jobs:
           --filter "Category=E2E"
           --logger "trx;LogFileName=e2e.trx"
           --results-directory TestResults/e2e
+
+      - name: Audit trail end-to-end test
+        working-directory: microservices/Audit
+        env:
+          KYC_E2E_BASE_URL: http://localhost:8080
+          AUDIT_E2E_BASE_URL: http://localhost:8090
+        run: go test -count=1 -tags e2e -v ./test/e2e
 
       - name: Load test (k6 smoke)
         working-directory: .

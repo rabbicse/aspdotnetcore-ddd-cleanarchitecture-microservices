@@ -6,10 +6,11 @@
   devops\scripts\up.ps1 [overlay ...] [-- <docker compose args>]
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
-  Overlays: postgres (default) | mssql | redis | search | analytics | observability | loadtest | all
+  Overlays: postgres (default) | mssql | redis | search | analytics | audit | observability | loadtest | all
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
-    "all"   = postgres search analytics observability
+    "audit" adds the audit trail (Go consumer + API on ClickHouse).
+    "all"   = postgres search analytics audit observability
   Without "-- ...", the command is: up --build --detach --wait
 
   Set $env:KYC_ENV_FILE to use an env file other than devops\.env.
@@ -30,7 +31,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; analytics = $false; observability = $false; loadtest = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -40,7 +41,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         break
     }
     switch ($a) {
-        'all'  { $want.postgres = $true; $want.search = $true; $want.analytics = $true; $want.observability = $true }
+        'all'  { $want.postgres = $true; $want.search = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
         { $_ -in '-h', '--help', '-?' } { Get-Help $PSCommandPath -Detailed; exit 0 }
         default {
             if (-not $want.ContainsKey($a)) {
@@ -67,7 +68,15 @@ if (-not (Test-Path $envFile)) {
 
 # Order matters: later files override earlier ones (mssql must follow postgres).
 $files = @('-f', (Join-Path $composeDir 'compose.yml'))
-foreach ($name in 'postgres', 'mssql', 'redis', 'search', 'analytics', 'observability', 'loadtest') {
+# ClickHouse serves both analytics and the audit trail; the audit services export traces when observability is on.
+$overlays = @('postgres', 'mssql', 'redis', 'search')
+if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
+$overlays += 'analytics', 'audit', 'observability'
+if ($want.audit -and $want.observability) { $overlays += 'audit.observability' }
+$overlays += 'loadtest'
+$want['clickhouse'] = $want.analytics -or $want.audit
+$want['audit.observability'] = $want.audit -and $want.observability
+foreach ($name in $overlays) {
     if ($want[$name]) { $files += @('-f', (Join-Path $composeDir "compose.$name.yml")) }
 }
 

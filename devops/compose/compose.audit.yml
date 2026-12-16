@@ -1,0 +1,64 @@
+# Audit trail (Go, microservices/Audit): records every integration event on the bus into ClickHouse database "audit".
+#   audit-init      one-shot: creates database "audit" and users audit_writer / audit_reader (devops/clickhouse/audit-init.sh)
+#   audit-consumer  reads the topics in AUDIT_KAFKA_TOPICS (group "audit-trail") and appends one row per event
+#   audit-api       read-only HTTP API on http://localhost:${AUDIT_API_PORT:-8090}/api/audit
+# Needs compose.clickhouse.yml (the helper scripts add it). With the observability overlay the scripts also add
+# compose.audit.observability.yml.
+
+services:
+  audit-init:
+    image: clickhouse/clickhouse-server:25.8
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/audit-init.sh"]
+    volumes:
+      - ../clickhouse/audit-init.sh:/audit-init.sh:ro
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_ADMIN_USER: kyc
+      CLICKHOUSE_ADMIN_PASSWORD: "${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in devops/.env}"
+      AUDIT_CLICKHOUSE_WRITER_PASSWORD: "${AUDIT_CLICKHOUSE_WRITER_PASSWORD:?Set AUDIT_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+      AUDIT_CLICKHOUSE_READER_PASSWORD: "${AUDIT_CLICKHOUSE_READER_PASSWORD:?Set AUDIT_CLICKHOUSE_READER_PASSWORD in devops/.env}"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    restart: "no"
+
+  audit-consumer:
+    build:
+      context: ../../microservices/Audit
+      target: consumer
+    image: audit-consumer:local
+    networks: [kyc-net]
+    environment:
+      AUDIT_KAFKA_BROKERS: "kafka:9092"
+      # Every topic that carries domain events. Add the wallet topics here as those services land.
+      AUDIT_KAFKA_TOPICS: "kyc.customers"
+      AUDIT_KAFKA_GROUP_ID: "audit-trail"
+      AUDIT_KAFKA_DEAD_LETTER_TOPIC: "audit.dlq"
+      AUDIT_CLICKHOUSE_ADDR: "clickhouse:9000"
+      AUDIT_CLICKHOUSE_DATABASE: "audit"
+      AUDIT_CLICKHOUSE_WRITER_PASSWORD: "${AUDIT_CLICKHOUSE_WRITER_PASSWORD:?Set AUDIT_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+    depends_on:
+      audit-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_started
+    restart: unless-stopped
+
+  audit-api:
+    build:
+      context: ../../microservices/Audit
+      target: api
+    image: audit-api:local
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${AUDIT_API_PORT:-8090}:8080"
+    environment:
+      AUDIT_CLICKHOUSE_ADDR: "clickhouse:9000"
+      AUDIT_CLICKHOUSE_DATABASE: "audit"
+      AUDIT_CLICKHOUSE_READER_PASSWORD: "${AUDIT_CLICKHOUSE_READER_PASSWORD:?Set AUDIT_CLICKHOUSE_READER_PASSWORD in devops/.env}"
+    depends_on:
+      # The consumer creates the table; the API's user may only read.
+      audit-consumer:
+        condition: service_healthy
+    restart: unless-stopped
