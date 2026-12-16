@@ -12,7 +12,7 @@
     "minio" adds MinIO object storage (bucket kyc-documents).
     "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
     "audit" adds the audit trail (Go consumer + API on ClickHouse).
-    "all"   = postgres search minio identity analytics audit observability
+    "all"   = postgres search minio analytics audit observability (identity is opt-in: "all identity" turns KYC auth on)
   Without "-- ...", the command is: up --build --detach --wait
 
   Set $env:KYC_ENV_FILE to use an env file other than devops\.env.
@@ -43,7 +43,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         break
     }
     switch ($a) {
-        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.identity = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
+        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
         { $_ -in '-h', '--help', '-?' } { Get-Help $PSCommandPath -Detailed; exit 0 }
         default {
             if (-not $want.ContainsKey($a)) {

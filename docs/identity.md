@@ -107,11 +107,11 @@ Auth__Audiences__0=$CLIENT_ID Auth__RequireHttpsMetadata=false`.
 
 ## Compose overlay
 
-`devops/compose/compose.identity.yml` (overlay `identity`, part of `all`): Chabi on `127.0.0.1:18080`, built from its
+`devops/compose/compose.identity.yml` (overlay `identity`, opt-in: not part of `all`; use `up.sh all identity`): Chabi on `127.0.0.1:18080`, built from its
 repository at `CHABI_GIT_REF` because it publishes no image yet; database `identity` on the shared PostgreSQL through
 PgBouncer; signing keys in volume `kyc-chabi-data`; emails go to the log. `identity-init` runs on every start. It also
 switches the KYC API's auth on (`Auth__*` on service `api`, audience `WALLET_APP_CLIENT_ID`), so a stack with this
-overlay (`all` included) needs tokens for KYC; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
+overlay needs tokens for KYC; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
 [devops/README.md](../devops/README.md#chabi-identity-provider).
 
 ## Known gaps (Chabi)

@@ -9,7 +9,7 @@
 #   "minio" adds MinIO object storage (bucket kyc-documents).
 #   "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
 #   "audit" adds the audit trail (Go consumer + API on ClickHouse).
-#   "all"   = postgres search minio identity analytics audit observability
+#   "all"   = postgres search minio analytics audit observability (identity is opt-in: "all identity" turns KYC auth on)
 # Without "-- ...", the command is: up --build --detach --wait
 # The first argument that is not an overlay name also starts the compose arguments ("--" is optional).
 #
@@ -44,7 +44,7 @@ while [[ $# -gt 0 ]]; do
     audit)         want_audit=1 ;;
     observability) want_observability=1 ;;
     loadtest)      want_loadtest=1 ;;
-    all)           want_postgres=1 want_search=1 want_minio=1 want_identity=1 want_analytics=1 want_audit=1 want_observability=1 ;;
+    all)           want_postgres=1 want_search=1 want_minio=1 want_analytics=1 want_audit=1 want_observability=1 ;;
     -h|--help)     sed -n '2,23p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
