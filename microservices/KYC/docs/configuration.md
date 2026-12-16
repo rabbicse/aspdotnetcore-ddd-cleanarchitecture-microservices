@@ -35,6 +35,12 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Analytics:FlushInterval` | Longest a row waits before its batch is written | `00:00:02` |
 | `Analytics:BufferCapacity` | Rows held in memory; when full, new rows are dropped and logged | `10000` |
 | `Analytics:MaxInsertAttempts` | Attempts per batch before it is dropped (retries are safe: the table de-duplicates) | `3` |
+| `Documents:S3:ServiceUrl` | S3 endpoint the API calls for customer documents; **unset: document storage is off** (the document endpoints answer `503`) | `http://minio:9000` (Docker, `minio` overlay) |
+| `Documents:S3:PublicUrl` | S3 endpoint that presigned URLs are signed for (what clients reach); defaults to `ServiceUrl` | `http://localhost:19900` |
+| `Documents:S3:Bucket` / `AccessKey` | Bucket and access key | `kyc-documents` / `kyc-documents` |
+| `Documents:S3:SecretKey` | Secret key (**required** when `ServiceUrl` is set; env var / user-secrets only; compose passes `KYC_DOCUMENTS_S3_SECRET`) | |
+| `Documents:S3:Region` | Signing region (MinIO accepts any) | `us-east-1` |
+| `Documents:S3:UploadUrlLifetime` / `DownloadUrlLifetime` | How long presigned URLs work | `00:15:00` / `00:05:00` |
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
 | `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |
 | `Database:MigrateOnStartup` | Apply the selected provider's EF migrations at startup | `true` in Development/Docker, `false` otherwise |

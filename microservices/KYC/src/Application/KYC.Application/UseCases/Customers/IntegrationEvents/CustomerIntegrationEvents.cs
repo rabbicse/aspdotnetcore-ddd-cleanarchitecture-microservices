@@ -36,6 +36,14 @@ public sealed record CustomerVerifiedIntegrationEvent(Guid CustomerId) : Custome
 [EventName("kyc.customer-rejected.v1")]
 public sealed record CustomerRejectedIntegrationEvent(Guid CustomerId) : CustomerIntegrationEvent(CustomerId);
 
+/// <summary>
+/// A customer document (identity document, selfie, proof of address) was uploaded and checked against what was
+/// declared. Ids and the kind only: the file stays in KYC's storage.
+/// </summary>
+[EventName("kyc.customer-document-uploaded.v1")]
+public sealed record CustomerDocumentUploadedIntegrationEvent(Guid CustomerId, Guid DocumentId, string Kind)
+    : CustomerIntegrationEvent(CustomerId);
+
 /// <summary>A customer was deleted; consumers should forget it.</summary>
 [EventName("kyc.customer-deleted.v1")]
 public sealed record CustomerDeletedIntegrationEvent(Guid CustomerId) : CustomerIntegrationEvent(CustomerId);

@@ -61,12 +61,16 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.StackExchangeRedis" Version="1.20.1-beta.1" />
   </ItemGroup>
 
+  <ItemGroup Label="Object storage (customer documents)">
+    <PackageVersion Include="AWSSDK.S3" Version="3.7.511.8" />
+  </ItemGroup>
+
   <ItemGroup Label="Mehedi shared packages">
     <PackageVersion Include="Mehedi.Application.SharedKernel" Version="2.0.0" />
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="2.0.0" />
     <!-- Event bus 3.0: named events and typed handlers; Kafka transport; EF Core transactional outbox and inbox. -->
-    <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="3.1.0" />
-    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="3.1.0" />
+    <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="3.2.0" />
+    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="3.2.0" />
     <PackageVersion Include="Mehedi.EventBus.Outbox" Version="1.0.0" />
   </ItemGroup>
 

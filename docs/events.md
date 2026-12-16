@@ -93,9 +93,12 @@ Source: `microservices/KYC/src/Application/KYC.Application/UseCases/Customers/In
 | `kyc.customer-updated.v1` | a customer's details changed; the customer is `Pending` again and must be re-screened | `customerId` uuid, `firstName` string, `lastName` string, `status` string (`Pending`) | in use |
 | `kyc.customer-verified.v1` | KYC passed | `customerId` uuid | in use |
 | `kyc.customer-rejected.v1` | KYC failed (the reason stays in KYC) | `customerId` uuid | in use |
+| `kyc.customer-document-uploaded.v1` | a customer document was uploaded and matched what was declared | `customerId` uuid, `documentId` uuid, `kind` string (`IdentityDocument`, `Selfie`, `ProofOfAddress`) | in use |
 | `kyc.customer-deleted.v1` | a customer was deleted (soft delete); consumers should forget it | `customerId` uuid | in use |
 
 `status` is the `KYCStatus` name (`Pending`, `Verified`, `Rejected`); today it is always `Pending` on these two events.
+A document event says only that a document of a kind exists: never its content type, size, object key or a URL. The
+file stays in KYC's private bucket, and only KYC hands out (short-lived) download URLs.
 
 ```json
 {

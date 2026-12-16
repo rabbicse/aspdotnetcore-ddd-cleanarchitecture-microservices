@@ -184,7 +184,7 @@ service waits for it, which is why each has at least one dependant.
 |---|---|---|---|---|
 | `kafka-init` | base | `kafka/kafka-init.sh` | every topic in `kafka/topics.txt` | `api`, `worker`, `audit-consumer` |
 | `postgres-init` | postgres | `postgres/init/02-services.sh` | the service roles and databases | `pgbouncer` |
-| `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` (start order only, until KYC uses it) |
+| `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
 
 ### Secrets in devops/.env
@@ -283,14 +283,14 @@ docker run --rm --network kyc-net apache/kafka:3.9.0 /opt/kafka/bin/kafka-topics
 - Service user **`kyc-documents`** (secret `KYC_DOCUMENTS_S3_SECRET`) with policy `kyc-documents-rw`: `s3:ListBucket`
   on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on its objects, nothing else (no other bucket, no
   bucket settings, no admin API). The root credentials are for people and `minio-init` only.
-- **Intended use (not wired yet):** KYC will store identity documents and photos here without streaming them through
-  the API. The API checks the request, records the document's metadata (customer id, kind, object key, content type,
-  size, status) in its write database, and returns a short-lived **presigned PUT URL**; the client uploads straight to
-  MinIO. Downloads work the same way with a presigned GET URL. Object keys contain ids only (for example
-  `customers/{customerId}/{documentId}`), never names. When an upload is confirmed KYC publishes
-  `kyc.customer-document-uploaded.v1` carrying ids only (add it to [`docs/events.md`](../docs/events.md) then).
-  Inside the network the endpoint is `http://minio:9000` (path-style addressing); presigned URLs for a browser must be
-  signed for the host address, `http://localhost:19900`.
+- **How KYC uses it:** customer documents and photos never pass through the API. `POST
+  /api/customers/{id}/documents` records the document's metadata (kind, content type, size, status) in KYC's write
+  database and returns a short-lived **presigned PUT URL**; the client uploads straight to MinIO, then calls
+  `.../documents/{documentId}/complete`, and KYC checks the stored object's size and type (a mismatch is deleted) and
+  publishes `kyc.customer-document-uploaded.v1` with ids only. Downloads use a presigned GET URL. Object keys contain ids
+  only, `customers/{customerId}/documents/{documentId}`, never names. The API calls `http://minio:9000` (path-style)
+  and signs URLs for the host address, `http://localhost:19900` (`Documents:S3:PublicUrl`; the signature covers the
+  host). See [`microservices/KYC/docs/api.md`](../microservices/KYC/docs/api.md#documents).
 
 ```bash
 # the service user's view, from a throwaway client on the stack network

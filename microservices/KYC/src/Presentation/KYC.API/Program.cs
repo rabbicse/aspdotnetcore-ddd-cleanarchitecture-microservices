@@ -5,6 +5,7 @@ using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Application;
 using KYC.BackgroundJobs.Infrastructure;
 using KYC.BackgroundJobs.Infrastructure.Persistence;
+using KYC.Documents.S3.Infrastructure;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Hosting;
@@ -39,6 +40,8 @@ builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration); // Cache:Provider = DistCache | Redis
 builder.Services.AddSearchInfrastructureServices(builder.Configuration);
 builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
+// Customer documents on S3 / MinIO (Documents:S3); off, with 503s from the document endpoints, when not configured.
+builder.Services.AddDocumentStorageInfrastructureServices(builder.Configuration);
 
 // ---- Observability (OpenTelemetry traces, metrics and logs over OTLP; off in Testing) ----------
 builder.AddObservability();

@@ -50,6 +50,49 @@ public sealed class MongoReadSideTests(MongoFixture mongo) : IClassFixture<Mongo
     }
 
     [Fact]
+    public async Task Uploaded_documents_round_trip_through_the_read_model()
+    {
+        using var provider = BuildProvider();
+        var id = Guid.NewGuid();
+        var documentId = Guid.NewGuid();
+        var uploadedAt = new DateTime(2026, 12, 16, 9, 30, 0, DateTimeKind.Utc);
+        var model = new CustomerQueryModel(id, "Ada", "Lovelace", new DateTime(1990, 5, 17, 0, 0, 0, DateTimeKind.Utc))
+        {
+            Documents = [new CustomerDocumentQueryModel(documentId, "Selfie", "image/png", 1234, uploadedAt)],
+        };
+
+        await provider.GetRequiredService<IReadDbContext>().UpsertAsync(model, filter => filter.Id == id);
+
+        await using var scope = provider.CreateAsyncScope();
+        var found = await scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>().GetByIdAsync(id);
+
+        var document = Assert.Single(found!.Documents);
+        Assert.Equal(new CustomerDocumentQueryModel(documentId, "Selfie", "image/png", 1234, uploadedAt), document);
+    }
+
+    [Fact]
+    public async Task A_customer_stored_before_documents_existed_reads_back_with_none()
+    {
+        using var provider = BuildProvider();
+        var id = Guid.NewGuid();
+        var collection = ((MongoDB.Driver.IMongoDatabase)provider.GetRequiredService<IReadDbContext>().GetDatabaseContext())
+            .GetCollection<MongoDB.Bson.BsonDocument>(nameof(CustomerQueryModel));
+        await collection.InsertOneAsync(new MongoDB.Bson.BsonDocument
+        {
+            // As the read side stores it: legacy C# Guid bytes, camelCase element names.
+            ["_id"] = new MongoDB.Bson.BsonBinaryData(id, MongoDB.Bson.GuidRepresentation.CSharpLegacy),
+            ["firstName"] = "Old", ["lastName"] = "Record", ["dob"] = new DateTime(1990, 5, 17, 0, 0, 0, DateTimeKind.Utc),
+            ["status"] = "Pending",
+        });
+
+        await using var scope = provider.CreateAsyncScope();
+        var found = await scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>().GetByIdAsync(id);
+
+        Assert.NotNull(found);
+        Assert.Empty(found.Documents);
+    }
+
+    [Fact]
     public async Task Upserting_the_same_customer_twice_keeps_a_single_document()
     {
         using var provider = BuildProvider();

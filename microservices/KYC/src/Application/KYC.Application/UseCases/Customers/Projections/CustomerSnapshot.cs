@@ -1,4 +1,5 @@
 using KYC.Domain.Aggregates.CustomerAggregate;
+using KYC.Domain.Enums;
 
 namespace KYC.Application.UseCases.Customers.Projections;
 
@@ -15,6 +16,9 @@ public sealed record CustomerSnapshot(
     string? Country,
     bool IsDeleted)
 {
+    /// <summary>The customer's uploaded documents (metadata only), oldest first. Pending uploads are left out.</summary>
+    public IReadOnlyList<CustomerDocumentSnapshot> Documents { get; init; } = [];
+
     public static CustomerSnapshot From(Customer customer)
     {
         ArgumentNullException.ThrowIfNull(customer);
@@ -28,8 +32,18 @@ public sealed record CustomerSnapshot(
             customer.RejectionReason,
             NullIfBlank(customer.Address.City),
             NullIfBlank(customer.Address.Country),
-            customer.IsDeleted);
+            customer.IsDeleted)
+        {
+            Documents = customer.Documents
+                .Where(document => document.Status == DocumentStatus.Uploaded)
+                .Select(document => new CustomerDocumentSnapshot(
+                    document.Id, document.Kind.ToString(), document.ContentType, document.Size, document.UploadedAt!.Value))
+                .ToList(),
+        };
     }
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
+
+/// <summary>An uploaded customer document as the projections see it: metadata, never the file.</summary>
+public sealed record CustomerDocumentSnapshot(Guid DocumentId, string Kind, string ContentType, long Size, DateTime UploadedAt);

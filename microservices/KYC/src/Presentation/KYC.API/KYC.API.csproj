@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\Infrastructures\KYC.EventStore.EventStoreDB.Infrastructure\KYC.EventStore.EventStoreDB.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.Observability.Infrastructure\KYC.Observability.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.Documents.S3.Infrastructure\KYC.Documents.S3.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.Search.Elasticsearch.Infrastructure\KYC.Search.Elasticsearch.Infrastructure.csproj" />
     <ProjectReference Include="..\KYC.Hosting\KYC.Hosting.csproj" />
   </ItemGroup>

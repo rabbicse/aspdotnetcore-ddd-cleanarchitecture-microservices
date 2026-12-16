@@ -606,6 +606,165 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
     }
     #endregion
 
+    #region Documents
+    private async Task<(Guid CustomerId, Guid DocumentId, JsonElement Upload)> RequestUploadAsync(
+        long size = 1234, string contentType = "image/jpeg", string kind = "IdentityDocument")
+    {
+        var customerId = await RegisterAsync();
+        var response = await _client.PostAsJsonAsync(
+            $"/api/customers/{customerId}/documents", new { kind, contentType, size });
+        await AssertStatusAsync(HttpStatusCode.Created, response);
+
+        var upload = await ReadJsonAsync(response);
+        return (customerId, upload.GetProperty("documentId").GetGuid(), upload);
+    }
+
+    [Fact]
+    public async Task Requesting_an_upload_returns_201_with_a_presigned_url_and_the_signed_headers()
+    {
+        var (customerId, documentId, upload) = await RequestUploadAsync(contentType: "image/png");
+
+        var url = upload.GetProperty("uploadUrl").GetString();
+        Assert.Equal($"{FakeDocumentStorage.BaseUrl}customers/{customerId}/documents/{documentId}?signature=upload", url);
+        Assert.Equal("image/png", upload.GetProperty("headers").GetProperty("Content-Type").GetString());
+        Assert.True(upload.GetProperty("expiresAt").GetDateTimeOffset() > DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task A_requested_document_is_pending_and_not_announced()
+    {
+        var (customerId, documentId, _) = await RequestUploadAsync();
+
+        var document = Assert.Single(factory.Aggregates[customerId].Documents);
+        Assert.Equal(documentId, document.Id);
+        Assert.Equal(Domain.Enums.DocumentStatus.Pending, document.Status);
+        Assert.DoesNotContain(factory.Outbox, e => e is CustomerDocumentUploadedIntegrationEvent u && u.DocumentId == documentId);
+    }
+
+    [Theory]
+    [InlineData("Passport", "image/jpeg", 100)]
+    [InlineData("1", "image/jpeg", 100)]
+    [InlineData("Selfie", "image/gif", 100)]
+    [InlineData("Selfie", "image/jpeg", 0)]
+    [InlineData("Selfie", "image/jpeg", 10 * 1024 * 1024 + 1)]
+    public async Task A_disallowed_kind_type_or_size_returns_400(string kind, string contentType, long size)
+    {
+        var customerId = await RegisterAsync();
+
+        var response = await _client.PostAsJsonAsync($"/api/customers/{customerId}/documents", new { kind, contentType, size });
+
+        await AssertStatusAsync(HttpStatusCode.BadRequest, response);
+        Assert.Empty(factory.Aggregates[customerId].Documents);
+    }
+
+    [Fact]
+    public async Task Requesting_an_upload_for_an_unknown_customer_returns_404()
+    {
+        var response = await _client.PostAsJsonAsync(
+            $"/api/customers/{Guid.NewGuid()}/documents", new { kind = "Selfie", contentType = "image/jpeg", size = 10 });
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, response);
+    }
+
+    [Fact]
+    public async Task Completing_an_upload_marks_it_uploaded_announces_it_and_makes_it_downloadable()
+    {
+        var (customerId, documentId, _) = await RequestUploadAsync(size: 2048, contentType: "application/pdf", kind: "proofOfAddress");
+        factory.Documents.Put(customerId, documentId, 2048, "application/pdf");
+
+        var response = await _client.PostAsync($"/api/customers/{customerId}/documents/{documentId}/complete", null);
+
+        await AssertStatusAsync(HttpStatusCode.NoContent, response);
+        var announced = Assert.Single(factory.Outbox.OfType<CustomerDocumentUploadedIntegrationEvent>(), e => e.DocumentId == documentId);
+        Assert.Equal(customerId, announced.CustomerId);
+        Assert.Equal("ProofOfAddress", announced.Kind);
+
+        var customer = await _client.GetFromJsonAsync<JsonElement>($"/api/customers/{customerId}");
+        var listed = Assert.Single(customer.GetProperty("documents").EnumerateArray());
+        Assert.Equal(documentId, listed.GetProperty("documentId").GetGuid());
+        Assert.Equal("ProofOfAddress", listed.GetProperty("kind").GetString());
+
+        var download = await _client.GetAsync($"/api/customers/{customerId}/documents/{documentId}/download-url");
+        await AssertStatusAsync(HttpStatusCode.OK, download);
+        Assert.EndsWith($"customers/{customerId}/documents/{documentId}?signature=download",
+            (await ReadJsonAsync(download)).GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task Completing_twice_is_harmless_and_announces_once()
+    {
+        var (customerId, documentId, _) = await RequestUploadAsync();
+        factory.Documents.Put(customerId, documentId, 1234, "image/jpeg");
+
+        await AssertStatusAsync(HttpStatusCode.NoContent,
+            await _client.PostAsync($"/api/customers/{customerId}/documents/{documentId}/complete", null));
+        await AssertStatusAsync(HttpStatusCode.NoContent,
+            await _client.PostAsync($"/api/customers/{customerId}/documents/{documentId}/complete", null));
+
+        Assert.Single(factory.Outbox.OfType<CustomerDocumentUploadedIntegrationEvent>(), e => e.DocumentId == documentId);
+    }
+
+    [Fact]
+    public async Task Completing_before_the_file_is_uploaded_returns_409()
+    {
+        var (customerId, documentId, _) = await RequestUploadAsync();
+
+        var response = await _client.PostAsync($"/api/customers/{customerId}/documents/{documentId}/complete", null);
+
+        await AssertStatusAsync(HttpStatusCode.Conflict, response);
+    }
+
+    [Fact]
+    public async Task A_file_that_differs_from_the_declaration_returns_409_and_is_deleted()
+    {
+        var (customerId, documentId, _) = await RequestUploadAsync(size: 1234, contentType: "image/jpeg");
+        factory.Documents.Put(customerId, documentId, 9999, "text/html");
+
+        var response = await _client.PostAsync($"/api/customers/{customerId}/documents/{documentId}/complete", null);
+
+        await AssertStatusAsync(HttpStatusCode.Conflict, response);
+        Assert.False(factory.Documents.Objects.ContainsKey(
+            Application.Abstractions.Documents.DocumentObjectKeys.For(customerId, documentId)));
+        Assert.Equal(Domain.Enums.DocumentStatus.Pending, factory.Aggregates[customerId].Documents.Single().Status);
+    }
+
+    [Fact]
+    public async Task Completing_an_unknown_document_returns_404()
+    {
+        var customerId = await RegisterAsync();
+
+        var response = await _client.PostAsync($"/api/customers/{customerId}/documents/{Guid.NewGuid()}/complete", null);
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, response);
+    }
+
+    [Fact]
+    public async Task A_pending_document_has_no_download_url()
+    {
+        var (customerId, documentId, _) = await RequestUploadAsync();
+
+        var response = await _client.GetAsync($"/api/customers/{customerId}/documents/{documentId}/download-url");
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, response);
+    }
+
+    [Fact]
+    public async Task Without_document_storage_the_document_endpoints_return_503_and_change_nothing()
+    {
+        await using var isolated = new KycApiFactory();
+        isolated.Documents.IsAvailable = false;
+        using var client = isolated.CreateClient();
+        var registered = await client.PostAsJsonAsync("/api/customers", ValidCustomer());
+        var customerId = (await registered.Content.ReadFromJsonAsync<CreatedCustomerResponse>())!.Id;
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/customers/{customerId}/documents", new { kind = "Selfie", contentType = "image/jpeg", size = 10 });
+
+        await AssertStatusAsync(HttpStatusCode.ServiceUnavailable, response);
+        Assert.Empty(isolated.Aggregates[customerId].Documents);
+    }
+    #endregion
+
     #region Platform
     [Fact]
     public async Task The_liveness_probe_reports_healthy()

@@ -54,7 +54,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] CI: one workflow per service (`<service>-ci.yml`) with path filters, modelled on `kyc-ci.yml`. Workflow files go over SSH, because the `gh` token lacks `workflow` scope.
 - [x] Add a short "how to add a service" page to the wiki.
 - [x] MinIO object storage overlay (`minio`): private bucket `kyc-documents`, versioning, a least-privilege service user.
-- [ ] KYC documents and photos: presigned upload and download URLs, metadata in the write DB, `kyc.customer-document-uploaded.v1` with ids only (add it to `docs/events.md`).
+- [x] KYC documents and photos: presigned upload and download URLs, metadata in the write DB, `kyc.customer-document-uploaded.v1` with ids only (in `docs/events.md`).
 
 ## 3. Audit trail service: Go + ClickHouse (branch `feature/audit-trail`)
 

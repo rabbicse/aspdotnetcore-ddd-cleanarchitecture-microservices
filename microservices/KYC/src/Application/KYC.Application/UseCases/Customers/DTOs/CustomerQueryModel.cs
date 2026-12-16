@@ -38,9 +38,17 @@ public class CustomerQueryModel : IQueryModel<Guid>
     /// </remarks>
     public string? RejectionReason { get; private set; }
 
+    /// <summary>The customer's uploaded documents (metadata only; download one through its download URL).</summary>
+    public IReadOnlyList<CustomerDocumentQueryModel> Documents { get; init; } = [];
+
     public string FullName => (FirstName + " " + LastName).Trim();
 
     /// <summary>A copy with a new verification outcome.</summary>
     public CustomerQueryModel WithStatus(string status, string? rejectionReason = null) =>
-        new(Id, FirstName, LastName, Dob, status) { RejectionReason = rejectionReason };
+        new(Id, FirstName, LastName, Dob, status) { RejectionReason = rejectionReason, Documents = Documents };
 }
+
+/// <summary>An uploaded customer document on the read side.</summary>
+/// <param name="Kind"><c>IdentityDocument</c>, <c>Selfie</c> or <c>ProofOfAddress</c>.</param>
+/// <param name="UploadedAt">When the upload was confirmed (UTC).</param>
+public sealed record CustomerDocumentQueryModel(Guid DocumentId, string Kind, string ContentType, long Size, DateTime UploadedAt);

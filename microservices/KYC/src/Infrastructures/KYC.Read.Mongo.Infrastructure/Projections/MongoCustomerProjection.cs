@@ -33,7 +33,12 @@ public sealed class MongoCustomerProjection(IReadDbContext readDb) : ICustomerPr
             customer.FirstName,
             customer.LastName,
             customer.DateOfBirth.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
-            customer.Status);
+            customer.Status)
+        {
+            Documents = customer.Documents
+                .Select(d => new CustomerDocumentQueryModel(d.DocumentId, d.Kind, d.ContentType, d.Size, d.UploadedAt))
+                .ToList(),
+        };
 
         return customer.RejectionReason is null ? model : model.WithStatus(customer.Status, customer.RejectionReason);
     }

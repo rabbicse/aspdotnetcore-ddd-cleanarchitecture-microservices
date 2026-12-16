@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructures\KYC.BackgroundJobs.Infrastructure\KYC.BackgroundJobs.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Analytics.ClickHouse.Infrastructure\KYC.Analytics.ClickHouse.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructures\KYC.Documents.S3.Infrastructure\KYC.Documents.S3.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Cache.DistCache.Infrastructure\KYC.Cache.DistCache.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Cache.Redis.Infrastructure\KYC.Cache.Redis.Infrastructure.csproj" />

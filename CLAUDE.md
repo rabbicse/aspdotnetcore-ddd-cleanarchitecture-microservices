@@ -124,6 +124,10 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   `ConnectionStrings:JobsConnection`): `SKIP LOCKED` claims, `LISTEN/NOTIFY` wake-ups, leases, retries with backoff;
   `GET /api/jobs/{id}` reads the state. New job kinds: a `[JobKind("area.action.v1")]` payload + `IJobHandler<T>` registered
   with `AddJobHandler<T, THandler>()`. Payloads are plain System.Text.Json; never store type names. Delivery is at least once.
+- Documents: `Customer` owns its `CustomerDocument`s (table `CustomerDocument`, metadata only). Files go straight
+  between client and MinIO with presigned URLs (`IDocumentStorage`, `KYC.Documents.S3.Infrastructure`, `Documents:S3:*`;
+  unset = `503`); `.../complete` checks the stored size/type and raises `kyc.customer-document-uploaded.v1` (ids + kind).
+  Object keys are ids only. In tests `KycApiFactory.Documents` (`FakeDocumentStorage`) stands in for storage.
 - Search: `KYC.Search.Elasticsearch.Infrastructure` indexes customers (alias `kyc-customers`) from the domain events;
   `GET /api/customers/search`. Analytics: `KYC.Analytics.ClickHouse.Infrastructure` (`/api/analytics/*`, off unless
   `Analytics:Enabled`). Telemetry: `KYC.Observability.Infrastructure` (OpenTelemetry over OTLP; keep OTel packages on
