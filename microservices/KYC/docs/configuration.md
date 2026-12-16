@@ -52,7 +52,7 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Observability:Traces:RecordSqlText` | Put EF Core SQL on spans (`db.query.text`) | `false` |
 | `Observability:Traces:DropOrphanClientSpans` | Drop DB/cache/HTTP spans that have no parent (polling noise) | `true` |
 | `Observability:Traces:Npgsql` | Also trace raw Npgsql commands (mostly the job store; EF Core commands are traced anyway) | `false` |
-| `Auth:Enabled` | Require a Chabi access token on every endpoint but `/health/*` and `/openapi` ([API](api.md#authentication)) | `true`; `false` in `Development`, `Docker` and `Testing` (the compose `identity` overlay turns it on) |
+| `Auth:Enabled` | Require a Chabi access token on every endpoint but `/health/*` and `/openapi` ([API](api.md#authentication)). Also switches on [ownership](api.md#ownership): customers own what they register; off, there is no owner and every caller may act on every customer | `true`; `false` in `Development`, `Docker` and `Testing` (the compose `identity` overlay turns it on) |
 | `Auth:Authority` | Chabi's base URL as the API reaches it; keys from `{Authority}/.well-known/jwks.json` (**required** when enabled) | `http://chabi:8080` (compose) |
 | `Auth:Issuer` | Expected `iss` (Chabi's `CHABI_ISSUER`); defaults to the authority | `http://localhost:18080` |
 | `Auth:Audiences` | Accepted `aud` values: the `client_id` of `wallet-app` (**required** when enabled) | `[ "app_…" ]` (`Auth__Audiences__0`, from `WALLET_APP_CLIENT_ID`) |
@@ -75,10 +75,18 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Messaging:Consumer:InitialBackoff` / `MaxBackoff` | Retry delay between attempts (doubles each time) and its cap | `00:00:01` / `00:00:30` |
 | `Messaging:Consumer:DeadLetterTopic` | Where failed messages go (`{topic}` is replaced) | `{topic}.dlq` |
 | `Messaging:Consumer:CreateMissingTopics` | Create the topic and its dead-letter topic at start (3 partitions) | `true` |
+| `Messaging:ScreeningConsumer:Enabled` | KYC.Worker consumes Screening's customer results and verifies or rejects the customer ([architecture](architecture.md#screening-results)) | `true` |
+| `Messaging:ScreeningConsumer:GroupId` | Its consumer group (offsets and inbox rows are kept under it) | `kyc-screening` |
+| `Messaging:ScreeningConsumer:Topics` | What it reads | `[ "screening.results" ]` |
+| `Messaging:ScreeningConsumer:DeadLetterTopic` | Where results that kept failing go | `kyc.dlq` |
+| `Messaging:ScreeningConsumer:*` | Any other consumer setting (`MaxAttempts`, `InitialBackoff`, `CreateMissingTopics`, ...); unset ones are taken from `Messaging:Consumer` | |
 
 KYC.Worker reads the same keys as the API for the write database, MongoDB, the cache, Elasticsearch (optional there:
-without `ConnectionStrings:Elasticsearch` it does not maintain the index), analytics and observability. It does not use
-the job store or EventStoreDB.
+without `ConnectionStrings:Elasticsearch` it does not maintain the index), analytics and observability. EventStoreDB is
+optional too: with `ConnectionStrings:EventStoreDbConnection` the worker appends the verifications and rejections that
+screening results cause to the customer's stream; without it they are only in the write database and the outbox. It
+does not use the job store. Its outbox relay stays off (`Messaging:Outbox:RelayEnabled=false`): the outbox messages it
+writes are published by the API's relay (same database).
 
 A missing required setting fails fast at startup with a message that names the key.
 
