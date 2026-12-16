@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Screening.Application.IntegrationEvents;
+using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Infrastructure.Messaging;
 using Screening.Infrastructure.Persistence;
 
@@ -26,7 +27,7 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers Screening's infrastructure: the write store on PostgreSQL (<see cref="ScreeningDbContext"/>, the unit of work,
-    /// the "db" readiness check) and the event bus with Kafka as the transport and the transactional outbox, whose relay
+    /// the screening check repository and reader, the "db" readiness check) and the event bus with Kafka as the transport and the transactional outbox, whose relay
     /// publishes the staged events (<c>Messaging:Outbox:RelayEnabled</c>; on in Screening.API, off in Screening.Worker).
     /// </summary>
     /// <exception cref="InvalidOperationException"><c>ConnectionStrings:ScreeningConnection</c> is missing.</exception>
@@ -59,8 +60,10 @@ public static class DependencyInjection
             })
             .AddOutbox<ScreeningDbContext>());
 
-        // TODO(screening): the seeded fake sanctions list and the name matcher; keep only a customer's flagged status
-        //   (never the matched personal data) for the transfer rule "recipient flagged at onboarding".
+        // The screening checks: the aggregate's repository (write side) and the reader behind the API (read side).
+        services.AddScoped<ScreeningCheckRepository>();
+        services.AddScoped<IScreeningCheckRepository>(provider => provider.GetRequiredService<ScreeningCheckRepository>());
+        services.AddScoped<IScreeningCheckReader>(provider => provider.GetRequiredService<ScreeningCheckRepository>());
         return services;
     }
 

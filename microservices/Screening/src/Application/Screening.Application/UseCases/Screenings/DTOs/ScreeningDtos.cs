@@ -1,0 +1,45 @@
+using Screening.Domain.ScreeningChecks;
+
+namespace Screening.Application.UseCases.Screenings.DTOs;
+
+/// <summary>
+/// A screening check as the API returns it. Ids, outcome, amounts and times only: the screened name is personal data
+/// and stays in the database.
+/// </summary>
+public sealed record ScreeningCheckDto(
+    Guid Id,
+    string Kind,
+    string Status,
+    string? ReasonCode,
+    Guid? CustomerId,
+    Guid? TransferId,
+    Guid? SenderCustomerId,
+    Guid? RecipientCustomerId,
+    long? Amount,
+    string? Currency,
+    DateTime RequestedOnUtc,
+    DateTime ScreenedOnUtc)
+{
+    public static ScreeningCheckDto From(ScreeningCheck check)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        return new ScreeningCheckDto(
+            check.Id, check.Kind.ToString(), check.Status.ToString(), check.ReasonCode, check.CustomerId, check.TransferId,
+            check.SenderCustomerId, check.RecipientCustomerId, check.Amount, check.Currency, check.RequestedOnUtc,
+            check.ScreenedOnUtc);
+    }
+}
+
+/// <summary>What a screening command did.</summary>
+/// <param name="ScreeningId">The check (new, or the one found for a redelivered request).</param>
+/// <param name="Status">Its outcome.</param>
+/// <param name="ReasonCode">Why it was flagged, if it was.</param>
+/// <param name="AlreadyScreened">The request had been handled before: nothing changed and nothing was published.</param>
+public sealed record ScreeningOutcome(Guid ScreeningId, ScreeningStatus Status, string? ReasonCode, bool AlreadyScreened)
+{
+    public static ScreeningOutcome From(ScreeningCheck check, bool alreadyScreened)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        return new ScreeningOutcome(check.Id, check.Status, check.ReasonCode, alreadyScreened);
+    }
+}

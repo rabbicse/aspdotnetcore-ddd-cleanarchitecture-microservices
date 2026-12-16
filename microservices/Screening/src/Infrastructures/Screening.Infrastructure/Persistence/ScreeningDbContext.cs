@@ -4,8 +4,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Screening.Infrastructure.Persistence;
 
 /// <summary>
-/// Screening's write model on PostgreSQL (database <c>screening</c>). Holds the transactional outbox (integration events
-/// waiting for the relay) and the idempotent inbox (events Screening.Worker has handled), both from Mehedi.EventBus.Outbox.
+/// Screening's write model on PostgreSQL (database <c>screening</c>): the screening checks, the transactional outbox
+/// (integration events waiting for the relay) and the idempotent inbox (events Screening.Worker has handled), the last
+/// two from Mehedi.EventBus.Outbox.
 /// </summary>
 /// <remarks>
 /// Every model change needs a migration (<c>dotnet ef migrations add &lt;Name&gt; --project src/Infrastructures/Screening.Infrastructure
@@ -23,8 +24,8 @@ public class ScreeningDbContext : DbContext
         ArgumentNullException.ThrowIfNull(modelBuilder);
         base.OnModelCreating(modelBuilder);
 
-        // TODO(screening): the aggregates' configurations (IEntityTypeConfiguration in this assembly, applied with
-        //   modelBuilder.ApplyConfigurationsFromAssembly), each ignoring the in-memory DomainEvents of BaseEntity.
+        // screening_checks: the ScreeningCheck aggregate (Persistence/Configurations).
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ScreeningDbContext).Assembly);
 
         // outbox_messages: staged in the same transaction as the change, published to Kafka by the relay.
         // inbox_messages: the ids of the events Screening.Worker has handled, written in the handler's transaction.
