@@ -2,6 +2,7 @@ using KYC.API.Http;
 using KYC.Application.UseCases.Analytics.DTOs;
 using KYC.Application.UseCases.Analytics.Queries;
 using Mehedi.Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
@@ -13,6 +14,7 @@ namespace KYC.API.Controllers;
 /// eventually consistent with the customer API. 503 when analytics is not enabled.
 /// </summary>
 [ApiController]
+[Authorize(Policy = "kyc:read")]
 [Route("api/analytics")]
 [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]

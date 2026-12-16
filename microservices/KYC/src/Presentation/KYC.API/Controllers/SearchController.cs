@@ -2,12 +2,14 @@ using KYC.API.Http;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Queries;
 using Mehedi.Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
 
 /// <summary>Full-text customer search, served by the Elasticsearch index (eventually consistent with writes).</summary>
 [ApiController]
+[Authorize(Policy = "kyc:read")]
 [Route("api/customers/search")]
 public class SearchController(IMediator mediator) : ControllerBase
 {

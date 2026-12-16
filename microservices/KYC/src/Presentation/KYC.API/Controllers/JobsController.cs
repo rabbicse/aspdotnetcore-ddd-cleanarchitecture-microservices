@@ -1,5 +1,6 @@
 using System.Text.Json;
 using KYC.Application.Abstractions.Jobs;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
@@ -52,6 +53,7 @@ public sealed record JobResponse(
 }
 
 [ApiController]
+[Authorize(Policy = "kyc:read")]
 [Route("api/[controller]")]
 public class JobsController(IJobStatusReader jobs) : ControllerBase
 {

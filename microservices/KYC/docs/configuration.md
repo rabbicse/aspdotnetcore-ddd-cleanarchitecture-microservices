@@ -52,6 +52,13 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Observability:Traces:RecordSqlText` | Put EF Core SQL on spans (`db.query.text`) | `false` |
 | `Observability:Traces:DropOrphanClientSpans` | Drop DB/cache/HTTP spans that have no parent (polling noise) | `true` |
 | `Observability:Traces:Npgsql` | Also trace raw Npgsql commands (mostly the job store; EF Core commands are traced anyway) | `false` |
+| `Auth:Enabled` | Require a Chabi access token on every endpoint but `/health/*` and `/openapi` ([API](api.md#authentication)) | `true`; `false` in `Development`, `Docker` and `Testing` (the compose `identity` overlay turns it on) |
+| `Auth:Authority` | Chabi's base URL as the API reaches it; keys from `{Authority}/.well-known/jwks.json` (**required** when enabled) | `http://chabi:8080` (compose) |
+| `Auth:Issuer` | Expected `iss` (Chabi's `CHABI_ISSUER`); defaults to the authority | `http://localhost:18080` |
+| `Auth:Audiences` | Accepted `aud` values: the `client_id` of `wallet-app` (**required** when enabled) | `[ "app_…" ]` (`Auth__Audiences__0`, from `WALLET_APP_CLIENT_ID`) |
+| `Auth:Algorithms` | Pinned signing algorithms | `[ "RS512" ]` |
+| `Auth:ClockSkew` | Tolerance on `exp`/`nbf` | `00:00:05` |
+| `Auth:RequireHttpsMetadata` | Refuse an `http://` authority; `false` for a local stack only | `true`; `false` in compose |
 | `Messaging:Kafka:BootstrapServers` | Kafka brokers; falls back to `ConnectionStrings:Kafka` when unset | (unset) |
 | `Messaging:Kafka:ClientId` | Client id the broker sees | `kyc-api`; `kyc-worker` in the worker |
 | `Messaging:Kafka:Settings:*` | Any librdkafka setting, passed through (for example `Settings:security.protocol`) | |
@@ -117,5 +124,5 @@ runs ClickHouse 25.8 with a `kyc` user and sets `Analytics__Enabled=true` and `C
 |---|---|---|
 | `Development` | IDE runs | Migrates on startup; OpenAPI enabled |
 | `Docker` | `devops/compose` stack | Container hostnames, migrates on startup, no HTTPS redirect |
-| `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers (`BackgroundJobs:Enabled=false`), OpenTelemetry and analytics disabled; infrastructure replaced by fakes |
+| `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers (`BackgroundJobs:Enabled=false`), OpenTelemetry, analytics and auth disabled (`AuthTests` turns auth on); infrastructure replaced by fakes |
 | anything else | production | Nothing migrated automatically |

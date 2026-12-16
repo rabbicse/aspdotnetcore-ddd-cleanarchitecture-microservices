@@ -4,6 +4,7 @@ using KYC.API.Http;
 using KYC.Application.Abstractions.Documents;
 using KYC.Application.UseCases.Customers.Documents;
 using Mehedi.Mediator;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
@@ -67,6 +68,7 @@ public class CustomerDocumentsController(IMediator mediator) : ControllerBase
     /// <response code="404">No such customer, or no uploaded document with this id (yet).</response>
     /// <response code="503">Document storage is not configured.</response>
     [HttpGet("{documentId:guid}/download-url")]
+    [Authorize(Policy = "kyc:read")] // documents are personal data: an operator reads them
     [ProducesResponseType<PresignedDownload>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]

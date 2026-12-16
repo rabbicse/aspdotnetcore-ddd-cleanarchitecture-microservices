@@ -138,6 +138,9 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
 
 - `Testing` environment (used by `KYC.API.Tests` via `KycApiFactory`) sets `BackgroundJobs:Enabled=false` (no workers);
   the factory swaps databases, the broker and the job store (`InMemoryJobs`, runs jobs inline) for fakes. Add new endpoint tests to `CustomersApiTests`.
+- Auth: `KYC.API` verifies Chabi tokens (`KYC.Identity.Infrastructure`, `Auth:*`; policies `kyc:read`, `kyc:review`; table in
+  `docs/api.md`). Off in `Development`, `Docker` and `Testing`; the `identity` overlay (part of `all`) turns it on, so run
+  E2E and k6 on a stack without it. `AuthTests` turns it on in-process with a test RSA key.
 - `Database:MigrateOnStartup=true` only in `Docker`; otherwise apply migrations explicitly.
 - `KYC.Infrastructure.UnitTests` contains a test that fails if the EF model changes without a new migration.
 - Code takes `TimeProvider`; use `FixedTimeProvider` in tests. Tests use xUnit + NSubstitute.

@@ -3,6 +3,26 @@
 Base URL when running with Docker: `http://localhost:8080`. The machine-readable contract is served at
 `/openapi/v1.json` (built-in .NET OpenAPI; paste it into any OpenAPI viewer).
 
+## Authentication
+
+With `Auth:Enabled=true` the API requires a [Chabi](../../../docs/identity.md) access token
+(`Authorization: Bearer <token>`, RS512, verified locally against Chabi's JWKS) on every endpoint except `/health/*`
+and `/openapi/v1.json`. Some endpoints also need an operator permission from the token's `permissions` claim:
+
+| Access | Endpoints |
+|---|---|
+| Anonymous | `GET /health/live`, `GET /health/ready`, `GET /openapi/v1.json` (outside Production) |
+| Any authenticated caller | `POST /api/customers`, `POST /api/customers/async`, `GET /api/customers/{id}`, `PUT /api/customers/{id}`, `POST .../documents`, `POST .../documents/{documentId}/complete` |
+| `kyc:read` | `GET /api/customers` (list), `GET /api/customers/search`, `GET /api/analytics/*`, `GET /api/jobs/{id}` (and its old address), `GET .../documents/{documentId}/download-url` |
+| `kyc:review` | `POST /api/customers/{id}/verify`, `POST /api/customers/{id}/reject`, `DELETE /api/customers/{id}` |
+
+No token, or an invalid one: `401` with `WWW-Authenticate: Bearer`. A valid token without the permission: `403`.
+Chabi's `operator` role carries both permissions. A customer's token is not yet limited to their own record (matching
+the token's `sub` to the customer is a follow-up).
+
+Auth is **off** in `Development`, `Docker` and `Testing` (`appsettings.*.json`): the compose stack turns it on only with
+the `identity` overlay, which sets `Auth__*` on the `api` service. The examples below omit the header.
+
 ## Endpoints
 
 | Method | Path | Success | Errors |
@@ -292,6 +312,7 @@ Validation failure (`400`):
 ```
 
 Not found (`404`): `{ "title": "Not Found", "status": 404, ... }`.
+Unauthenticated (`401`, empty body, `WWW-Authenticate: Bearer`) and forbidden (`403`): see [authentication](#authentication).
 Unexpected failure (`500`): a generic problem document with a `traceId`; details are only in the server log, never in the response.
 
 ## Breaking changes versus the .NET 8 version

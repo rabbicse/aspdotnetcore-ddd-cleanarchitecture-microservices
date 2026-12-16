@@ -8,14 +8,14 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - **KYC and Audit are on `master`:** [PR #29](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/pull/29) (KYC) and [PR #30](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/pull/30) (Audit) are merged.
   - KYC uses Mehedi.Mediator, EventBus 3.0 with an outbox and inbox, and `KYC.Worker` drives the read models.
-  - Review findings #3 (paged `GET /api/customers`), #6 and #7 are resolved; only #1 (auth) is open.
+  - Review findings #3 (paged `GET /api/customers`), #6 and #7 are resolved; #1 (auth) is resolved too (Chabi tokens, `feature/kyc-auth`).
   - Tests: 374 fast and 73 integration, green; the E2E suite was updated for the paged list but not rerun.
 - **CI is still blocked** on unpublished `Mehedi.*` packages: Application.SharedKernel 2.0.0, Core.SharedKernel 2.0.0, EventBus.Kafka 3.0.0 and EventBus.Outbox 1.0.0. EventBus.Abstractions 3.0.1 is published.
 - **Build-order step 1 of the wallet design is mostly done:**
   - The Kafka consumer reads `event-name` and string keys (EventBus 3.0).
   - KYC has an inbox.
   - `docs/events.md` is the event contract.
-- **Identity** is [Chabi](identity.md), run by the compose overlay `identity`; the template scaffold is gone. Wallet, Screening and Payout verify its tokens; KYC does not yet.
+- **Identity** is [Chabi](identity.md), run by the compose overlay `identity`; the template scaffold is gone. KYC, Wallet, Screening and Payout verify its tokens.
 - **Audit** (Go, ClickHouse) is built and merged; it is in the system and events diagrams.
 - **Wallet, Notification, Screening and Payout are skeletons:** layout, health endpoints, tests and CI, no business logic.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
@@ -40,7 +40,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - #3: page `GET /api/customers` (skip/take, `pageSize` 1..100, default 20).
   - #6: Mongo namespace rename (already consistent; marked resolved).
   - #7: the unused collection helper (removed; only the built-in `_id` index is needed).
-- [ ] KYC finding #1 (auth): verify Chabi tokens in KYC (see [identity.md](identity.md)).
+- [x] KYC finding #1 (auth): verify Chabi tokens in KYC (see [identity.md](identity.md)). Follow-up: limit a customer's token to their own record (`sub`).
 
 ## 2. Shared groundwork for new services
 
@@ -147,8 +147,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 9. Identity and gateway
 
 - [x] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens: overlay `identity`, JWT validation in Wallet, Screening and Payout ([identity.md](identity.md)).
-- [ ] KYC verifies Chabi tokens (`Auth:*`, `operator` permissions on verify/reject).
-- [ ] YARP gateway: route KYC and Wallet, check JWTs. This also resolves KYC finding #1.
+- [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics, jobs, document downloads; `kyc:review` on verify, reject, delete).
+- [ ] YARP gateway: route KYC and Wallet, check JWTs.
 - [ ] Clients switch to the gateway.
 
 ## 10. Root compose

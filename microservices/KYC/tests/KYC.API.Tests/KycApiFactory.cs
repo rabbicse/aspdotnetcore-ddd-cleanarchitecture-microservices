@@ -30,7 +30,7 @@ namespace KYC.API.Tests;
 /// the cache never caches, integration events are collected in <see cref="Outbox"/> instead of an outbox table,
 /// and background jobs run inline through <see cref="InMemoryJobs"/> instead of the PostgreSQL job store.
 /// </summary>
-public sealed class KycApiFactory : WebApplicationFactory<Program>
+public class KycApiFactory : WebApplicationFactory<Program>
 {
     /// <summary>Stands in for SQL Server (write).</summary>
     public ConcurrentDictionary<Guid, Customer> Aggregates { get; } = new();

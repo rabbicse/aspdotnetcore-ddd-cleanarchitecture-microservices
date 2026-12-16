@@ -21,7 +21,7 @@ APIs refuse it.
 
 ```text
 client (web, mobile, curl) --email+password, client_id--> Chabi /api/v1/auth/login --> access + refresh token
-client --Authorization: Bearer <access token>--> Wallet / Screening / Payout API (KYC: not yet)
+client --Authorization: Bearer <access token>--> KYC / Wallet / Screening / Payout API
 API: signature (JWKS, cached; re-read on an unknown kid, at most every 30 s), alg = RS512, iss, aud, exp/nbf,
      token_use = access  -->  401 if any fails; then the endpoint checks permissions or ownership --> 403
 ```
@@ -43,12 +43,13 @@ Per service:
 
 | Service | Customer | Operator permission |
 |---|---|---|
-| KYC | registers and updates their own customer record | `kyc:read` (list, search, analytics), `kyc:review` (verify, reject) |
+| KYC | registers and updates their own customer record, uploads documents | `kyc:read` (list, search, analytics, jobs, document downloads), `kyc:review` (verify, reject, delete) |
 | Wallet | their own wallet, top-ups, transfers, withdrawals | `wallet:read` |
 | Screening | — | `screening:read`, `screening:review` |
 | Payout | — (withdrawals go through Wallet) | `payout:read` |
 
-Wallet, Screening and Payout verify tokens today; KYC does not yet (its open review finding #1).
+All four APIs verify tokens. KYC's permission table is in [its API reference](../microservices/KYC/docs/api.md#authentication);
+it does not yet limit a customer's token to their own record (matching `sub` is a follow-up).
 
 An endpoint asks for a permission with
 `.RequireAuthorization(policy => policy.RequireClaim("permissions", "kyc:review"))`. Roles and permissions in a token
@@ -57,11 +58,12 @@ are a snapshot: a change shows in the next token (at the latest after 15 minutes
 ## In the services
 
 Wallet, Screening and Payout share the same wiring, `Infrastructure/Authentication/AuthenticationExtensions.cs`
-(`builder.AddAuth()`), configured by the `Auth` section:
+(`builder.AddAuth()`); KYC has a copy in `KYC.Identity.Infrastructure` that also registers the policies `kyc:read` and
+`kyc:review` (allow-all when auth is off). All are configured by the `Auth` section:
 
 | Setting | Meaning | Compose value |
 |---|---|---|
-| `Auth:Enabled` | Require a token on every endpoint but `/health/*` (and `/openapi` outside Production) | `true`; `false` in `Development` and `Testing` |
+| `Auth:Enabled` | Require a token on every endpoint but `/health/*` (and `/openapi` outside Production) | `true`; `false` in `Development` and `Testing` (KYC: also `Docker`; the `identity` overlay sets `Auth__*` on its `api` service) |
 | `Auth:Authority` | Chabi's base URL as the service reaches it; JWKS = `{Authority}/.well-known/jwks.json` | `http://chabi:8080` |
 | `Auth:Issuer` | Expected `iss` (Chabi's `CHABI_ISSUER`); defaults to the authority | `http://localhost:18080` |
 | `Auth:Audiences` | Accepted `aud` values | `[ WALLET_APP_CLIENT_ID ]` (`Auth__Audiences__0`) |
@@ -69,7 +71,7 @@ Wallet, Screening and Payout share the same wiring, `Infrastructure/Authenticati
 | `Auth:ClockSkew` | Tolerance on `exp`/`nbf` | `00:00:05` |
 | `Auth:RequireHttpsMetadata` | Refuse an `http://` authority | `false` (local stack only) |
 
-`GET /api/me` returns the caller's `sub`, `client_id`, `tid`, roles and permissions: a quick check of a token. The
+`GET /api/me` (Wallet, Screening, Payout) returns the caller's `sub`, `client_id`, `tid`, roles and permissions: a quick check of a token. The
 startup fails when auth is on and the authority or the audiences are missing. Each API's `AuthTests` proves a request
 without a token gets `401` with auth on and passes in `Testing`.
 
@@ -77,8 +79,10 @@ without a token gets `401` with auth on and passes in `Testing`.
 
 ```bash
 cp devops/.env.example devops/.env        # set CHABI_ADMIN_KEY (openssl rand -hex 32) and IDENTITY_DB_PASSWORD
+                                          # first start only: WALLET_APP_CLIENT_ID=pending (the overlay requires a value)
 devops/scripts/up.sh identity             # PostgreSQL + PgBouncer + Chabi (built from source the first time)
 devops/scripts/up.sh identity -- logs identity-init   # prints WALLET_APP_CLIENT_ID=app_…; copy it to devops/.env
+devops/scripts/up.sh identity             # again: the KYC API now accepts wallet-app tokens
 
 CHABI=http://localhost:18080 CLIENT_ID=app_…
 curl -s -X POST $CHABI/api/v1/auth/register -H 'Content-Type: application/json' \
@@ -105,7 +109,9 @@ Auth__Audiences__0=$CLIENT_ID Auth__RequireHttpsMetadata=false`.
 
 `devops/compose/compose.identity.yml` (overlay `identity`, part of `all`): Chabi on `127.0.0.1:18080`, built from its
 repository at `CHABI_GIT_REF` because it publishes no image yet; database `identity` on the shared PostgreSQL through
-PgBouncer; signing keys in volume `kyc-chabi-data`; emails go to the log. `identity-init` runs on every start. See
+PgBouncer; signing keys in volume `kyc-chabi-data`; emails go to the log. `identity-init` runs on every start. It also
+switches the KYC API's auth on (`Auth__*` on service `api`, audience `WALLET_APP_CLIENT_ID`), so a stack with this
+overlay (`all` included) needs tokens for KYC; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
 [devops/README.md](../devops/README.md#chabi-identity-provider).
 
 ## Known gaps (Chabi)

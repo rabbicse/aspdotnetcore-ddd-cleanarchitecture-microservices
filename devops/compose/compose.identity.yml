@@ -12,9 +12,16 @@
 # The first build takes a few minutes. Set CHABI_IMAGE to use a prebuilt image instead.
 
 services:
-  # Startup order only, as with minio-init: "up --wait" fails on a one-shot container that exits unless another
-  # service waits for it. The KYC API will verify Chabi tokens (docs/identity.md, "KYC").
+  # The KYC API verifies Chabi tokens (docs/identity.md). Without this overlay its Auth stays off (appsettings.Docker.json).
+  # identity-init also orders startup: "up --wait" fails on a one-shot container that exits unless another service
+  # waits for it.
   api:
+    environment:
+      Auth__Enabled: "true"
+      Auth__Authority: "http://chabi:8080"
+      Auth__Issuer: "${CHABI_ISSUER:-http://localhost:18080}"
+      Auth__Audiences__0: "${WALLET_APP_CLIENT_ID:?Set WALLET_APP_CLIENT_ID in devops/.env (docs/identity.md)}"
+      Auth__RequireHttpsMetadata: "false"
     depends_on:
       identity-init:
         condition: service_completed_successfully
