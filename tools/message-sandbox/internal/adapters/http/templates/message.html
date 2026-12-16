@@ -1,0 +1,21 @@
+{{define "content"}}
+<p><a href="{{.Back}}">&larr; Back to the inbox</a></p>
+{{with .Message}}
+<dl>
+  <dt>Channel</dt><dd><span class="tag">{{.Channel}}</span></dd>
+  <dt>From</dt><dd>{{.From}}</dd>
+  <dt>To</dt><dd>{{join .To}}</dd>
+  {{if .Subject}}<dt>Subject</dt><dd>{{.Subject}}</dd>{{end}}
+  <dt>Received</dt><dd>{{when .ReceivedOn}}</dd>
+  <dt>Id</dt><dd class="muted">{{.ID}}</dd>
+</dl>
+{{if .HTML}}
+<h2>HTML</h2>
+<iframe sandbox="" referrerpolicy="no-referrer" title="HTML body" srcdoc="{{.HTML}}"></iframe>
+{{end}}
+{{if .Text}}
+<h2>Text</h2>
+<pre>{{.Text}}</pre>
+{{end}}
+{{end}}
+{{end}}
