@@ -13,6 +13,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Notification.Domain.UnitTests/Notification.Domain.UnitTests.csproj" />
+    <Project Path="tests/Notification.Infrastructure.UnitTests/Notification.Infrastructure.UnitTests.csproj" />
     <Project Path="tests/Notification.Worker.Tests/Notification.Worker.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">

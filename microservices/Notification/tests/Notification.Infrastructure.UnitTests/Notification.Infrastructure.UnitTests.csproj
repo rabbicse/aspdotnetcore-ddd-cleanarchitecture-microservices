@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The database model (inbox, migrations) and the consumer settings. No database or Docker needed. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Infrastructures\Notification.Infrastructure\Notification.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

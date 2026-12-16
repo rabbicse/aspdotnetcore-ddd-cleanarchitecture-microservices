@@ -1,14 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    One infrastructure project for now: observability today; persistence (EF Core + Npgsql, outbox, inbox) and Kafka
-    once the Mehedi.EventBus 3.x packages are on nuget.org. Split it per technology (like KYC) when it grows.
+    One infrastructure project for now: observability, the database (EF Core on PostgreSQL, with the inbox table of
+    Mehedi.EventBus.Outbox) and the Kafka consumer (Mehedi.EventBus.Kafka). Split it per technology (like KYC) when it
+    grows.
   -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Mehedi.EventBus.Kafka" />
+    <PackageReference Include="Mehedi.EventBus.Outbox" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
