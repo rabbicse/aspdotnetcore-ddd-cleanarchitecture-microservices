@@ -118,50 +118,12 @@ KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests   # a
 The whole system in one picture: what is built today and what the wallet adds. Each service owns its data, and
 **Kafka is the only link between services**; no service calls another over HTTP. Topics, keys and payloads are fixed in
 the [event contract](docs/events.md).
+The diagrams are [Archify](docs/diagrams) sources (`*.json`); open the matching `*.html` locally for the
+interactive version with notes.
 
-```mermaid
-flowchart LR
-    web([Web and mobile clients]) -->|REST| kyc_api
-    web -->|REST| wallet_api
-
-    subgraph KYC [KYC service ✅]
-        kyc_api[KYC.API<br/>commands · queries · async jobs<br/>outbox relay]
-        kyc_worker[KYC.Worker<br/>projections]
-        kyc_db[(PostgreSQL<br/>customers · outbox · inbox · jobs)]
-        read[(MongoDB read model)]
-        cache[(DistCache / Redis)]
-        es[(Elasticsearch)]
-        esdb[(EventStoreDB)]
-        docs[(MinIO<br/>documents · photos)]
-    end
-
-    subgraph WALLET [Wallet service 🗺]
-        wallet_api[Wallet.API<br/>top-up · transfer · withdraw]
-        wallet_worker[Wallet.Worker<br/>saga steps]
-        wallet_db[(PostgreSQL<br/>wallets · ledger · sagas<br/>outbox · inbox)]
-    end
-
-    kafka{{Apache Kafka<br/>one topic per producer · keyed by aggregate id}}
-
-    kyc_api --> kyc_db
-    kyc_api -->|cache-aside| cache
-    cache -.->|miss| read
-    kyc_api -.->|presigned URLs| docs
-    kyc_api -.-> esdb
-    kyc_db -->|outbox relay| kafka
-    kafka --> kyc_worker
-    kyc_worker --> read & es & cache
-
-    wallet_api --> wallet_db
-    wallet_db -->|outbox relay| kafka
-    kafka --> wallet_worker --> wallet_db
-
-    kafka --> screening[Screening 🗺<br/>sanctions rules]
-    kafka --> payout[Payout 🗺<br/>fake bank, retries]
-    kafka --> notify[Notification 🗺] --> mail[(Mailpit)]
-    kafka --> audit[Audit ✅ Go] --> ch[(ClickHouse)]
-    screening & payout -->|outbox| kafka
-```
+<p align="center">
+  <a href="docs/diagrams/system-design.svg"><img src="docs/diagrams/system-design.svg" alt="System design: clients call KYC and Wallet over REST; each service writes state and outbox in one transaction; the outbox relay publishes to Kafka; KYC.Worker, Screening, Payout, Notification and Audit consume" width="100%"></a>
+</p>
 
 ### The building blocks
 
@@ -190,56 +152,29 @@ ones their cases need.
 
 ### A write, end to end
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Client
-    participant A as API
-    participant D as Write DB
-    participant R as Outbox relay
-    participant K as Kafka
-    participant W as Worker (consumer)
-    participant M as Read models + cache
-
-    C->>A: POST command
-    A->>A: validate (400 problem details)
-    A->>D: aggregate + outbox row, one transaction
-    A-->>C: 201 / 202
-    R->>D: claim pending outbox rows (lease)
-    R->>K: publish, keyed by aggregate id
-    K->>W: deliver to each consumer group
-    W->>D: inbox check
-    W->>M: project current state, invalidate cache
-    W->>D: inbox row, same transaction as the change
-```
+<p align="center">
+  <a href="docs/diagrams/write-path.svg"><img src="docs/diagrams/write-path.svg" alt="A write end to end: command, one transaction with the outbox, relay to Kafka, worker inbox check, projection" width="100%"></a>
+</p>
 
 Reads are cache-aside: cache → on a miss the read model → fill the cache. A read can lag a write by the relay's poll
 interval plus the projection (well under a second locally), which is why commands return the new id instead of
 expecting the client to read it back.
 
+### Async jobs
+
+Long work leaves the request path through a PostgreSQL job queue, not a second broker:
+
+<p align="center">
+  <a href="docs/diagrams/async-jobs.svg"><img src="docs/diagrams/async-jobs.svg" alt="Async jobs: enqueue with NOTIFY, worker claims with SKIP LOCKED under a lease, retries with backoff, client polls the job state" width="100%"></a>
+</p>
+
 ### Documents and photos (MinIO)
 
 Identity documents, selfies and proof of address are files, not rows. They go to MinIO through presigned URLs:
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Client
-    participant A as KYC.API
-    participant D as Write DB
-    participant S as MinIO (bucket kyc-documents)
-    participant K as Kafka
-
-    C->>A: POST /api/customers/{id}/documents {kind, contentType, size}
-    A->>D: document row (Pending), object key customers/{id}/{documentId}
-    A-->>C: presigned PUT URL (expires in minutes)
-    C->>S: PUT file directly
-    C->>A: POST /api/customers/{id}/documents/{documentId}/complete
-    A->>S: HEAD object (size, checksum, type)
-    A->>D: document Uploaded + outbox row, one transaction
-    D-->>K: kyc.customer-document-uploaded.v1 (ids only)
-    Note over A,S: Reviewers get presigned GET URLs. Object keys never contain personal data.
-```
+<p align="center">
+  <a href="docs/diagrams/document-upload.svg"><img src="docs/diagrams/document-upload.svg" alt="Document upload: the API records a pending document and returns a presigned PUT URL; the client uploads to MinIO directly, then confirms; the API checks the object and records it with an outbox event" width="100%"></a>
+</p>
 
 The bucket is private, each service gets its own access key limited to its bucket, incomplete uploads expire after a
 day, and versioning keeps an overwritten file recoverable. The compose overlay `minio` runs the storage; wiring KYC to it
