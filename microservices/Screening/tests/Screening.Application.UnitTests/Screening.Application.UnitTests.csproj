@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The use cases, validators, consumers and the event mapper, with NSubstitute stand-ins and a fixed clock. -->
+  <ItemGroup>
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Application\Screening.Application\Screening.Application.csproj" />
+  </ItemGroup>
+
+</Project>

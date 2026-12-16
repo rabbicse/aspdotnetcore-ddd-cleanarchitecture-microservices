@@ -22,7 +22,16 @@ public static class AuthenticationExtensions
 
     public const string JwksHttpClientName = "chabi-jwks";
 
-    /// <summary>Registers authentication and authorization. With <c>Auth:Enabled=false</c> every endpoint is anonymous.</summary>
+    /// <summary>Operator permission: read screening checks (<c>GET /api/screenings</c>).</summary>
+    public const string ReadPermission = "screening:read";
+
+    /// <summary>The permissions that are also authorization policies of the same name (the token's <c>permissions</c> claim).</summary>
+    public static readonly IReadOnlyList<string> Permissions = [ReadPermission];
+
+    /// <summary>
+    /// Registers authentication and authorization, and one policy per permission in <see cref="Permissions"/> (as in
+    /// KYC). With <c>Auth:Enabled=false</c> every endpoint is anonymous and every policy allows all.
+    /// </summary>
     public static TBuilder AddAuth<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -33,6 +42,11 @@ public static class AuthenticationExtensions
         var authorization = builder.Services.AddAuthorizationBuilder();
         if (!options.Enabled)
         {
+            foreach (var permission in Permissions)
+            {
+                authorization.AddPolicy(permission, policy => policy.RequireAssertion(_ => true));
+            }
+
             builder.Services.AddAuthentication();
             return builder;
         }
@@ -95,6 +109,12 @@ public static class AuthenticationExtensions
             });
 
         authorization.SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        foreach (var permission in Permissions)
+        {
+            authorization.AddPolicy(
+                permission, policy => policy.RequireAuthenticatedUser().RequireClaim("permissions", permission));
+        }
+
         return builder;
     }
 

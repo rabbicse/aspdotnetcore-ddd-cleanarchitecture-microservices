@@ -6,7 +6,7 @@ using Screening.Infrastructure.Observability;
 using Screening.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Screening.API: the HTTP composition root. A skeleton: no business endpoints yet.
+// Screening.API: the HTTP composition root. A small read API over the screening checks, and the outbox relay.
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- HTTP ------------------------------------------------------------------------------------
@@ -51,6 +51,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapMe();
+app.MapScreenings();
 
 // Liveness: the process is up. Readiness: its dependencies answer.
 // Both stay anonymous: probes carry no token.

@@ -2,6 +2,7 @@ using FluentValidation;
 using Screening.Application.Abstractions;
 using Screening.Application.Behaviors;
 using Screening.Application.IntegrationEvents;
+using Screening.Domain.ScreeningChecks;
 using Mehedi.Application.SharedKernel.Behaviors;
 using Mehedi.Mediator;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,9 @@ public static class DependencyInjection
 
         // Which domain events leave the service, and in what shape (the unit of work stages them in the outbox).
         services.TryAddSingleton<IIntegrationEventMapper, ScreeningIntegrationEventMapper>();
+
+        // The seeded, fictional sanctions list customers' names are matched against.
+        services.TryAddSingleton(SanctionsList.Fictional);
 
         return services
             .AddValidatorsFromAssembly(assembly)

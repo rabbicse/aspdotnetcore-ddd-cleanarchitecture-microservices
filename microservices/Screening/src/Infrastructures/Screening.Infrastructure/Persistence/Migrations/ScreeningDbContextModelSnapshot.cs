@@ -111,6 +111,92 @@ namespace Screening.Infrastructure.Persistence.Migrations
 
                     b.ToTable("outbox_messages", (string)null);
                 });
+
+            modelBuilder.Entity("Screening.Domain.ScreeningChecks.ScreeningCheck", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long?>("Amount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTime?>("NameErasedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("name_erased_on_utc");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<Guid?>("RecipientCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_customer_id");
+
+                    b.Property<DateTime>("RequestedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_on_utc");
+
+                    b.Property<string>("ScreenedName")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("screened_name");
+
+                    b.Property<DateTime>("ScreenedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("screened_on_utc");
+
+                    b.Property<Guid?>("SenderCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sender_customer_id");
+
+                    b.Property<Guid>("SourceEventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_event_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceEventId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_screening_checks_source_event_id");
+
+                    b.HasIndex("TransferId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_screening_checks_transfer_id")
+                        .HasFilter("transfer_id IS NOT NULL");
+
+                    b.HasIndex("CustomerId", "ScreenedOnUtc")
+                        .HasDatabaseName("ix_screening_checks_customer_id_screened_on_utc");
+
+                    b.ToTable("screening_checks", (string)null);
+                });
 #pragma warning restore 612, 618
         }
     }
