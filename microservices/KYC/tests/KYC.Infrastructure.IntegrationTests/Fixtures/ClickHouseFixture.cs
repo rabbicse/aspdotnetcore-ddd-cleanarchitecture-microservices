@@ -6,8 +6,7 @@ namespace KYC.Infrastructure.IntegrationTests.Fixtures;
 /// <summary>One ClickHouse container per test class. Each test gets its own database through <see cref="ConnectionStringFor"/>.</summary>
 public sealed class ClickHouseFixture : IAsyncLifetime
 {
-    private readonly ClickHouseContainer _container = new ClickHouseBuilder()
-        .WithImage("clickhouse/clickhouse-server:25.8")
+    private readonly ClickHouseContainer _container = new ClickHouseBuilder("clickhouse/clickhouse-server:25.8")
         .Build();
 
     /// <summary>A connection string for <paramref name="database"/> (created by the code under test, not here).</summary>
