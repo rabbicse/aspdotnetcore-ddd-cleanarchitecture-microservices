@@ -22,6 +22,8 @@
   </Folder>
   <Folder Name="/src/Presentation/">
     <Project Path="src/Presentation/KYC.API/KYC.API.csproj" />
+    <Project Path="src/Presentation/KYC.Hosting/KYC.Hosting.csproj" />
+    <Project Path="src/Presentation/KYC.Worker/KYC.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/KYC.Domain.UnitTests/KYC.Domain.UnitTests.csproj" />

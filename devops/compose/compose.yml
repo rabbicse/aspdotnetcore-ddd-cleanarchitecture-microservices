@@ -1,4 +1,4 @@
-# Base stack: the KYC API plus the dependencies every configuration needs
+# Base stack: the KYC API and worker plus the dependencies every configuration needs
 # (MongoDB read model, DistCache cache, Kafka broker, EventStoreDB).
 #
 # This file is not useful alone: add a write store overlay (compose.postgres.yml, or
@@ -60,6 +60,35 @@ services:
       timeout: 3s
       retries: 30
       start_period: 20s
+
+  # KYC.Worker: consumes kyc.customers through the inbox and keeps the read side (MongoDB, search, analytics, cache)
+  # in step with the write model. Same image build as the API, other target. Starts once the API is up, because the
+  # API applies the migrations (the inbox table among them).
+  worker:
+    build:
+      context: ../../microservices/KYC
+      dockerfile: Dockerfile
+      target: worker
+    image: kyc-worker:local
+    networks: [kyc-net]
+    environment:
+      DOTNET_ENVIRONMENT: Docker
+      # The write store (Database__Provider and its connection string) comes from compose.postgres.yml / compose.mssql.yml.
+      ConnectionStrings__NoSqlConnection: "mongodb://mongo:27017"
+      ConnectionStrings__CacheConnection: "distcache:6379,password=${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env},abortConnect=false"
+      ConnectionStrings__Kafka: "kafka:9092"
+      # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
+      Observability__Enabled: "false"
+    depends_on:
+      api:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      distcache:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    restart: unless-stopped
 
   mongo:
     image: mongo:7

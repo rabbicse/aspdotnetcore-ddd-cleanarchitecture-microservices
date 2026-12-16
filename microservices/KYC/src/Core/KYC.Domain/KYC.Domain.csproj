@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The domain has no package dependencies on purpose: no MediatR, no EF Core, no shared-kernel NuGet. -->
+  <!-- The domain has no package dependencies on purpose: no mediator, no EF Core, no shared-kernel NuGet. -->
 
 </Project>

@@ -6,6 +6,8 @@
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Versions below also apply to transitive references, so a vulnerable dependency of a dependency can be lifted here. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
 
   <ItemGroup Label="Microsoft / .NET 10">
@@ -24,6 +26,7 @@
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.16" />
@@ -35,7 +38,7 @@
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageVersion Include="ClickHouse.Client" Version="7.14.0" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
-    <PackageVersion Include="MediatR" Version="15.0.0" />
+    <PackageVersion Include="Mehedi.Mediator" Version="1.0.0" />
     <PackageVersion Include="MongoDB.Driver" Version="2.30.0" />
     <PackageVersion Include="Polly" Version="8.5.0" />
   </ItemGroup>
@@ -43,7 +46,7 @@
   <!--
     OpenTelemetry (docs/observability.md). Held at the 1.20 line: OpenTelemetry.Api 1.21+ depends on
     System.Diagnostics.DiagnosticSource 11.0.0 (a .NET 11 package) for net10.0; 1.20.x needs only 10.0.x packages.
-    Npgsql.OpenTelemetry is deliberately absent: its current release needs Npgsql 10, which would upgrade Hangfire's Npgsql.
+    Npgsql.OpenTelemetry is deliberately absent: its current release needs Npgsql 10.
     Npgsql already emits the "Npgsql" ActivitySource, which Observability:Traces:Npgsql subscribes to.
   -->
   <ItemGroup Label="Observability">
@@ -59,33 +62,45 @@
   </ItemGroup>
 
   <ItemGroup Label="Mehedi shared packages">
-    <PackageVersion Include="Mehedi.Application.SharedKernel" Version="1.0.20" />
-    <PackageVersion Include="Mehedi.Core.SharedKernel" Version="1.0.7" />
+    <PackageVersion Include="Mehedi.Application.SharedKernel" Version="2.0.0" />
+    <PackageVersion Include="Mehedi.Core.SharedKernel" Version="2.0.0" />
+    <!-- Event bus 3.0: named events and typed handlers; Kafka transport; EF Core transactional outbox and inbox. -->
+    <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="3.0.0" />
+    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="3.0.0" />
+    <PackageVersion Include="Mehedi.EventBus.Outbox" Version="1.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="PostgreSQL (write store and background jobs)">
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
-    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.1.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.Redis" Version="4.17.0" />
   </ItemGroup>
 
   <ItemGroup Label="Search">
     <!-- 8.x client line: talks to the Elasticsearch 8.x servers (8.15 in development and tests). -->
     <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="8.19.29" />
-    <PackageVersion Include="Testcontainers.Elasticsearch" Version="4.1.0" />
+    <PackageVersion Include="Testcontainers.Elasticsearch" Version="4.17.0" />
   </ItemGroup>
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
-    <PackageVersion Include="Testcontainers.ClickHouse" Version="4.1.0" />
-    <PackageVersion Include="Testcontainers.Kafka" Version="4.1.0" />
+    <PackageVersion Include="Testcontainers.ClickHouse" Version="4.17.0" />
+    <PackageVersion Include="Testcontainers.Kafka" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.MongoDb" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+
+  <!-- Transitive dependencies lifted past known vulnerabilities (NU1903); nothing references them directly. -->
+  <ItemGroup Label="Security pins">
+    <!-- Via MongoDB.Driver 2.30 (Snappy compression): GHSA-pggp-6c3x-2xmx. -->
+    <PackageVersion Include="Snappier" Version="1.3.3" />
+    <!-- Via Testcontainers (tests only): GHSA-mggc-4xg6-vcxf, GHSA-q939-rpr3-3284. -->
+    <PackageVersion Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
 </Project>

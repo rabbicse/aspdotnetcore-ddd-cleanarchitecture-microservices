@@ -117,6 +117,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Service | Host port | Variable | In-network address |
 |---|---|---|---|
 | KYC API | 8080 | `KYC_API_PORT` | `api:8080` |
+| KYC worker | none | | (no ports: consumes Kafka) |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |
 | SQL Server | 11433 | `KYC_MSSQL_PORT` | `mssql:1433` |
@@ -200,7 +201,7 @@ Grafana: Prometheus + Jaeger + Loki datasources, dashboard "KYC / KYC API overvi
 - Grafana: <http://localhost:13000>, anonymous read-only access, `admin` / `GRAFANA_ADMIN_PASSWORD` to edit.
   Traces link to logs (by trace id) and log lines link back to Jaeger.
 - The starter dashboard expects these metric names (OpenTelemetry names converted by the Prometheus exporter):
-  `http_server_request_duration_seconds_*` (ASP.NET Core), `kyc_outbox_pending` (gauge `kyc.outbox.pending`),
+  `http_server_request_duration_seconds_*` (ASP.NET Core), `outbox_messages_pending` (gauge `outbox.messages.pending`),
   `kyc_customers_*_total` (counters `kyc.customers.*`), `dotnet_*` (.NET runtime meter). If the API names an
   instrument differently, edit `observability/grafana/dashboards/kyc-overview.json`.
 

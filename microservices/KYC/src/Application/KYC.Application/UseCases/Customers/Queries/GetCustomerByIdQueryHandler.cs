@@ -1,6 +1,6 @@
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
-using MediatR;
+using Mehedi.Mediator;
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Application.SharedKernel.Services;
 
@@ -21,7 +21,7 @@ public class GetCustomerByIdQueryHandler(
         // Cache-aside: return the cached customer, or load it from the read database and cache it.
         var customer = await cacheService.GetOrCreateAsync(
             CacheKeyFor(request.Id),
-            () => repository.GetByIdAsync(request.Id));
+            () => repository.GetByIdAsync(request.Id, cancellationToken));
 
         return customer is null
             ? Result<CustomerQueryModel>.NotFound($"No customer found by Id: {request.Id}")

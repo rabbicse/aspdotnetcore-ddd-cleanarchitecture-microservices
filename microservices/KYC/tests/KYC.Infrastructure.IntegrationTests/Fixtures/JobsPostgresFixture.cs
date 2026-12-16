@@ -78,7 +78,7 @@ public sealed class JobsPostgresFixture : IAsyncLifetime
 
     private static async Task<PostgreSqlContainer> StartAsync(string image)
     {
-        var container = new PostgreSqlBuilder().WithImage(image).Build();
+        var container = new PostgreSqlBuilder(image).Build();
         try
         {
             await container.StartAsync();

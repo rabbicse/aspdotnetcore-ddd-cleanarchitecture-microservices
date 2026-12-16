@@ -14,7 +14,7 @@
 |---|---|---|---|
 | `KYC.Domain.UnitTests` | no | yes | Aggregate invariants, address equality, domain events |
 | `KYC.Application.UnitTests` | no | yes | Validators (incl. analytics windows), handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline |
-| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projection, analytics row mapping / age bands / batching writer, DI wiring is valid, EF model matches the migrations of each write provider |
+| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projections (Mongo, search), event bus wiring, analytics row mapping / age bands / batching writer, DI wiring is valid, EF model matches the migrations of each write provider |
 | `KYC.API.Tests` | no | yes | Status codes, problem-details, content negotiation, OpenAPI document, liveness |
 | `KYC.Infrastructure.IntegrationTests` | **yes** | yes | The write side (mapping, unit of work, outbox) against real PostgreSQL and SQL Server (`WriteSideTests`, run once per provider), Mongo queries, DistCache cache behavior, Elasticsearch search, ClickHouse schema, de-duplication and analytics queries |
 | `KYC.EndToEndTests` | **yes** (stack) | yes | Create → read through the real running containers |

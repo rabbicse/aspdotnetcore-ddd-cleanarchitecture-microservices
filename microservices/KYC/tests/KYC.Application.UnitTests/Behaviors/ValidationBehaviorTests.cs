@@ -1,6 +1,6 @@
 using FluentValidation;
 using KYC.Application.Behaviors;
-using MediatR;
+using Mehedi.Mediator;
 
 namespace KYC.Application.UnitTests.Behaviors;
 
@@ -21,7 +21,7 @@ public class ValidationBehaviorTests
     private static (RequestHandlerDelegate<string> Next, Func<int> Calls) CountingNext()
     {
         var calls = 0;
-        return (_ => { calls++; return Task.FromResult("handled"); }, () => calls);
+        return (() => { calls++; return Task.FromResult("handled"); }, () => calls);
     }
 
     [Fact]

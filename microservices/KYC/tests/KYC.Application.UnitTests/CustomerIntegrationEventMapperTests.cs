@@ -6,6 +6,7 @@ using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.SeedWork;
 using KYC.Domain.ValueObjects;
+using Mehedi.EventBus;
 
 namespace KYC.Application.UnitTests;
 
@@ -28,7 +29,8 @@ public class CustomerIntegrationEventMapperTests
         var customer = NewCustomer();
         var domainEvent = (CustomerCreatedDomainEvent)Last(customer);
 
-        var integrationEvent = Assert.IsType<CustomerCreatedIntegrationEvent>(_mapper.Map(domainEvent));
+        var outgoing = _mapper.Map(domainEvent);
+        var integrationEvent = Assert.IsType<CustomerCreatedIntegrationEvent>(outgoing?.Event);
 
         Assert.Equal(customer.Id, integrationEvent.CustomerId);
         Assert.Equal("Ada", integrationEvent.FirstName);
@@ -36,7 +38,8 @@ public class CustomerIntegrationEventMapperTests
         Assert.Equal("Pending", integrationEvent.Status);
         Assert.Equal(domainEvent.EventId, integrationEvent.EventId);
         Assert.Equal(domainEvent.OccurredOn, integrationEvent.OccurredOnUtc);
-        Assert.Equal(customer.Id, integrationEvent.GetPartitionKey());
+        Assert.Equal(KycTopics.Customers, outgoing!.Topic);
+        Assert.Equal(customer.Id.ToString(), outgoing.Key);
     }
 
     [Fact]
@@ -52,11 +55,15 @@ public class CustomerIntegrationEventMapperTests
         customer.Delete(Clock);
         var deleted = _mapper.Map(Last(customer));
 
-        Assert.IsType<CustomerVerifiedIntegrationEvent>(verified);
-        Assert.Equal("King", Assert.IsType<CustomerUpdatedIntegrationEvent>(updated).LastName);
-        Assert.IsType<CustomerRejectedIntegrationEvent>(rejected);
-        Assert.IsType<CustomerDeletedIntegrationEvent>(deleted);
-        Assert.All(new[] { verified, updated, rejected, deleted }, e => Assert.Equal(customer.Id, e!.GetPartitionKey()));
+        Assert.IsType<CustomerVerifiedIntegrationEvent>(verified?.Event);
+        Assert.Equal("King", Assert.IsType<CustomerUpdatedIntegrationEvent>(updated?.Event).LastName);
+        Assert.IsType<CustomerRejectedIntegrationEvent>(rejected?.Event);
+        Assert.IsType<CustomerDeletedIntegrationEvent>(deleted?.Event);
+        Assert.All(new[] { verified, updated, rejected, deleted }, e =>
+        {
+            Assert.Equal(KycTopics.Customers, e!.Topic);
+            Assert.Equal(customer.Id.ToString(), e.Key);
+        });
     }
 
     [Fact]
@@ -83,6 +90,6 @@ public class CustomerIntegrationEventMapperTests
 
         Assert.Equal(5, events.Count);
         Assert.All(events, type =>
-            Assert.Matches(@"^kyc\.[a-z-]+\.v\d+$", type.GetCustomAttribute<IntegrationEventNameAttribute>()?.Name ?? string.Empty));
+            Assert.Matches(@"^kyc\.[a-z-]+\.v\d+$", type.GetCustomAttribute<EventNameAttribute>()?.Name ?? string.Empty));
     }
 }
