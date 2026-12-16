@@ -43,6 +43,9 @@ services:
         condition: service_completed_successfully
       kafka:
         condition: service_started
+      # Topics (and audit.dlq) are created up front by kafka-init in compose.yml.
+      kafka-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   audit-api:

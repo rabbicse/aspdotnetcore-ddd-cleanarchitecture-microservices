@@ -3,8 +3,12 @@
 #   API -> pgbouncer:6432 (transaction pooling)  -> postgres:5432   write model (EF Core / Npgsql)
 #   API -> postgres:5432 directly                                   background jobs (LISTEN/NOTIFY needs a session)
 #
-# Roles: "postgres" is the superuser (POSTGRES_ADMIN_PASSWORD) and is used only by the init script and by you;
+# Roles: "postgres" is the superuser (POSTGRES_ADMIN_PASSWORD) and is used only by the init scripts and by you;
 # "kyc" owns database "kyc" and is what the API and PgBouncer use (POSTGRES_PASSWORD).
+# One database per service: "wallet", "screening", "payout" and "notification", each owned by the role of the same name
+# (<NAME>_DB_PASSWORD), created by init/02-services.sh, both on the first start and by the one-shot postgres-init on
+# every start. A service reaches its database through PgBouncer (pgbouncer:6432, transaction mode) like KYC does, and
+# should depend on postgres-init (service_completed_successfully).
 #
 # Also used together with compose.mssql.yml: in SQL Server mode Postgres still hosts the background jobs.
 
@@ -78,6 +82,11 @@ services:
       POSTGRES_DB: postgres
       # Read by init/01-kyc.sh on the first start (empty data volume) only.
       KYC_DB_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env}"
+      # Read by init/02-services.sh (first start here; every start in postgres-init).
+      WALLET_DB_PASSWORD: "${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
+      SCREENING_DB_PASSWORD: "${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env}"
+      PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
+      NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
     ports:
       - "127.0.0.1:${KYC_POSTGRES_PORT:-15432}:5432"
     volumes:
@@ -92,6 +101,30 @@ services:
       timeout: 3s
       retries: 20
       start_period: 10s
+
+  # One-shot: runs init/02-services.sh against the running server on every start, so an existing data volume also
+  # gets the service databases, and the service roles' passwords follow devops/.env. Idempotent; never drops anything.
+  postgres-init:
+    image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/docker-entrypoint-initdb.d/02-services.sh"]
+    command: []
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGPASSWORD: "${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in devops/.env}"
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      WALLET_DB_PASSWORD: "${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
+      SCREENING_DB_PASSWORD: "${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env}"
+      PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
+      NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
+    volumes:
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   pgbouncer:
     image: edoburu/pgbouncer:v1.26.1-p1
@@ -111,6 +144,13 @@ services:
       PGBOUNCER_MIN_POOL_SIZE: "${PGBOUNCER_MIN_POOL_SIZE:-2}"
       PGBOUNCER_RESERVE_POOL_SIZE: "${PGBOUNCER_RESERVE_POOL_SIZE:-5}"
       PGBOUNCER_MAX_DB_CONNECTIONS: "${PGBOUNCER_MAX_DB_CONNECTIONS:-60}"
+      # The service databases (init/02-services.sh): role = database name, transaction pooling like kyc.
+      PGBOUNCER_SERVICE_DATABASES: "wallet screening payout notification"
+      PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS: "${PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS:-20}"
+      PGBOUNCER_WALLET_PASSWORD: "${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
+      PGBOUNCER_SCREENING_PASSWORD: "${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env}"
+      PGBOUNCER_PAYOUT_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
+      PGBOUNCER_NOTIFICATION_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
     ports:
       - "127.0.0.1:${KYC_PGBOUNCER_PORT:-16432}:6432"
     volumes:
@@ -118,6 +158,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      # The service roles and databases it serves exist (and have the current passwords) once this has run.
+      postgres-init:
+        condition: service_completed_successfully
     healthcheck:
       # -U/-d name a real user so PgBouncer does not log "no such user" on every probe.
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "6432", "-U", "kyc", "-d", "kyc"]

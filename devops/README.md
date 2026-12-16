@@ -1,17 +1,20 @@
 # devops: local and CI infrastructure
 
-Everything needed to run the KYC service and its dependencies in Docker, for development and for CI.
+Everything needed to run the KYC service and its dependencies in Docker, for development and for CI, plus the shared
+groundwork the next services (Wallet, Screening, Payout, Notification) build on: one PostgreSQL database per service,
+every Kafka topic created up front, and MinIO object storage.
 The stack is split into Compose files that you layer with `-f`; the helper scripts do the layering for you.
 
 ```text
 devops/
 ├── .env.example                 every variable; copy to devops/.env (git-ignored)
 ├── compose/
-│   ├── compose.yml              base: network kyc-net, the API, MongoDB, DistCache, Kafka (KRaft), EventStoreDB
-│   ├── compose.postgres.yml     PostgreSQL 19 + PgBouncer (default write store) and the background-job connection
+│   ├── compose.yml              base: network kyc-net, the API, MongoDB, DistCache, Kafka (KRaft) + kafka-init, EventStoreDB
+│   ├── compose.postgres.yml     PostgreSQL 19 + PgBouncer (default write store), postgres-init (service databases)
 │   ├── compose.mssql.yml        SQL Server 2022 write store (layered on top of compose.postgres.yml)
 │   ├── compose.redis.yml        Redis 7 as the cache instead of DistCache (Cache__Provider=Redis)
 │   ├── compose.search.yml       Elasticsearch 8.15 single node
+│   ├── compose.minio.yml        MinIO object storage + minio-init (bucket kyc-documents, its service user)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
 │   ├── compose.analytics.yml    KYC analytics on ClickHouse (database "kyc")
 │   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
@@ -19,9 +22,14 @@ devops/
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
+├── kafka/
+│   ├── topics.txt               every topic of docs/events.md: partitions and retention
+│   └── kafka-init.sh            creates the missing ones (every start)
+├── minio/minio-init.sh          bucket kyc-documents and its least-privilege user (every start)
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC dashboard
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
+│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification (first start and every start)
 │   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
 ```
@@ -51,11 +59,12 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search analytics audit observability`) |
+| Everything | `up.sh all` (= `postgres search minio analytics audit observability`) |
+| Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
 | Audit trail | `up.sh postgres audit` (audit API on <http://localhost:8090>) |
 | SQL Server write store | `up.sh mssql` (adds `postgres` automatically: jobs live there) |
 | SQL Server + everything | `up.sh mssql search analytics observability` |
-| Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka eventstore postgres pgbouncer elasticsearch clickhouse otel-collector jaeger loki prometheus grafana` |
+| Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka kafka-init eventstore postgres postgres-init pgbouncer elasticsearch minio minio-init clickhouse otel-collector jaeger loki prometheus grafana` |
 | k6 smoke against a running stack | `up.sh all loadtest -- --profile loadtest run --rm k6` |
 | k6 other scenario | `K6_SCENARIO=load up.sh all loadtest -- --profile loadtest run --rm k6` (`smoke`, `load`, `stress`, `spike`) |
 | Show the merged configuration | `up.sh all -- config` |
@@ -129,6 +138,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Audit consumer | none | | health on `audit-consumer:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |
+| MinIO S3 API / console (minio overlay) | 19900 / 19901 | `MINIO_API_PORT` / `MINIO_CONSOLE_PORT` | `minio:9000` / `:9001` |
 | SQL Server | 11433 | `KYC_MSSQL_PORT` | `mssql:1433` |
 | MongoDB | 27117 | `KYC_MONGO_PORT` | `mongo:27017` |
 | DistCache (Redis protocol) | 16379 | `KYC_DISTCACHE_PORT` | `distcache:6379` |
@@ -163,6 +173,38 @@ dotnet user-secrets set "ConnectionStrings:ClickHouse"         "Host=localhost;P
 
 ## Components
 
+### One-shot init containers
+
+Each prepares a server on **every** start, is idempotent (creates what is missing, resets passwords and policies to
+the values in `devops/.env`, never deletes anything) and exits. Whatever needs its result waits for it with
+`condition: service_completed_successfully`. `up --wait` only accepts a finished one-shot container when another started
+service waits for it, which is why each has at least one dependant.
+
+| Container | Overlay | Script | Prepares | Waited for by |
+|---|---|---|---|---|
+| `kafka-init` | base | `kafka/kafka-init.sh` | every topic in `kafka/topics.txt` | `api`, `worker`, `audit-consumer` |
+| `postgres-init` | postgres | `postgres/init/02-services.sh` | the service roles and databases | `pgbouncer` |
+| `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` (start order only, until KYC uses it) |
+| `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
+
+### Secrets in devops/.env
+
+All required (Compose stops with *Set … in devops/.env* when one is missing, even for a service you did not ask for,
+as long as its overlay is in the list). `.env.example` has a `CHANGE_ME_*` placeholder for each.
+
+| Variable | Overlay | Used for |
+|---|---|---|
+| `POSTGRES_ADMIN_PASSWORD` | postgres | superuser `postgres` (init scripts, you) |
+| `POSTGRES_PASSWORD` | postgres | role `kyc` |
+| `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD` | postgres | roles `wallet`, `screening`, `payout`, `notification` |
+| `MSSQL_SA_PASSWORD` | mssql | SQL Server `sa` |
+| `DISTCACHE_PASSWORD` | base | DistCache |
+| `CLICKHOUSE_PASSWORD` | analytics, audit | ClickHouse administrator `kyc` |
+| `AUDIT_CLICKHOUSE_WRITER_PASSWORD`, `AUDIT_CLICKHOUSE_READER_PASSWORD` | audit | ClickHouse `audit_writer`, `audit_reader` |
+| `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | minio | MinIO root (console login, `minio-init`); never given to a service |
+| `KYC_DOCUMENTS_S3_SECRET` | minio | secret key of MinIO user `kyc-documents` |
+| `GRAFANA_ADMIN_PASSWORD` | observability | Grafana `admin` |
+
 ### PostgreSQL and PgBouncer
 
 - `postgres:19-alpine`, tuned with `-c` flags for a developer machine: `shared_buffers=256MB`, `wal_compression=zstd`,
@@ -178,6 +220,83 @@ dotnet user-secrets set "ConnectionStrings:ClickHouse"         "Host=localhost;P
 - Session features (`LISTEN/NOTIFY`, advisory locks, `SET`) do not survive transaction pooling, so background jobs use
   `ConnectionStrings__JobsConnection` straight to `postgres:5432`. Anything else that needs a real session
   (for example a migration tool that takes a session-level lock) should use the direct port too.
+
+#### One database per service
+
+Every service has its own database on the one PostgreSQL server; no service reads another's.
+
+| Database | Owner role (login) | Password variable | Through PgBouncer |
+|---|---|---|---|
+| `kyc` | `kyc` | `POSTGRES_PASSWORD` | `Host=pgbouncer;Port=6432;Database=kyc;Username=kyc` |
+| `wallet` | `wallet` | `WALLET_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=wallet;Username=wallet` |
+| `screening` | `screening` | `SCREENING_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=screening;Username=screening` |
+| `payout` | `payout` | `PAYOUT_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=payout;Username=payout` |
+| `notification` | `notification` | `NOTIFICATION_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=notification;Username=notification` |
+
+- `init/02-services.sh` creates the four service roles and databases (each role owns its database and its `public`
+  schema) and revokes `CONNECT` from `PUBLIC` on every service database and on `kyc`: a role can connect only to its
+  own database. It runs on the first start of an empty volume (with `01-kyc.sh`) **and** on every start through the
+  one-shot `postgres-init`, so an existing volume gets the new databases without being recreated, and a changed
+  `<NAME>_DB_PASSWORD` is applied on the next `up` (Compose also restarts `postgres`, whose environment carries the
+  passwords for the first-start run). It never drops anything.
+- PgBouncer serves all five databases in the same **transaction** mode. Each service database gets its own pool with
+  `max_db_connections=PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS` (20; `kyc` keeps 60), so all of them together stay under
+  `max_connections=200`. PgBouncer logs in to PostgreSQL as the connecting role, so PostgreSQL's `CONNECT` rights still
+  apply through the pooler. Use the same client settings as KYC: `No Reset On Close=true;Max Auto Prepare=0`, and a
+  direct `postgres:5432` connection for anything that needs a session (a job store with `LISTEN/NOTIFY`).
+- Adding a service: [How to add a service](../docs/wiki/How-to-add-a-service.md).
+
+### Kafka topics
+
+`kafka-init` (base file, same `apache/kafka` image as the broker) creates every topic in `kafka/topics.txt` before
+the services start; the contract behind them (keys, events, producers, consumers, headers) is
+[`docs/events.md`](../docs/events.md). It runs on every start; a topic that exists is left as it is (it warns if one has
+fewer partitions than the file asks for, rather than repartitioning it). The broker has no volume, so in practice the
+topics are recreated with each new `kafka` container.
+
+| Topic | Partitions | Retention | Status |
+|---|---|---|---|
+| `kyc.customers` | 3 | 7 days | in use |
+| `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` | 3 | 7 days | planned |
+| `kyc.customers.dlq`, `audit.dlq` | 1 | 30 days | in use |
+| `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq` | 1 | 30 days | planned |
+
+The services' own fallbacks stay: KYC.Worker's `Messaging:Consumer:CreateMissingTopics` and the audit consumer's
+dead-letter topic creation find the topics already there and change nothing, and still work outside compose. The
+broker keeps automatic topic creation on, so a typo in a topic name still "works"; check new names against
+`topics.txt`.
+
+```bash
+# list the topics with their partition counts
+docker run --rm --network kyc-net apache/kafka:3.9.0 /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe
+```
+
+### MinIO (object storage)
+
+- Overlay `minio`: `pgsty/minio` server (S3 API on <http://localhost:19900>, web console on <http://localhost:19901>,
+  log in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`) and the `pgsty/mc` client for `minio-init`. The official
+  `minio/minio` images are no longer published; these are the Pigsty community build of the same server. Data lives in
+  volume `kyc-minio-data`.
+- `minio-init` creates bucket **`kyc-documents`**: private (no anonymous access), versioned (an overwritten or deleted
+  document can be recovered). Multipart uploads left unfinished for a day are removed by the server
+  (`MINIO_API_STALE_UPLOADS_EXPIRY=24h`): MinIO rejects the `AbortIncompleteMultipartUpload` bucket lifecycle rule.
+- Service user **`kyc-documents`** (secret `KYC_DOCUMENTS_S3_SECRET`) with policy `kyc-documents-rw`: `s3:ListBucket`
+  on the bucket and `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` on its objects, nothing else (no other bucket, no
+  bucket settings, no admin API). The root credentials are for people and `minio-init` only.
+- **Intended use (not wired yet):** KYC will store identity documents and photos here without streaming them through
+  the API. The API checks the request, records the document's metadata (customer id, kind, object key, content type,
+  size, status) in its write database, and returns a short-lived **presigned PUT URL**; the client uploads straight to
+  MinIO. Downloads work the same way with a presigned GET URL. Object keys contain ids only (for example
+  `customers/{customerId}/{documentId}`), never names. When an upload is confirmed KYC publishes
+  `kyc.customer-document-uploaded.v1` carrying ids only (add it to [`docs/events.md`](../docs/events.md) then).
+  Inside the network the endpoint is `http://minio:9000` (path-style addressing); presigned URLs for a browser must be
+  signed for the host address, `http://localhost:19900`.
+
+```bash
+# the service user's view, from a throwaway client on the stack network
+docker run --rm -it --network kyc-net --entrypoint sh pgsty/mc:RELEASE.2026-12-07T07-00-00Z -c \
+  'mc alias set kyc http://minio:9000 kyc-documents <KYC_DOCUMENTS_S3_SECRET> && mc ls kyc/kyc-documents'
+```
 
 ```bash
 # psql through PgBouncer, from a throwaway container on the stack network
@@ -226,6 +345,8 @@ Grafana: Prometheus + Jaeger + Loki datasources, dashboard "KYC / KYC API overvi
 | `Missing devops/.env` from the script, or Compose says *Set … in devops/.env* | Copy `devops/.env.example` to `devops/.env` and fill it in. Run Compose with `--env-file devops/.env`. |
 | `service "x" depends on undefined service` or a service is missing from `ps` | Pass the same overlay list (`-f` files) to every command. |
 | `Bind for 127.0.0.1:NNNN failed: port is already allocated` | Change that port's `KYC_*_PORT` in `devops/.env`. |
+| `up --wait` fails with `container …-init exited (1)` | Read its log (`up.sh … -- logs kafka-init`); usually a wrong admin password in `devops/.env` for an existing volume. |
+| A service role cannot log in through PgBouncer | `postgres-init` did not run (it is started with the postgres overlay), or PgBouncer was not recreated after the password changed: run `up` again. |
 | PgBouncer unhealthy, log says `password authentication failed` | The volume was initialised with a different `POSTGRES_PASSWORD`. `ALTER ROLE kyc PASSWORD '…'` as `postgres`, or `down --volumes`. |
 | `prepared statement "…" does not exist` through PgBouncer | The client is not using `Max Auto Prepare=0` / `No Reset On Close=true`, or `max_prepared_statements` is 0. |
 | `/bin/sh^M: bad interpreter` or `set: illegal option -` in postgres/pgbouncer logs | The `.sh` files were checked out with CRLF. `devops/.gitattributes` forces LF; re-checkout (`git rm --cached -r devops && git reset --hard`) or convert them. |
