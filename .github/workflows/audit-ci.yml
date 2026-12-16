@@ -1,0 +1,61 @@
+name: Audit CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    paths:
+      - "microservices/Audit/**"
+      - "devops/clickhouse/**"
+      - ".github/workflows/audit-ci.yml"
+  pull_request:
+    paths:
+      - "microservices/Audit/**"
+      - "devops/clickhouse/**"
+      - ".github/workflows/audit-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AUDIT_DIR: microservices/Audit
+
+jobs:
+  # Format, vet, unit tests, then the Testcontainers integration tests (ClickHouse + Kafka; Docker is preinstalled).
+  # The end-to-end test against the full stack runs in KYC CI, which brings the stack up with the audit overlay.
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.AUDIT_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.AUDIT_DIR }}/go.mod
+          cache-dependency-path: ${{ env.AUDIT_DIR }}/go.sum
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Vet
+        run: go vet -tags integration,e2e ./...
+
+      - name: Unit tests
+        run: go test -race -count=1 ./...
+
+      - name: Integration tests
+        run: go test -count=1 -tags integration ./internal/...
+
+      - name: Build images
+        run: |
+          docker build --target consumer -t audit-consumer:ci .
+          docker build --target api -t audit-api:ci .
