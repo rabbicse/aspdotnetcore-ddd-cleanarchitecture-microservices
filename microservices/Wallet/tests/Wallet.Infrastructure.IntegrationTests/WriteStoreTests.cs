@@ -81,7 +81,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         Assert.Equal(ResultStatus.Ok, result.Status);
         var topUpId = result.Value.Body!.TopUpId;
         Assert.Equal(5_000L, await db.ScalarAsync<long>("SELECT balance_minor FROM wallets WHERE id = @id", ("id", walletId)));
-        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT sum(amount_minor) FROM ledger_entries WHERE posting_id = @p", ("p", topUpId)));
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT sum(amount_minor)::bigint FROM ledger_entries WHERE posting_id = @p", ("p", topUpId)));
         Assert.Equal(2L, await db.ScalarAsync<long>("SELECT count(*) FROM ledger_entries WHERE posting_id = @p", ("p", topUpId)));
         Assert.Equal(201, await db.ScalarAsync<int>(
             "SELECT response_status FROM idempotency_keys WHERE key = @k", ("k", $"top-up:{walletId}:key-1")));
@@ -123,7 +123,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         Assert.Equal(ResultStatus.Ok, result.Status);
         Assert.Equal(7_500L, await db.ScalarAsync<long>("SELECT balance_minor FROM wallets WHERE id = @id", ("id", sender)));
         Assert.Equal(2_500L, await db.ScalarAsync<long>("SELECT balance_minor FROM wallets WHERE id = @id", ("id", recipient)));
-        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT sum(amount_minor) FROM ledger_entries WHERE posting_id = @p", ("p", transferId)));
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT sum(amount_minor)::bigint FROM ledger_entries WHERE posting_id = @p", ("p", transferId)));
         Assert.Equal(-2_500L, await db.ScalarAsync<long>(
             "SELECT amount_minor FROM ledger_entries WHERE posting_id = @p AND wallet_id = @w", ("p", transferId), ("w", sender)));
         Assert.Equal("Captured", await db.ScalarAsync<string>(

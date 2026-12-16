@@ -1,0 +1,76 @@
+# Wallet service (microservices/Wallet): wallets, top-ups, P2P transfers and withdrawals (docs/wallet/README.md).
+#   wallet-api     REST on wallet-api:8080, host http://localhost:${WALLET_API_PORT:-18081}; applies the migrations at
+#                  startup (Docker environment) and runs the outbox relay that publishes Wallet's events to Kafka
+#   wallet-worker  Kafka consumer group "wallet": kyc.customer-verified.v1 opens a wallet; screening.results and
+#                  payout.results drive the transfer and withdrawal sagas; failures are dead-lettered to wallet.dlq
+#
+# Storage: database "wallet" (role "wallet", WALLET_DB_PASSWORD) on the shared PostgreSQL, created by
+# postgres/init/02-services.sh and reached through PgBouncer in transaction mode like KYC. Needs compose.postgres.yml,
+# which the helper scripts always include. Topics come from kafka-init (devops/kafka/topics.txt).
+#
+# Auth stays off here (appsettings.Docker.json), as for KYC without the identity overlay. To verify Chabi tokens, set
+# Auth__Enabled=true, Auth__Authority, Auth__Issuer and Auth__Audiences__0 on wallet-api (see compose.identity.yml).
+
+services:
+  wallet-api:
+    build:
+      context: ../../microservices/Wallet
+      dockerfile: Dockerfile
+      target: api
+    image: wallet-api:local
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${WALLET_API_PORT:-18081}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions.
+      ConnectionStrings__WalletConnection: "Host=pgbouncer;Port=6432;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Database__MigrateOnStartup: "true"
+      # Switched on by an observability overlay, which also sets the OTLP endpoint.
+      Observability__Enabled: "false"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      # Role and database "wallet" exist (with the current password) once this has run.
+      postgres-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_started
+      # The relay publishes to wallet.events, screening.requests and payout.requests: the topics must exist with
+      # their documented partitions first.
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # The runtime image has no curl; bash can speak HTTP over /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+  # Same image build as the API, other target. Starts once the API is healthy, because the API applies the migrations
+  # (the inbox table among them). Its own outbox rows are published by the API's relay (same database).
+  wallet-worker:
+    build:
+      context: ../../microservices/Wallet
+      dockerfile: Dockerfile
+      target: worker
+    image: wallet-worker:local
+    networks: [kyc-net]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      ConnectionStrings__WalletConnection: "Host=pgbouncer;Port=6432;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Observability__Enabled: "false"
+    depends_on:
+      wallet-api:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
