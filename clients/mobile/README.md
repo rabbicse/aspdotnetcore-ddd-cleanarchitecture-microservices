@@ -1,0 +1,123 @@
+# Wallet mobile client
+
+The Flutter app (Android and iOS) for the [digital-wallet showcase](../../docs/wallet/README.md). It covers the
+customer's side of the six core cases: sign up, KYC onboarding with document upload, the wallet, top-up, P2P transfer,
+withdrawal and the customer's notifications. It talks to the KYC and Wallet APIs over HTTP (no gateway yet) and,
+optionally, to [Chabi](../../docs/identity.md) for login.
+
+## Screens and flows
+
+| Screen | What it does | Endpoints |
+|---|---|---|
+| Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`) | `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout` |
+| Open your wallet | Register as a KYC customer: name, date of birth, optional city and country | `POST /api/customers` |
+| Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold and the ledger | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=`, `GET /api/wallets/{id}`, `GET .../ledger?limit=50` |
+| Top up | Case 3; shows when the server replayed an earlier request | `POST /api/wallets/{id}/top-ups` + `Idempotency-Key` |
+| Send money | Cases 4–5: recipient by customer id (looked up to a wallet) or wallet id; then follows the transfer through screening | `POST /api/transfers`, `GET /api/transfers/{id}` |
+| Withdraw | Case 6: to a bank reference (`FAIL-…` is declined, `FLAKY-…` succeeds after retries); follows the payout | `POST /api/withdrawals`, `GET /api/withdrawals/{id}` |
+| Documents tab | Identity document, selfie, proof of address from the camera or gallery, uploaded straight to object storage | `POST /api/customers/{id}/documents` → `PUT` presigned URL → `POST .../complete` |
+| Inbox tab | The emails Notification sent to `customer-{id}@wallet.example` | `GET {SANDBOX_URL}/api/messages?to=…` |
+
+Amounts travel as whole poisha (`long` minor units, BDT) and are shown as `৳1,234.50`; the user types taka. The app
+never uses floating point for money (`lib/core/money/money.dart`).
+
+**Eventual consistency.** A new customer, a decision, a new wallet and a saga's outcome all appear a moment after the
+request. The app polls (every 3 seconds, `lib/core/polling/poll.dart`) until the state is final, and treats a `404`
+right after a write as "not there yet", not as an error.
+
+**Idempotency.** Every top-up, transfer and withdrawal carries an `Idempotency-Key` (a UUID). The key belongs to one
+attempt: retrying the same request after a timeout, a dropped connection or a `5xx` reuses it, so the server runs it at
+most once; changing the amount or recipient, or a definitive answer (`2xx`, `4xx`), starts a new attempt
+(`lib/core/idempotency/idempotency_keys.dart`).
+
+## Layout
+
+```text
+lib/
+  main.dart                  ProviderScope + WalletApp
+  app/                       app shell, the gate (sign in → register → home), composition root (providers.dart)
+  core/                      config (dart-defines), HTTP client + RFC 9457 errors, money, idempotency, polling, storage
+  features/
+    auth/                    Chabi API, session repository (secure storage, single-flight refresh), sign-in screen
+    onboarding/              KYC API (customer, presigned uploads), status polling, register and documents screens
+    wallet/                  Wallet API and models, balance/ledger, top-up, transfer, withdrawal, saga status
+    notifications/           message sandbox API, inbox
+test/                        unit tests (API clients against a mocked http.Client, money, idempotency, auth)
+                             and widget tests of the main screens against a fake backend
+```
+
+Each feature has `data` (API clients), `domain` (models), `application` (Riverpod providers) and `presentation`
+(widgets). State management is [Riverpod](https://riverpod.dev) without code generation; HTTP is `package:http`.
+
+## Configuration (`--dart-define`)
+
+| Name | Default | Meaning |
+|---|---|---|
+| `AUTH_MODE` | `none` | `none`: no login (the Docker stack runs with auth off), the customer id is kept on the device. `chabi`: sign in through Chabi and send `Authorization: Bearer` |
+| `CLIENT_ID` | — | The `wallet-app` client id (`app_…`) that `identity-init` prints; required with `AUTH_MODE=chabi` |
+| `KYC_API_URL` | `http://10.0.2.2:8080` | KYC API |
+| `WALLET_API_URL` | `http://10.0.2.2:18081` | Wallet API |
+| `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox (Notification's outbox) |
+| `CHABI_URL` | `http://10.0.2.2:18080` | Chabi |
+
+`10.0.2.2` is the Android emulator's address for the host machine. Tokens and the customer id live in the Keychain /
+Keystore (`flutter_secure_storage`) and are never logged.
+
+## Run it
+
+Start the stack first (see [devops/README.md](../../devops/README.md)); add the `minio` overlay for documents and
+`identity` for login. The compose ports listen on `127.0.0.1` of the host.
+
+**Android emulator**
+
+```bash
+cd clients/mobile
+flutter pub get
+flutter run                                    # defaults reach the host through 10.0.2.2
+
+# Document uploads go to the presigned URL KYC returns, http://localhost:19900/...; forward it to the host:
+adb reverse tcp:19900 tcp:19900
+
+# Signed in through Chabi:
+flutter run --dart-define=AUTH_MODE=chabi --dart-define=CLIENT_ID=app_xxxxxxxx
+```
+
+With `adb reverse` for every port (`8080`, `18081`, `18099`, `18080`, `19900`) a physical Android device on USB works
+too: pass `--dart-define=KYC_API_URL=http://localhost:8080` and so on.
+
+**iOS simulator** (macOS with Xcode)
+
+```bash
+cd clients/mobile
+flutter pub get
+flutter run -d "iPhone 16" \
+  --dart-define=KYC_API_URL=http://localhost:8080 \
+  --dart-define=WALLET_API_URL=http://localhost:18081 \
+  --dart-define=SANDBOX_URL=http://localhost:18099 \
+  --dart-define=CHABI_URL=http://localhost:18080
+```
+
+The simulator shares the Mac's `localhost`, so the presigned upload URLs work as they are.
+
+**Cleartext HTTP is allowed in debug builds only.** Android: `android/app/src/debug` adds a network security config
+that permits it; release builds keep the default (HTTPS only). iOS: the build phase *Allow Local HTTP (Debug)* adds
+`NSAllowsLocalNetworking` to the built `Info.plist` of Debug builds; Release and Profile keep App Transport Security's
+defaults. Camera and photo-library permissions are declared in `ios/Runner/Info.plist`; Android's photo picker and camera
+intent need no permission.
+
+## Test
+
+```bash
+flutter analyze
+flutter test                                   # unit + widget tests; no backend, HTTP is faked
+flutter build apk --debug
+```
+
+CI: [`.github/workflows/mobile-ci.yml`](../../.github/workflows/mobile-ci.yml) runs format check, analyze, tests and
+the Android debug build. iOS is not built in CI (it needs macOS).
+
+## Known limits
+
+- Password login only (Chabi's direct login for the public client); no PKCE browser flow, no MFA.
+- The recipient of a transfer is entered as a customer id or wallet id; there is no contact search.
+- Notifications are read from the local message sandbox, so the Inbox only works against the compose stack.
