@@ -10,18 +10,27 @@
 //   k6 run -e BASE_URL=http://localhost:8080 -e SCENARIO=load tests/load/k6/customers.js
 //
 // What one iteration does (a realistic read-heavy mix):
-//   1. POST /api/customers            register a customer          (write path: PostgreSQL -> Mongo -> DistCache -> Kafka)
-//   2. GET  /api/customers/{id}       read it back (3 times)       (read path: DistCache -> Mongo)
+//   1. POST /api/customers            register a customer          (write path: PostgreSQL + outbox -> relay -> Kafka)
+//   2. GET  /api/customers/{id}       wait until the read model has it (KYC.Worker projects it to Mongo), then
+//                                     read it back 3 times          (read path: DistCache -> Mongo)
 //   3. GET  /api/customers?page=1&pageSize=20   first page of the list, on ~10% of iterations   (read path: DistCache -> Mongo)
+//
+// Reads are eventually consistent (ADR 0005): a new customer is a 404 until the projection catches up. Step 2 polls
+// for it (tag await_projection; a 404 there is expected, not a failed request) and records the wait as
+// projection_lag_ms, so the lag is measured instead of being counted as errors.
 
 import http from 'k6/http';
 import { check, group, sleep } from 'k6';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const SCENARIO = __ENV.SCENARIO || 'smoke';
+// How long a new customer may take to reach the read model before the iteration counts it as missing.
+const PROJECTION_TIMEOUT_MS = Number(__ENV.PROJECTION_TIMEOUT_MS || 10000);
 
 const customersCreated = new Counter('customers_created');
+const projectionLag = new Trend('projection_lag_ms', true);
+const notYetProjected = http.expectedStatuses(200, 404);
 
 const scenarios = {
   // Does it work at all? 1 user for 30 seconds. Run this on every build.
@@ -79,6 +88,7 @@ export const options = {
     'http_req_duration{name:create}': ['p(95)<800'],      // writes: p95 under 800 ms
     'http_req_duration{name:get_by_id}': ['p(95)<300'],   // cached reads: p95 under 300 ms
     'http_req_duration{name:list}': ['p(95)<500'],        // one page of the list: p95 under 500 ms
+    projection_lag_ms: ['p(95)<5000'],                    // write -> readable: p95 under 5 s (relay + Kafka + projection)
     checks: ['rate>0.99'],
   },
 };
@@ -127,6 +137,21 @@ export default function () {
       customerId = response.json('id');
     }
   });
+
+  if (customerId) {
+    group('await projection', () => {
+      const url = `${BASE_URL}/api/customers/${customerId}`;
+      const started = Date.now();
+      let status = 0;
+      while (Date.now() - started < PROJECTION_TIMEOUT_MS) {
+        status = http.get(url, { tags: { name: 'await_projection' }, responseCallback: notYetProjected }).status;
+        if (status !== 404) break;
+        sleep(0.1);
+      }
+      projectionLag.add(Date.now() - started);
+      if (!check(status, { 'projection: customer is readable': (s) => s === 200 })) customerId = undefined;
+    });
+  }
 
   if (customerId) {
     group('read back', () => {
