@@ -15,6 +15,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Payout.Domain.UnitTests/Payout.Domain.UnitTests.csproj" />
     <Project Path="tests/Payout.Infrastructure.UnitTests/Payout.Infrastructure.UnitTests.csproj" />
+    <Project Path="tests/Payout.Infrastructure.IntegrationTests/Payout.Infrastructure.IntegrationTests.csproj" />
     <Project Path="tests/Payout.API.Tests/Payout.API.Tests.csproj" />
     <Project Path="tests/Payout.Worker.Tests/Payout.Worker.Tests.csproj" />
   </Folder>

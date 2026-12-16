@@ -3,6 +3,7 @@
   <!-- The write store, unit of work, outbox staging and consumer settings. SQLite in memory: no Docker needed. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="NSubstitute" />
   </ItemGroup>
 

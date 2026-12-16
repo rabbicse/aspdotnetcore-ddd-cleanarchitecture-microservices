@@ -15,7 +15,6 @@ namespace Payout.API.Controllers;
 [ApiController]
 [Route("api/payouts")]
 [Authorize(Policy = AuthenticationExtensions.ReadPermission)]
-[Produces("application/json")]
 public sealed class PayoutsController(IMediator mediator) : ControllerBase
 {
     /// <summary>One payout by its id.</summary>
