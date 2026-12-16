@@ -1,0 +1,35 @@
+using Wallet.Domain.SeedWork;
+
+namespace Wallet.Domain.UnitTests;
+
+/// <summary>Guards the architecture rule that the domain depends on nothing but the base class library.</summary>
+public class DomainDependencyTests
+{
+    private static readonly System.Reflection.Assembly Domain = typeof(IAggregateRoot).Assembly;
+
+    [Fact]
+    public void The_domain_references_only_the_base_class_library()
+    {
+        var references = Domain.GetReferencedAssemblies().Select(a => a.Name!).ToList();
+
+        // System.* / netstandard / mscorlib are the BCL; anything else is a package or project reference.
+        var outsiders = references.Where(name =>
+            !name.StartsWith("System", StringComparison.Ordinal) &&
+            name is not ("netstandard" or "mscorlib" or "Microsoft.CSharp"));
+
+        Assert.Empty(outsiders);
+    }
+
+    [Fact]
+    public void No_type_in_the_domain_implements_a_mediator_or_event_bus_interface()
+    {
+        var leaking = Domain.GetTypes()
+            .Where(type => type.GetInterfaces().Any(i =>
+                i.Namespace is not null &&
+                (i.Namespace.StartsWith("Mehedi", StringComparison.Ordinal) ||
+                 i.Namespace.StartsWith("MediatR", StringComparison.Ordinal))))
+            .Select(type => type.FullName);
+
+        Assert.Empty(leaking);
+    }
+}
