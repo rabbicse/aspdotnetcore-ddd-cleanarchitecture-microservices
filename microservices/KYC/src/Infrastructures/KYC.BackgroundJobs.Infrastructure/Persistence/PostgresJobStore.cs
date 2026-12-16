@@ -20,11 +20,11 @@ internal sealed class PostgresJobStore(IDbContextFactory<JobsDbContext> contextF
 
         var inserted = await db.Database.SqlQuery<Guid>($$"""
             INSERT INTO jobs.jobs
-                (id, kind, payload, status, attempts, max_attempts, next_attempt_at, idempotency_key, created_at, trace_parent)
+                (id, kind, payload, status, attempts, max_attempts, next_attempt_at, idempotency_key, owner, created_at, trace_parent)
             VALUES
                 ({{job.Id}}, {{job.Kind}}, CAST({{job.PayloadJson}} AS jsonb), 'Queued', 0, {{job.MaxAttempts}}, now(),
-                 {{job.IdempotencyKey}}, now(), {{job.TraceParent}})
-            ON CONFLICT (kind, idempotency_key) DO NOTHING
+                 {{job.IdempotencyKey}}, {{job.Owner}}, now(), {{job.TraceParent}})
+            ON CONFLICT (kind, owner, idempotency_key) DO NOTHING
             RETURNING id AS "Value"
             """).ToListAsync(cancellationToken);
 
@@ -32,7 +32,8 @@ internal sealed class PostgresJobStore(IDbContextFactory<JobsDbContext> contextF
         {
             // The key is taken. ON CONFLICT waited for the other insert to commit, so a new statement sees its row.
             var existing = await db.Database.SqlQuery<Guid>($$"""
-                SELECT id AS "Value" FROM jobs.jobs WHERE kind = {{job.Kind}} AND idempotency_key = {{job.IdempotencyKey}}
+                SELECT id AS "Value" FROM jobs.jobs
+                WHERE kind = {{job.Kind}} AND owner = {{job.Owner}} AND idempotency_key = {{job.IdempotencyKey}}
                 """).ToListAsync(cancellationToken);
 
             return (existing.Single(), false);

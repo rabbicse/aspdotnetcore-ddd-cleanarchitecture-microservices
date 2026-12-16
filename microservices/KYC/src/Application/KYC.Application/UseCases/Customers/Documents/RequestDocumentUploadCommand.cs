@@ -1,5 +1,6 @@
 using FluentValidation;
 using KYC.Application.Abstractions.Documents;
+using KYC.Application.Abstractions.Identity;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Enums;
 using KYC.Domain.SeedWork;
@@ -43,7 +44,8 @@ public sealed class RequestDocumentUploadCommandHandler(
     ICustomerRepository repository,
     IUnitOfWork unitOfWork,
     IDocumentStorage storage,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ICurrentCaller caller)
     : IRequestHandler<RequestDocumentUploadCommand, Result<DocumentUploadResponse>>
 {
     public async Task<Result<DocumentUploadResponse>> Handle(
@@ -58,6 +60,11 @@ public sealed class RequestDocumentUploadCommandHandler(
         if (customer is null)
         {
             return Result<DocumentUploadResponse>.NotFound($"No customer found by Id: {request.CustomerId}");
+        }
+
+        if (!caller.CanAccess(customer.OwnerId))
+        {
+            return Result<DocumentUploadResponse>.Forbidden();
         }
 
         CustomerDocument document;

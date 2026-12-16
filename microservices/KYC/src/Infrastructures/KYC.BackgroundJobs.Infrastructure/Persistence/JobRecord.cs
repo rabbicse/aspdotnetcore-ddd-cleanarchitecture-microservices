@@ -30,8 +30,11 @@ public sealed class JobRecord
     /// <summary>When the lease ends; after that the job is recovered and retried.</summary>
     public DateTimeOffset? LockedUntil { get; set; }
 
-    /// <summary>Optional client key; unique per kind.</summary>
+    /// <summary>Optional client key; unique per kind and <see cref="Owner"/>.</summary>
     public string? IdempotencyKey { get; set; }
+
+    /// <summary>The user who queued the job (a token's <c>sub</c>); empty when nobody did (auth off, the service itself).</summary>
+    public string Owner { get; set; } = string.Empty;
 
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -60,5 +63,6 @@ public sealed class JobRecord
         FinishedAt,
         NextAttemptAt,
         Error,
-        ResultJson is null ? null : System.Text.Json.JsonDocument.Parse(ResultJson).RootElement.Clone());
+        ResultJson is null ? null : System.Text.Json.JsonDocument.Parse(ResultJson).RootElement.Clone(),
+        Owner.Length == 0 ? null : Owner);
 }

@@ -24,6 +24,8 @@ flowchart LR
     worker -->|project current state| mongo[(MongoDB<br/>read model)]
     worker -.-> search[(Elasticsearch)]
     worker -.->|invalidate| cache
+    screening{{Kafka<br/>screening.results}} -->|inbox| worker
+    worker -->|verify / reject, outbox row| sql
     app -->|cache-aside reads| cache[(DistCache)]
     cache -.-> mongo
     api -->|background jobs| jobs[(PostgreSQL<br/>job store)]
@@ -93,7 +95,7 @@ KYC/
 │   │   └── KYC.EventStore.EventStoreDB.Infrastructure/   Appends domain events to EventStoreDB
 │   └── Presentation/
 │       ├── KYC.API/                             Controllers, error handling, health checks, Program.cs; runs the outbox relay
-│       ├── KYC.Worker/                          Consumes kyc.customers through the inbox and updates every read model
+│       ├── KYC.Worker/                          Consumes kyc.customers (updates every read model) and screening.results (verifies / rejects) through the inbox
 │       └── KYC.Hosting/                         Composition shared by both hosts (write database, cache server)
 ├── tests/
 │   ├── KYC.Domain.UnitTests/                    Aggregate and value-object rules

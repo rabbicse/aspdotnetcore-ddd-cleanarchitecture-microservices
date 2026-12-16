@@ -15,6 +15,7 @@ internal sealed class PostgresJobScheduler(
     public async Task<JobId> EnqueueAsync<TPayload>(
         TPayload payload,
         string? idempotencyKey = null,
+        string? owner = null,
         CancellationToken cancellationToken = default)
         where TPayload : notnull
     {
@@ -23,6 +24,11 @@ internal sealed class PostgresJobScheduler(
         {
             throw new ArgumentException(
                 $"An idempotency key must be 1 to {JobLimits.IdempotencyKeyMaxLength} characters.", nameof(idempotencyKey));
+        }
+
+        if (owner is not null && (owner.Length == 0 || owner.Length > JobLimits.OwnerMaxLength))
+        {
+            throw new ArgumentException($"An owner must be 1 to {JobLimits.OwnerMaxLength} characters.", nameof(owner));
         }
 
         var descriptor = registry.GetByPayloadType(typeof(TPayload));
@@ -36,7 +42,8 @@ internal sealed class PostgresJobScheduler(
             payloadJson,
             descriptor.MaxAttempts > 0 ? descriptor.MaxAttempts : options.Value.MaxAttempts,
             idempotencyKey,
-            CurrentTraceParent());
+            CurrentTraceParent(),
+            owner ?? string.Empty);
 
         var (id, _) = await store.EnqueueAsync(job, cancellationToken);
         return new JobId(id);

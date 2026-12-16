@@ -19,6 +19,9 @@ public sealed record CustomerSnapshot(
     /// <summary>The customer's uploaded documents (metadata only), oldest first. Pending uploads are left out.</summary>
     public IReadOnlyList<CustomerDocumentSnapshot> Documents { get; init; } = [];
 
+    /// <summary>The owning user's id (token <c>sub</c>), or null. For ownership checks on the read side only.</summary>
+    public string? OwnerId { get; init; }
+
     public static CustomerSnapshot From(Customer customer)
     {
         ArgumentNullException.ThrowIfNull(customer);
@@ -34,6 +37,7 @@ public sealed record CustomerSnapshot(
             NullIfBlank(customer.Address.Country),
             customer.IsDeleted)
         {
+            OwnerId = customer.OwnerId,
             Documents = customer.Documents
                 .Where(document => document.Status == DocumentStatus.Uploaded)
                 .Select(document => new CustomerDocumentSnapshot(

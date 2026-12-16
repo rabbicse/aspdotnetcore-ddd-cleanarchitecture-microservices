@@ -39,6 +39,9 @@ public sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : DbC
             job.Property(j => j.LockedBy).HasColumnName("locked_by").HasMaxLength(200);
             job.Property(j => j.LockedUntil).HasColumnName("locked_until");
             job.Property(j => j.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(JobLimits.IdempotencyKeyMaxLength);
+            // Not null ('' = no owner) so that it can take part in the unique key below: NULLs never conflict.
+            job.Property(j => j.Owner).HasColumnName("owner").HasMaxLength(JobLimits.OwnerMaxLength).IsRequired()
+                .HasDefaultValue(string.Empty);
             job.Property(j => j.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("now()");
             job.Property(j => j.StartedAt).HasColumnName("started_at");
             job.Property(j => j.FinishedAt).HasColumnName("finished_at");
@@ -46,10 +49,11 @@ public sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : DbC
             job.Property(j => j.ResultJson).HasColumnName("result").HasColumnType("jsonb");
             job.Property(j => j.TraceParent).HasColumnName("trace_parent").HasMaxLength(128);
 
-            // Same key, same kind: one job (ON CONFLICT target). NULL keys never conflict.
-            job.HasIndex(j => new { j.Kind, j.IdempotencyKey })
+            // Same key, same kind, same owner: one job (ON CONFLICT target). NULL keys never conflict. Per owner, so one
+            // user's key can never return (or block) another user's job.
+            job.HasIndex(j => new { j.Kind, j.Owner, j.IdempotencyKey })
                 .IsUnique()
-                .HasDatabaseName("ux_jobs_kind_idempotency_key");
+                .HasDatabaseName("ux_jobs_kind_owner_idempotency_key");
 
             // The claim query: due queued jobs in order. Partial, so finished jobs do not bloat it.
             job.HasIndex(j => j.NextAttemptAt)
@@ -74,4 +78,5 @@ public static class JobLimits
 {
     public const int IdempotencyKeyMaxLength = 200;
     public const int ErrorMaxLength = 2000;
+    public const int OwnerMaxLength = 200;
 }

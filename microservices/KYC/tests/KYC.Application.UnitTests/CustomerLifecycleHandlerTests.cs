@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.UnitTests.Support;
 using KYC.Application.UseCases.Customers.Commands;
 using KYC.Domain.Aggregates.CustomerAggregate;
@@ -41,7 +42,7 @@ public class CustomerLifecycleHandlerTests
     [Fact]
     public async Task An_update_changes_the_customer_and_saves()
     {
-        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock);
+        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock, SystemCaller.Instance);
 
         var result = await handler.Handle(ValidUpdate(_customer.Id), CancellationToken.None);
 
@@ -55,7 +56,7 @@ public class CustomerLifecycleHandlerTests
     [Fact]
     public async Task An_update_of_an_unknown_customer_is_not_found_and_saves_nothing()
     {
-        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock);
+        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock, SystemCaller.Instance);
 
         var result = await handler.Handle(ValidUpdate(Guid.NewGuid()), CancellationToken.None);
 
@@ -66,7 +67,7 @@ public class CustomerLifecycleHandlerTests
     [Fact]
     public async Task An_update_that_breaks_a_value_rule_throws_and_changes_nothing()
     {
-        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock);
+        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock, SystemCaller.Instance);
         var command = ValidUpdate(_customer.Id);
         command.Dob = Now.UtcDateTime.AddDays(1);
 
@@ -80,7 +81,7 @@ public class CustomerLifecycleHandlerTests
     public async Task Updating_a_deleted_customer_is_a_conflict()
     {
         _customer.Delete(_clock);
-        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock);
+        var handler = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock, SystemCaller.Instance);
 
         var result = await handler.Handle(ValidUpdate(_customer.Id), CancellationToken.None);
 

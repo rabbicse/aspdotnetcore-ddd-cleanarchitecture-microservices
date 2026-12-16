@@ -370,4 +370,82 @@ public class CustomerTests
             customer.DomainEvents.Select(e => e.GetType()));
     }
     #endregion
+
+    #region Ownership and screening freshness
+    [Fact]
+    public void A_customer_registered_by_a_user_belongs_to_that_user()
+    {
+        var customer = Customer.Register(Ada, Dob(), null, _clock, ownerId: "user-1");
+
+        Assert.Equal("user-1", customer.OwnerId);
+        Assert.True(customer.IsOwnedBy("user-1"));
+        Assert.False(customer.IsOwnedBy("user-2"));
+        Assert.False(customer.IsOwnedBy(null));
+    }
+
+    [Fact]
+    public void A_customer_registered_without_a_user_has_no_owner()
+    {
+        var customer = Register();
+
+        Assert.Null(customer.OwnerId);
+        Assert.False(customer.IsOwnedBy(null));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_blank_owner_is_refused(string ownerId)
+    {
+        Assert.Throws<DomainException>(() => Customer.Register(Ada, Dob(), null, _clock, ownerId));
+    }
+
+    [Fact]
+    public void An_owner_id_longer_than_the_limit_is_refused()
+    {
+        Assert.Throws<DomainException>(() =>
+            Customer.Register(Ada, Dob(), null, _clock, new string('u', Customer.MaxOwnerIdLength + 1)));
+        Assert.NotNull(Customer.Register(Ada, Dob(), null, _clock, new string('u', Customer.MaxOwnerIdLength)));
+    }
+
+    [Fact]
+    public void The_owner_does_not_change_with_the_details()
+    {
+        var customer = Customer.Register(Ada, Dob(), null, _clock, ownerId: "user-1");
+
+        customer.UpdateDetails(PersonName.Create("Ada", "Byron"), Dob(), null, _clock);
+
+        Assert.Equal("user-1", customer.OwnerId);
+    }
+
+    [Fact]
+    public void Registration_records_when_the_details_were_submitted()
+    {
+        Assert.Equal(Now.UtcDateTime, Register().DetailsChangedAt);
+    }
+
+    [Fact]
+    public void A_change_of_details_moves_the_submission_time_and_an_identical_update_does_not()
+    {
+        var customer = Registered();
+        var later = new FixedTimeProvider(Now.AddHours(1));
+
+        customer.UpdateDetails(Ada, Dob(), SampleAddress(), later); // same details: nothing changes
+        Assert.Equal(Now.UtcDateTime, customer.DetailsChangedAt);
+
+        customer.UpdateDetails(PersonName.Create("Ada", "Byron"), Dob(), SampleAddress(), later);
+        Assert.Equal(Now.AddHours(1).UtcDateTime, customer.DetailsChangedAt);
+    }
+
+    [Fact]
+    public void A_check_made_before_the_details_changed_is_out_of_date()
+    {
+        var customer = Registered();
+        customer.UpdateDetails(PersonName.Create("Ada", "Byron"), Dob(), null, new FixedTimeProvider(Now.AddHours(1)));
+
+        Assert.True(customer.WasChangedAfter(Now.AddMinutes(30).UtcDateTime));
+        Assert.False(customer.WasChangedAfter(Now.AddHours(1).UtcDateTime));
+        Assert.False(customer.WasChangedAfter(Now.AddHours(2).UtcDateTime));
+    }
+    #endregion
 }

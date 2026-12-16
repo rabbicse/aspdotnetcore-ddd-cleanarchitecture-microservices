@@ -266,6 +266,55 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         Assert.Null(await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdAsync(id));
     }
 
+    #region Ownership
+    [Fact]
+    public async Task The_owner_and_the_submission_time_are_stored_and_the_owner_is_found()
+    {
+        using var provider = BuildProvider();
+        var owner = $"user-{Guid.NewGuid():N}";
+        var before = DateTime.UtcNow.AddSeconds(-1);
+        Guid id;
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var customer = Customer.Register(PersonName.Create("Ada", "Owned"),
+                DateOfBirth.Create(new DateOnly(1990, 5, 17), TimeProvider.System), null, TimeProvider.System, owner);
+            await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+            id = customer.Id;
+        }
+
+        await using var verify = sql.CreateContext();
+        var stored = await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == id);
+        Assert.Equal(owner, stored.OwnerId);
+        Assert.NotNull(stored.DetailsChangedAt);
+        Assert.InRange(stored.DetailsChangedAt.Value, before, DateTime.UtcNow.AddSeconds(1));
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
+            Assert.True(await repository.ExistsForOwnerAsync(owner));
+            Assert.False(await repository.ExistsForOwnerAsync(owner + "-other"));
+        }
+
+        // A deleted customer no longer counts: the user may register again.
+        await ChangeAsync(provider, id, customer => customer.Delete(TimeProvider.System));
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            Assert.False(await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().ExistsForOwnerAsync(owner));
+        }
+    }
+
+    [Fact]
+    public async Task A_customer_without_an_owner_is_stored_with_a_null_owner()
+    {
+        using var provider = BuildProvider();
+        var id = await SaveNewCustomerAsync(provider, "Unowned");
+
+        await using var verify = sql.CreateContext();
+        Assert.Null((await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == id)).OwnerId);
+    }
+    #endregion
+
     #region Transactional outbox
     [Fact]
     public async Task Saving_writes_the_integration_events_to_the_outbox_in_the_same_transaction()

@@ -69,10 +69,15 @@ public class KycApiFactory : WebApplicationFactory<Program>
             });
             repository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Aggregates.GetValueOrDefault(call.Arg<Guid>()) is { IsDeleted: false } customer ? customer : null));
+            repository.ExistsForOwnerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+                Task.FromResult(Aggregates.Values.Any(customer => !customer.IsDeleted && customer.OwnerId == call.Arg<string>())));
 
             var queryRepository = Substitute.For<ICustomerQueryRepository>();
             queryRepository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Customers.GetValueOrDefault(call.Arg<Guid>())!));
+            queryRepository.GetByOwnerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+                Task.FromResult(Customers.Values.OrderBy(customer => customer.Id)
+                    .FirstOrDefault(customer => customer.OwnerId == call.Arg<string>())));
             queryRepository.GetCollectionAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
             {
                 // Like the Mongo repository: ordered by id, skip/take.

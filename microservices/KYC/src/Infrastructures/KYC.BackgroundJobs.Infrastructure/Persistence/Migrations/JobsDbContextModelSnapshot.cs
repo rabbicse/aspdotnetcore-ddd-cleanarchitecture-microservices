@@ -76,6 +76,14 @@ namespace KYC.BackgroundJobs.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_attempt_at");
 
+                    b.Property<string>("Owner")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("owner");
+
                     b.Property<string>("Payload")
                         .IsRequired()
                         .HasColumnType("jsonb")
@@ -115,9 +123,9 @@ namespace KYC.BackgroundJobs.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_jobs_due")
                         .HasFilter("status = 'Queued'");
 
-                    b.HasIndex("Kind", "IdempotencyKey")
+                    b.HasIndex("Kind", "Owner", "IdempotencyKey")
                         .IsUnique()
-                        .HasDatabaseName("ux_jobs_kind_idempotency_key");
+                        .HasDatabaseName("ux_jobs_kind_owner_idempotency_key");
 
                     b.ToTable("jobs", "jobs", t =>
                         {

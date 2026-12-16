@@ -13,20 +13,21 @@ namespace KYC.API.Tests;
 public sealed class InMemoryJobs(IServiceScopeFactory scopeFactory, JobTypeRegistry registry) : IJobScheduler, IJobStatusReader
 {
     private readonly ConcurrentDictionary<Guid, JobSnapshot> _jobs = new();
-    private readonly ConcurrentDictionary<(string Kind, string Key), Guid> _keys = new();
+    private readonly ConcurrentDictionary<(string Kind, string Owner, string Key), Guid> _keys = new();
 
     public int Count => _jobs.Count;
 
     public async Task<JobId> EnqueueAsync<TPayload>(
-        TPayload payload, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+        TPayload payload, string? idempotencyKey = null, string? owner = null, CancellationToken cancellationToken = default)
         where TPayload : notnull
     {
         var descriptor = registry.GetByPayloadType(typeof(TPayload));
         var id = Guid.CreateVersion7();
 
-        if (idempotencyKey is not null && !_keys.TryAdd((descriptor.Kind, idempotencyKey), id))
+        // Like the store: a key is unique per kind and owner.
+        if (idempotencyKey is not null && !_keys.TryAdd((descriptor.Kind, owner ?? string.Empty, idempotencyKey), id))
         {
-            return new JobId(_keys[(descriptor.Kind, idempotencyKey)]);
+            return new JobId(_keys[(descriptor.Kind, owner ?? string.Empty, idempotencyKey)]);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -50,7 +51,8 @@ public sealed class InMemoryJobs(IServiceScopeFactory scopeFactory, JobTypeRegis
             Error: result.Error,
             Result: result.Value is null
                 ? null
-                : JsonSerializer.SerializeToElement(result.Value, result.Value.GetType(), JobTypeRegistry.SerializerOptions));
+                : JsonSerializer.SerializeToElement(result.Value, result.Value.GetType(), JobTypeRegistry.SerializerOptions),
+            Owner: owner);
 
         return new JobId(id);
     }

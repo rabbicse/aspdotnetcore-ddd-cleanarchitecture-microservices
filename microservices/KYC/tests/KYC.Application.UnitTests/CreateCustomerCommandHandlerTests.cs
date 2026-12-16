@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.UnitTests.Support;
 using KYC.Application.UseCases.Customers.Commands;
 using KYC.Application.UseCases.Customers.DTOs;
@@ -35,7 +36,8 @@ public class CreateCustomerCommandHandlerTests
             _repository,
             _unitOfWork,
             NullLogger<CreateCustomerCommandHandler>.Instance,
-            new FixedTimeProvider(Now));
+            new FixedTimeProvider(Now),
+            SystemCaller.Instance);
     }
 
     private static CreateCustomerCommand ValidCommand() => new()

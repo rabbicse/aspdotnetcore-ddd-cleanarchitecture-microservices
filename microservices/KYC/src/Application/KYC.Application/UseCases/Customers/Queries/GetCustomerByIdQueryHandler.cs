@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Repositories;
 using Mehedi.Mediator;
@@ -6,9 +7,11 @@ using Mehedi.Application.SharedKernel.Services;
 
 namespace KYC.Application.UseCases.Customers.Queries;
 
+/// <summary>Reads one customer (cache-aside over the read model). A customer may read only their own record (403 otherwise).</summary>
 public class GetCustomerByIdQueryHandler(
     ICustomerQueryRepository repository,
-    ICacheService cacheService)
+    ICacheService cacheService,
+    ICurrentCaller caller)
     : IRequestHandler<GetCustomerByIdQuery, Result<CustomerQueryModel>>
 {
     /// <summary>Cache key for a single customer. Shared with the read-model projection that invalidates it.</summary>
@@ -23,8 +26,13 @@ public class GetCustomerByIdQueryHandler(
             CacheKeyFor(request.Id),
             () => repository.GetByIdAsync(request.Id, cancellationToken));
 
-        return customer is null
-            ? Result<CustomerQueryModel>.NotFound($"No customer found by Id: {request.Id}")
-            : Result<CustomerQueryModel>.Success(customer);
+        if (customer is null)
+        {
+            return Result<CustomerQueryModel>.NotFound($"No customer found by Id: {request.Id}");
+        }
+
+        return caller.CanAccess(customer.OwnerId)
+            ? Result<CustomerQueryModel>.Success(customer)
+            : Result<CustomerQueryModel>.Forbidden();
     }
 }
