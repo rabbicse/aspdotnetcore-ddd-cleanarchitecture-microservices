@@ -20,6 +20,8 @@ public sealed class CreateCustomerJobHandler(ISender sender) : IJobHandler<Creat
 
         try
         {
+            // The job runs as the service, not as the user: the owner recorded at enqueue time is the one that counts.
+            payload.Customer.OwnerId = payload.OwnerId;
             var result = await sender.Send(payload.Customer, cancellationToken);
             return result.ToJobResult(created => new CreateCustomerJobResult(created.Id));
         }

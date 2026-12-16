@@ -27,6 +27,9 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>How many documents (requested or uploaded) one customer may have.</summary>
     public const int MaxDocuments = 20;
 
+    /// <summary>Maximum length of <see cref="OwnerId"/> (an identity provider's user id, the token's <c>sub</c>).</summary>
+    public const int MaxOwnerIdLength = 200;
+
     /// <summary>The media types a document may have: JPEG and PNG photos or scans, and PDF.</summary>
     public static readonly IReadOnlySet<string> DocumentContentTypes =
         new HashSet<string>(StringComparer.Ordinal) { "image/jpeg", "image/png", "application/pdf" };
@@ -41,12 +44,15 @@ public sealed class Customer : AggregateRoot<Guid>
         Address = Address.Empty;
     }
 
-    private Customer(Guid id, PersonName name, DateOfBirth dateOfBirth, Address address) : base(id)
+    private Customer(Guid id, PersonName name, DateOfBirth dateOfBirth, Address address, string? ownerId, DateTime now)
+        : base(id)
     {
         Name = name;
         DateOfBirth = dateOfBirth;
         Address = address;
         Status = KYCStatus.Pending;
+        OwnerId = ownerId;
+        DetailsChangedAt = now;
     }
 
     public PersonName Name { get; private set; }
@@ -63,20 +69,45 @@ public sealed class Customer : AggregateRoot<Guid>
 
     public bool IsDeleted { get; private set; }
 
+    /// <summary>
+    /// The user the customer record belongs to: the identity provider's user id (the access token's <c>sub</c>) of
+    /// whoever registered it. Null when it was registered without authentication (or by an operator tool). Never changes.
+    /// </summary>
+    public string? OwnerId { get; private set; }
+
+    /// <summary>
+    /// When the details on file (name, date of birth, address) were submitted: at registration, then at every update
+    /// that changed them (UTC). A screening result about older details is stale (<see cref="WasChangedAfter"/>).
+    /// Null only for customers stored before this was recorded.
+    /// </summary>
+    public DateTime? DetailsChangedAt { get; private set; }
+
     /// <summary>The documents the customer has supplied or is supplying, in the order they were requested.</summary>
     public IReadOnlyList<CustomerDocument> Documents => _documents.AsReadOnly();
 
     /// <summary>Registers a new, pending customer and raises <see cref="CustomerCreatedDomainEvent"/>.</summary>
     /// <param name="address">The address, or null when the customer supplied none.</param>
     /// <param name="clock">Stamps the event.</param>
-    public static Customer Register(PersonName name, DateOfBirth dateOfBirth, Address? address, TimeProvider clock)
+    /// <param name="ownerId">
+    /// The user registering the customer (the token's <c>sub</c>), or null without authentication. At most
+    /// <see cref="MaxOwnerIdLength"/> characters.
+    /// </param>
+    /// <exception cref="DomainException">The owner id is blank or too long.</exception>
+    public static Customer Register(
+        PersonName name, DateOfBirth dateOfBirth, Address? address, TimeProvider clock, string? ownerId = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(dateOfBirth);
         ArgumentNullException.ThrowIfNull(clock);
 
-        var customer = new Customer(Guid.NewGuid(), name, dateOfBirth, address ?? Address.Empty);
-        customer.Raise(new CustomerCreatedDomainEvent(customer, Now(clock)));
+        if (ownerId is not null && (string.IsNullOrWhiteSpace(ownerId) || ownerId.Length > MaxOwnerIdLength))
+        {
+            throw new DomainException($"An owner id must be 1 to {MaxOwnerIdLength} characters.");
+        }
+
+        var now = Now(clock);
+        var customer = new Customer(Guid.NewGuid(), name, dateOfBirth, address ?? Address.Empty, ownerId, now);
+        customer.Raise(new CustomerCreatedDomainEvent(customer, now));
 
         return customer;
     }
@@ -99,14 +130,25 @@ public sealed class Customer : AggregateRoot<Guid>
             return;
         }
 
+        var now = Now(clock);
         Name = name;
         DateOfBirth = dateOfBirth;
         Address = address;
         Status = KYCStatus.Pending;
         RejectionReason = null;
+        DetailsChangedAt = now;
 
-        Raise(new CustomerUpdatedDomainEvent(this, Now(clock)));
+        Raise(new CustomerUpdatedDomainEvent(this, now));
     }
+
+    /// <summary>
+    /// Whether the details on file were submitted after <paramref name="instant"/> (UTC). A check made at that instant
+    /// (a screening result) was about details the customer has since replaced, so it no longer applies.
+    /// </summary>
+    public bool WasChangedAfter(DateTime instant) => DetailsChangedAt is { } changedAt && changedAt > instant;
+
+    /// <summary>Whether <paramref name="userId"/> (a token's <c>sub</c>) owns this customer. Never true for a null or unowned id.</summary>
+    public bool IsOwnedBy(string? userId) => OwnerId is not null && userId is not null && string.Equals(OwnerId, userId, StringComparison.Ordinal);
 
     /// <summary>Marks a pending customer as verified and raises <see cref="CustomerVerifiedDomainEvent"/>.</summary>
     /// <exception cref="DomainException">The customer is deleted or not pending.</exception>

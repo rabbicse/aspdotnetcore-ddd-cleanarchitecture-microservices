@@ -4,7 +4,6 @@ using KYC.API.Http;
 using KYC.Application.Abstractions.Documents;
 using KYC.Application.UseCases.Customers.Documents;
 using Mehedi.Mediator;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
@@ -15,7 +14,8 @@ namespace KYC.API.Controllers;
 /// </summary>
 /// <remarks>
 /// Upload in three steps: <c>POST .../documents</c> (declare kind, type and size; get an upload URL), <c>PUT</c> the
-/// file to that URL with the returned headers, then <c>POST .../documents/{documentId}/complete</c>.
+/// file to that URL with the returned headers, then <c>POST .../documents/{documentId}/complete</c>. A customer (a token
+/// without <c>kyc:read</c> or <c>kyc:review</c>) may use these only on their own customer; otherwise 403.
 /// </remarks>
 [ApiController]
 [Route("api/customers/{customerId:guid}/documents")]
@@ -65,11 +65,13 @@ public class CustomerDocumentsController(IMediator mediator) : ControllerBase
     /// <summary>A short-lived URL to download an uploaded document.</summary>
     /// <remarks>Read from the read model: a document is listed shortly after its upload is confirmed.</remarks>
     /// <response code="200">GET the file from <c>url</c> before <c>expiresAt</c>.</response>
+    /// <response code="403">The customer belongs to another user (and the caller is not an operator).</response>
     /// <response code="404">No such customer, or no uploaded document with this id (yet).</response>
     /// <response code="503">Document storage is not configured.</response>
     [HttpGet("{documentId:guid}/download-url")]
-    [Authorize(Policy = "kyc:read")] // documents are personal data: an operator reads them
+    // Documents are personal data: the customer they belong to or an operator (checked by the use case: 403).
     [ProducesResponseType<PresignedDownload>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> GetDownloadUrl(Guid customerId, Guid documentId, CancellationToken cancellationToken)

@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Identity;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
 using Mehedi.Mediator;
@@ -7,7 +8,8 @@ namespace KYC.Application.UseCases.Customers.Commands;
 
 /// <summary>
 /// The shape of every use case that changes an existing customer: load the aggregate, ask it to change,
-/// save. A missing customer is a 404; a business rule the aggregate refuses is a 409 with the domain's message.
+/// save. A missing customer is a 404; a customer the caller may not change (someone else's) a 403; a business rule
+/// the aggregate refuses is a 409 with the domain's message.
 /// </summary>
 internal static class CustomerChange
 {
@@ -16,12 +18,18 @@ internal static class CustomerChange
         IUnitOfWork unitOfWork,
         Guid customerId,
         Action<Customer> change,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ICurrentCaller? caller = null)
     {
         var customer = await repository.GetByIdAsync(customerId, cancellationToken);
         if (customer is null)
         {
             return Result<Unit>.NotFound($"No customer found by Id: {customerId}");
+        }
+
+        if (caller is not null && !caller.CanAccess(customer.OwnerId))
+        {
+            return Result<Unit>.Forbidden();
         }
 
         try

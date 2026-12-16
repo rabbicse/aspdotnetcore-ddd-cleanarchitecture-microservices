@@ -38,6 +38,12 @@ public class CustomerQueryModel : IQueryModel<Guid>
     /// </remarks>
     public string? RejectionReason { get; private set; }
 
+    /// <summary>
+    /// The user the customer belongs to (the token <c>sub</c> of whoever registered it); null when it was registered
+    /// without authentication. Ownership checks on the read side compare the caller with this.
+    /// </summary>
+    public string? OwnerId { get; init; }
+
     /// <summary>The customer's uploaded documents (metadata only; download one through its download URL).</summary>
     public IReadOnlyList<CustomerDocumentQueryModel> Documents { get; init; } = [];
 
@@ -45,7 +51,7 @@ public class CustomerQueryModel : IQueryModel<Guid>
 
     /// <summary>A copy with a new verification outcome.</summary>
     public CustomerQueryModel WithStatus(string status, string? rejectionReason = null) =>
-        new(Id, FirstName, LastName, Dob, status) { RejectionReason = rejectionReason, Documents = Documents };
+        new(Id, FirstName, LastName, Dob, status) { RejectionReason = rejectionReason, Documents = Documents, OwnerId = OwnerId };
 }
 
 /// <summary>An uploaded customer document on the read side.</summary>

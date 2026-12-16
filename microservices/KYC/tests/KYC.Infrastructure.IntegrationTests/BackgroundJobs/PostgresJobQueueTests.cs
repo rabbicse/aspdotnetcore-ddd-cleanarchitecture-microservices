@@ -158,6 +158,27 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
     }
 
     [Fact]
+    public async Task A_job_remembers_its_owner_and_idempotency_keys_are_per_owner()
+    {
+        var provider = Services();
+        var scheduler = provider.GetRequiredService<IJobScheduler>();
+        var reader = provider.GetRequiredService<IJobStatusReader>();
+
+        var ada = await scheduler.EnqueueAsync(new ProbeJob("ok", "ada"), "signup-1", owner: "user-ada");
+        var adaAgain = await scheduler.EnqueueAsync(new ProbeJob("ok", "ada-again"), "signup-1", owner: "user-ada");
+        var grace = await scheduler.EnqueueAsync(new ProbeJob("ok", "grace"), "signup-1", owner: "user-grace");
+        var nobody = await scheduler.EnqueueAsync(new ProbeJob("ok", "nobody"), "signup-1");
+        var nobodyAgain = await scheduler.EnqueueAsync(new ProbeJob("ok", "nobody-again"), "signup-1");
+
+        Assert.Equal(ada, adaAgain);
+        Assert.Equal(nobody, nobodyAgain);
+        Assert.Equal(3, new[] { ada, grace, nobody }.Distinct().Count());
+        Assert.Equal("user-ada", (await reader.GetAsync(ada))?.Owner);
+        Assert.Equal("user-grace", (await reader.GetAsync(grace))?.Owner);
+        Assert.Null((await reader.GetAsync(nobody))?.Owner);
+    }
+
+    [Fact]
     public async Task Competing_claims_never_take_the_same_job()
     {
         var provider = Services();

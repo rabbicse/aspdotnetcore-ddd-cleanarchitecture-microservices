@@ -1,7 +1,10 @@
+using KYC.Application.Abstractions.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -22,7 +25,7 @@ public static class AuthenticationExtensions
 
     public const string JwksHttpClientName = "chabi-jwks";
 
-    /// <summary>Operator permission: list, search and analytics, job state, document downloads.</summary>
+    /// <summary>Operator permission: list, search and analytics, any customer's record, documents and jobs.</summary>
     public const string ReadPermission = "kyc:read";
 
     /// <summary>Operator permission: verify, reject and delete customers.</summary>
@@ -31,12 +34,21 @@ public static class AuthenticationExtensions
     /// <summary>The permissions that are also authorization policies of the same name (the token's <c>permissions</c> claim).</summary>
     public static readonly IReadOnlyList<string> Permissions = [ReadPermission, ReviewPermission];
 
-    /// <summary>Registers authentication and authorization. With <c>Auth:Enabled=false</c> every endpoint is anonymous.</summary>
+    /// <summary>
+    /// Registers authentication and authorization, and <see cref="ICurrentCaller"/> as the request's caller (for the
+    /// application's ownership checks). With <c>Auth:Enabled=false</c> every endpoint is anonymous and every caller has
+    /// full access.
+    /// </summary>
     public static TBuilder AddAuth<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         var options = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
+
+        builder.Services.AddHttpContextAccessor();
+        var authEnabled = options.Enabled;
+        builder.Services.Replace(ServiceDescriptor.Scoped<ICurrentCaller>(
+            provider => new HttpCurrentCaller(provider.GetRequiredService<IHttpContextAccessor>(), authEnabled)));
 
         // Always registered, so the pipeline's UseAuthentication/UseAuthorization work in both modes.
         var authorization = builder.Services.AddAuthorizationBuilder();

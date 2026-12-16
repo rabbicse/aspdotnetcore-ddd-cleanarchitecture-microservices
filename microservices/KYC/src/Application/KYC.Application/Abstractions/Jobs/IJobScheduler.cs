@@ -19,13 +19,18 @@ public interface IJobScheduler
     /// </summary>
     /// <param name="payload">The job's input.</param>
     /// <param name="idempotencyKey">
-    /// Optional client-chosen key, unique per job kind. Enqueuing again with a key that is already stored returns the
-    /// existing job and queues nothing.
+    /// Optional client-chosen key, unique per job kind and owner. Enqueuing again with a key that is already stored
+    /// for the same owner returns the existing job and queues nothing.
+    /// </param>
+    /// <param name="owner">
+    /// The user the job belongs to (a token's <c>sub</c>), or null. Only the owner (and an operator) may read the job;
+    /// see <see cref="JobSnapshot.Owner"/>.
     /// </param>
     /// <param name="cancellationToken">Cancels the enqueue.</param>
     Task<JobId> EnqueueAsync<TPayload>(
         TPayload payload,
         string? idempotencyKey = null,
+        string? owner = null,
         CancellationToken cancellationToken = default)
         where TPayload : notnull;
 }

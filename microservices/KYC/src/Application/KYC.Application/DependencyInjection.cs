@@ -1,10 +1,12 @@
 using FluentValidation;
 using KYC.Application.Abstractions;
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Application.Behaviors;
 using KYC.Application.UseCases.Customers.IntegrationEvents;
 using KYC.Application.UseCases.Customers.Jobs;
 using KYC.Application.UseCases.Customers.Projections;
+using KYC.Application.UseCases.Screening;
 using Mehedi.EventBus;
 using Mehedi.Mediator;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +32,8 @@ public static class DependencyInjection
         services.TryAddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
         // Replaced by the observability infrastructure when it is enabled.
         services.TryAddSingleton<IKycMetrics>(NullKycMetrics.Instance);
+        // The service itself (worker, jobs); the API replaces it with the caller of the request.
+        services.TryAddSingleton<ICurrentCaller>(SystemCaller.Instance);
 
         // Background jobs this layer knows how to run (queued through IJobScheduler).
         services.AddJobHandler<CreateCustomerJob, CreateCustomerJobHandler>();
@@ -60,5 +64,19 @@ public static class DependencyInjection
             .AddHandler<CustomerRejectedIntegrationEvent, CustomerProjectionHandler>()
             .AddHandler<CustomerDocumentUploadedIntegrationEvent, CustomerProjectionHandler>()
             .AddHandler<CustomerDeletedIntegrationEvent, CustomerProjectionHandler>();
+    }
+
+    /// <summary>
+    /// Subscribes <see cref="ScreeningResultHandler"/> to Screening's customer results
+    /// (<c>screening.customer-cleared.v1</c>, <c>screening.customer-flagged.v1</c> on <see cref="ScreeningTopics.Results"/>),
+    /// so they verify or reject the customer. Used by KYC.Worker.
+    /// </summary>
+    public static EventBusBuilder AddScreeningResults(this EventBusBuilder bus)
+    {
+        ArgumentNullException.ThrowIfNull(bus);
+
+        return bus
+            .AddHandler<CustomerClearedIntegrationEvent, ScreeningResultHandler>()
+            .AddHandler<CustomerFlaggedIntegrationEvent, ScreeningResultHandler>();
     }
 }

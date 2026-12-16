@@ -104,14 +104,27 @@ public class CustomerIntegrationEventMapperTests
     }
 
     [Fact]
-    public void Every_integration_event_has_a_versioned_kyc_wire_name()
+    public void Every_integration_event_kyc_publishes_has_a_versioned_kyc_wire_name()
     {
         var events = typeof(CustomerIntegrationEventMapper).Assembly.GetTypes()
-            .Where(type => typeof(IntegrationEvent).IsAssignableFrom(type) && !type.IsAbstract)
+            .Where(type => typeof(CustomerIntegrationEvent).IsAssignableFrom(type) && !type.IsAbstract)
             .ToList();
 
         Assert.Equal(6, events.Count);
         Assert.All(events, type =>
             Assert.Matches(@"^kyc\.[a-z-]+\.v\d+$", type.GetCustomAttribute<EventNameAttribute>()?.Name ?? string.Empty));
+    }
+
+    [Fact]
+    public void The_only_other_events_are_the_screening_results_kyc_consumes()
+    {
+        var consumed = typeof(CustomerIntegrationEventMapper).Assembly.GetTypes()
+            .Where(type => typeof(IntegrationEvent).IsAssignableFrom(type) && !type.IsAbstract
+                           && !typeof(CustomerIntegrationEvent).IsAssignableFrom(type))
+            .Select(type => type.GetCustomAttribute<EventNameAttribute>()?.Name)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(["screening.customer-cleared.v1", "screening.customer-flagged.v1"], consumed);
     }
 }

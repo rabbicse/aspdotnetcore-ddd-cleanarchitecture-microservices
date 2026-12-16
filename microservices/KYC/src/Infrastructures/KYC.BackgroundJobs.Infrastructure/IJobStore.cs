@@ -9,7 +9,8 @@ internal sealed record NewJob(
     string PayloadJson,
     int MaxAttempts,
     string? IdempotencyKey,
-    string? TraceParent);
+    string? TraceParent,
+    string Owner = "");
 
 /// <summary>
 /// The job table's operations. Every state change after a claim is fenced by the worker id <b>and</b> the attempt
@@ -17,7 +18,7 @@ internal sealed record NewJob(
 /// </summary>
 internal interface IJobStore
 {
-    /// <summary>Inserts the job and notifies idle workers; with an idempotency key already stored for the kind, returns that job instead.</summary>
+    /// <summary>Inserts the job and notifies idle workers; with an idempotency key already stored for the kind and owner, returns that job instead.</summary>
     Task<(Guid Id, bool Created)> EnqueueAsync(NewJob job, CancellationToken cancellationToken);
 
     Task<JobRecord?> GetAsync(Guid id, CancellationToken cancellationToken);

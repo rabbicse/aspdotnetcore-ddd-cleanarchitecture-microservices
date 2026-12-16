@@ -35,6 +35,7 @@ public sealed class MongoCustomerProjection(IReadDbContext readDb) : ICustomerPr
             customer.DateOfBirth.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
             customer.Status)
         {
+            OwnerId = customer.OwnerId,
             Documents = customer.Documents
                 .Select(d => new CustomerDocumentQueryModel(d.DocumentId, d.Kind, d.ContentType, d.Size, d.UploadedAt))
                 .ToList(),

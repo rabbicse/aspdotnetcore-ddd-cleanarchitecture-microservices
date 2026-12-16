@@ -197,6 +197,29 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
     }
 
     [Fact]
+    public async Task With_auth_off_a_customer_has_no_owner_and_anyone_may_register_several()
+    {
+        var first = await RegisterAsync();
+        var second = await RegisterAsync();
+
+        Assert.Null(factory.Aggregates[first].OwnerId);
+        Assert.Null(factory.Aggregates[second].OwnerId);
+        var customer = await ReadJsonAsync(await _client.GetAsync($"/api/customers/{first}"));
+        Assert.False(customer.TryGetProperty("ownerId", out var owner) && owner.ValueKind != JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task With_auth_off_there_is_no_me()
+    {
+        await RegisterAsync();
+
+        var response = await _client.GetAsync("/api/customers/me");
+
+        await AssertStatusAsync(HttpStatusCode.NotFound, response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
     public async Task An_id_that_is_not_a_guid_does_not_match_a_route()
     {
         var response = await _client.GetAsync("/api/customers/not-a-guid");

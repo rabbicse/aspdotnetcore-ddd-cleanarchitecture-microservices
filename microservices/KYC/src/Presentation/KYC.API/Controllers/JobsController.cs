@@ -1,6 +1,6 @@
 using System.Text.Json;
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.Abstractions.Jobs;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace KYC.API.Controllers;
@@ -52,24 +52,34 @@ public sealed record JobResponse(
     }
 }
 
+/// <summary>
+/// Background jobs. With auth on, the user who queued a job may poll it; an operator (<c>kyc:read</c> or
+/// <c>kyc:review</c>) any job. Anyone else gets 403.
+/// </summary>
 [ApiController]
-[Authorize(Policy = "kyc:read")]
 [Route("api/[controller]")]
-public class JobsController(IJobStatusReader jobs) : ControllerBase
+public class JobsController(IJobStatusReader jobs, ICurrentCaller caller) : ControllerBase
 {
     /// <summary>Gets the state of a background job, such as one queued by <c>POST /api/customers/async</c>.</summary>
     /// <response code="200">The job.</response>
+    /// <response code="403">The job was queued by another user (and the caller is not an operator).</response>
     /// <response code="404">No job has this id (finished jobs are deleted after their retention period).</response>
     [HttpGet("{id:guid}")]
     [ProducesResponseType<JobResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid id, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(new JobId(id), cancellationToken);
 
-        return job is null
-            ? Problem(detail: $"No job found by Id: {id}", statusCode: StatusCodes.Status404NotFound, title: "Resource not found.")
-            : Ok(JobResponse.From(job));
+        if (job is null)
+        {
+            return Problem(detail: $"No job found by Id: {id}", statusCode: StatusCodes.Status404NotFound, title: "Resource not found.");
+        }
+
+        return caller.CanAccess(job.Owner)
+            ? Ok(JobResponse.From(job))
+            : Problem(statusCode: StatusCodes.Status403Forbidden, title: "You are not allowed to do this.");
     }
 
     /// <summary>Old address of <see cref="GetById"/>, kept for existing clients. Redirects permanently.</summary>

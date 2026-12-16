@@ -9,4 +9,9 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- ICurrentCaller: the request's user for the application's ownership checks. -->
+    <ProjectReference Include="..\..\Application\KYC.Application\KYC.Application.csproj" />
+  </ItemGroup>
+
 </Project>
