@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Testcontainers: PostgreSQL (the real migrations), Mailpit (a real SMTP server with an HTTP API to read what arrived)
+    and Kafka (retries, then notification.dlq). Docker must be running. Every class is [Trait("Category", "Integration")],
+    so the fast filter skips them.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.Kafka" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Infrastructures\Notification.Infrastructure\Notification.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

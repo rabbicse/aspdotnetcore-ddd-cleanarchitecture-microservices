@@ -2,6 +2,7 @@ using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Notification.Domain.Notifications;
 using Notification.Infrastructure.Persistence;
 
 namespace Notification.Infrastructure.UnitTests;
@@ -40,5 +41,31 @@ public class WriteModelTests
 
         Assert.Equal("inbox_messages", model.FindEntityType(typeof(InboxMessage))?.GetTableName());
         Assert.Null(model.FindEntityType(typeof(OutboxMessage))); // Notification publishes nothing
+    }
+
+    [Fact]
+    public void The_notifications_log_is_mapped_with_one_row_per_event_customer_and_template()
+    {
+        using var context = CreateContext();
+        var entity = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(CustomerNotification));
+
+        Assert.NotNull(entity);
+        Assert.Equal("notifications", entity.GetTableName());
+        var unique = Assert.Single(entity.GetIndexes(), index => index.IsUnique);
+        Assert.Equal(
+            ["SourceEventId", "CustomerId", "Template"],
+            unique.Properties.Select(property => property.Name));
+        Assert.Equal(typeof(string), entity.FindProperty(nameof(CustomerNotification.Status))!.GetProviderClrType());
+        Assert.Equal(typeof(string), entity.FindProperty(nameof(CustomerNotification.Template))!.GetProviderClrType());
+        Assert.Equal(CustomerNotification.MaxErrorLength, entity.FindProperty(nameof(CustomerNotification.LastError))!.GetMaxLength());
+        Assert.Null(entity.FindProperty("DomainEvents"));
+    }
+
+    [Fact]
+    public void There_is_a_migration_for_the_notifications_log()
+    {
+        using var context = CreateContext();
+
+        Assert.Contains(context.Database.GetMigrations(), migration => migration.EndsWith("_AddNotifications", StringComparison.Ordinal));
     }
 }

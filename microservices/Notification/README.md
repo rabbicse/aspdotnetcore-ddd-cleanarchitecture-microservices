@@ -1,23 +1,87 @@
 # Notification service
 
-> **Status: skeleton.** The layout, composition roots, health endpoints, OpenTelemetry, CI and Docker images are in
-> place, and so is the plumbing for consuming (EF Core on PostgreSQL, the idempotent inbox and the Kafka consumer); no
-> business logic yet. Fill it in case by case from the
-> [wallet design](../../docs/wallet/README.md) and the [to-do list](../../docs/development-todo.md).
+Tells customers what happened to their onboarding and their money. A consumer only: it turns the events customers care
+about into emails, sends them over SMTP to the [message sandbox](../../tools/message-sandbox/README.md) in compose, and
+records every message it sends. It never receives personal data.
 
-Tells customers what happened to their onboarding and their money. A consumer only: it turns the events customers care about into emails (sent to Mailpit in compose) addressed to a fake address derived from the `customerId`. It never receives personal data.
+Pattern it teaches: **consumer only: fan-out, idempotent inbox, retries with backoff, dead-letter topic.**
 
-Pattern it teaches: Consumer only: fan-out, idempotent inbox, retries with backoff, dead-letter topic.
+Owns: the `Notification` aggregate (class `CustomerNotification`, table `notifications`): one per message, keyed by
+the source event, the customer and the template.
 
-Owns: `Notification` (one per event sent, keyed by the source event id).
-
-## Core cases it will own
+## Core cases
 
 Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.md#core-cases).
 
-- 1 "Welcome" on `wallet.opened.v1` (not on `kyc.customer-verified.v1`, so a customer gets one email)
-- 2 "Rejected" on `kyc.customer-rejected.v1`
-- 3-6 Topped-up, transfer completed/rejected, withdrawal completed/failed, from `wallet.events`
+| Case | Event (topic) | Who is told | Template | Subject (example) |
+|---|---|---|---|---|
+| 1 | `wallet.opened.v1` (`wallet.events`) | the customer | `Welcome` | Welcome: your wallet is open |
+| 2 | `kyc.customer-rejected.v1` (`kyc.customers`) | the customer | `KycRejected` | We could not verify your identity |
+| 3 | `wallet.topped-up.v1` | the customer | `ToppedUp` | You added BDT 500.00 to your wallet |
+| 4 | `wallet.transfer-completed.v1` | the sender **and** the recipient | `TransferSent`, `TransferReceived` | You sent BDT 250.00 / You received BDT 250.00 |
+| 5 | `wallet.transfer-rejected.v1` | the sender | `TransferRejected` | Your transfer of BDT 250.00 was not sent |
+| 6 | `wallet.withdrawal-completed.v1` | the customer | `WithdrawalCompleted` | Your withdrawal of BDT 1,000.00 was paid out |
+| 6 | `wallet.withdrawal-failed.v1` | the customer | `WithdrawalFailed` | Your withdrawal of BDT 1,000.00 failed |
+
+"Welcome" is sent on `wallet.opened.v1`, not on `kyc.customer-verified.v1`, so a customer gets one email. Other events
+on the two topics are skipped.
+
+Every email has a plain-text body and the same content as simple HTML (`multipart/alternative`). Amounts arrive in
+minor units (poisha, 1 BDT = 100) and are shown with two decimals and grouping, `BDT 1,234.50`, by integer arithmetic.
+Reason codes are turned into plain words (`amount-over-limit` → "the amount is over the transfer limit"); an unknown
+code gets a generic sentence. Templates are plain C# (`NotificationTemplates`), so the compiler checks every value
+they use, and every value is HTML-encoded in the HTML body.
+
+## Recipients: no personal data
+
+Events carry ids, amounts, codes and times only (docs/events.md). Notification therefore sends to a **synthetic
+address derived from the customer id**: `customer-{customerId}@wallet.example` (`wallet.example` is reserved for
+examples, RFC 2606). The web and Flutter clients show a customer's messages by asking the sandbox for that address
+(`GET http://localhost:18099/api/messages?to=customer-{id}@wallet.example`).
+
+**Contact lookup is out of scope.** A real system would keep each customer's consented contact details (email, phone,
+language, opt-outs) in Notification itself, fed by an event or a call that is allowed to carry them, and would never
+derive an address. Nothing in this service logs an address or a message body: logs carry ids and the template only.
+
+## How a message is handled
+
+```text
+wallet.events ─┐                        ┌─ inbox: already handled? ── yes ──▶ skip
+kyc.customers ─┴─▶ consumer "notification" ─┤
+                                        └─ no ─▶ NotificationFanOut ──▶ SendNotificationCommand (1, or 2 for a transfer)
+                                                    │
+                                                    ├─ already Sent in the notifications log? ──▶ skip that one
+                                                    ├─ record Pending ─▶ SMTP send ─▶ record Sent  (each commits at once)
+                                                    └─ send failed ─▶ record Failed, attempts+1 ─▶ throw
+                                                                         │
+                       consumer retries with backoff (2 s, 4 s, 8 s, ...), 5 attempts, then ──▶ notification.dlq
+```
+
+1. Notification.Worker runs consumer group `notification` on `wallet.events` and `kyc.customers`, behind the
+   **idempotent inbox** (`inbox_messages`, Mehedi.EventBus.Outbox): an event whose id was already handled is skipped,
+   and the handled mark commits in the same transaction as the handler's work.
+2. `NotificationFanOut` maps the event to the messages it causes and sends each with `SendNotificationCommand`
+   (Mehedi.Mediator; logging and validation behaviors).
+3. `SendNotificationCommandHandler` renders the template, looks the message up in the **notifications log**, skips it if
+   it is already `Sent`, otherwise records it, sends it with MailKit and records `Sent`, or records the failure
+   (`Failed`, attempts, last error) and rethrows.
+4. A failed send fails the message. The Kafka consumer retries it in place with exponential backoff (per-key order is
+   kept); after the last attempt it publishes it to **`notification.dlq`** with the `dlq-*` headers of
+   [docs/events.md](../../docs/events.md#dead-letters) and moves on. The notification stays `Failed` in the log, with
+   every attempt counted.
+
+### Why the notifications log commits on its own
+
+The inbox makes the *event* idempotent, but an email cannot be rolled back. If the notifications log were written in
+the inbox's transaction, a transfer whose recipient email fails would roll back the sender's "sent" record too, and the
+retry would email the sender again. So `NotificationRepository` writes through a `NotificationDbContext` of its own
+(its own connection and short transaction, still through PgBouncer in transaction mode): `Sent` survives the rollback,
+and the retry sends only what is missing. The unique index on `(SourceEventId, CustomerId, Template)` stops two
+racing consumers from recording the same message twice.
+
+What is still possible is the classic at-least-once gap: the mail server accepts a message and the process dies before
+`Sent` is committed. The retry then sends that one email again. Only an SMTP server with idempotency keys could close
+it; for notifications, a rare duplicate is the accepted trade.
 
 ## Topics
 
@@ -25,71 +89,78 @@ Produces:
 
 | Topic | Key | Events |
 |---|---|---|
-| `notification.dlq` | messageId | the original message plus the last error, after the last send attempt |
+| `notification.dlq` | the original key | the original message plus the last error, after the last attempt |
 
 Consumes:
 
 | Topic | Events |
 |---|---|
-| `wallet.events` | all `wallet.*` events above |
+| `wallet.events` | all six `wallet.*` events above |
 | `kyc.customers` | `kyc.customer-rejected.v1` |
 
-Every message arrives through an idempotent inbox, with KYC's headers
-(`event-name`, `event-id`, `occurred-on`, W3C trace context). Its own PostgreSQL database (`notification`); no HTTP calls to
-other services.
+Its own PostgreSQL database (`notification`); no HTTP calls to other services.
 
 ## Hosts
 
 **One host, one image (`--target worker`). There is no Notification.API, by decision:** Notification is a consumer
 only. No client and no service calls it (Kafka is the only link between services, and clients call only KYC and
-Wallet), and the emails it sends are visible in Mailpit. An API would be an endpoint nobody uses. Add one later if a
-"my notifications" view is wanted.
+Wallet), and the emails it sends are visible in the message sandbox, whose API the clients read. Add an API later if a
+"my notifications" view backed by the notifications log is wanted.
 
-- **Notification.Worker**: runs the Kafka consumers. It is a web host only so it can answer `/health/live` and `/health/ready`.
+- **Notification.Worker**: runs the Kafka consumer. It is a web host only so it can answer `/health/live` and
+  `/health/ready` (database check).
 
-## Persistence and messaging
+## Configuration
 
-Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstractions` / `.Kafka` 3.2.0 and
-`Mehedi.EventBus.Outbox` 1.0.0 (for its inbox; Notification publishes nothing, so it has no outbox and no relay).
+| Setting | Default | |
+|---|---|---|
+| `ConnectionStrings:NotificationConnection` | (required) | database `notification` through PgBouncer: add `No Reset On Close=true;Max Auto Prepare=0` |
+| `ConnectionStrings:Kafka` or `Messaging:Kafka:BootstrapServers` | | the broker |
+| `Messaging:Consumer:GroupId` | `notification` | also the inbox's consumer name |
+| `Messaging:Consumer:MaxAttempts` | `5` | attempts per message before `notification.dlq` |
+| `Messaging:Consumer:InitialBackoff` / `MaxBackoff` | `00:00:02` / `00:00:30` | doubles each attempt |
+| `Messaging:Consumer:DeadLetterTopic` | `notification.dlq` | |
+| `Smtp:Host`, `Smtp:Port` | `localhost`, `1025` (Development: `11025`) | compose: `message-sandbox:1025` |
+| `Smtp:Security` | `None` | `None`, `StartTlsWhenAvailable`, `StartTls`, `SslOnConnect` |
+| `Smtp:From` | `Wallet <no-reply@wallet.example>` | |
+| `Smtp:Username`, `Smtp:Password` | unset | authenticate only when set; the password is a secret (user-secrets or `Smtp__Password`) |
+| `Smtp:Timeout` | `00:00:15` | connect + send + quit, per attempt |
+| `Database:MigrateOnStartup` | `false` (`true` in compose) | |
 
-- **Database**: `NotificationDbContext` on PostgreSQL (`ConnectionStrings:NotificationConnection`, database
-  `notification` through PgBouncer in transaction mode; no `EnableRetryOnFailure`). Table so far: `inbox_messages`
-  (migration `InitialCreate`). `Database:MigrateOnStartup=true` makes Notification.Worker apply the migrations at startup.
-- **Consuming**: Notification.Worker runs consumer group `notification` on `wallet.events` and `kyc.customers`, behind
-  the inbox (outermost filter, same database); failures are retried, then dead-lettered to `notification.dlq`
-  (`Messaging:Consumer`, Kafka at `ConnectionStrings:Kafka` or `Messaging:Kafka:BootstrapServers`). The consumed
-  events are declared in `Notification.Application/IntegrationEvents/Consumed`. The handler, `PlaceholderConsumer`,
-  only logs (TODO): until the use cases exist, a worker on a live broker marks those events handled without sending
-  anything.
-- **Testing**: `appsettings.Testing.json` turns the consumer off (`Messaging:Consumer:Enabled=false`); the test
-  factory swaps PostgreSQL for SQLite in memory.
+In compose (overlay `notification`, `devops/compose/compose.notification.yml`), the worker sends to the sandbox at
+`message-sandbox:1025`; open <http://localhost:18099> to read what it sent. To watch the retries and the dead-letter
+topic, start the stack with `MESSAGE_SANDBOX_SMTP_FAILURE_RATE=0.5` (some sends fail, then succeed on a retry) or `1`
+(every attempt fails, and the event ends up in `notification.dlq`).
 
 ## Layout
 
 The slim KYC layout (see `microservices/KYC`): dependencies point inward,
-`Notification.API / Notification.Worker → Notification.Infrastructure → Notification.Application → Notification.Domain`.
+`Notification.Worker → Notification.Infrastructure → Notification.Application → Notification.Domain`.
 
 ```text
 Notification/
-├── Notification.slnx, global.json, Directory.*.props,
-│   Dockerfile, .dockerignore, README.md
+├── Notification.slnx, global.json, Directory.*.props, Dockerfile, .dockerignore, README.md
 ├── src/
-│   ├── Core/Notification.Domain/                   # Mehedi.Core.SharedKernel only (+ local AggregateRoot, DomainException)
-│   ├── Application/Notification.Application/       # Mehedi.Mediator; logging (Application.SharedKernel) + validation pipeline
-│   │                                               # IntegrationEvents/Consumed: consumed copies, placeholder handler
+│   ├── Core/Notification.Domain/                   # CustomerNotification (the Notification aggregate), template, status
+│   ├── Application/Notification.Application/
+│   │   ├── Abstractions/Email/                     # IEmailSender port
+│   │   ├── IntegrationEvents/Consumed/             # consumed event copies, NotificationFanOut (the handlers)
+│   │   └── UseCases/Notifications/                 # SendNotificationCommand (+ handler, validator),
+│   │                                               # INotificationRepository, Templates (NotificationTemplates, MoneyFormatter)
 │   ├── Infrastructures/Notification.Infrastructure/
-│   │                                               # AddNotificationInfrastructureServices / AddNotificationConsumers:
-│   │                                               # EF Core, inbox, Kafka, migrations; OpenTelemetry
-│   └── Presentation/
-│       └── Notification.Worker/                    # Kafka consumers behind the inbox; /health/* only
+│   │   ├── Email/                                  # MailKit SmtpEmailSender, SmtpOptions, MimeMessageFactory
+│   │   ├── Messaging/                              # consumer settings (group, topics, notification.dlq)
+│   │   ├── Persistence/                            # NotificationDbContext, notifications + inbox, migrations,
+│   │   │                                           # NotificationRepository (own context, commits at once)
+│   │   └── Observability/                          # OpenTelemetry over OTLP
+│   └── Presentation/Notification.Worker/           # Kafka consumer behind the inbox; /health/* only
 └── tests/
-    ├── Notification.Domain.UnitTests/              # SeedWork + DomainDependencyTests
-    ├── Notification.Infrastructure.UnitTests/      # migrations up to date, inbox mapped, consumer settings
-    └── Notification.Worker.Tests/                  # WebApplicationFactory: worker health, handlers, inbox
+    ├── Notification.Domain.UnitTests/              # the aggregate, SeedWork, DomainDependencyTests
+    ├── Notification.Application.UnitTests/         # templates, money, the send use case, the fan-out (NSubstitute, fixed clock)
+    ├── Notification.Infrastructure.UnitTests/      # migrations up to date, mappings, MIME, SMTP settings, consumer settings
+    ├── Notification.Worker.Tests/                  # WebApplicationFactory: health, the whole consume path with fakes
+    └── Notification.Infrastructure.IntegrationTests/  # Testcontainers: PostgreSQL + Mailpit + Kafka (dead letters)
 ```
-
-What is deliberately not here yet (see the `TODO(notification)` comments): the notifications log, the real handlers,
-the templates and the SMTP sender.
 
 ## Build and test
 
@@ -97,8 +168,13 @@ Run from `microservices/Notification`:
 
 ```bash
 dotnet build Notification.slnx
-dotnet test  Notification.slnx --filter "Category!=Integration&Category!=E2E"
-dotnet run --project src/Presentation/Notification.Worker   # http://localhost:5286/health/live
+dotnet test  Notification.slnx --filter "Category!=Integration&Category!=E2E"   # fast, no Docker
+dotnet test  tests/Notification.Infrastructure.IntegrationTests                 # Testcontainers: needs Docker
+dotnet run --project src/Presentation/Notification.Worker                       # http://localhost:5286/health/live
+
+# also send through a running message sandbox (skipped unless both are set)
+NOTIFICATION_TEST_SANDBOX_URL=http://localhost:18099 NOTIFICATION_TEST_SANDBOX_SMTP=localhost:11025 \
+  dotnet test tests/Notification.Infrastructure.IntegrationTests --filter "FullyQualifiedName~MessageSandboxTests"
 
 # every model change needs a migration
 dotnet ef migrations add <Name> --project src/Infrastructures/Notification.Infrastructure \
@@ -106,5 +182,12 @@ dotnet ef migrations add <Name> --project src/Infrastructures/Notification.Infra
 docker build -t notification-worker --target worker .
 ```
 
-Package versions live only in `Directory.Packages.props` (central package management) and match KYC's. Mehedi.Mediator,
-never MediatR; no Hangfire. CI: [`.github/workflows/notification-ci.yml`](../../.github/workflows/notification-ci.yml).
+The integration tests run the real migrations on PostgreSQL, send through Mailpit (a real SMTP server with an HTTP API)
+and check what arrived, prove that a failed attempt survives the inbox's rollback and that the retry sends once, and run
+the real Kafka consumer with the mail server down until the message lands in `notification.dlq` with its `dlq-*`
+headers. Images can be overridden with `NOTIFICATION_TEST_POSTGRES_IMAGE`, `NOTIFICATION_TEST_MAILPIT_IMAGE` and
+`NOTIFICATION_TEST_KAFKA_IMAGE`.
+
+Package versions live only in `Directory.Packages.props` (central package management) and match KYC's; MailKit 5.1.0
+sends the email. Mehedi.Mediator, never MediatR; no Hangfire. CI:
+[`.github/workflows/notification-ci.yml`](../../.github/workflows/notification-ci.yml).
