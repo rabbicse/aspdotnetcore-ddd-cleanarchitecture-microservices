@@ -7,8 +7,7 @@ namespace KYC.Infrastructure.IntegrationTests.Fixtures;
 /// <summary>One single-node Elasticsearch 8.15 container per test class (security on, self-signed TLS).</summary>
 public sealed class ElasticsearchFixture : IAsyncLifetime
 {
-    private readonly ElasticsearchContainer _container = new ElasticsearchBuilder()
-        .WithImage("docker.elastic.co/elasticsearch/elasticsearch:8.15.0")
+    private readonly ElasticsearchContainer _container = new ElasticsearchBuilder("docker.elastic.co/elasticsearch/elasticsearch:8.15.0")
         .Build();
 
     public string ConnectionString => _container.GetConnectionString();

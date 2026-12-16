@@ -12,8 +12,7 @@ public sealed class DistCacheFixture : IAsyncLifetime
     private const int Port = 6379;
     private const string Password = "distcache-test-password";
 
-    private readonly IContainer _container = new ContainerBuilder()
-        .WithImage(Environment.GetEnvironmentVariable("KYC_TEST_DISTCACHE_IMAGE") ?? "ghcr.io/rabbicse/distcache:2.0.0")
+    private readonly IContainer _container = new ContainerBuilder(Environment.GetEnvironmentVariable("KYC_TEST_DISTCACHE_IMAGE") ?? "ghcr.io/rabbicse/distcache:2.0.0")
         .WithEnvironment("DISTCACHE_PASSWORD", Password)
         .WithPortBinding(Port, assignRandomHostPort: true)
         .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("ready to accept connections"))
