@@ -4,7 +4,8 @@ using Notification.Infrastructure.Observability;
 using Notification.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Notification.Worker: the host of Notification's Kafka consumers. A skeleton: its handlers only log (TODO).
+// Notification.Worker: the host of Notification's Kafka consumers. Each consumed event becomes one or two emails,
+// sent over SMTP (the message sandbox in compose) and recorded in the notifications log.
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------

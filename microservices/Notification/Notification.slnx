@@ -12,7 +12,9 @@
     <Project Path="src/Presentation/Notification.Worker/Notification.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Notification.Application.UnitTests/Notification.Application.UnitTests.csproj" />
     <Project Path="tests/Notification.Domain.UnitTests/Notification.Domain.UnitTests.csproj" />
+    <Project Path="tests/Notification.Infrastructure.IntegrationTests/Notification.Infrastructure.IntegrationTests.csproj" />
     <Project Path="tests/Notification.Infrastructure.UnitTests/Notification.Infrastructure.UnitTests.csproj" />
     <Project Path="tests/Notification.Worker.Tests/Notification.Worker.Tests.csproj" />
   </Folder>

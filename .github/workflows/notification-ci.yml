@@ -25,7 +25,8 @@ env:
   SERVICE_DIR: microservices/Notification
 
 jobs:
-  # Build, run the tests that need no running stack, then build the container image(s).
+  # Build, run the tests that need no running stack, the Testcontainers integration tests (PostgreSQL, Mailpit, Kafka;
+  # Docker is preinstalled on the runner), then build the container image(s).
   build-and-test:
     name: Build, test and images
     runs-on: ubuntu-latest
@@ -59,6 +60,13 @@ jobs:
           --filter "Category!=Integration&Category!=E2E"
           --logger "trx;LogFileName=unit.trx"
           --results-directory TestResults/unit
+
+      - name: Integration tests (Testcontainers)
+        run: >
+          dotnet test tests/Notification.Infrastructure.IntegrationTests --no-build --configuration Release
+          --filter "Category=Integration"
+          --logger "trx;LogFileName=integration.trx"
+          --results-directory TestResults/integration
 
       - name: Report failed tests as annotations
         if: failure()

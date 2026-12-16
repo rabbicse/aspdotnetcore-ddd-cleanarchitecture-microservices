@@ -1,0 +1,36 @@
+{{define "head"}}<meta http-equiv="refresh" content="10">{{end}}
+{{define "content"}}
+<form class="filter" method="get" action="/">
+  <label>Recipient
+    <input type="text" name="to" value="{{.Filter.To}}" placeholder="customer-…@wallet.example">
+  </label>
+  <label>Channel
+    <select name="channel">
+      <option value="" {{if eq .Filter.Channel ""}}selected{{end}}>Any</option>
+      <option value="email" {{if eq .Filter.Channel "email"}}selected{{end}}>Email</option>
+      <option value="sms" {{if eq .Filter.Channel "sms"}}selected{{end}}>SMS</option>
+    </select>
+  </label>
+  <button class="primary" type="submit">Filter</button>
+  <a href="/">Reset</a>
+</form>
+<form method="post" action="/clear"><button type="submit">Delete all messages</button></form>
+{{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+{{if .Messages}}
+<table>
+  <thead><tr><th>Received</th><th>Channel</th><th>To</th><th>Subject / text</th></tr></thead>
+  <tbody>
+  {{range .Messages}}
+    <tr>
+      <td class="muted">{{when .ReceivedOn}}</td>
+      <td><span class="tag">{{.Channel}}</span></td>
+      <td>{{join .To}}</td>
+      <td><a href="/messages/{{.ID}}">{{preview .}}</a></td>
+    </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">No messages yet. Send email to SMTP port 1025, or POST /sms/send. The page refreshes every 10 seconds.</p>
+{{end}}
+{{end}}

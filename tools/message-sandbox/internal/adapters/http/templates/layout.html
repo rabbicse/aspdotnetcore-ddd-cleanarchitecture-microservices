@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{block "head" .}}{{end}}
+  <title>Message sandbox</title>
+  <style>
+    :root { color-scheme: light dark; --muted: #6b7280; --line: #d1d5db; --accent: #2563eb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { display: flex; align-items: baseline; gap: 1rem; padding: .9rem 1.5rem; border-bottom: 1px solid var(--line); }
+    header h1 { margin: 0; font-size: 1.15rem; }
+    header a { color: inherit; text-decoration: none; }
+    header p { margin: 0; color: var(--muted); font-size: .9rem; }
+    main { max-width: 72rem; margin: 0 auto; padding: 1.25rem 1.5rem 3rem; }
+    form.filter { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; margin-bottom: 1rem; }
+    label { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); }
+    input, select, button { font: inherit; padding: .35rem .6rem; border: 1px solid var(--line); border-radius: .35rem; background: transparent; color: inherit; }
+    input[type=text] { min-width: 20rem; }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    td a { color: var(--accent); text-decoration: none; }
+    .tag { display: inline-block; font-size: .75rem; padding: 0 .45rem; border-radius: 1rem; border: 1px solid var(--line); }
+    .muted { color: var(--muted); }
+    .empty { padding: 2rem 0; text-align: center; color: var(--muted); }
+    .error { padding: .6rem .8rem; border: 1px solid #dc2626; border-radius: .35rem; margin-bottom: 1rem; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; }
+    dt { color: var(--muted); }
+    dd { margin: 0; word-break: break-word; }
+    pre { white-space: pre-wrap; word-break: break-word; padding: 1rem; border: 1px solid var(--line); border-radius: .35rem; }
+    iframe { width: 100%; min-height: 28rem; border: 1px solid var(--line); border-radius: .35rem; background: #fff; }
+    h2 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><a href="/">Message sandbox</a></h1>
+    <p>Every email and SMS sent here is caught; nothing leaves this machine.</p>
+  </header>
+  <main>{{template "content" .}}</main>
+</body>
+</html>
