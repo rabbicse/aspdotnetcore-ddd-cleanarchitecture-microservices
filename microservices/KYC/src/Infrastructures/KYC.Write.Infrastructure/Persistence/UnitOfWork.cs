@@ -26,7 +26,7 @@ namespace KYC.Write.Infrastructure.Persistence;
 /// then commit together, and the domain events are dispatched only after that outer transaction commits (see
 /// <see cref="ApplicationDbContext.AfterCommit"/>); a rollback drops them.</para>
 /// </remarks>
-public sealed class UnitOfWork(
+public sealed partial class UnitOfWork(
     ApplicationDbContext dbContext,
     IPublisher publisher,
     IIntegrationEventMapper integrationEvents,
@@ -52,9 +52,7 @@ public sealed class UnitOfWork(
         if (dbContext.Database.CurrentTransaction is { } ambient)
         {
             var rows = await dbContext.SaveChangesAsync(cancellationToken);
-            logger.LogInformation(
-                "Saved {RowsAffected} rows in transaction {TransactionId}; it commits with its owner",
-                rows, ambient.TransactionId);
+            LogJoinedTransaction(logger, rows, ambient.TransactionId);
 
             aggregates.ForEach(aggregate => aggregate.ClearDomainEvents());
             dbContext.AfterCommit(async ct =>
@@ -66,7 +64,7 @@ public sealed class UnitOfWork(
                 catch (Exception exception)
                 {
                     // Committed already: a failure here must not make the consumer retry a message it has handled.
-                    logger.LogError(exception, "Dispatching {Count} domain events after the commit failed", domainEvents.Count);
+                    LogDispatchFailed(logger, exception, domainEvents.Count);
                 }
             });
             return true;
@@ -121,4 +119,11 @@ public sealed class UnitOfWork(
                 JsonSerializer.Serialize(domainEvent, domainEvent.GetType()))));
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Saved {RowsAffected} rows in transaction {TransactionId}; it commits with its owner")]
+    private static partial void LogJoinedTransaction(ILogger logger, int rowsAffected, Guid transactionId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Dispatching {Count} domain events after the commit failed")]
+    private static partial void LogDispatchFailed(ILogger logger, Exception exception, int count);
 }
