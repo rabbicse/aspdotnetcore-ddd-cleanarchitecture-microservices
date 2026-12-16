@@ -1,5 +1,5 @@
 # Base stack: the KYC API and worker plus the dependencies every configuration needs
-# (MongoDB read model, DistCache cache, Kafka broker, EventStoreDB).
+# (MongoDB read model, DistCache cache, Kafka broker and its topics (kafka-init), EventStoreDB).
 #
 # This file is not useful alone: add a write store overlay (compose.postgres.yml, or
 # compose.postgres.yml + compose.mssql.yml) and any optional overlays. The helper scripts do that:
@@ -51,6 +51,10 @@ services:
         condition: service_healthy
       kafka:
         condition: service_started
+      # The outbox relay publishes to kyc.customers: the topic must exist with its documented partitions first,
+      # otherwise the broker would auto-create it with one partition.
+      kafka-init:
+        condition: service_completed_successfully
       eventstore:
         condition: service_started
     healthcheck:
@@ -88,6 +92,8 @@ services:
         condition: service_healthy
       kafka:
         condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   mongo:
@@ -143,6 +149,26 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     # No volume: topics are disposable in dev/CI, and the image's non-root user cannot write to a fresh
     # root-owned named volume without an extra chown step.
+
+  # One-shot: creates every topic of docs/events.md (list: devops/kafka/topics.txt) with its partition count and
+  # retention, including the dead-letter topics. Runs on every start and is idempotent. Services that publish or
+  # consume depend on it with condition service_completed_successfully. The services' own "create missing topics"
+  # options (KYC's Messaging:Consumer:CreateMissingTopics, Audit's dead-letter topic) stay on as a fallback for runs
+  # outside compose; they find the topics already there and change nothing.
+  kafka-init:
+    image: apache/kafka:3.9.0
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/kafka-init/kafka-init.sh"]
+    command: []
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+      KAFKA_TOPICS_FILE: /kafka-init/topics.txt
+    volumes:
+      - ../kafka:/kafka-init:ro
+    depends_on:
+      kafka:
+        condition: service_started
+    restart: "no"
 
   eventstore:
     image: eventstore/eventstore:24.10.17

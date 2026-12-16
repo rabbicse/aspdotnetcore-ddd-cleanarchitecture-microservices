@@ -134,6 +134,8 @@ message goes to `notification.dlq` and the consumer moves on.
 
 ## Events and topics
 
+The full contract (payload fields, headers, dead-letter topics, partitions, versioning rules) is [`docs/events.md`](../events.md).
+
 ![Events and topics](diagrams/events-dataflow.svg)
 
 [Open the interactive diagram](diagrams/events-dataflow.html)

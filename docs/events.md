@@ -1,0 +1,208 @@
+# Event contract
+
+The single contract between the services of the digital wallet ([design](wallet/README.md)). Services share no code
+and no database, so this page is the agreement: topics, keys, event names, payload fields, headers and dead letters.
+A service that follows it can be written in any language; the Go audit trail is the proof.
+
+Status: **in use** means the code publishes or consumes it today. **Planned** means it is the agreed shape for a service
+that is not built yet. The service that lands it may refine a planned event before its first release; after that the
+versioning rules below apply.
+
+Every topic here is created up front by `kafka-init` (list: [`devops/kafka/topics.txt`](../devops/kafka/topics.txt));
+see [devops/README.md](../devops/README.md#kafka-topics). Change this page and that file together.
+
+## Topics
+
+| Topic | Key | Partitions | Retention | Producer | Consumers | Status |
+|---|---|---|---|---|---|---|
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all) | in use (KYC, Audit); other consumers planned |
+| `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Audit | planned |
+| `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC (customer results), Wallet (transfer results), Audit | planned |
+| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Audit | planned |
+| `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Audit | planned |
+| `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Audit | planned |
+
+Dead-letter topics are listed under [Dead letters](#dead-letters).
+
+Why these numbers:
+
+- **Key = the aggregate the events are about.** Kafka keeps order per partition, so all events of one customer, wallet,
+  transfer or withdrawal are read in the order they were written. Keys are lower-case UUID strings (`Guid.ToString()`).
+- **3 partitions** for every domain topic: enough to show consumer-group scaling (up to three instances share a topic),
+  small enough for a laptop. It is also what `Messaging:Consumer:CreateMissingTopics` in Mehedi.EventBus creates, so
+  a topic looks the same whichever created it. Adding partitions later moves keys to other partitions and breaks
+  per-key ordering for in-flight events; `kafka-init` therefore never changes an existing topic.
+- **7 days** retention (`retention.ms=604800000`): a consumer that was down for a few days catches up from its topic,
+  and a new consumer group (for example Audit, which starts from the earliest offset) sees a week of history. The
+  owning service's database and outbox remain the source of truth; Kafka is not an archive.
+- **Replication factor 1**: the compose broker is a single node. A real cluster would use 3 with `min.insync.replicas=2`.
+
+## Headers
+
+Every message on every topic carries the same headers (UTF-8 strings), written by Mehedi.EventBus in .NET. A service
+in another language writes and reads exactly these.
+
+| Header | Value | Example |
+|---|---|---|
+| `event-name` | the wire name, `<area>.<event>.v<n>` | `kyc.customer-created.v1` |
+| `event-id` | UUID (version 7 from .NET: time-ordered), 36 characters | `0193c1a2-7f3e-7c41-9d0a-5b2e8f1c4a77` |
+| `occurred-on` | when the fact happened, ISO 8601 UTC (round-trip format) | `2026-12-16T09:30:00.1234567Z` |
+| `traceparent` | W3C trace context of the operation that raised the event (optional) | `00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01` |
+| `tracestate` | W3C trace state, when there is one (optional) | |
+
+Rules:
+
+- **Consumers dispatch on `event-name`**, never on a CLR type name or the payload's shape.
+- **`event-id` is the idempotency key.** Delivery is at least once (transactional outbox), so every consumer records the
+  ids it has processed (an inbox table in the same transaction as its own change, or an idempotent store such as
+  Audit's `ReplacingMergeTree`) and skips a repeat.
+- **`occurred-on` is the business time**, not the publish time. A replayed event keeps its original id and time.
+- A consumer continues the trace from `traceparent`, so one trace follows a request through every service in Jaeger.
+
+## Payload
+
+UTF-8 JSON with camelCase property names (System.Text.Json web defaults), read case-insensitively. .NET events also
+repeat `eventId` and `occurredOnUtc` in the body (base class `IntegrationEvent`); the headers are authoritative, and a
+consumer in another language may ignore those two fields.
+
+Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit integer; `long` = 64-bit integer;
+`timestamp` = ISO 8601 UTC string. Money is always `amount` (`long`, **minor units**: poisha, so 1 BDT = 100) plus
+`currency` (`string`, ISO 4217, `BDT` only). No floating point for money.
+
+### Personal data
+
+- Only **`kyc.customer-created.v1`** and **`kyc.customer-updated.v1`** carry personal data: the customer's
+  `firstName` and `lastName`, because Screening matches the name against the sanctions list. Never the date of birth,
+  the address, documents or a rejection reason.
+- **Every other event carries ids, statuses, reason codes, amounts and times only.** A customer is referred to by
+  `customerId`. Notification derives a fake address from the id; it never receives a name or an email.
+- **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
+  the two KYC events never reaches the audit trail.
+- A new event that needs personal data is a design change: discuss it, document it here, and keep it to the minimum
+  one consumer needs.
+
+## Events
+
+### `kyc.customers` (KYC, in use)
+
+Source: `microservices/KYC/src/Application/KYC.Application/UseCases/Customers/IntegrationEvents/CustomerIntegrationEvents.cs`.
+
+| Event | When | Payload | Status |
+|---|---|---|---|
+| `kyc.customer-created.v1` | a customer registered (`Pending`) | `customerId` uuid, `firstName` string, `lastName` string, `status` string (`Pending`) | in use |
+| `kyc.customer-updated.v1` | a customer's details changed; the customer is `Pending` again and must be re-screened | `customerId` uuid, `firstName` string, `lastName` string, `status` string (`Pending`) | in use |
+| `kyc.customer-verified.v1` | KYC passed | `customerId` uuid | in use |
+| `kyc.customer-rejected.v1` | KYC failed (the reason stays in KYC) | `customerId` uuid | in use |
+| `kyc.customer-deleted.v1` | a customer was deleted (soft delete); consumers should forget it | `customerId` uuid | in use |
+
+`status` is the `KYCStatus` name (`Pending`, `Verified`, `Rejected`); today it is always `Pending` on these two events.
+
+```json
+{
+  "customerId": "6b1d2c8e-0f4a-4c3e-9a51-2f7d1e0b9c44",
+  "firstName": "Rahim",
+  "lastName": "Uddin",
+  "status": "Pending",
+  "eventId": "0193c1a2-7f3e-7c41-9d0a-5b2e8f1c4a77",
+  "occurredOnUtc": "2026-12-16T09:30:00.1234567Z"
+}
+```
+
+### `screening.results` (Screening, planned)
+
+| Event | When | Payload |
+|---|---|---|
+| `screening.customer-cleared.v1` | a customer's name matched nothing | `screeningId` uuid, `customerId` uuid |
+| `screening.customer-flagged.v1` | a customer's name matched the sanctions list | `screeningId` uuid, `customerId` uuid, `reasonCode` string (`sanctions-match`) |
+| `screening.transfer-cleared.v1` | a transfer passed both rules | `screeningId` uuid, `transferId` uuid |
+| `screening.transfer-flagged.v1` | a transfer broke a rule | `screeningId` uuid, `transferId` uuid, `reasonCode` string (`amount-over-limit` or `recipient-flagged`) |
+
+A flag carries a reason code, never the matched list entry or name. Customer events are keyed by `customerId`, transfer
+events by `transferId`.
+
+### `screening.requests` (Wallet, planned)
+
+| Event | When | Payload |
+|---|---|---|
+| `wallet.transfer-screening-requested.v1` | a transfer was accepted and the sender's funds are on hold | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `recipientWalletId` uuid, `recipientCustomerId` uuid, `amount` long, `currency` string |
+
+The event name keeps the producer's prefix (`wallet.`) although the topic is named after its consumer: the topic is
+Screening's inbox for requests.
+
+### `wallet.events` (Wallet, planned)
+
+| Event | When | Payload |
+|---|---|---|
+| `wallet.opened.v1` | a wallet was opened for a verified customer, balance zero | `walletId` uuid, `customerId` uuid, `currency` string |
+| `wallet.topped-up.v1` | a top-up was credited | `walletId` uuid, `customerId` uuid, `topUpId` uuid, `amount` long, `currency` string, `balance` long (after the credit) |
+| `wallet.transfer-completed.v1` | a transfer was posted to both wallets | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `recipientWalletId` uuid, `recipientCustomerId` uuid, `amount` long, `currency` string |
+| `wallet.transfer-rejected.v1` | screening flagged a transfer; the hold was released | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `amount` long, `currency` string, `reasonCode` string (from screening) |
+| `wallet.withdrawal-completed.v1` | the bank paid out; the hold was captured | `withdrawalId` uuid, `walletId` uuid, `customerId` uuid, `amount` long, `currency` string |
+| `wallet.withdrawal-failed.v1` | the payout failed; the hold was released | `withdrawalId` uuid, `walletId` uuid, `customerId` uuid, `amount` long, `currency` string, `reasonCode` string (from payout) |
+
+Key: `walletId`; for the transfer events, `senderWalletId`.
+
+### `payout.requests` (Wallet, planned)
+
+| Event | When | Payload |
+|---|---|---|
+| `wallet.payout-requested.v1` | a withdrawal was accepted and the funds are on hold | `withdrawalId` uuid, `walletId` uuid, `amount` long, `currency` string, `beneficiaryRef` string |
+
+`beneficiaryRef` is an opaque reference to the destination the customer registered in Wallet, not an account number.
+Payout treats `withdrawalId` as its idempotency key (a duplicate request is ignored).
+
+### `payout.results` (Payout, planned)
+
+| Event | When | Payload |
+|---|---|---|
+| `payout.succeeded.v1` | the bank accepted the payout | `payoutId` uuid, `withdrawalId` uuid, `attempts` int, `bankReference` string |
+| `payout.failed.v1` | the bank declined, or every attempt failed | `payoutId` uuid, `withdrawalId` uuid, `attempts` int, `reasonCode` string (`bank-declined` or `attempts-exhausted`) |
+
+## Dead letters
+
+A consumer retries a failing message with backoff; after the last attempt it publishes the message to a dead-letter
+topic and moves on, so one bad message never blocks a partition. Nothing reads a dead-letter topic automatically:
+inspect it by hand, fix the cause, and replay.
+
+The rule: **one dead-letter topic per consuming service, `<service>.dlq`**, set with
+`Messaging:Consumer:DeadLetterTopic` in Mehedi.EventBus (its default is `{topic}.dlq`). The owner of the failing consumer
+is the one who must act, and `dlq-source-topic` says where the message came from.
+
+| Topic | Written by | Partitions | Retention | Status |
+|---|---|---|---|---|
+| `kyc.customers.dlq` | KYC.Worker (group `kyc-projections`), the EventBus default `{topic}.dlq` | 1 | 30 days | in use |
+| `kyc.dlq` | KYC, once it consumes `screening.results` (then also for its own topic) | 1 | 30 days | planned |
+| `screening.dlq` | Screening | 1 | 30 days | planned |
+| `wallet.dlq` | Wallet | 1 | 30 days | planned |
+| `payout.dlq` | Payout | 1 | 30 days | planned |
+| `notification.dlq` | Notification | 1 | 30 days | planned |
+| `audit.dlq` | Audit: only messages that can never be audited (no event id, unversioned name, bad time) | 1 | 30 days | in use |
+
+One partition because order no longer matters there and one partition is easiest to read; 30 days
+(`retention.ms=2592000000`) so a dead letter survives a long weekend.
+
+A dead-lettered message keeps the original **key, payload and event headers** (`event-name`, `event-id`,
+`occurred-on`, `traceparent`) and adds:
+
+| Header | Value |
+|---|---|
+| `dlq-error` | the last error message (truncated to 1000 characters) |
+| `dlq-error-type` | the exception type (for example `System.TimeoutException`), or the Go error kind |
+| `dlq-source-topic` | the topic it was read from |
+| `dlq-source-position` | where it was read, `<topic>[<partition>]@<offset>` (for example `kyc.customers[2]@41`) |
+| `dlq-consumer` | the consumer group that gave up |
+| `dlq-attempts` | how many attempts were made |
+
+## Versioning
+
+- **Wire names are `<area>.<event>.v<n>`**: lower case, kebab-case event, the producing service's area first
+  (`kyc.`, `screening.`, `wallet.`, `payout.`). Audit rejects a name without a version suffix.
+- **Additive changes keep the name.** Adding an optional field is not breaking: consumers ignore fields they don't know
+  (the default for System.Text.Json and Go's `encoding/json`), and a consumer must not fail on an unknown field.
+- **A breaking change is a new event**: removing or renaming a field, changing a type or a meaning, or making a field
+  required. Publish `…v2` **side by side** with `…v1` on the same topic, move every consumer to v2, then stop publishing
+  v1 and say so here. Never change what an existing name means.
+- **Topics are never renamed or repartitioned in place.** A new layout is a new topic, migrated like a new version.
+- Changing this contract means updating this page, `devops/kafka/topics.txt` (for a new topic), the producer's event
+  classes and the consumers' handlers in the same change, and `AUDIT_KAFKA_TOPICS` in
+  `devops/compose/compose.audit.yml` when a new domain topic goes live.

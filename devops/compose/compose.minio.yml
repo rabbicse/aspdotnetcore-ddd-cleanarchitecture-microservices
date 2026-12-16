@@ -1,0 +1,61 @@
+# MinIO object storage (S3 API) for documents and photos.
+#   minio       the server: S3 API on minio:9000, web console on minio:9001
+#   minio-init  one-shot, every start: bucket "kyc-documents" (private, versioned) and the least-privilege service user
+#               "kyc-documents" (devops/minio/minio-init.sh)
+#
+# The official minio/minio images are no longer published; this uses the Pigsty community build of the same server
+# and client (pgsty/minio, pgsty/mc). Nothing is wired to it yet: KYC will hand out presigned upload/download URLs
+# and keep the document metadata in its write database (see devops/README.md, "MinIO").
+
+services:
+  # Startup order only (no settings yet). "up --wait" fails on a one-shot container that exits unless another service
+  # waits for it, and the API is the future user of the bucket.
+  api:
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+
+  minio:
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+    networks: [kyc-net]
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in devops/.env}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in devops/.env}"
+      # Abort multipart uploads left unfinished for a day (MinIO does this server-wide; it does not accept the
+      # AbortIncompleteMultipartUpload bucket lifecycle rule).
+      MINIO_API_STALE_UPLOADS_EXPIRY: "24h"
+      MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: "6h"
+    ports:
+      # Not 19000: that is ClickHouse's native port on the host (KYC_CLICKHOUSE_NATIVE_PORT).
+      - "127.0.0.1:${MINIO_API_PORT:-19900}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-19901}:9001"
+    volumes:
+      - kyc-minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  minio-init:
+    image: ${MINIO_MC_IMAGE:-pgsty/mc:RELEASE.2026-12-07T07-00-00Z}
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/minio-init.sh"]
+    command: []
+    volumes:
+      - ../minio/minio-init.sh:/minio-init.sh:ro
+    environment:
+      MINIO_ENDPOINT: "http://minio:9000"
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in devops/.env}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in devops/.env}"
+      KYC_DOCUMENTS_S3_SECRET: "${KYC_DOCUMENTS_S3_SECRET:?Set KYC_DOCUMENTS_S3_SECRET in devops/.env}"
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  kyc-minio-data:
+    name: kyc-minio-data
