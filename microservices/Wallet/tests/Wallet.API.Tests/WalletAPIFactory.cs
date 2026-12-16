@@ -7,7 +7,7 @@ namespace Wallet.API.Tests;
 /// Hosts Wallet.API in-process in the <c>Testing</c> environment (telemetry off). Replace infrastructure with fakes
 /// in <see cref="ConfigureWebHost"/> as it appears (see KYC's <c>KycApiFactory</c>).
 /// </summary>
-public sealed class WalletAPIFactory : WebApplicationFactory<Program>
+public class WalletAPIFactory : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

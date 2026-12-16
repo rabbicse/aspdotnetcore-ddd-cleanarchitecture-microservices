@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    One infrastructure project for now: observability today; persistence (EF Core + Npgsql, outbox, inbox) and Kafka
+    One infrastructure project for now: observability and bearer-token authentication (Chabi) today; persistence (EF Core + Npgsql, outbox, inbox) and Kafka
     once the Mehedi.EventBus 3.x packages are on nuget.org. Split it per technology (like KYC) when it grows.
   -->
   <ItemGroup>
@@ -9,6 +9,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
