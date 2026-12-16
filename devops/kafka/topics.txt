@@ -1,0 +1,19 @@
+# Every Kafka topic of the system, created by kafka-init (devops/kafka/kafka-init.sh) before any service starts.
+# The contract behind each topic (key, events, producers, consumers) is docs/events.md; keep the two in step.
+#
+# <topic>                partitions  retention.ms   status
+# Domain topics: 3 partitions (ordering is per key, so a key's events stay in order), 7 days.
+kyc.customers            3           604800000      # in use: KYC
+screening.requests       3           604800000      # planned: Wallet -> Screening
+screening.results        3           604800000      # planned: Screening -> KYC, Wallet
+wallet.events            3           604800000      # planned: Wallet -> Notification
+payout.requests          3           604800000      # planned: Wallet -> Payout
+payout.results           3           604800000      # planned: Payout -> Wallet
+# Dead-letter topics: one per consuming service, 1 partition (no ordering to keep), 30 days to inspect them.
+kyc.customers.dlq        1           2592000000     # in use: KYC.Worker today (EventBus default "{topic}.dlq")
+kyc.dlq                  1           2592000000     # planned: KYC once it consumes more than its own topic
+screening.dlq            1           2592000000     # planned
+wallet.dlq               1           2592000000     # planned
+payout.dlq               1           2592000000     # planned
+notification.dlq         1           2592000000     # planned
+audit.dlq                1           2592000000     # in use: Audit
