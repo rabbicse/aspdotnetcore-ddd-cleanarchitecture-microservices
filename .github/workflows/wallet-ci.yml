@@ -29,7 +29,7 @@ jobs:
   build-and-test:
     name: Build, test and images
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -59,6 +59,14 @@ jobs:
           --filter "Category!=Integration&Category!=E2E"
           --logger "trx;LogFileName=unit.trx"
           --results-directory TestResults/unit
+
+      # Testcontainers PostgreSQL: the runner's Docker is enough.
+      - name: Integration tests
+        run: >
+          dotnet test tests/Wallet.Infrastructure.IntegrationTests --no-build --configuration Release
+          --filter "Category=Integration"
+          --logger "trx;LogFileName=integration.trx"
+          --results-directory TestResults/integration
 
       - name: Report failed tests as annotations
         if: failure()

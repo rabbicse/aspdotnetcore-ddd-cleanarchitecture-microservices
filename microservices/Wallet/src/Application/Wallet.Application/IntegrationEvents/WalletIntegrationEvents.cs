@@ -3,8 +3,8 @@ using Mehedi.EventBus;
 namespace Wallet.Application.IntegrationEvents;
 
 // The events Wallet publishes: its public contract (docs/events.md). Ids, amounts (long, minor units), currencies,
-// reason codes and times only: no personal data. Nothing raises them yet; WalletIntegrationEventMapper will map the
-// domain events to them once the aggregates exist.
+// reason codes and times only: no personal data. WalletIntegrationEventMapper maps the aggregates' domain events to
+// them; the unit of work stages them in the outbox in the same transaction as the state change.
 
 /// <summary>A wallet was opened for a verified customer, balance zero. Topic <c>wallet.events</c>, key walletId.</summary>
 [EventName("wallet.opened.v1")]
