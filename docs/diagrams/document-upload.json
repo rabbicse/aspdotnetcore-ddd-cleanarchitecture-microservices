@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": { "title": "Documents and photos on MinIO: presigned upload (planned)", "output": "docs/diagrams/document-upload.html", "quality_profile": "showcase", "locale": "en" },
+  "participants": [
+    { "id": "client", "type": "frontend", "label": "Client", "sublabel": "app" },
+    { "id": "api", "type": "backend", "label": "KYC.API", "sublabel": "documents" },
+    { "id": "db", "type": "database", "label": "Write DB", "sublabel": "document rows, outbox" },
+    { "id": "s3", "type": "cloud", "label": "MinIO", "sublabel": "bucket kyc-documents" },
+    { "id": "kafka", "type": "messagebus", "label": "Kafka", "sublabel": "kyc.customers" }
+  ],
+  "segments": [
+    { "from": 150, "to": 290, "label": "Ask to upload" },
+    { "from": 300, "to": 360, "label": "Upload directly" },
+    { "from": 370, "to": 540, "label": "Confirm" }
+  ],
+  "messages": [
+    { "id": "request", "from": "client", "to": "api", "y": 165, "label": "POST documents {kind, type, size}", "variant": "emphasis" },
+    { "id": "pending", "from": "api", "to": "db", "y": 200, "label": "document row: Pending", "note": "object key: customers/{id}/{documentId}" },
+    { "id": "url", "from": "api", "to": "client", "y": 255, "label": "presigned PUT URL", "variant": "return", "note": "expires in minutes" },
+    { "id": "put", "from": "client", "to": "s3", "y": 325, "label": "PUT file", "variant": "emphasis", "note": "the bytes never pass through the API" },
+    { "id": "complete", "from": "client", "to": "api", "y": 385, "label": "POST .../complete" },
+    { "id": "head", "from": "api", "to": "s3", "y": 420, "label": "HEAD object", "note": "check size, checksum, content type" },
+    { "id": "uploaded", "from": "api", "to": "db", "y": 475, "label": "Uploaded + outbox row", "note": "one transaction" },
+    { "id": "event", "from": "db", "to": "kafka", "y": 525, "label": "customer-document-uploaded.v1", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Why presigned URLs", "items": ["Large files skip the API entirely", "The API only signs, checks and records"] },
+    { "dot": "rose", "title": "Privacy", "items": ["Private, versioned bucket; reviewers get short-lived GET URLs", "Keys and events carry ids only, never personal data"] }
+  ]
+}

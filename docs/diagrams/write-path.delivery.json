@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "6ff4d60a-c3df-452f-a492-6e3514361b79",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\write-path.json",
+  "output": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\write-path.html",
+  "specification": {
+    "sha256": "5d7683067ad4d117bf3d0ae0ee58f328a1c2e935ea140960ff67786c34ec05d9",
+    "bytes": 2910
+  },
+  "artifact": {
+    "sha256": "f8afe087356c156e15d1d4ae12dcc30fbba1f8389f6317f6c144c0b0bb128044",
+    "bytes": 938428
+  }
+}
