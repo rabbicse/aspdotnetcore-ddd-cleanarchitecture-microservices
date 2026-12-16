@@ -9,7 +9,9 @@ Each service under `microservices/` is self-contained (its own solution, `global
 `Directory.Packages.props`, Dockerfile and docs). Local/CI infrastructure (Compose files, env template, Postgres/PgBouncer,
 observability configs, helper scripts) lives in the root `devops/` folder; see `devops/README.md`. **KYC** is the only complete, tested service; run
 every command below from `microservices/KYC`. `microservices/Identity` (template scaffold) is early-stage and not yet
-wired into CI. The planned services (Screening, Wallet, Payout, Notification) form a small digital wallet around KYC;
+wired into CI. `microservices/Audit` is the audit trail, written in **Go** (its own `go.mod`, README and
+`audit-ci.yml`): it consumes every integration event's envelope (never the payload) into ClickHouse database `audit`;
+run `go test ./...` and `go test -tags integration ./internal/...` from there. The planned services (Screening, Wallet, Payout, Notification) form a small digital wallet around KYC;
 `docs/wallet/README.md` is their design (core cases, sagas, topics, event names) and `docs/wallet/diagrams/` holds the
 Archify diagrams (`<name>.json` source → `.html` + `.svg`; Archify is installed as a project skill in `.claude/skills`).
 
@@ -52,7 +54,8 @@ dotnet ef migrations add <Name> \
 - CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against the
   `devops/compose` stack (postgres + search + analytics overlays).
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
-  `analytics`, `observability`, `loadtest`. Pass the same overlay list to every compose command; host ports are non-default.
+  `analytics`, `audit` (Go audit trail; it and `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
+  `loadtest`. Pass the same overlay list to every compose command; host ports are non-default.
 
 ## Architecture (KYC)
 

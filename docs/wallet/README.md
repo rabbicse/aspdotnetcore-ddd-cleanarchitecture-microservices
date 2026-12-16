@@ -26,6 +26,7 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 | **Wallet** | 🗺 Planned | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
 | **Payout** | 🗺 Planned | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
 | **Notification** | 🗺 Planned | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
+| **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
 | **Identity + gateway** | 🗺 Later | — | [Chabi](https://github.com/rabbicse/chabi) tokens, YARP gateway |
 
 Rules every service follows, the same as KYC:
@@ -139,13 +140,16 @@ message goes to `notification.dlq` and the consumer moves on.
 
 | Topic | Key | Producer | Events | Consumers |
 |---|---|---|---|---|
-| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected) |
+| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all) |
 | `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening |
 | `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (customer results), Wallet (transfer results) |
 | `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification |
 | `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout |
 | `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet |
+| `audit.dlq` | original key | Audit | a message the audit trail can never store (no event id, bad name), plus the error | (inspect by hand) |
 | `notification.dlq` | messageId | Notification | the original message plus the last error | (inspect by hand) |
+
+Audit consumes every domain topic above (add each new topic to `AUDIT_KAFKA_TOPICS` in `devops/compose/compose.audit.yml`).
 
 Every message carries the headers KYC already uses: `event-name`, `event-id`, `occurred-on` and the W3C trace context,
 so one trace follows a transfer through every service in Jaeger.
@@ -185,6 +189,9 @@ so one trace follows a transfer through every service in Jaeger.
 5. **Payout** and the withdrawal saga (case 6).
 6. A storyline E2E test through compose that runs all six cases, and a k6 scenario for transfers.
 7. Identity (Chabi) and the YARP gateway.
+
+The **Audit** trail is already built (it needs only the event envelope, so it was done first) and records every
+service's events as soon as its topic is added to the audit consumer.
 
 ## All diagrams
 
