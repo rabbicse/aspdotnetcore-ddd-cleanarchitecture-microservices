@@ -79,7 +79,7 @@ function IdentityControls() {
   // Auth off: pick which demo customer this browser is acting as.
   return (
     <div className="flex items-center gap-2 text-sm">
-      <label htmlFor="demo-customer" className="text-muted">
+      <label htmlFor="demo-customer" className="whitespace-nowrap text-muted">
         Acting as
       </label>
       <Select
