@@ -1,0 +1,105 @@
+import 'dart:async';
+import 'dart:convert';
+
+import '../../../core/http/api_client.dart';
+import '../../../core/http/api_exception.dart';
+import '../../../core/storage/key_value_store.dart';
+import '../domain/auth_session.dart';
+import 'chabi_auth_api.dart';
+
+/// Owns the signed-in session: signs in and out, keeps the tokens in secure storage and refreshes them.
+///
+/// It is the [AccessTokenSource] of the KYC and Wallet clients. Refreshes are single-flight: concurrent requests
+/// that find the token expired share one refresh, because Chabi's refresh tokens are single use.
+class AuthRepository implements AccessTokenSource {
+  AuthRepository({required this._api, required this._store, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final ChabiAuthApi _api;
+  final KeyValueStore _store;
+  final DateTime Function() _clock;
+  final _signedOut = StreamController<void>.broadcast();
+
+  AuthSession? _session;
+  Future<bool>? _refreshing;
+
+  /// Fires when the session ends without the user asking (the refresh token was refused).
+  Stream<void> get signedOut => _signedOut.stream;
+
+  AuthSession? get session => _session;
+
+  /// Loads a session saved by an earlier run.
+  Future<AuthSession?> restore() async {
+    final saved = await _store.read(StoreKeys.session);
+    if (saved == null) return null;
+    try {
+      return _session = AuthSession.fromJson(jsonDecode(saved) as Map<String, dynamic>);
+    } on Object {
+      await _store.delete(StoreKeys.session);
+      return null;
+    }
+  }
+
+  Future<AuthSession> signIn(String email, String password) async {
+    final tokens = await _api.login(email: email, password: password);
+    return _save(AuthSession.fromTokens(tokens, email: email, now: _clock()));
+  }
+
+  Future<AuthSession> register(String email, String password, {String? name}) async {
+    await _api.register(email: email, password: password, name: name);
+    return signIn(email, password);
+  }
+
+  Future<void> signOut() async {
+    final session = _session;
+    await _clear();
+    if (session != null) {
+      try {
+        await _api.logout(session.refreshToken);
+      } on Object {
+        // The tokens are gone from the device either way; the access token expires on its own.
+      }
+    }
+  }
+
+  @override
+  Future<String?> accessToken() async {
+    final session = _session;
+    if (session == null) return null;
+    if (session.isExpiring(_clock()) && !await refresh()) return null;
+    return _session?.accessToken;
+  }
+
+  @override
+  Future<bool> refresh() => _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
+
+  Future<bool> _refresh() async {
+    final session = _session;
+    if (session == null) return false;
+    try {
+      final tokens = await _api.refresh(session.refreshToken);
+      await _save(AuthSession.fromTokens(tokens, email: session.email, now: _clock()));
+      return true;
+    } on ApiException {
+      // Refused (expired, reused or revoked): the user has to sign in again.
+      await _clear();
+      _signedOut.add(null);
+      return false;
+    }
+    // A NetworkException propagates: the session may still be valid once the network is back.
+  }
+
+  Future<AuthSession> _save(AuthSession session) async {
+    _session = session;
+    await _store.write(StoreKeys.session, jsonEncode(session.toJson()));
+    return session;
+  }
+
+  Future<void> _clear() async {
+    _session = null;
+    await _store.delete(StoreKeys.session);
+    await _store.delete(StoreKeys.customerId);
+  }
+
+  void dispose() => _signedOut.close();
+}
