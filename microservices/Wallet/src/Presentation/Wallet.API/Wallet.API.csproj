@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <UserSecretsId>3b0f6a52-1c4e-4f7d-9a18-5e2b7c9d4a01</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\Wallet.Application\Wallet.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Wallet.Infrastructure\Wallet.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

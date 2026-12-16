@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Notification.Worker: will run Notification's Kafka consumers (through the idempotent inbox) and its outbox relay.
+    A web host rather than a bare generic host, only so it can answer /health/live and /health/ready for the
+    container health check; it maps no other endpoints.
+  -->
+  <PropertyGroup>
+    <UserSecretsId>c5a9e3f1-2b7d-4c86-a0e4-9f3b1d7c5e03</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\Notification.Application\Notification.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Notification.Infrastructure\Notification.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

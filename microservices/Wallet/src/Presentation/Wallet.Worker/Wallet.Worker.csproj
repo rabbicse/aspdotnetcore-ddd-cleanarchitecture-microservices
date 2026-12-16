@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Wallet.Worker: will run Wallet's Kafka consumers (through the idempotent inbox) and its outbox relay.
+    A web host rather than a bare generic host, only so it can answer /health/live and /health/ready for the
+    container health check; it maps no other endpoints.
+  -->
+  <PropertyGroup>
+    <UserSecretsId>8d4e2c71-6a3b-4e95-b0f2-1c7a9e5d3b02</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\Wallet.Application\Wallet.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Wallet.Infrastructure\Wallet.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

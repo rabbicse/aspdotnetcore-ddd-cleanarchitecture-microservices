@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Core\Payout.Domain\Payout.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

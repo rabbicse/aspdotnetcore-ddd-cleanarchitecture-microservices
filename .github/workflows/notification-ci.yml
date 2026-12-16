@@ -1,0 +1,77 @@
+name: Notification CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    paths:
+      - "microservices/Notification/**"
+      - ".github/workflows/notification-ci.yml"
+  pull_request:
+    paths:
+      - "microservices/Notification/**"
+      - ".github/workflows/notification-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notification-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SERVICE_DIR: microservices/Notification
+
+jobs:
+  # Build, run the tests that need no running stack, then build the container image(s).
+  build-and-test:
+    name: Build, test and images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.SERVICE_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-notification-${{ runner.os }}-${{ hashFiles('microservices/Notification/Directory.Packages.props') }}
+          restore-keys: nuget-notification-${{ runner.os }}-
+
+      - name: Restore
+        run: mkdir -p logs && dotnet restore Notification.slnx 2>&1 | tee logs/restore.log
+
+      - name: Build
+        run: dotnet build Notification.slnx --no-restore --configuration Release 2>&1 | tee logs/build.log
+
+      - name: Unit and host tests
+        run: >
+          dotnet test Notification.slnx --no-build --configuration Release
+          --filter "Category!=Integration&Category!=E2E"
+          --logger "trx;LogFileName=unit.trx"
+          --results-directory TestResults/unit
+
+      - name: Report failed tests as annotations
+        if: failure()
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/report-failures.py" TestResults --log logs/restore.log logs/build.log
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: notification-test-results
+          path: ${{ env.SERVICE_DIR }}/TestResults
+          if-no-files-found: warn
+
+      - name: Build images
+        run: |
+          docker build --target worker -t notification-worker:ci .
