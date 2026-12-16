@@ -88,13 +88,21 @@ public class CustomersController(IMediator mediator) : ControllerBase
         return result.ToActionResult(this);
     }
 
-    /// <summary>Lists all customers.</summary>
-    /// <response code="200">The customers (possibly an empty list).</response>
+    /// <summary>Lists the customers one page at a time, in a stable order (by id).</summary>
+    /// <param name="page">1-based page number (default 1, at most 100,000).</param>
+    /// <param name="pageSize">Customers per page, 1 to 100 (default 20).</param>
+    /// <param name="cancellationToken">Aborted when the client disconnects.</param>
+    /// <response code="200">One page of customers (possibly empty) with the total number of customers.</response>
+    /// <response code="400">A parameter is out of range. The body lists the failing fields.</response>
     [HttpGet]
-    [ProducesResponseType<IEnumerable<CustomerQueryModel>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
+    [ProducesResponseType<CustomerPage>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetAll(
+        [FromQuery] int page = GetAllCustomerQuery.DefaultPage,
+        [FromQuery] int pageSize = GetAllCustomerQuery.DefaultPageSize,
+        CancellationToken cancellationToken = default)
     {
-        var result = await mediator.Send(new GetAllCustomerQuery(), cancellationToken);
+        var result = await mediator.Send(new GetAllCustomerQuery(page, pageSize), cancellationToken);
 
         return result.ToActionResult(this);
     }

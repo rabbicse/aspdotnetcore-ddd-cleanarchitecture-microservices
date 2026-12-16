@@ -6,17 +6,20 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 ## Where things stand
 
-- **KYC** is complete on `feature/kyc-mediator` ([PR #29](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/pull/29), draft).
-  - It uses Mehedi.Mediator, EventBus 3.0 with an outbox and inbox, and `KYC.Worker` drives the read models.
-  - Tests: 356 fast, 71 integration and 7 E2E, all green.
-- **CI is blocked** until the new `Mehedi.*` packages are on NuGet.
+- **KYC and Audit are on `master`:** [PR #29](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/pull/29) (KYC) and [PR #30](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/pull/30) (Audit) are merged.
+  - KYC uses Mehedi.Mediator, EventBus 3.0 with an outbox and inbox, and `KYC.Worker` drives the read models.
+  - Review findings #3 (paged `GET /api/customers`), #6 and #7 are resolved; only #1 (auth) is open.
+  - Tests: 374 fast and 73 integration, green; the E2E suite was updated for the paged list but not rerun.
+- **CI is still blocked** on unpublished `Mehedi.*` packages: Application.SharedKernel 2.0.0, Core.SharedKernel 2.0.0, EventBus.Kafka 3.0.0 and EventBus.Outbox 1.0.0. EventBus.Abstractions 3.0.1 is published.
 - **Build-order step 1 of the wallet design is mostly done:**
   - The Kafka consumer reads `event-name` and string keys (EventBus 3.0).
   - KYC has an inbox.
-  - Still missing: `docs/events.md`.
+  - `docs/events.md` is the event contract.
 - **Identity** is still the `dotnet new webapi` template (WeatherForecast). Treat it as a placeholder.
-- **Audit** (Go, ClickHouse) is built on `feature/audit-trail`.
-- **Not built yet:** Wallet, Notification, Screening, Payout, the gateway, the root compose and both clients.
+- **Audit** (Go, ClickHouse) is built and merged; it is in the system and events diagrams.
+- **Wallet, Notification, Screening and Payout are skeletons:** layout, health endpoints, tests and CI, no business logic.
+- **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
+- **Not built yet:** the services' business logic, the gateway, the root compose and both clients.
 
 ## 0. Release the packages (blocks CI)
 
@@ -30,27 +33,28 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 ## 1. Land KYC
 
-- [ ] PR #29: mark it ready once CI is green, then merge.
+- [x] PR #29: merged into `master` (CI still waits for the packages in section 0).
 - [ ] Tear down the test stack on 192.168.0.50 (project `kyc`) and remove `~/work/kyc` and `~/work/kycfeed`.
-- [ ] Fix a doc contradiction. CLAUDE.md says "never put personal data in an integration event", but `kyc.customer-created.v1` and `-updated.v1` carry the name on purpose, for Screening. State the exception in CLAUDE.md, ADR 0005 and the wiki.
-- [ ] KYC open review findings:
-  - #3: page `GET /api/customers`.
-  - #6: Mongo namespace rename.
-  - #7: the unused collection helper.
-  - #1 (auth) waits for Identity.
+- [x] Fix a doc contradiction. CLAUDE.md says "never put personal data in an integration event", but `kyc.customer-created.v1` and `-updated.v1` carry the name on purpose, for Screening. State the exception in CLAUDE.md, ADR 0005 and the wiki.
+- [x] KYC open review findings:
+  - #3: page `GET /api/customers` (skip/take, `pageSize` 1..100, default 20).
+  - #6: Mongo namespace rename (already consistent; marked resolved).
+  - #7: the unused collection helper (removed; only the built-in `_id` index is needed).
+- [ ] KYC finding #1 (auth) waits for Identity.
 
 ## 2. Shared groundwork for new services
 
-- [ ] Write `docs/events.md`, the single event contract:
+- [x] Write `docs/events.md`, the single event contract:
   - Every topic, key, event name and payload field, and who produces and consumes it.
   - Which events may carry personal data.
-- [ ] Choose the service skeleton.
-  - Recommended: copy KYC's layout (Domain / Application / Infrastructure / API / Worker, its own `global.json`, props, Dockerfile and docs), but slimmer.
-  - Drop the read-side extras (Mongo, Elasticsearch, ClickHouse, EventStoreDB) unless a core case needs them.
-- [ ] Postgres: one database per service, through `devops/postgres` init scripts plus PgBouncer entries.
-- [ ] Kafka: create topics up front in compose (an init container), instead of relying on `CreateMissingTopics`.
-- [ ] CI: one workflow per service (`<service>-ci.yml`) with path filters, modelled on `kyc-ci.yml`. Workflow files go over SSH, because the `gh` token lacks `workflow` scope.
-- [ ] Add a short "how to add a service" page to the wiki.
+- [x] Service skeletons for Wallet, Notification, Screening and Payout: KYC's slim layout (Domain / Application / Infrastructure / API / Worker), health endpoints, OpenTelemetry, architecture and health tests, Dockerfile. Notification has no API.
+- [ ] Wire EF Core, the outbox and the inbox into the skeletons once the Mehedi.EventBus 3.x packages are on NuGet.
+- [x] Postgres: one database per service, through `devops/postgres` init scripts plus PgBouncer entries.
+- [x] Kafka: create topics up front in compose (an init container), instead of relying on `CreateMissingTopics`.
+- [x] CI: one workflow per service (`<service>-ci.yml`) with path filters, modelled on `kyc-ci.yml`. Workflow files go over SSH, because the `gh` token lacks `workflow` scope.
+- [x] Add a short "how to add a service" page to the wiki.
+- [x] MinIO object storage overlay (`minio`): private bucket `kyc-documents`, versioning, a least-privilege service user.
+- [ ] KYC documents and photos: presigned upload and download URLs, metadata in the write DB, `kyc.customer-document-uploaded.v1` with ids only (add it to `docs/events.md`).
 
 ## 3. Audit trail service: Go + ClickHouse (branch `feature/audit-trail`)
 
@@ -79,8 +83,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Go E2E against the stack.
 - [x] CI: `audit-ci.yml`. KYC CI's end-to-end job runs the audit overlay and the Go E2E.
 - [x] Docs: service README (design decisions inside), wallet design, devops README, CLAUDE.md.
-- [ ] Archify diagrams: add Audit to the system and events diagrams.
-- [ ] Push `feature/audit-trail` (stacked on `feature/kyc-mediator`) and open the PR.
+- [x] Archify diagrams: add Audit to the system and events diagrams.
+- [x] Push `feature/audit-trail` and open the PR ([#30](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/pull/30), merged).
 - [ ] Later:
   - Metrics (Prometheus or OTLP: entries/s, lag, DLQ count).
   - A Grafana panel.
@@ -161,7 +165,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - [ ] Root README: the storyline, a status table and the "run everything" command.
 - [ ] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service.
-- [ ] Archify diagrams: add Audit, and update the system and event diagrams as services land.
+- [x] Archify diagrams: add Audit.
+- [ ] Archify diagrams: update the system and event diagrams as services land.
 - [ ] CLAUDE.md: generalize from "KYC is the only service".
 
 ## Mehedi.\* package change list (for you)

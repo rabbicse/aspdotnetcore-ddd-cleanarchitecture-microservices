@@ -27,6 +27,11 @@ public sealed class KycStack : IDisposable
 
     private sealed record CreatedDto(Guid Id);
 
+    private sealed record PageDto(long Total, int Page, int PageSize, List<CustomerDto> Items);
+
+    /// <summary>The largest page <c>GET /api/customers</c> accepts.</summary>
+    private const int MaxPageSize = 100;
+
     public static object NewCustomer(string lastName, string firstName = "Ada") => new
     {
         firstName,
@@ -48,10 +53,24 @@ public sealed class KycStack : IDisposable
         return created.Id;
     }
 
+    /// <summary>Every customer in the list, read page by page (the endpoint is paged).</summary>
     public async Task<IReadOnlyList<CustomerDto>> ListAsync()
     {
-        var customers = await Client.GetFromJsonAsync<List<CustomerDto>>("/api/customers", Json);
-        return customers ?? [];
+        var customers = new List<CustomerDto>();
+        for (var page = 1; ; page++)
+        {
+            var result = await Client.GetFromJsonAsync<PageDto>($"/api/customers?page={page}&pageSize={MaxPageSize}", Json);
+            if (result is null || result.Items.Count == 0)
+            {
+                return customers;
+            }
+
+            customers.AddRange(result.Items);
+            if (customers.Count >= result.Total)
+            {
+                return customers;
+            }
+        }
     }
 
     /// <summary>Retries <paramref name="probe"/> until it returns a value or the timeout elapses.</summary>

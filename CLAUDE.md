@@ -7,12 +7,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A showcase of DDD, Clean Architecture, CQRS, event sourcing and event-driven microservices in ASP.NET Core / .NET 10.
 Each service under `microservices/` is self-contained (its own solution, `global.json`, `Directory.Build.props`,
 `Directory.Packages.props`, Dockerfile and docs). Local/CI infrastructure (Compose files, env template, Postgres/PgBouncer,
-observability configs, helper scripts) lives in the root `devops/` folder; see `devops/README.md`. **KYC** is the only complete, tested service; run
-every command below from `microservices/KYC`. `microservices/Identity` (template scaffold) is early-stage and not yet
+observability configs, helper scripts) lives in the root `devops/` folder; see `devops/README.md`. **KYC** is the complete reference service; the
+commands below run from `microservices/KYC`. `microservices/Identity` (template scaffold) is early-stage and not yet
 wired into CI. `microservices/Audit` is the audit trail, written in **Go** (its own `go.mod`, README and
 `audit-ci.yml`): it consumes every integration event's envelope (never the payload) into ClickHouse database `audit`;
-run `go test ./...` and `go test -tags integration ./internal/...` from there. The planned services (Screening, Wallet, Payout, Notification) form a small digital wallet around KYC;
-`docs/wallet/README.md` is their design (core cases, sagas, topics, event names) and `docs/wallet/diagrams/` holds the
+run `go test ./...` and `go test -tags integration ./internal/...` from there. The planned services (Screening, Wallet, Payout, Notification) form a small digital wallet around KYC. Each exists as a
+**skeleton** with KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests,
+`<s>-ci.yml`; Notification has no API) and no business logic yet; build and test it with `dotnet test <S>.slnx` from
+`microservices/<S>`. EF, outbox and inbox are TODOs until the Mehedi.EventBus 3.x packages are on NuGet.
+The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
+topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
+`screening`, `payout`, `notification`; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction
+mode. `docs/wiki/How-to-add-a-service.md` is the checklist for a new service. `docs/wallet/README.md` is the wallet design (core cases, sagas, topics, event names) and `docs/wallet/diagrams/` holds the
 Archify diagrams (`<name>.json` source → `.html` + `.svg`; Archify is installed as a project skill in `.claude/skills`).
 
 KYC's own docs are thorough; consult them rather than guessing: `docs/architecture.md`, `docs/testing.md`,
@@ -55,7 +61,9 @@ dotnet ef migrations add <Name> \
   `devops/compose` stack (postgres + search + analytics overlays).
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
   `analytics`, `audit` (Go audit trail; it and `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
-  `loadtest`. Pass the same overlay list to every compose command; host ports are non-default.
+  `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user), `loadtest`.
+  One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`) run on every start and are
+  idempotent. Pass the same overlay list to every compose command; host ports are non-default.
 
 ## Architecture (KYC)
 
@@ -95,7 +103,11 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   The package's relay (hosted in the API) publishes to Kafka topic `kyc.customers` through Mehedi.EventBus.Kafka, keyed by
   customer id, with leases, ordering and backoff. Integration events derive from `Mehedi.EventBus.IntegrationEvent` with
   versioned `[EventName("kyc.customer-*.v1")]`; headers carry `event-name`, `event-id`, `occurred-on` and the W3C trace
-  context. Never put personal data in an integration event.
+  context. Integration events carry ids, statuses and times only, with one deliberate exception:
+  `kyc.customer-created.v1` and `kyc.customer-updated.v1` also carry the customer's name (`firstName`, `lastName`) so
+  Screening can screen it. No other event may carry the name, and no event carries any other personal data (birth date,
+  address, rejection reason). A consumer that stores the name (Screening) owns its retention; the Audit service reads
+  only the envelope (key and `event-*` headers), never the payload.
 - Projections: **KYC.Worker** consumes `kyc.customers` (group `kyc-projections`) behind the package's inbox filter
   (`inbox_messages` in the write DB, same transaction). `CustomerProjectionHandler` (Application) reloads the customer's
   current state (`ICustomerSnapshotReader`) and runs every `ICustomerProjection` (Mongo, Elasticsearch, ClickHouse), then
