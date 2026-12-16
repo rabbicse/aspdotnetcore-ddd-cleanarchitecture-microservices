@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "b1608b6f-de05-403c-b0f7-39c7b6c75f21",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\system-design.json",
+  "output": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\system-design.html",
+  "specification": {
+    "sha256": "8515310f770b1ebee71fe0364fe243683aa2e92f32d201d36b99826cff954e39",
+    "bytes": 4751
+  },
+  "artifact": {
+    "sha256": "8148497f28e54c4d96f051134efca816248aff4d192f9af1f4f15605c758327d",
+    "bytes": 966083
+  }
+}

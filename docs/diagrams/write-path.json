@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": { "title": "A write, end to end: outbox, Kafka, inbox, projection", "output": "docs/diagrams/write-path.html", "quality_profile": "showcase", "locale": "en" },
+  "participants": [
+    { "id": "client", "type": "frontend", "label": "Client", "sublabel": "REST" },
+    { "id": "api", "type": "backend", "label": "API", "sublabel": "command handler" },
+    { "id": "db", "type": "database", "label": "Write DB", "sublabel": "PostgreSQL" },
+    { "id": "relay", "type": "backend", "label": "Outbox relay", "sublabel": "in the API host" },
+    { "id": "kafka", "type": "messagebus", "label": "Kafka", "sublabel": "keyed topic" },
+    { "id": "worker", "type": "backend", "label": "Worker", "sublabel": "consumer group" },
+    { "id": "read", "type": "database", "label": "Read models", "sublabel": "Mongo, ES, cache" }
+  ],
+  "segments": [
+    { "from": 150, "to": 290, "label": "Request (synchronous)" },
+    { "from": 300, "to": 425, "label": "Publish (outbox relay)" },
+    { "from": 431, "to": 640, "label": "Consume (inbox, projection)" }
+  ],
+  "messages": [
+    { "id": "post", "from": "client", "to": "api", "y": 165, "label": "POST command", "variant": "emphasis", "note": "validation failure: 400 problem details" },
+    { "id": "save", "from": "api", "to": "db", "y": 220, "label": "aggregate + outbox row", "variant": "emphasis", "note": "one transaction" },
+    { "id": "reply", "from": "api", "to": "client", "y": 270, "label": "201 Created", "variant": "return" },
+    { "id": "claim", "from": "relay", "to": "db", "y": 315, "label": "claim pending rows", "note": "lease, so two relays never send the same row" },
+    { "id": "publish", "from": "relay", "to": "kafka", "y": 381, "label": "publish, key = aggregate id", "variant": "dashed", "note": "headers: event-name, event-id, trace context" },
+    { "id": "deliver", "from": "kafka", "to": "worker", "y": 445, "label": "deliver to each group", "variant": "dashed" },
+    { "id": "inbox", "from": "worker", "to": "db", "y": 485, "label": "inbox check", "note": "event id seen before: skip" },
+    { "id": "project", "from": "worker", "to": "read", "y": 540, "label": "project state, evict cache", "variant": "emphasis", "note": "idempotent; failure retries, then goes to the DLQ" },
+    { "id": "inbox-row", "from": "worker", "to": "db", "y": 605, "label": "inbox row, commit offset" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "No dual write", "items": ["State and its events commit together or not at all", "Kafka can be down; the relay catches up"] },
+    { "dot": "cyan", "title": "Effectively once", "items": ["Delivery is at least once", "The inbox makes a redelivered event a no-op"] },
+    { "dot": "rose", "title": "Failure", "items": ["Retries with backoff, then <service>.dlq with dlq-* headers", "Reads lag writes by the relay poll and one broker hop"] }
+  ]
+}
