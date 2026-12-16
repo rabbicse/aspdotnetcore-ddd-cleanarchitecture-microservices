@@ -56,8 +56,8 @@ Notification/
 ├── Notification.slnx, global.json, Directory.*.props,
 │   Dockerfile, .dockerignore, README.md
 ├── src/
-│   ├── Core/Notification.Domain/                   # no package dependencies; SeedWork only
-│   ├── Application/Notification.Application/       # Mehedi.Mediator, logging + validation pipeline
+│   ├── Core/Notification.Domain/                   # Mehedi.Core.SharedKernel only (+ local AggregateRoot, DomainException)
+│   ├── Application/Notification.Application/       # Mehedi.Mediator; logging (Application.SharedKernel) + validation pipeline
 │   ├── Infrastructures/Notification.Infrastructure/# AddNotificationInfrastructureServices, OpenTelemetry
 │   └── Presentation/
 │       └── Notification.Worker/                    # Kafka consumers (later); /health/* only

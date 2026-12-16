@@ -58,8 +58,8 @@ Wallet/
 ├── Wallet.slnx, global.json, Directory.*.props,
 │   Dockerfile, .dockerignore, README.md
 ├── src/
-│   ├── Core/Wallet.Domain/                         # no package dependencies; SeedWork only
-│   ├── Application/Wallet.Application/             # Mehedi.Mediator, logging + validation pipeline
+│   ├── Core/Wallet.Domain/                         # Mehedi.Core.SharedKernel only (+ local AggregateRoot, DomainException)
+│   ├── Application/Wallet.Application/             # Mehedi.Mediator; logging (Application.SharedKernel) + validation pipeline
 │   ├── Infrastructures/Wallet.Infrastructure/      # AddWalletInfrastructureServices, OpenTelemetry
 │   └── Presentation/
 │       ├── Wallet.API/                             # OpenAPI, RFC 9457 errors, /health/*

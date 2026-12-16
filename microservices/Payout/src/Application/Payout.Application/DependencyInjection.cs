@@ -1,5 +1,6 @@
 using FluentValidation;
 using Payout.Application.Behaviors;
+using Mehedi.Application.SharedKernel.Behaviors;
 using Mehedi.Mediator;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -10,7 +11,8 @@ public static class DependencyInjection
 {
     /// <summary>
     /// Registers the application layer: Mehedi.Mediator handlers from this assembly, FluentValidation validators and
-    /// the pipeline <c>LoggingBehavior → ValidationBehavior → handler</c>, and the system clock.
+    /// the pipeline <c>LoggingBehavior → ValidationBehavior → handler</c>, and the system clock. LoggingBehavior comes from
+    /// Mehedi.Application.SharedKernel; ValidationBehavior is local (the package has none).
     /// </summary>
     public static IServiceCollection AddApplications(this IServiceCollection services)
     {
