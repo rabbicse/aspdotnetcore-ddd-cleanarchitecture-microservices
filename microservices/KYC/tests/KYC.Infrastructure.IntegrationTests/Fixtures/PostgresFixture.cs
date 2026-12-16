@@ -10,9 +10,8 @@ namespace KYC.Infrastructure.IntegrationTests.Fixtures;
 /// <summary>One PostgreSQL container per test class, migrated with the real EF migrations.</summary>
 public sealed class PostgresFixture : IAsyncLifetime, IWriteStoreFixture
 {
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder()
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Environment.GetEnvironmentVariable("KYC_TEST_POSTGRES_IMAGE") ?? "postgres:19-alpine")
         // Override with KYC_TEST_POSTGRES_IMAGE to use an image that is already pulled (offline or slow networks).
-        .WithImage(Environment.GetEnvironmentVariable("KYC_TEST_POSTGRES_IMAGE") ?? "postgres:19-alpine")
         .Build();
 
     // The settings recommended for PgBouncer in transaction pooling mode, so the tests run with them too.
