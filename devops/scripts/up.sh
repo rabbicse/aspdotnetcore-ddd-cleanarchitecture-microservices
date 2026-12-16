@@ -3,11 +3,12 @@
 #
 #   devops/scripts/up.sh [overlay ...] [-- <docker compose args>]
 #
-# Overlays: postgres (default) | mssql | redis | search | analytics | audit | observability | loadtest | all
+# Overlays: postgres (default) | mssql | redis | search | minio | analytics | audit | observability | loadtest | all
 #   "redis" switches the cache from DistCache (default) to Redis.
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
+#   "minio" adds MinIO object storage (bucket kyc-documents).
 #   "audit" adds the audit trail (Go consumer + API on ClickHouse).
-#   "all"   = postgres search analytics audit observability
+#   "all"   = postgres search minio analytics audit observability
 # Without "-- ...", the command is: up --build --detach --wait
 # The first argument that is not an overlay name also starts the compose arguments ("--" is optional).
 #
@@ -27,7 +28,7 @@ devops_dir="$(cd "$script_dir/.." && pwd)"
 compose_dir="$devops_dir/compose"
 env_file="${KYC_ENV_FILE:-$devops_dir/.env}"
 
-want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0
+want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0
 any=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -36,12 +37,13 @@ while [[ $# -gt 0 ]]; do
     mssql)         want_mssql=1 ;;
     redis)         want_redis=1 ;;
     search)        want_search=1 ;;
+    minio)         want_minio=1 ;;
     analytics)     want_analytics=1 ;;
     audit)         want_audit=1 ;;
     observability) want_observability=1 ;;
     loadtest)      want_loadtest=1 ;;
-    all)           want_postgres=1 want_search=1 want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,21p' "$0"; exit 0 ;;
+    all)           want_postgres=1 want_search=1 want_minio=1 want_analytics=1 want_audit=1 want_observability=1 ;;
+    -h|--help)     sed -n '2,22p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -63,6 +65,7 @@ files=(-f "$compose_dir/compose.yml")
 [[ $want_mssql -eq 1 ]]         && files+=(-f "$compose_dir/compose.mssql.yml")
 [[ $want_redis -eq 1 ]]         && files+=(-f "$compose_dir/compose.redis.yml")
 [[ $want_search -eq 1 ]]        && files+=(-f "$compose_dir/compose.search.yml")
+[[ $want_minio -eq 1 ]]         && files+=(-f "$compose_dir/compose.minio.yml")
 # ClickHouse serves both analytics and the audit trail.
 [[ $want_analytics -eq 1 || $want_audit -eq 1 ]] && files+=(-f "$compose_dir/compose.clickhouse.yml")
 [[ $want_analytics -eq 1 ]]     && files+=(-f "$compose_dir/compose.analytics.yml")

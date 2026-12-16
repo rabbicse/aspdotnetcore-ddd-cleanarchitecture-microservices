@@ -4,6 +4,10 @@
 
 [databases]
 @PGBOUNCER_DB_NAME@ = host=@PGBOUNCER_DB_HOST@ port=@PGBOUNCER_DB_PORT@ dbname=@PGBOUNCER_DB_NAME@
+;; One line per service database (PGBOUNCER_SERVICE_DATABASES, rendered by entrypoint.sh). Clients log in as their
+;; own role (role name = database name); each database gets a smaller server-connection cap so that all of them
+;; together stay under PostgreSQL's max_connections.
+@PGBOUNCER_SERVICE_DATABASES@
 
 [pgbouncer]
 listen_addr = 0.0.0.0

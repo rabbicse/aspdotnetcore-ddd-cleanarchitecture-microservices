@@ -13,9 +13,36 @@ set -eu
 : "${PGBOUNCER_MIN_POOL_SIZE:=2}"
 : "${PGBOUNCER_RESERVE_POOL_SIZE:=5}"
 : "${PGBOUNCER_MAX_DB_CONNECTIONS:=60}"
+# Space-separated service databases; role name = database name, password in PGBOUNCER_<NAME>_PASSWORD.
+: "${PGBOUNCER_SERVICE_DATABASES:=}"
+: "${PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS:=20}"
 
 src=/opt/kyc-pgbouncer/pgbouncer.ini.template
 conf_dir=/etc/pgbouncer
+
+umask 077
+
+# [databases] lines and userlist.txt entries of the service databases.
+service_dbs="$conf_dir/service-databases.ini"
+service_users="$conf_dir/service-users.txt"
+: > "$service_dbs"
+: > "$service_users"
+for db in $PGBOUNCER_SERVICE_DATABASES; do
+  case "$db" in
+    *[!a-z0-9_]*) echo "pgbouncer: invalid database name '$db' in PGBOUNCER_SERVICE_DATABASES" >&2; exit 1 ;;
+  esac
+  var="PGBOUNCER_$(printf '%s' "$db" | tr '[:lower:]' '[:upper:]')_PASSWORD"
+  eval "password=\${$var:-}"
+  if [ -z "$password" ]; then
+    echo "pgbouncer: $var is not set" >&2
+    exit 1
+  fi
+  # No forced "user=": PgBouncer logs in to PostgreSQL as the connecting client, so PostgreSQL's CONNECT rights
+  # still decide who may use which database.
+  printf '%s = host=%s port=%s dbname=%s max_db_connections=%s\n' \
+    "$db" "$PGBOUNCER_DB_HOST" "$PGBOUNCER_DB_PORT" "$db" "$PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS" >> "$service_dbs"
+  printf '"%s" "%s"\n' "$db" "$(printf '%s' "$password" | sed 's/"/""/g')" >> "$service_users"
+done
 
 sed \
   -e "s|@PGBOUNCER_DB_HOST@|${PGBOUNCER_DB_HOST}|g" \
@@ -27,13 +54,15 @@ sed \
   -e "s|@PGBOUNCER_MIN_POOL_SIZE@|${PGBOUNCER_MIN_POOL_SIZE}|g" \
   -e "s|@PGBOUNCER_RESERVE_POOL_SIZE@|${PGBOUNCER_RESERVE_POOL_SIZE}|g" \
   -e "s|@PGBOUNCER_MAX_DB_CONNECTIONS@|${PGBOUNCER_MAX_DB_CONNECTIONS}|g" \
+  -e "/^@PGBOUNCER_SERVICE_DATABASES@\$/{r $service_dbs" -e "d;}" \
   "$src" > "$conf_dir/pgbouncer.ini"
 
 # userlist.txt: "user" "password". A plain-text password here lets PgBouncer answer the client's SCRAM
 # exchange and also log in to PostgreSQL with SCRAM. Double quotes inside the password are doubled.
-umask 077
 escaped_password=$(printf '%s' "$PGBOUNCER_DB_PASSWORD" | sed 's/"/""/g')
 printf '"%s" "%s"\n' "$PGBOUNCER_DB_USER" "$escaped_password" > "$conf_dir/userlist.txt"
+cat "$service_users" >> "$conf_dir/userlist.txt"
+rm -f "$service_dbs" "$service_users"
 
-echo "pgbouncer: config rendered for database '${PGBOUNCER_DB_NAME}' on ${PGBOUNCER_DB_HOST}:${PGBOUNCER_DB_PORT}"
+echo "pgbouncer: config rendered for databases '${PGBOUNCER_DB_NAME}${PGBOUNCER_SERVICE_DATABASES:+ $PGBOUNCER_SERVICE_DATABASES}' on ${PGBOUNCER_DB_HOST}:${PGBOUNCER_DB_PORT}"
 exec /usr/bin/pgbouncer "$conf_dir/pgbouncer.ini"
