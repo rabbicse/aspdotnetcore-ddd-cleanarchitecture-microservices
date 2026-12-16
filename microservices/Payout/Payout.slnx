@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/src/Core/">
+    <Project Path="src/Core/Payout.Domain/Payout.Domain.csproj" />
+  </Folder>
+  <Folder Name="/src/Application/">
+    <Project Path="src/Application/Payout.Application/Payout.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Infrastructures/">
+    <Project Path="src/Infrastructures/Payout.Infrastructure/Payout.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Presentation/">
+    <Project Path="src/Presentation/Payout.API/Payout.API.csproj" />
+    <Project Path="src/Presentation/Payout.Worker/Payout.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Payout.Domain.UnitTests/Payout.Domain.UnitTests.csproj" />
+    <Project Path="tests/Payout.API.Tests/Payout.API.Tests.csproj" />
+    <Project Path="tests/Payout.Worker.Tests/Payout.Worker.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="Dockerfile" />
+    <File Path="README.md" />
+  </Folder>
+</Solution>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The domain has no package or project dependencies on purpose: no mediator, no EF Core, no shared-kernel NuGet.
+       DomainDependencyTests fails if it gains one. -->
+
+</Project>
