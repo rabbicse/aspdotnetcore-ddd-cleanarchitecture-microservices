@@ -21,6 +21,11 @@ builder.Services.AddPayoutConsumers(builder.Configuration);
 // Payout:Processor:Enabled=false in Testing.
 builder.Services.AddPayoutProcessor(builder.Configuration);
 
+// ---- Stuck-payout metrics ----------------------------------------------------------------------
+// Counts the pending payouts every Payout:Monitoring:Interval; payout.pending.stuck.count drives the PayoutsStuckPending
+// alert (devops/observability/alerts). Payout:Monitoring:Enabled=false in Testing.
+builder.Services.AddPayoutMonitoring(builder.Configuration);
+
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------
 builder.AddObservability();
 

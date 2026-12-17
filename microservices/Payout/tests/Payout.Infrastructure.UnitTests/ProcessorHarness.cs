@@ -53,6 +53,9 @@ public sealed class ProcessorHarness : IAsyncDisposable
             ["Payout:Processor:BatchSize"] = "10",
             // The FakeBank waits on the (fake) clock: no latency, or a call would wait for the test to advance it.
             ["Payout:FakeBank:Latency"] = "00:00:00",
+            ["Payout:Monitoring:Enabled"] = "false",
+            ["Payout:Monitoring:StuckAfter"] = "00:15:00",
+            ["Payout:Monitoring:Interval"] = "00:00:30",
         }).AddInMemoryCollection(settings ?? new Dictionary<string, string?>()).Build();
 
         var services = new ServiceCollection();
@@ -66,6 +69,7 @@ public sealed class ProcessorHarness : IAsyncDisposable
         services.AddApplications();
         services.AddPayoutInfrastructureServices(configuration);
         services.AddPayoutProcessor(configuration);
+        services.AddPayoutMonitoring(configuration);
         services.RemoveAll<DbContextOptions<PayoutDbContext>>();
         services.RemoveAll<IDbContextOptionsConfiguration<PayoutDbContext>>();
         services.AddDbContext<PayoutDbContext>(options => options.UseSqlite(_connection));

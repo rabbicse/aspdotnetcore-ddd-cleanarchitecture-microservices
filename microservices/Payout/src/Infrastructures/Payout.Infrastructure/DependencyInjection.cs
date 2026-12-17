@@ -7,11 +7,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents;
+using Payout.Application.UseCases.Payouts.Monitoring;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Application.UseCases.Payouts.Queries;
 using Payout.Domain.Payouts;
 using Payout.Infrastructure.Bank;
 using Payout.Infrastructure.Messaging;
+using Payout.Infrastructure.Monitoring;
 using Payout.Infrastructure.Persistence;
 using Payout.Infrastructure.Processing;
 
@@ -111,6 +113,36 @@ public static class DependencyInjection
         if (configuration.GetValue($"{PayoutProcessingOptions.SectionName}:Enabled", defaultValue: true))
         {
             services.AddHostedService(provider => provider.GetRequiredService<PayoutProcessor>());
+        }
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers Payout.Worker's stuck-payout metrics (<see cref="PendingPayoutMonitor"/>, settings
+    /// <c>Payout:Monitoring</c>): a count of the pending payouts every <c>Interval</c>, reported as gauges on the
+    /// <c>Payout</c> meter. <c>Payout:Monitoring:Enabled=false</c> registers the reader and the monitor but runs no count
+    /// (Testing, where tests call <see cref="PendingPayoutMonitor.RefreshAsync"/> themselves).
+    /// </summary>
+    public static IServiceCollection AddPayoutMonitoring(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions<PayoutMonitoringOptions>()
+            .Bind(configuration.GetSection(PayoutMonitoringOptions.SectionName))
+            .Validate(options => options.StuckAfter > TimeSpan.Zero, "Payout:Monitoring:StuckAfter must be positive.")
+            .Validate(options => options.Interval > TimeSpan.Zero, "Payout:Monitoring:Interval must be positive.")
+            .ValidateOnStart();
+
+        services.AddMetrics();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped<IPendingPayoutStatisticsReader, PendingPayoutStatisticsReader>();
+        services.TryAddSingleton<PendingPayoutMonitor>();
+
+        if (configuration.GetValue($"{PayoutMonitoringOptions.SectionName}:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<PendingPayoutMonitor>());
         }
 
         return services;
