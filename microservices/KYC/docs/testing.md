@@ -39,6 +39,10 @@ KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests
 ../../devops/scripts/up.sh all down --volumes
 ```
 
+The cross-service storyline (KYC with Screening, Wallet, Payout and Notification: the six wallet cases) has its own E2E
+project at the repository root, [`tests/Storyline.EndToEndTests`](../../../tests/Storyline.EndToEndTests/README.md),
+which skips itself unless a `STORYLINE_*_URL` variable is set and runs in CI in `storyline-e2e.yml`.
+
 ### Load tests (k6)
 
 ```bash

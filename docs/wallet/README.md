@@ -43,7 +43,9 @@ Rules every service follows, the same as KYC:
 ## Core cases
 
 These are the only flows the showcase implements. All six run end to end through compose (`up.sh all`) and can be
-driven from the web or mobile client; the storyline E2E test that runs them all is still to do.
+driven from the web or mobile client. The storyline E2E test
+[`tests/Storyline.EndToEndTests`](../../tests/Storyline.EndToEndTests/README.md) runs them all against the stack
+(CI: `storyline-e2e.yml`).
 
 | # | Case | Services | Transaction pattern |
 |---|---|---|---|
@@ -199,7 +201,8 @@ so one trace follows a transfer through every service in Jaeger.
 3. ✅ **Notification**: inbox, retries, DLQ, the message sandbox.
 4. ✅ **Screening**: onboarding screening (cases 1–2), then transfer screening; P2P transfer saga in Wallet (cases 4–5).
 5. ✅ **Payout** and the withdrawal saga (case 6).
-6. A storyline E2E test through compose that runs all six cases, and a k6 scenario for transfers.
+6. ✅ A storyline E2E test through compose that runs all six cases
+   ([`tests/Storyline.EndToEndTests`](../../tests/Storyline.EndToEndTests/README.md)); a k6 scenario for transfers is still open.
 7. Identity: Chabi is [done](../identity.md) for every API, and KYC and Wallet limit a customer to their own
    customer and wallet. Then the YARP gateway.
 

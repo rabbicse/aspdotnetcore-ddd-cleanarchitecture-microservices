@@ -69,6 +69,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
 | Everything | `up.sh all` (= `postgres search minio wallet screening payout notification web analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
 | Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>) |
+| Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout notification`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
@@ -370,6 +371,9 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   to `api`, `wallet-api` and `message-sandbox` on the network. With `identity` it switches to Chabi sign-in
   (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).
 - The observability overlay does not cover these services yet (`Observability__Enabled=false`).
+- `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
+  the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on
+  `postgres wallet screening payout notification`, the smallest set that covers the storyline.
 
 ### Elasticsearch and ClickHouse
 

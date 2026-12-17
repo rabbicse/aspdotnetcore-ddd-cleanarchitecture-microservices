@@ -21,7 +21,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Clients:** the Next.js web client (`clients/web`, overlay `web` on :13080) and the Flutter app (`clients/mobile`; Android built in CI, iOS never built).
 - **Compose runs everything:** overlays `wallet`, `screening`, `payout`, `notification` (with the Go message sandbox) and `web` are in `all`; `identity` stays opt-in and turns auth on for every API and Chabi sign-in for the web client.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
-- **Not built yet:** the storyline E2E suite and the YARP gateway.
+- **Storyline E2E:** `tests/Storyline.EndToEndTests` runs all six cases against the compose stack (`storyline-e2e.yml`).
+- **Not built yet:** the YARP gateway.
 
 ## 0. Release the packages (blocks CI)
 
@@ -130,7 +131,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Cleared: post both wallets and the ledger in one transaction.
   - Flagged: release the hold.
   - `GET /api/transfers/{id}`.
-- [ ] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
+- [x] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
 - [ ] Screening: the 30-day name purge job and consuming `kyc.customer-deleted.v1`.
 
 ## 7. Payout, plus the withdrawal saga (case 6)
@@ -142,12 +143,12 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Publishes `payout.succeeded/failed.v1`.
 - [x] Wallet: the `Withdrawal` saga. `POST /api/withdrawals` places a hold; then capture, or release as compensation. `GET /api/withdrawals/{id}`.
 - [x] Background retries: the payouts table is the work queue (`SKIP LOCKED` claims with leases, no `LISTEN`, so it works through PgBouncer), never Hangfire.
-- [ ] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
+- [x] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
 - [ ] The fake bank remembers paid and declined keys in process memory only; a restarted worker forgets them.
 
 ## 8. Storyline tests
 
-- [ ] One E2E suite that runs all six cases through the root compose.
+- [x] One E2E suite that runs all six cases through the root compose: `tests/Storyline.EndToEndTests`, CI `storyline-e2e.yml`.
 - [ ] A k6 scenario for transfers.
 - [ ] Check that one trace spans every service in Jaeger.
 
