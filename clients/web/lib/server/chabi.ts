@@ -35,11 +35,24 @@ export async function login(email: string, password: string): Promise<Tokens> {
   return readTokens(await send("/api/v1/auth/login", json({ client_id: clientId, email, password })));
 }
 
-/** Refresh tokens are single use: the answer carries the next one. */
+/**
+ * Refresh tokens are single use: the answer carries the next one (and a reused token revokes the whole session).
+ * This is the direct-login companion of `/auth/login`: JSON in, `{"data": tokens}` out, errors as
+ * `{"error": {"code"}}` (`invalid_refresh_token`, `refresh_token_reused`, ...). Chabi's OAuth endpoint
+ * (`/api/v1/oauth/token`, form, `grant_type=refresh_token`) would do the same; the app uses the REST one throughout.
+ */
 export async function refresh(refreshToken: string): Promise<Tokens> {
   const { clientId } = chabiSettings();
-  const form = new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: clientId });
-  return readTokens(await send("/api/v1/oauth/token", { body: form }));
+  return readTokens(await send("/api/v1/auth/refresh", json({ client_id: clientId, refresh_token: refreshToken })));
+}
+
+/**
+ * Whether Chabi refused the refresh token itself (expired, reused, revoked, account disabled, unknown client): the
+ * user has to sign in again. Anything else (Chabi unreachable or failing, rate limited, an unexpected answer) may
+ * pass, so the session is kept for the next try.
+ */
+export function isRefusal(error: unknown): boolean {
+  return error instanceof ChabiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
 }
 
 export async function logout(refreshToken: string): Promise<void> {

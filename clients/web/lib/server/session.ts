@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { refresh, type Tokens } from "./chabi";
+import { isRefusal, refresh, type Tokens } from "./chabi";
 import { expiresSoon, readClaims, type AccessClaims } from "./jwt";
 
 /**
@@ -33,8 +33,10 @@ export async function clearTokens(): Promise<string | undefined> {
 }
 
 /**
- * The current session, refreshed when the access token is missing or about to expire. Null when signed out or
- * when the refresh token was refused (the cookies are then cleared).
+ * The current session, refreshed when the access token is missing or about to expire (the rotated refresh token
+ * replaces the old one). Null when signed out or when the refresh failed. A refused refresh token (expired, reused,
+ * revoked) signs the user out: the cookies are cleared. When Chabi is only unreachable or failing, the cookies stay
+ * and the next request tries again.
  */
 export async function currentSession(secure: boolean): Promise<Session | null> {
   const jar = await cookies();
@@ -49,8 +51,8 @@ export async function currentSession(secure: boolean): Promise<Session | null> {
     await saveTokens(tokens, secure);
     const fresh = readClaims(tokens.accessToken);
     return fresh ? { accessToken: tokens.accessToken, claims: fresh } : null;
-  } catch {
-    await clearTokens();
+  } catch (error) {
+    if (isRefusal(error)) await clearTokens();
     return null;
   }
 }
