@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
@@ -68,8 +69,35 @@ public static class DependencyInjection
 
         services.AddWalletRepositories();
 
+        // Idempotency keys: lifetime (default 24 h) and the top-up lease (Idempotency:*).
+        services.AddOptions<IdempotencyOptions>()
+            .Bind(configuration.GetSection(IdempotencyOptions.SectionName))
+            .Validate(options => options.KeyLifetime > TimeSpan.Zero && options.InFlightLease > TimeSpan.Zero
+                                 && options.InFlightLease < options.KeyLifetime,
+                "Idempotency:KeyLifetime and InFlightLease must be positive, the lease shorter than the lifetime.")
+            .Validate(options => options.Cleanup.Interval > TimeSpan.Zero && options.Cleanup.BatchSize > 0,
+                "Idempotency:Cleanup:Interval and BatchSize must be positive.")
+            .ValidateOnStart();
+
         // The fake card gateway: always approves, idempotent by top-up id.
-        services.AddSingleton<ICardGateway, FakeCardGateway>();
+        services.AddSingleton<FakeCardGateway>();
+        services.AddSingleton<ICardGateway>(provider => provider.GetRequiredService<FakeCardGateway>());
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the periodic deletion of expired idempotency keys (<see cref="IdempotencyKeyCleanupService"/>) unless
+    /// <c>Idempotency:Cleanup:Enabled=false</c>. Wallet.API, which writes the keys, hosts it.
+    /// </summary>
+    public static IServiceCollection AddIdempotencyKeyCleanup(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (configuration.GetValue($"{IdempotencyOptions.SectionName}:Cleanup:Enabled", defaultValue: true))
+        {
+            services.AddHostedService<IdempotencyKeyCleanupService>();
+        }
+
         return services;
     }
 

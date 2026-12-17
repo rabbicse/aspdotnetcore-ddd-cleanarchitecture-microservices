@@ -16,7 +16,7 @@ public class WithdrawalHandlerTests
 
     private RequestWithdrawalCommandHandler RequestHandler() => new(
         _ports.Wallets, _ports.Withdrawals, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
-        _ports.Caller, Ports.Log<RequestWithdrawalCommandHandler>());
+        _ports.Caller, _ports.Options, Ports.Log<RequestWithdrawalCommandHandler>());
 
     private PayoutResultHandlers ResultHandlers() => new(
         _ports.Withdrawals, _ports.Wallets, _ports.Ledger, _ports.UnitOfWork, _ports.Clock,
@@ -34,7 +34,7 @@ public class WithdrawalHandlerTests
         Assert.Equal("PayoutPending", result.Value.Body!.Status);
         Assert.Equal(Money.Of(6_000), wallet.AvailableBalance);
         _ports.Withdrawals.Received(1).Add(Arg.Is<Withdrawal>(w => w.Id == result.Value.Body.WithdrawalId));
-        Assert.StartsWith($"withdrawal:{wallet.Id}:", Assert.Single(_ports.Idempotency.Staged).Key, StringComparison.Ordinal);
+        Assert.StartsWith($"withdrawal:{wallet.Id}:", Assert.Single(_ports.Idempotency.Added).Key, StringComparison.Ordinal);
     }
 
     [Fact]

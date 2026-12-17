@@ -103,23 +103,47 @@ raw account number; it travels to Payout as `beneficiaryRef` in `wallet.payout-r
 - The (fake) card gateway declined the top-up; it always approves today.
 - Another request changed the wallet at the same moment (optimistic concurrency on `wallets.version`, or a racing
   request with the same idempotency key). Retry with the same key.
+- A request with the same idempotency key is still in progress (`Retry-After`). Retry with the same key.
 
 ## Idempotency
 
-Every `POST` that moves money takes an `Idempotency-Key` header, scoped to the operation and the wallet the money
-leaves from (`top-up:{walletId}:{key}`, `transfer:{fromWalletId}:{key}`, `withdrawal:{walletId}:{key}`). The key, a
-SHA-256 hash of the request and the response are stored in `idempotency_keys` in the same transaction as the change.
+Every `POST` takes an `Idempotency-Key` header (required, 1 to 200 characters; a new one per new request). The three
+`POST`s are the only endpoints that change anything: there is no `PUT`, `PATCH` or `DELETE`, and wallets are opened by
+Wallet.Worker, not over HTTP. The key is scoped to the operation and the wallet the money leaves from
+(`top-up:{walletId}:{key}`, `transfer:{fromWalletId}:{key}`, `withdrawal:{walletId}:{key}`), and stored in
+`idempotency_keys` (write database) with a SHA-256 hash of the request, the id of what it created (top-up, transfer
+or withdrawal id) and the response.
 
 - Same key, same body: the stored status and body are returned again with header `Idempotency-Replayed: true`;
   nothing is charged, held or published twice.
 - Same key, different body: `422` problem details; nothing changes.
-- Two requests with the same key at the same moment: one wins, the other gets `409` (unique key) and can retry to
-  get the replay.
-- A top-up's id is derived from its scoped key, so the card charge is idempotent too.
+- Same key while the first request is still running: `409` problem details with `Retry-After`; retry with the same key.
+  (Two requests that store the same key at the same moment: one wins, the other gets `409`.)
+- Ownership is checked first: another user's key never replays the owner's answer (`403`).
+- Keys expire **24 hours** after they were stored (`Idempotency:KeyLifetime`). An expired key answers nothing: the same
+  key is then a new request. Don't retry a request later than that. Wallet.API deletes expired keys every 15 minutes
+  (`Idempotency:Cleanup:Interval`, `BatchSize`; `Enabled=false` in Testing), a plain `BackgroundService`.
 
-Keys are kept forever for now; an expiry job is a follow-up.
+**Transfers and withdrawals** store the key and response in the same transaction as the hold, the saga row and the
+outbox event.
 
-## Sagas and consistency
+**Top-ups** call the card gateway, which is outside the database, so they take three steps:
+
+1. Commit the key **in flight** with a new top-up id and a lease (`Idempotency:InFlightLease`, 30 seconds).
+2. Charge the card, keyed by the top-up id (the gateway is idempotent by it).
+3. One transaction: the credit, the ledger posting, the key completed with the `201` response, `wallet.topped-up.v1`.
+
+A retry within the lease gets `409` "in progress". A retry after the lease (the first request died after step 1 or 2)
+resumes with the **same top-up id**, so the gateway charges once. If step 3 loses a race (the wallet changed), the
+answer is `409` and the lease is ended at once, so the retry resumes immediately. A declined card frees the key.
+
+The fake gateway (`FakeCardGateway`) approves every charge and remembers it by top-up id: the same id again returns the
+first answer without taking money, the same id with another amount is declined (`idempotency-key-mismatch`). A real
+gateway would get `POST /charges` with `Idempotency-Key: wallet-top-up-{topUpId}` and the amount, a timeout shorter
+than the lease, retries on timeouts, connection errors and 5xx with the same key, and no retry on a decline. A top-up
+left in flight for longer than the gateway keeps its keys needs reconciliation against the gateway's report (not built).
+
+## Sagas and consistency## Sagas and consistency
 
 `POST /api/transfers` and `POST /api/withdrawals` answer `202` once the hold is placed and the request is in the
 outbox; the outcome arrives later (Screening, then Payout, through Kafka). Poll `GET /api/transfers/{id}` or

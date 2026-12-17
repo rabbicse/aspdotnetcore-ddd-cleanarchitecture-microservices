@@ -3,6 +3,7 @@ using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
@@ -46,6 +47,7 @@ public sealed partial class RequestTransferCommandHandler(
     IUnitOfWork unitOfWork,
     TimeProvider clock,
     ICurrentCaller caller,
+    IOptions<IdempotencyOptions> options,
     ILogger<RequestTransferCommandHandler> logger)
     : IRequestHandler<RequestTransferCommand, Result<IdempotentResponse<TransferAcceptedResponse>>>
 {
@@ -68,11 +70,12 @@ public sealed partial class RequestTransferCommandHandler(
 
         var key = IdempotencyKeys.Scope(RequestTransferCommand.Operation, request.FromWalletId, request.IdempotencyKey);
         var hash = IdempotencyKeys.Hash(new { request.FromWalletId, request.ToWalletId, request.Amount });
-        var earlier = await IdempotencyKeys.FindAsync<TransferAcceptedResponse>(idempotency, key, hash, cancellationToken)
+        var now = clock.GetUtcNow().UtcDateTime;
+        var check = await IdempotencyKeys.CheckAsync<TransferAcceptedResponse>(idempotency, key, hash, now, cancellationToken)
             .ConfigureAwait(false);
-        if (earlier is not null)
+        if (check.Answer is not null)
         {
-            return Result<IdempotentResponse<TransferAcceptedResponse>>.Success(earlier);
+            return Result<IdempotentResponse<TransferAcceptedResponse>>.Success(check.Answer);
         }
 
         var recipient = await wallets.GetAsync(request.ToWalletId, cancellationToken).ConfigureAwait(false);
@@ -94,7 +97,7 @@ public sealed partial class RequestTransferCommandHandler(
         transfers.Add(transfer);
 
         var response = new TransferAcceptedResponse(transfer.Id, transfer.Status.ToString());
-        IdempotencyKeys.Remember(idempotency, key, hash, 202, response, clock.GetUtcNow().UtcDateTime);
+        check.Remember(idempotency, transfer.Id, 202, response, now, options.Value.KeyLifetime);
 
         try
         {

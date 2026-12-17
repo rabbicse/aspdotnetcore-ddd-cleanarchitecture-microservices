@@ -4,7 +4,10 @@ using Mehedi.EventBus;
 using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents.Consumed;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
@@ -45,8 +48,8 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         var key = $"top-up:{Guid.NewGuid()}:k";
         await using var first = db.CreateScope();
         await using var second = db.CreateScope();
-        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(new IdempotencyRecord(key, "a", 201, "{}", DateTime.UtcNow));
-        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(new IdempotencyRecord(key, "b", 201, "{}", DateTime.UtcNow));
+        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "a", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "b", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
 
         Assert.True(await UnitOfWork(first).SaveChangesAsync());
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(second).SaveChangesAsync());
@@ -204,6 +207,86 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
             .Where(m => m.EventName == "wallet.opened.v1")
             .ToListAsync();
         Assert.Contains(opened, m => m.Payload.Contains(verified.CustomerId.ToString(), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_top_up_completes_its_in_flight_key_with_the_response_and_an_expiry()
+    {
+        var walletId = await db.OpenWalletAsync();
+        var key = $"top-up:{walletId}:key-1";
+
+        var result = await db.SendAsync(new TopUpWalletCommand(walletId, 5_000, "key-1"));
+
+        Assert.Equal(ResultStatus.Ok, result.Status);
+        Assert.Equal(result.Value.Body!.TopUpId, await db.ScalarAsync<Guid>("SELECT resource_id FROM idempotency_keys WHERE key = @k", ("k", key)));
+        Assert.Equal(1, await db.ScalarAsync<int>("SELECT version FROM idempotency_keys WHERE key = @k", ("k", key)));
+        Assert.True(await db.ScalarAsync<bool>("SELECT locked_until IS NULL FROM idempotency_keys WHERE key = @k", ("k", key)));
+        Assert.True(await db.ScalarAsync<bool>(
+            "SELECT expires_on = created_on + interval '24 hours' FROM idempotency_keys WHERE key = @k", ("k", key)));
+    }
+
+    [Fact]
+    public async Task A_top_up_left_in_flight_resumes_with_its_top_up_id()
+    {
+        var walletId = await db.OpenWalletAsync();
+        var topUpId = Guid.NewGuid();
+        await using (var scope = db.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.InFlight(
+                IdempotencyKeys.Scope(TopUpWalletCommand.Operation, walletId, "crashed"),
+                IdempotencyKeys.Hash(new { WalletId = walletId, Amount = 5_000L }),
+                topUpId, DateTime.UtcNow.AddMinutes(-5), TimeSpan.FromHours(24), TimeSpan.FromSeconds(30)));
+            await UnitOfWork(scope).SaveChangesAsync();
+        }
+
+        var result = await db.SendAsync(new TopUpWalletCommand(walletId, 5_000, "crashed"));
+
+        Assert.Equal(ResultStatus.Ok, result.Status);
+        Assert.Equal(topUpId, result.Value.Body!.TopUpId);
+        Assert.Equal(2L, await db.ScalarAsync<long>("SELECT count(*) FROM ledger_entries WHERE posting_id = @p", ("p", topUpId)));
+    }
+
+    [Fact]
+    public async Task The_cleanup_deletes_expired_keys_only()
+    {
+        var prefix = $"cleanup-{Guid.NewGuid():N}";
+        await using (var scope = db.CreateScope())
+        {
+            var keys = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
+            for (var i = 0; i < 3; i++)
+            {
+                keys.Add(IdempotencyRecord.Completed($"{prefix}-old-{i}", "h", null, 201, "{}", DateTime.UtcNow.AddDays(-2), TimeSpan.FromHours(24)));
+            }
+
+            keys.Add(IdempotencyRecord.Completed($"{prefix}-fresh", "h", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+            await UnitOfWork(scope).SaveChangesAsync();
+        }
+
+        var cleanup = new IdempotencyKeyCleanupService(
+            db.Services.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System,
+            Options.Create(new IdempotencyOptions { Cleanup = { BatchSize = 2 } }),
+            NullLogger<IdempotencyKeyCleanupService>.Instance);
+
+        Assert.True(await cleanup.RunOnceAsync(CancellationToken.None) >= 3);
+
+        Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM idempotency_keys WHERE key LIKE @p", ("p", prefix + "%")));
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT count(*) FROM idempotency_keys WHERE expires_on <= now()"));
+    }
+
+    [Fact]
+    public async Task The_database_refuses_a_second_posting_of_the_same_withdrawal()
+    {
+        var walletId = await db.OpenWalletAsync();
+        var withdrawalId = Guid.NewGuid();
+        await using (var scope = db.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ILedger>().Append(Posting.Withdrawal(withdrawalId, walletId, Money.Of(10), DateTime.UtcNow));
+            await UnitOfWork(scope).SaveChangesAsync();
+        }
+
+        await using var again = db.CreateScope();
+        again.ServiceProvider.GetRequiredService<ILedger>().Append(Posting.Withdrawal(withdrawalId, walletId, Money.Of(10), DateTime.UtcNow));
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(again).SaveChangesAsync());
     }
 
     private async Task<(Guid Sender, Guid Recipient, Guid TransferId)> RequestTransferAsync(long balance, long amount)

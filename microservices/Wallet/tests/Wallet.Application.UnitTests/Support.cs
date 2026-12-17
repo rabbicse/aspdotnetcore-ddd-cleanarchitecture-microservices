@@ -1,8 +1,10 @@
 using Mehedi.Core.SharedKernel;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
+using Wallet.Application.Idempotency;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.Transfers;
@@ -38,6 +40,10 @@ internal sealed class Ports
 
     public InMemoryIdempotencyStore Idempotency { get; } = new();
 
+    public IdempotencyOptions IdempotencySettings { get; } = new();
+
+    public IOptions<IdempotencyOptions> Options => Microsoft.Extensions.Options.Options.Create(IdempotencySettings);
+
     public ICardGateway CardGateway { get; } = Substitute.For<ICardGateway>();
 
     public IUnitOfWork UnitOfWork { get; } = Substitute.For<IUnitOfWork>();
@@ -47,7 +53,7 @@ internal sealed class Ports
 
     public Ports()
     {
-        UnitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(true);
+        SaveSucceeds();
         CardGateway.ChargeAsync(Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(call => new CardCharge(true, $"ref-{call.ArgAt<Guid>(0)}"));
     }
@@ -66,6 +72,14 @@ internal sealed class Ports
         Wallets.GetByCustomerIdAsync(wallet.CustomerId, Arg.Any<CancellationToken>()).Returns(wallet);
         return wallet;
     }
+
+    /// <summary>Saves commit the staged idempotency records, like the real unit of work.</summary>
+    public void SaveSucceeds() =>
+        UnitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            Idempotency.Commit();
+            return true;
+        });
 
     /// <summary>The unit of work fails the next save with a concurrency conflict.</summary>
     public void ConflictOnSave() =>
@@ -105,21 +119,52 @@ internal sealed class TestCaller : ICurrentCaller
     }
 }
 
-/// <summary>Like the <c>idempotency_keys</c> table, but records become visible only when the unit of work "saves".</summary>
+/// <summary>
+/// Like the <c>idempotency_keys</c> table: added and removed records take effect when the unit of work "saves"
+/// (<see cref="Commit"/>); a found record is the stored instance, so changes to it are "tracked" like EF Core's.
+/// </summary>
 internal sealed class InMemoryIdempotencyStore : IIdempotencyStore
 {
     public Dictionary<string, IdempotencyRecord> Saved { get; } = [];
 
     public List<IdempotencyRecord> Staged { get; } = [];
 
+    /// <summary>Every record ever added (staged or saved), in order.</summary>
+    public List<IdempotencyRecord> Added { get; } = [];
+
+    public List<IdempotencyRecord> StagedRemovals { get; } = [];
+
+    public List<(string Key, int Version)> Released { get; } = [];
+
     public Task<IdempotencyRecord?> FindAsync(string key, CancellationToken cancellationToken) =>
         Task.FromResult(Saved.GetValueOrDefault(key));
 
-    public void Add(IdempotencyRecord record) => Staged.Add(record);
+    public void Add(IdempotencyRecord record)
+    {
+        Staged.Add(record);
+        Added.Add(record);
+    }
+
+    public void Remove(IdempotencyRecord record) => StagedRemovals.Add(record);
+
+    public Task ReleaseAsync(string key, int version, DateTime now, CancellationToken cancellationToken)
+    {
+        Released.Add((key, version));
+        return Task.CompletedTask;
+    }
+
+    public Task<int> DeleteExpiredAsync(DateTime now, int batchSize, CancellationToken cancellationToken)
+    {
+        var expired = Saved.Values.Where(record => record.IsExpired(now)).Take(batchSize).ToList();
+        expired.ForEach(record => Saved.Remove(record.Key));
+        return Task.FromResult(expired.Count);
+    }
 
     public void Commit()
     {
         Staged.ForEach(record => Saved[record.Key] = record);
         Staged.Clear();
+        StagedRemovals.ForEach(record => Saved.Remove(record.Key));
+        StagedRemovals.Clear();
     }
 }

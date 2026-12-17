@@ -2,6 +2,7 @@ using FluentValidation;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Behaviors;
+using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
 using Mehedi.Application.SharedKernel.Behaviors;
 using Mehedi.Mediator;
@@ -32,6 +33,9 @@ public static class DependencyInjection
 
         // Which domain events leave the service, and in what shape (the unit of work stages them in the outbox).
         services.TryAddSingleton<IIntegrationEventMapper, WalletIntegrationEventMapper>();
+
+        // Idempotency keys' lifetime and the top-up lease (defaults; the infrastructure binds "Idempotency").
+        services.AddOptions<IdempotencyOptions>();
 
         return services
             .AddValidatorsFromAssembly(assembly)
