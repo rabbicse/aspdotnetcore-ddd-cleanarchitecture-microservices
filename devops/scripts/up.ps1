@@ -15,6 +15,7 @@
     "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
     "audit" adds the audit trail (Go consumer + API on ClickHouse).
     "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
+    "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
     "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
     "web" adds the Next.js web client (http://localhost:13080).
     "all"   = postgres search minio wallet screening payout notification web analytics audit observability
@@ -68,6 +69,8 @@ for ($i = 0; $i -lt $args.Count; $i++) {
 
 if (-not $any -or $want.mssql) { $want.postgres = $true }
 if (-not $want.postgres -and -not $want.mssql) { $want.postgres = $true }
+# Screening matches names on Elasticsearch, which the search overlay provides.
+if ($want.screening) { $want.search = $true }
 
 if (-not (Test-Path $envFile)) {
     Write-Error "Missing $envFile. Create it first:  Copy-Item devops\.env.example devops\.env  (then replace CHANGE_ME values)"

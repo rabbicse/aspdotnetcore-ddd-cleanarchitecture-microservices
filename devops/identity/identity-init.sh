@@ -3,7 +3,7 @@
 # what is missing and resets the operator role's permissions to the list below. It never deletes anything.
 #
 #   tenant       slug "wallet"
-#   permissions  kyc:read kyc:review screening:read screening:review wallet:read wallet:operate payout:read analytics:read
+#   permissions  kyc:read kyc:review screening:read screening:review screening:admin wallet:read wallet:operate payout:read analytics:read
 #   role         operator  (back office: every permission above)
 #   application  wallet-app, public (no secret): the web and mobile clients, and how you get a dev token.
 #                Its client_id is the audience every API accepts (Auth:Audiences). Chabi generates it on the first run;
@@ -22,7 +22,7 @@ set -eu
 chabi="${CHABI_URL:-http://chabi:8080}"
 slug="${IDENTITY_TENANT_SLUG:-wallet}"
 origins="${IDENTITY_APP_ORIGINS:-[\"http://localhost:3000\"]}"
-operator_permissions="kyc:read kyc:review screening:read screening:review wallet:read wallet:operate payout:read analytics:read"
+operator_permissions="kyc:read kyc:review screening:read screening:review screening:admin wallet:read wallet:operate payout:read analytics:read"
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
 
@@ -63,7 +63,7 @@ done
 
 list=""
 for permission in $operator_permissions; do list="$list${list:+,}\"$permission\""; done
-status="$(api POST "$t/roles" "{\"name\":\"operator\",\"description\":\"Back office: KYC and screening review\",\"permissions\":[$list]}")"
+status="$(api POST "$t/roles" "{\"name\":\"operator\",\"description\":\"Back office: KYC and screening review, sanctions list\",\"permissions\":[$list]}")"
 case "$status" in
   201) echo "identity-init: created role 'operator'" ;;
   409) [ "$(api GET "$t/roles?limit=100")" = 200 ] || fail "listing roles failed"

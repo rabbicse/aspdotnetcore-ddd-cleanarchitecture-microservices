@@ -12,6 +12,7 @@
 #   "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
 #   "audit" adds the audit trail (Go consumer + API on ClickHouse).
 #   "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
+#   "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
 #   "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
 #   "web" adds the Next.js web client (http://localhost:13080).
 #   "all"   = postgres search minio wallet screening payout notification web analytics audit observability
@@ -67,6 +68,8 @@ done
 # Default write store, and the jobs database that SQL Server mode still needs.
 if [[ $any -eq 0 || $want_mssql -eq 1 ]]; then want_postgres=1; fi
 if [[ $want_postgres -eq 0 && $want_mssql -eq 0 ]]; then want_postgres=1; fi
+# Screening matches names on Elasticsearch, which the search overlay provides.
+if [[ $want_screening -eq 1 ]]; then want_search=1; fi
 
 if [[ ! -f "$env_file" ]]; then
   echo "Missing $env_file. Create it first:  cp devops/.env.example devops/.env  (then replace CHANGE_ME values)" >&2

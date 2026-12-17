@@ -18,7 +18,7 @@ devops/
 │   ├── compose.minio.yml        MinIO object storage + minio-init (bucket kyc-documents, its service user)
 │   ├── compose.identity.yml     Chabi identity provider + identity-init (tenant, operator role, wallet-app)
 │   ├── compose.wallet.yml       wallet-api (:18081) + wallet-worker
-│   ├── compose.screening.yml    screening-api (:18082) + screening-worker
+│   ├── compose.screening.yml    screening-api (:18082) + screening-worker + kafka-connect/Debezium (:18084) + debezium-init
 │   ├── compose.payout.yml       payout-api (:18083) + payout-worker (fake bank)
 │   ├── compose.notification.yml notification-worker + message-sandbox (UI/API :18099, SMTP :11025)
 │   ├── compose.web.yml          the Next.js web client (:13080)
@@ -31,17 +31,19 @@ devops/
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
+├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
 ├── clickhouse/analytics-init.sh creates databases "analytics", "analytics_daily" and users analytics_writer / analytics_reader
 ├── identity/identity-init.sh    Chabi tenant "wallet", role operator, application wallet-app (every start)
 ├── kafka/
-│   ├── topics.txt               every topic of docs/events.md: partitions and retention
+│   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
 │   └── kafka-init.sh            creates the missing ones (every start)
 ├── minio/minio-init.sh          bucket kyc-documents and its least-privilege user (every start)
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC and Wallet business dashboards
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
-│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, identity (first and every start)
+│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, identity, and the
+│   │                            replication role screening_cdc (first and every start)
 │   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
 ```
@@ -72,7 +74,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
 | Everything | `up.sh all` (= `postgres search minio wallet screening payout notification web analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
-| Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>) |
+| Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout notification`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
@@ -157,6 +159,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Wallet API (wallet overlay) | 18081 | `WALLET_API_PORT` | `wallet-api:8080` |
 | Screening API (screening overlay) | 18082 | `SCREENING_API_PORT` | `screening-api:8080` |
 | Payout API (payout overlay) | 18083 | `PAYOUT_API_PORT` | `payout-api:8080` |
+| Kafka Connect REST, Debezium (screening overlay) | 18084 | `SCREENING_CONNECT_PORT` | `kafka-connect:8083` |
 | Wallet, Screening, Payout, Notification workers | none | | (no ports: consume Kafka) |
 | Message sandbox UI and API / SMTP (notification overlay) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
 | Web client (web overlay) | 13080 | `WEB_PORT` | `web:3000` |
@@ -224,6 +227,7 @@ as long as its overlay is in the list). `.env.example` has a `CHANGE_ME_*` place
 | `POSTGRES_ADMIN_PASSWORD` | postgres | superuser `postgres` (init scripts, you) |
 | `POSTGRES_PASSWORD` | postgres | role `kyc` |
 | `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD` | postgres | roles `wallet`, `screening`, `payout`, `notification` |
+| `SCREENING_CDC_PASSWORD` | postgres, screening | replication role `screening_cdc` (Debezium; passed to Kafka Connect as an environment variable, never stored in the connector config) |
 | `MSSQL_SA_PASSWORD` | mssql | SQL Server `sa` |
 | `DISTCACHE_PASSWORD` | base | DistCache |
 | `CLICKHOUSE_PASSWORD` | analytics, audit | ClickHouse administrator `kyc` |
@@ -244,6 +248,8 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `WEB_AUTH_MODE` | web | `none` (`chabi` with the identity overlay) | `none`: demo customers, no sign-in; `chabi`: sign in through Chabi |
 | `PAYOUT_FAKE_BANK_FAILURE_RATE` | payout | `0.2` | share of fake-bank calls that fail (`Payout__FakeBank__FailureRate`) |
 | `PAYOUT_MAX_ATTEMPTS` | payout | `5` | attempts before a payout fails with `attempts-exhausted` (`Payout__Processor__MaxAttempts`) |
+| `SCREENING_CONNECT_PORT` | screening | 18084 | host port of Kafka Connect's REST API (loopback only) |
+| `SCREENING_CONNECT_HEAP_OPTS` | screening | `-Xms256m -Xmx512m` | Kafka Connect JVM heap |
 | `ANALYTICS_API_PORT` | analytics | 18085 | host port of the Analytics API |
 | `ANALYTICS_REFRESH_INTERVAL` | analytics | `30s` | how often ClickHouse recomputes the daily aggregates from the facts |
 
@@ -385,11 +391,35 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 - The observability overlay does not cover these services yet (`Observability__Enabled=false`).
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
   the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on
-  `postgres wallet screening payout notification`, the smallest set that covers the storyline.
+  `postgres search wallet screening payout notification`, the smallest set that covers the storyline (Screening matches
+  names on Elasticsearch).
+
+### Change data capture (Screening)
+
+The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/connect:3.7.1.Final`, group
+`screening-connect`) to copy Screening's tables `sanctions_entries` and `screening_checks` into Elasticsearch:
+
+- PostgreSQL runs with `wal_level=logical` (`max_replication_slots`, `max_wal_senders` 10; compose.postgres.yml). The
+  role `screening_cdc` (`SCREENING_CDC_PASSWORD`) has `REPLICATION`, may connect to database `screening` only and
+  select the two tables; `postgres-init` keeps it and its password in step. The publication `screening_cdc` is created
+  by Screening's migration; the slot `screening_cdc` by Debezium on its first start. Debezium connects to
+  `postgres:5432` directly (replication does not work through PgBouncer).
+- `debezium-init` (one-shot, every start) `PUT`s [`debezium/screening-cdc.json`](debezium/screening-cdc.json) to
+  `/connectors/screening-cdc/config` once `screening-api` has migrated, and waits until connector and task run.
+- Topics (all from `kafka-init`, `topics.txt`): `screening.cdc.sanctions_entries` (compacted),
+  `screening.cdc.screening_checks` (7 days), `__debezium-heartbeat.screening.cdc`, and Connect's compacted
+  `screening-connect.{configs,offsets,status}` (`kafka-init.sh` reads an optional `cleanup.policy` column). They are
+  internal to Screening, not events of [docs/events.md](../docs/events.md); Audit and Analytics do not read them.
+- Check it: `curl -s localhost:18084/connectors/screening-cdc/status`; Screening.Worker logs each indexed change with its
+  lag ("... ms after the commit").
+- The slot holds WAL while the connector is down. Removing the screening overlay for good on a long-lived volume:
+  `SELECT pg_drop_replication_slot('screening_cdc');` as `postgres`.
 
 ### Elasticsearch and ClickHouse
 
-- Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled.
+- Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled. Used by KYC
+  (customer search) and by Screening (sanctions matching, check search); the helper scripts add `search` whenever
+  `screening` is on.
 - ClickHouse 25.8 with user `kyc` / database `kyc` created from the environment; `curl -u kyc:<pwd> 'http://localhost:18123/?query=SELECT%201'`.
   `kyc` is the server's administrator.
 - The audit overlay's one-shot `audit-init` runs `devops/clickhouse/audit-init.sh` on every start: it creates database

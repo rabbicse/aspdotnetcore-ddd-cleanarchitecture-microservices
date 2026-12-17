@@ -75,6 +75,13 @@ services:
       - track_io_timing=on
       - -c
       - log_min_duration_statement=500ms
+      # Logical decoding for Screening's change data capture (Debezium, compose.screening.yml): one slot per connector.
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_wal_senders=10
     shm_size: 256mb
     environment:
       POSTGRES_USER: postgres
@@ -88,6 +95,8 @@ services:
       PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
       IDENTITY_DB_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
+      # Replication role "screening_cdc" (Debezium reads the screening database's changes as this role).
+      SCREENING_CDC_PASSWORD: "${SCREENING_CDC_PASSWORD:?Set SCREENING_CDC_PASSWORD in devops/.env}"
     ports:
       - "127.0.0.1:${KYC_POSTGRES_PORT:-15432}:5432"
     volumes:
@@ -121,6 +130,8 @@ services:
       PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
       IDENTITY_DB_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
+      # Replication role "screening_cdc" (Debezium reads the screening database's changes as this role).
+      SCREENING_CDC_PASSWORD: "${SCREENING_CDC_PASSWORD:?Set SCREENING_CDC_PASSWORD in devops/.env}"
     volumes:
       - ../postgres/init:/docker-entrypoint-initdb.d:ro
     depends_on:

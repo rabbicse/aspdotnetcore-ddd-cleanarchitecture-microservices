@@ -28,9 +28,11 @@ env:
   # The smallest stack the storyline needs, passed to every compose command (same list each time, so ps/logs/down see
   # every service). The base file always brings KYC (API + worker), MongoDB, DistCache, Kafka + kafka-init and
   # EventStoreDB; "postgres" adds PostgreSQL + PgBouncer and every service's database; the four services bring their
-  # APIs and workers, and "notification" the message sandbox. Not needed: search (KYC.Worker skips the index without
-  # ConnectionStrings:Elasticsearch and the API only warns), minio (documents), analytics, audit, observability, web.
-  STORYLINE_OVERLAYS: postgres wallet screening payout notification
+  # APIs and workers, and "notification" the message sandbox. "search" (Elasticsearch) is listed because Screening
+  # matches names on it; the helper scripts would add it for "screening" anyway, and "screening" also brings Kafka
+  # Connect + Debezium (change data capture into that index). Not needed: minio (documents), analytics, audit,
+  # observability, web.
+  STORYLINE_OVERLAYS: postgres search wallet screening payout notification
 
 jobs:
   storyline:
