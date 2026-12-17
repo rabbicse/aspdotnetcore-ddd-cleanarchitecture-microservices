@@ -11,7 +11,8 @@ This is a showcase, not a compliance product. Every service is kept to **one agg
 below**. Risk scoring, case management, multiple currencies, fees, chargebacks and real payment partners are out of scope.
 
 > Diagrams are interactive HTML made with [Archify](https://github.com/tt-a1i/archify). Their JSON sources sit beside them
-> in [`diagrams/`](diagrams); each has a static SVG for reading on GitHub.
+> in [`diagrams/`](diagrams); each has a static SVG for reading on GitHub. The whole-system view (architecture, event
+> backbone, both sagas, idempotency layers) is in [`docs/system-design`](../system-design/README.md).
 
 ## Services
 

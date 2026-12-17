@@ -1,194 +1,286 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="DDD · Clean Architecture · Microservices on .NET 10" width="100%">
+  <img src="assets/banner.svg" alt="Digital Wallet System: DDD, Clean Architecture and event-driven microservices on .NET 10 and Go" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/kyc-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/kyc-ci.yml/badge.svg?branch=master" alt="KYC CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/stargazers"><img src="https://img.shields.io/github/stars/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices?style=flat&logo=github" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/C%23-14-239120?logo=csharp&logoColor=white" alt="C# 14">
+  <img src="https://img.shields.io/badge/Go-services-00ADD8?logo=go&logoColor=white" alt="Go">
+  <img src="https://img.shields.io/badge/Apache%20Kafka-event--driven-231F20?logo=apachekafka&logoColor=white" alt="Apache Kafka">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices?color=blue" alt="License"></a>
-  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/stargazers"><img src="https://img.shields.io/github/stars/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices?style=flat&logo=github" alt="GitHub stars"></a>
   <img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="PRs welcome">
 </p>
 
 <p align="center">
-  <b>A production-style reference for building microservices the way large systems are actually built:<br>
-  Domain-Driven Design, Clean Architecture, CQRS, Event Sourcing and Event-Driven integration, on ASP.NET Core 10.</b>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/kyc-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/kyc-ci.yml/badge.svg?branch=master" alt="KYC CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/wallet-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/wallet-ci.yml/badge.svg?branch=master" alt="Wallet CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml/badge.svg?branch=master" alt="Screening CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml/badge.svg?branch=master" alt="Payout CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml/badge.svg?branch=master" alt="Notification CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/audit-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/audit-ci.yml/badge.svg?branch=master" alt="Audit CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/analytics-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/analytics-ci.yml/badge.svg?branch=master" alt="Analytics CI"></a>
+  <br>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/storyline-e2e.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/storyline-e2e.yml/badge.svg?branch=master" alt="Storyline E2E"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/web-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/web-ci.yml/badge.svg?branch=master" alt="Web CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/mobile-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/mobile-ci.yml/badge.svg?branch=master" alt="Mobile CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/message-sandbox-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/message-sandbox-ci.yml/badge.svg?branch=master" alt="Message sandbox CI"></a>
 </p>
 
+<h3 align="center">A Digital Wallet System built the way real money systems are built:<br>sagas, transactional outbox and inbox, idempotency at every layer, CQRS and event sourcing,<br>on .NET 10 and Go, running with one command.</h3>
+
 <p align="center">
+  <a href="#-whats-inside">What's inside</a> ·
+  <a href="#-the-story-in-60-seconds">The story</a> ·
   <a href="#-quick-start">Quick start</a> ·
   <a href="#-system-design">System design</a> ·
   <a href="#-services">Services</a> ·
-  <a href="#-documentation">Documentation</a> ·
-  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/wiki">Wiki</a> ·
+  <a href="#-documentation">Docs</a> ·
   <a href="#-roadmap">Roadmap</a>
 </p>
 
 ---
 
-## Why this project?
+Most DDD samples stop at a to-do list with a repository pattern. This one is a **small but complete digital wallet**: a
+customer signs up, passes KYC and sanctions screening, tops up, sends money to another customer and withdraws to a
+bank that fails one call in five. Seven services own their own data and talk only through Kafka; every money movement
+survives retries, crashes and redeliveries. It is a showcase, not a compliance product: each service is kept to its
+core cases, and everything below is built, tested and in CI unless it is marked *planned* or *in progress*.
 
-Most DDD samples stop at a to-do list with a repository pattern. This one goes further: a real business workflow
-(customer **Know Your Customer** verification) implemented end to end, with the infrastructure, tests and
-operational concerns a production team would expect.
+## ✨ What's inside
 
-The services around it build a small **digital wallet**, a business that must by law verify its customers (KYC), screen
-people and payments (AML) and tell customers what happened to their money (notifications): sign up, get screened, top
-up, send money to another customer and withdraw to a bank. See the [wallet storyline](docs/wallet/README.md).
+<table>
+<tr>
+<td width="33%" valign="top">
 
-- **A rich domain model.** The `Customer` aggregate owns the KYC lifecycle (Pending → Verified / Rejected), guards
-  its own invariants with self-validating value objects, and raises a domain event for every state change.
-  The domain project has **zero package dependencies**, and a test fails the build if that ever changes.
-- **CQRS with separate stores.** Writes go through EF Core to PostgreSQL (behind PgBouncer) or SQL Server, chosen by
-  one setting. Reads are served from a MongoDB read model behind a cache-aside layer on [DistCache](https://github.com/rabbicse/distcache), a Redis-protocol cache written in Go (Redis stays available with one setting).
-- **Reliable integration events.** A transactional outbox stores every integration event in the same transaction as
-  the aggregate; a relay delivers it to Apache Kafka in order, with retries. Workers consume them through an idempotent
-  inbox, with retries and a dead-letter topic. Every domain event is also appended to EventStoreDB.
-- **Search, analytics and async jobs.** Typo-tolerant full-text search on Elasticsearch, a verification funnel on
-  ClickHouse, and a purpose-built PostgreSQL job queue (`SKIP LOCKED`, `LISTEN/NOTIFY`, idempotency keys).
-- **An audit trail in Go.** A Go service records every event on Kafka in append-only ClickHouse, keeping the envelope
-  and never the payload.
-- **Business analytics in Go.** Another Go service turns every integration event into ClickHouse facts (never the
-  name) and rolls them up per day with refreshable materialized views: volumes, transfer outcomes, the KYC funnel and
-  payout success, on a JSON API and a Grafana dashboard.
-- **Object storage for documents.** MinIO (S3 API) holds identity documents and photos behind presigned URLs.
-- **Observable by default.** OpenTelemetry traces, metrics and logs flow to Jaeger, Prometheus, Loki and Grafana, and a
-  trace follows an event from the HTTP request through the outbox to Kafka.
-- **Clean Architecture you can verify.** Dependencies point inward
-  (`API → Infrastructure → Application → Domain`), one infrastructure project per technology, each wired by a
-  single `Add*InfrastructureServices` extension.
-- **A complete test pyramid.** Unit tests, in-memory API tests, Testcontainers integration tests against real
-  databases, black-box end-to-end tests and k6 load tests, all running in CI.
-- **Runs with one command.** `devops/scripts/up.sh all` starts the API and every dependency, layered from small
-  Compose files you can mix and match.
+**🔁 Sagas with compensation**<br>
+Wallet orchestrates transfers and withdrawals: a hold, then capture or release. The saga state is an aggregate, so a
+restart loses nothing. Onboarding is choreography.
+
+</td>
+<td width="33%" valign="top">
+
+**📬 Transactional outbox and inbox**<br>
+Every event commits with the change that caused it; every consumer records the event id in its own transaction.
+Retries with backoff, then a dead-letter topic per service.
+
+</td>
+<td width="33%" valign="top">
+
+**🔑 Idempotency at every layer**<br>
+`Idempotency-Key` on requests (replay, `422`, `409`), inbox plus business-state checks on messages, fixed keys on
+partner calls. A timeout is "unknown", never "failed".
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**📚 CQRS and event sourcing**<br>
+KYC writes through EF Core to PostgreSQL (or SQL Server), appends every domain event to EventStoreDB, and reads from a
+MongoDB read model behind a cache.
+
+</td>
+<td valign="top">
+
+**💸 Double-entry ledger**<br>
+Every posting writes entries that sum to zero; money in minor units, optimistic concurrency on `wallets.version`, so
+two transfers can never spend the same money.
+
+</td>
+<td valign="top">
+
+**🏦 An unreliable partner, handled**<br>
+Payout's table is its work queue (`FOR UPDATE SKIP LOCKED` with leases), retries with exponential backoff and jitter,
+and asks the bank again with the same key after a timeout.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🐹 Go services on ClickHouse**<br>
+The Audit trail stores every event's envelope (never the payload); Analytics turns the events into business facts and
+daily aggregates, with an API and a Grafana dashboard.
+
+</td>
+<td valign="top">
+
+**🔍 Debezium CDC + Elasticsearch** <sub>(in progress)</sub><br>
+Screening's sanctions matching on Elasticsearch, kept in sync from its own PostgreSQL by Debezium. CDC inside a
+service; the outbox between services.
+
+</td>
+<td valign="top">
+
+**🛡 Chabi auth with ownership**<br>
+[Chabi](https://github.com/rabbicse/chabi) (Go) issues RS512 JWTs; every API verifies them locally. Customers reach only
+their own customer and wallet (token `sub`); operators need permissions.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🧪 A full test pyramid**<br>
+Unit, in-memory API, Testcontainers integration, a storyline E2E of all six wallet cases against the running stack,
+and k6 load tests, in 11 CI workflows.
+
+</td>
+<td valign="top">
+
+**🔭 OpenTelemetry**<br>
+Traces, metrics and logs to Jaeger, Prometheus, Loki and Grafana; the trace context rides in Kafka headers, so one trace
+follows a request through the outbox to the consumers.
+
+</td>
+<td valign="top">
+
+**📱 Next.js and Flutter clients**<br>
+A web app and a mobile app walk the whole story: KYC with document uploads, wallet, top-up, transfer, withdrawal and
+the customer's inbox.
+
+</td>
+</tr>
+</table>
+
+## 🧭 The architecture
+
+<p align="center">
+  <a href="docs/system-design/system-architecture.svg"><img src="docs/system-design/system-architecture.svg" alt="System architecture: web and mobile clients call KYC and Wallet over REST with Chabi tokens; KYC, Wallet, Payout and Screening each own a PostgreSQL database and publish through an outbox to Kafka; KYC.Worker, Notification, Audit, Analytics and Screening consume; KYC keeps EventStoreDB, MongoDB, a cache, Elasticsearch and MinIO; Audit and Analytics write ClickHouse; Debezium streams Screening's database into Kafka for its Elasticsearch index; OpenTelemetry feeds Grafana" width="100%"></a>
+</p>
+
+**Kafka is the only link between services**: no service calls another over HTTP, and each owns its database. Topics,
+keys and payloads are fixed in the [event contract](docs/events.md). More diagrams, including both sagas and the
+idempotency layers, are under [System design](#-system-design).
+
+## ⏱ The story in 60 seconds
+
+| # | Case | What happens | Pattern |
+|---|---|---|---|
+| 1 | **Onboarding, cleared** | Register with KYC → Screening clears the name → KYC verifies → Wallet opens a wallet → "welcome" email | Choreography, outbox + inbox at every hop |
+| 2 | **Onboarding, flagged** | Register as *Ivan Sanctioned* → Screening flags the name → KYC rejects → "we could not verify you" email | Choreography, failure branch |
+| 3 | **Top-up** | A fake card always approves; the wallet is credited once, however often the client retries | Local ACID transaction, `Idempotency-Key` |
+| 4 | **P2P transfer** | The sender's money is held → Screening checks the transfer → both wallets and two ledger entries post together | Orchestrated saga |
+| 5 | **Transfer flagged** | Over 50,000 BDT, or a sanctioned party → the hold is released, the transfer is rejected | Saga compensation |
+| 6 | **Withdrawal** | Money held → Payout calls a bank that fails 1 call in 5 → retried → captured, or released when it fails | Saga with retries and compensation |
+
+The [storyline E2E test](tests/Storyline.EndToEndTests/README.md) runs all six against the compose stack in CI. The
+design behind them is in the [wallet design](docs/wallet/README.md).
 
 ## 🚀 Quick start
 
-All you need is [Docker](https://docs.docker.com/get-docker/) with Compose v2. The .NET SDK runs inside the build container.
+All you need is [Docker](https://docs.docker.com/get-docker/) with Compose v2; the .NET SDK runs inside the build container.
 
 ```bash
 git clone https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices.git
 cd aspdotnetcore-ddd-cleanarchitecture-microservices
 cp devops/.env.example devops/.env     # replace every CHANGE_ME value
-devops/scripts/up.sh all               # Windows: .\devops\scripts\up.ps1 all   · web client on http://localhost:13080
+devops/scripts/up.sh all               # Windows: .\devops\scripts\up.ps1 all
 ```
 
-`up.sh` returns once every container is healthy. `all` runs KYC, Wallet, Screening, Payout, Notification, the audit
-trail, analytics, the message sandbox, the web client and observability; add `identity` (`up.sh all identity`) to turn on Chabi
-sign-in. Want less? `up.sh` alone starts KYC and its core (PostgreSQL, MongoDB, DistCache, Kafka, EventStoreDB); add
-`wallet`, `screening`, `payout`, `notification`, `web`, `search`, `analytics`, `audit`, `minio`, `observability`,
-`mssql` or `redis` as you need them (see [devops/README.md](devops/README.md)).
-
-Register a customer, then walk it through the KYC lifecycle:
-
-```bash
-curl -i -X POST http://localhost:8080/api/customers \
-  -H 'Content-Type: application/json' \
-  -d '{"firstName":"Ada","lastName":"Lovelace","dob":"1990-05-17",
-       "customerAddress":{"street":"12 St James Square","city":"London","country":"United Kingdom","zipCode":"SW1Y 4JH"}}'
-# HTTP/1.1 201 Created   {"id":"3f2c9d0e-..."}
-
-curl -X POST http://localhost:8080/api/customers/3f2c9d0e-.../verify     # 204, status is now Verified
-curl http://localhost:8080/api/customers/3f2c9d0e-...                    # served from MongoDB via the DistCache cache
-curl "http://localhost:8080/api/customers/search?q=lovelase"             # typo-tolerant search finds Ada
-curl http://localhost:8080/api/analytics/funnel                          # registrations → verified, from ClickHouse
-```
+`up.sh` returns once every container is healthy. Then open the **web client on <http://localhost:13080>** and walk the
+story, or use the APIs directly. `all` runs every service with auth off; add `identity` (`up.sh all identity`) for Chabi
+sign-in. Want less? `up.sh` alone starts KYC and its core; see [devops/README.md](devops/README.md) for every overlay.
 
 | Once it is up | Where |
 |---|---|
-| Web client | http://localhost:13080 |
-| KYC API · OpenAPI document | http://localhost:8080 · http://localhost:8080/openapi/v1.json |
-| Wallet · Screening · Payout APIs | http://localhost:18081 · http://localhost:18082 · http://localhost:18083 |
-| Message sandbox (the customers' emails) | http://localhost:18099 |
-| Health (liveness / readiness) | http://localhost:8080/health/live · http://localhost:8080/health/ready |
-| Grafana · Jaeger · Prometheus | http://localhost:13000 · http://localhost:16686 · http://localhost:19090 |
-| EventStoreDB UI | http://localhost:12113 |
+| Web client | <http://localhost:13080> |
+| KYC API · OpenAPI | <http://localhost:8080> · <http://localhost:8080/openapi/v1.json> |
+| Wallet · Screening · Payout APIs | <http://localhost:18081> · <http://localhost:18082> · <http://localhost:18083> |
+| Analytics API · Audit API | <http://localhost:18085/api/analytics/overview> · <http://localhost:8090> |
+| Message sandbox (the customers' emails) | <http://localhost:18099> (SMTP on 11025) |
+| Chabi identity (with `identity`) | <http://localhost:18080> |
+| Grafana · Jaeger · Prometheus | <http://localhost:13000> · <http://localhost:16686> · <http://localhost:19090> |
+| EventStoreDB UI · MinIO console | <http://localhost:12113> · <http://localhost:19901> |
 
-Host ports are deliberately non-default so the stack runs next to locally installed databases. Prefer to debug from
-your IDE? [Getting started](microservices/KYC/docs/getting-started.md) shows how to run the API locally with only the
-dependencies in Docker.
+Host ports are deliberately non-default so the stack runs next to locally installed databases.
 
-## 🛠 Developer workflow
-
-Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). Run from `microservices/KYC`:
+### Try the story from the command line
 
 ```bash
-dotnet build KYC.slnx
-dotnet test  KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: unit + in-memory API tests, no Docker
-dotnet test  tests/KYC.Infrastructure.IntegrationTests                  # real databases via Testcontainers
-KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests   # against the running stack
-../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6    # k6 smoke (K6_SCENARIO=load|stress|spike)
+# 1. Register a customer; Screening clears the name, KYC verifies, Wallet opens a wallet
+curl -s -X POST http://localhost:8080/api/customers -H 'Content-Type: application/json' \
+  -d '{"firstName":"Rahim","lastName":"Uddin","dob":"1990-05-17",
+       "customerAddress":{"street":"12 Lake Road","city":"Dhaka","country":"Bangladesh","zipCode":"1212"}}'
+# {"id":"<customerId>"}            (register "Ivan" / "Sanctioned" to see case 2)
+
+curl -s "http://localhost:18081/api/wallets?customerId=<customerId>"      # a few seconds later: the wallet
+
+# 3. Top up 10,000 BDT (amounts are in poisha); send it again with the same key: same answer, charged once
+curl -s -X POST http://localhost:18081/api/wallets/<walletId>/top-ups \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: topup-1' -d '{"amount":1000000}'
+
+# 4-5. Transfer to another customer's wallet (over 5000000 poisha is flagged and compensated)
+curl -s -X POST http://localhost:18081/api/transfers -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: transfer-1' -d '{"fromWalletId":"<walletId>","toWalletId":"<otherWalletId>","amount":250000}'
+
+# 6. Withdraw: OK-… is paid, FAIL-… is declined (hold released), FLAKY-… is paid on the third attempt
+curl -s -X POST http://localhost:18081/api/withdrawals -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: withdrawal-1' -d '{"walletId":"<walletId>","amount":100000,"bankAccountRef":"FLAKY-001"}'
+
+curl -s "http://localhost:18099/api/messages?to=customer-<customerId>@wallet.example"   # the emails
 ```
 
-The [storyline E2E test](tests/Storyline.EndToEndTests/README.md) runs all six wallet cases against the running stack,
-from the repository root: `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`.
+The demo sanctions list is fictional: *Ivan Sanctioned*, *Olga Embargo*, *Boris Blacklist*, *Mallory Watchlist*,
+*Victor Frozen-Assets*. KYC also has search, analytics, documents and async jobs; see its [API reference](microservices/KYC/docs/api.md).
 
-## 🧭 System design
+### Developer workflow
 
-The whole system in one picture: what is built today and what the wallet adds. Each service owns its data, and
-**Kafka is the only link between services**; no service calls another over HTTP. Topics, keys and payloads are fixed in
-the [event contract](docs/events.md).
-The diagrams are [Archify](docs/diagrams) sources (`*.json`); open the matching `*.html` locally for the
-interactive version with notes.
+Each service is self-contained (its own solution or Go module, CI workflow and README). Requires the
+[.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and, for Audit and Analytics, Go.
 
-<p align="center">
-  <a href="docs/diagrams/system-design.svg"><img src="docs/diagrams/system-design.svg" alt="System design: clients call KYC and Wallet over REST; each service writes state and outbox in one transaction; the outbox relay publishes to Kafka; KYC.Worker, Screening, Payout, Notification and Audit consume" width="100%"></a>
-</p>
+```bash
+cd microservices/KYC                     # or Wallet, Screening, Payout, Notification
+dotnet test KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: unit + in-memory API tests, no Docker
+dotnet test tests/KYC.Infrastructure.IntegrationTests                  # real databases via Testcontainers
+cd ../Audit && go test ./...             # Go services (integration: go test -tags integration ./internal/...)
 
-### The building blocks
+# from the repository root, against the running stack
+STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests
+devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6   # k6 smoke (K6_SCENARIO=load|stress|spike)
+```
 
-Every service is built from the same small set of patterns. KYC implements all of them; the new services reuse the
-ones their cases need.
+Prefer to debug from your IDE? [Getting started](microservices/KYC/docs/getting-started.md) runs the API locally with
+only the dependencies in Docker.
 
-| Concern | How it is done | Why |
-|---|---|---|
-| **Layers** | Clean Architecture: `API → Infrastructure → Application → Domain`; the Domain has no package dependencies (a test enforces it) | Business rules stay testable and independent of frameworks |
-| **Domain** | One aggregate per consistency boundary guards its invariants and raises a domain event for every change | Validity is decided in one place |
-| **Commands and queries (CQRS)** | [Mehedi.Mediator](https://www.nuget.org/packages/Mehedi.Mediator) pipeline `Logging → Validation → handler`. Commands write through EF Core; queries never touch the write database | Each side is shaped and scaled for its own job |
-| **Write store** | PostgreSQL behind PgBouncer (transaction pooling), one database per service; SQL Server as a drop-in alternative for KYC | Transactions and constraints; many short connections stay cheap |
-| **Outbox** | Integration events are written to `outbox_messages` **in the same transaction** as the aggregate. A relay with leases and backoff publishes them to Kafka, in order per aggregate | A committed change is never lost; a rolled-back one is never announced |
-| **Kafka** | One topic per producing area (`kyc.customers`, `wallet.events`, …), keyed by aggregate id. Versioned event names (`kyc.customer-verified.v1`) and the headers `event-name`, `event-id`, `occurred-on`, `traceparent` | Per-aggregate ordering; consumers scale by partition; one trace across services |
-| **Workers as consumers** | Each service has a `Worker` host next to its API (same image, another target). Workers consume topics, update read models and run saga steps. Scale them by adding replicas, up to the partition count | Requests stay fast; background work scales on its own |
-| **Inbox** | A consumer records each handled `event-id` in `inbox_messages` in the same transaction as its own change, and skips one it has seen | At-least-once delivery becomes exactly-once in effect |
-| **Retries and dead letters** | A failing message is retried with backoff, then moved to a dead-letter topic (`kyc.customers.dlq`, `notification.dlq`, …) with the error in `dlq-*` headers; the offset is committed only after success or dead-lettering | Nothing is silently skipped, and one bad message never blocks a partition |
-| **Read models** | Workers project events into MongoDB (API-shaped documents), Elasticsearch (search) and ClickHouse (analytics). They load the aggregate's current state, so replays and reordering converge | Fast reads without joins; projections can be rebuilt from history |
-| **Caching** | Cache-aside on DistCache (a Redis-protocol cache written in Go) or Redis; workers invalidate keys after projecting | Hot reads skip the database |
-| **Async jobs** | A PostgreSQL job queue: `FOR UPDATE SKIP LOCKED` claims, `LISTEN/NOTIFY` wake-ups, leases, retries with backoff, idempotency keys. `202 Accepted` plus a status endpoint | Long work leaves the request path without adding a new broker |
-| **Idempotent APIs** | Money-moving endpoints take an `Idempotency-Key`; replaying it returns the first result | Clients can retry safely after a timeout |
-| **Sagas** | Choreography for onboarding (each service reacts to the previous event); orchestration in Wallet for transfers and withdrawals, with holds and compensation | Money has one owner who knows the state and how to undo it |
-| **Documents and photos** | MinIO (S3 API) in a private bucket per service. The API hands out short-lived presigned URLs, so files go straight between the client and storage; only metadata and object keys live in the database | Large files stay out of the database and the API |
-| **Event history and audit** | KYC appends every domain event to EventStoreDB. The Audit service (Go) records every event's envelope (never the payload) in append-only ClickHouse | Replay inside a service; a tamper-resistant trail across services |
-| **Observability** | OpenTelemetry traces, metrics and logs to Jaeger, Prometheus, Loki and Grafana; the trace context rides along in Kafka headers and job rows | One trace follows a request through the outbox, Kafka, workers and jobs |
+## 🧩 System design
 
-### A write, end to end
+Every diagram is drawn from the code with [Archify](https://github.com/tt-a1i/archify): a JSON source, an interactive
+HTML page and an SVG that follows your light or dark theme. The walkthrough is in [docs/system-design](docs/system-design/README.md).
 
-<p align="center">
-  <a href="docs/diagrams/write-path.svg"><img src="docs/diagrams/write-path.svg" alt="A write end to end: command, one transaction with the outbox, relay to Kafka, worker inbox check, projection" width="100%"></a>
-</p>
-
-Reads are cache-aside: cache → on a miss the read model → fill the cache. A read can lag a write by the relay's poll
-interval plus the projection (well under a second locally), which is why commands return the new id instead of
-expecting the client to read it back.
-
-### Async jobs
-
-Long work leaves the request path through a PostgreSQL job queue, not a second broker:
-
-<p align="center">
-  <a href="docs/diagrams/async-jobs.svg"><img src="docs/diagrams/async-jobs.svg" alt="Async jobs: enqueue with NOTIFY, worker claims with SKIP LOCKED under a lease, retries with backoff, client polls the job state" width="100%"></a>
-</p>
-
-### Documents and photos (MinIO)
-
-Identity documents, selfies and proof of address are files, not rows. They go to MinIO through presigned URLs:
-
-<p align="center">
-  <a href="docs/diagrams/document-upload.svg"><img src="docs/diagrams/document-upload.svg" alt="Document upload: the API records a pending document and returns a presigned PUT URL; the client uploads to MinIO directly, then confirms; the API checks the object and records it with an outbox event" width="100%"></a>
-</p>
-
-The bucket is private, each service gets its own access key limited to its bucket, incomplete uploads expire after a
-day, and versioning keeps an overwritten file recoverable. The compose overlay `minio` runs the storage.
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/system-design/event-backbone.svg"><img src="docs/system-design/event-backbone.svg" alt="Event-driven backbone: state and outbox in one transaction, relay to Kafka, inbox and handler, dead letters, Audit and Analytics; CDC from Screening's database through Debezium to its Elasticsearch indexer"></a>
+<p align="center"><b>Event-driven backbone</b><br>outbox → relay → Kafka → inbox, dead letters, and CDC kept apart</p>
+</td>
+<td width="50%" valign="top">
+<a href="docs/system-design/idempotency-layers.svg"><img src="docs/system-design/idempotency-layers.svg" alt="Idempotency at three layers: Idempotency-Key on requests, inbox and business state on messages, fixed keys on partner calls"></a>
+<p align="center"><b>Idempotency at three layers</b><br>requests, messages and partner calls</p>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<a href="docs/system-design/transfer-saga.svg"><img src="docs/system-design/transfer-saga.svg" alt="P2P transfer saga: hold, screening request over Kafka, cleared captures, flagged releases the hold, notifications"></a>
+<p align="center"><b>P2P transfer saga</b><br>hold → screen → capture or compensate</p>
+</td>
+<td valign="top">
+<a href="docs/system-design/withdrawal-saga.svg"><img src="docs/system-design/withdrawal-saga.svg" alt="Withdrawal saga: Payout claims with SKIP LOCKED, calls the fake bank with the payout id as key, retries a 503, asks again after a timeout, then Wallet captures or releases the hold"></a>
+<p align="center"><b>Withdrawal saga</b><br>SKIP LOCKED leases, retries with the same key</p>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<a href="docs/system-design/kyc-onboarding.svg"><img src="docs/system-design/kyc-onboarding.svg" alt="KYC onboarding: sign in with Chabi, register with the token sub as owner, screening loop, wallet opened for the owner, emails"></a>
+<p align="center"><b>KYC onboarding</b><br>ownership by token <code>sub</code> and the screening loop</p>
+</td>
+<td valign="top">
+<a href="docs/system-design/clean-architecture.svg"><img src="docs/system-design/clean-architecture.svg" alt="Clean Architecture inside KYC: hosts, infrastructure adapters, application, domain with no dependencies"></a>
+<p align="center"><b>Inside a service</b><br>Clean Architecture and DDD (KYC)</p>
+</td>
+</tr>
+</table>
 
 ### Delivery guarantees
 
@@ -196,74 +288,45 @@ day, and versioning keeps an overwritten file recoverable. The compose overlay `
 |---|---|---|
 | Command → write DB | ACID, one transaction with the outbox | The request fails; nothing is announced |
 | Outbox → Kafka | At least once, ordered per aggregate | Retried with backoff; a broker outage only delays events |
-| Kafka → worker | At least once; the inbox makes the effect exactly once | Retried, then dead-lettered; the partition moves on |
-| Job queue | At least once; idempotency key per kind | Retried with backoff; permanent errors fail the job at once |
-| Cross-service flow | Eventually consistent; saga state lives in the orchestrator's database | Compensation (release the hold), never a distributed transaction |
+| Kafka → consumer | At least once; inbox + business state make the effect exactly once | Retried, then dead-lettered; the partition moves on |
+| Partner call (card, bank, SMTP) | Fixed key, attempt committed first | Unknown outcomes are asked again, never compensated blindly |
+| Cross-service flow | Eventually consistent; saga state in the orchestrator's database | Compensation (release the hold), never a distributed transaction |
 
-### Inside a service
+KYC's own flows have diagrams too: [a write end to end](docs/diagrams/write-path.svg), [async jobs](docs/diagrams/async-jobs.svg),
+[document upload](docs/diagrams/document-upload.svg) and [CQRS with outbox and workers](docs/diagrams/system-design.svg);
+the wallet's lifecycles, domain model and database are in the [wallet design](docs/wallet/README.md#all-diagrams).
 
-```text
-devops/                            Compose files (base + overlays), env template, Postgres/PgBouncer, MinIO, observability, scripts
-microservices/KYC/src
-├── Core/KYC.Domain                Aggregate, value objects, domain events. No dependencies.
-├── Application/KYC.Application    Commands, queries, handlers, validators, pipeline behaviors, job and projection handlers
-├── Infrastructures/               One project per technology: Write (+Postgres, +MsSql), Read.Mongo, Cache (DistCache, Redis),
-│                                  EventStore.EventStoreDB, EventDriven (outbox → Kafka), BackgroundJobs,
-│                                  Search.Elasticsearch, Analytics.ClickHouse, Observability
-└── Presentation/                  KYC.API (controllers, problem details, health, composition root) and KYC.Worker (consumers)
-```
+## 🧱 Services
 
-The full story, including the consistency trade-offs, is in KYC's
-[architecture guide](microservices/KYC/docs/architecture.md) and [decision records](microservices/KYC/docs/adr); the
-cross-service flows are in the [wallet design](docs/wallet/README.md).
-
-## 🧩 Services
-
-| Service | Status | What it does |
-|---|---|---|
-| [**KYC**](microservices/KYC) | ✅ Complete, tested, in CI | Customer registration and verification: the reference implementation of every pattern in this repo |
-| [**Audit**](microservices/Audit) | ✅ Complete, tested, in CI | Written in Go: an append-only trail of every event on Kafka, stored in ClickHouse, with a read API |
-| [**Analytics**](microservices/Analytics) | ✅ Complete, tested, in CI | Written in Go: business analytics across every service from the integration events (not CDC), facts and daily aggregates in ClickHouse, a read API and the Grafana dashboard *Wallet business* |
-| [**Screening**](microservices/Screening) (AML) | ✅ Core cases, tested, in CI | Screens customers and transfers against a fictional sanctions list; KYC verifies or rejects from the result |
-| [**Wallet**](microservices/Wallet) | ✅ Core cases, tested, in CI | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger. Each customer reaches only their own wallet (token `sub`) |
-| [**Payout**](microservices/Payout) | ✅ Core cases, tested, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: retries, backoff, compensation |
-| [**Notification**](microservices/Notification) | ✅ Core cases, tested, in CI | Emails customers about their money (to the message sandbox in compose); idempotent inbox, retries, dead-letter topic |
-| [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | 🔌 Compose overlay `identity` | The identity provider, a Go identity server: users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
-| [**Message sandbox**](tools/message-sandbox) | 🧪 Dev tool, in CI | Written in Go: a fake email (SMTP) and SMS provider with an inbox page and a JSON API, so you can read what Notification sent |
-
-### Web client
-
-[`clients/web`](clients/web) is a Next.js app (App Router, TypeScript, Tailwind) that walks the six core cases end to
-end: register with KYC and upload documents, wait for screening, watch the wallet open, top up, send money, withdraw,
-and read the emails in the message sandbox. It calls the services through its own server-side proxy
-(`/backend/{kyc,wallet,sandbox}`), so the browser needs no CORS. `AUTH_MODE=none` (default) uses demo customers;
-`AUTH_MODE=chabi` signs in through Chabi. Compose overlay `web`, on <http://localhost:13080>. Lint, typecheck, tests and
-build run in `web-ci.yml`.
-
-### Mobile client
-
-[`clients/mobile`](clients/mobile) is a Flutter app (Android and iOS; Riverpod, `package:http`) with the customer's
-side of the same flows: sign-up, KYC with camera uploads, wallet, top-up, transfer, withdrawal and the inbox. Base URLs
-and `AUTH_MODE` / `CLIENT_ID` are `--dart-define`s; `flutter analyze`, `flutter test` (no backend needed) and an Android
-debug build run in `mobile-ci.yml`. The iOS build has not been tried yet (it needs a Mac).
+| Service | Language | Status | What it does |
+|---|---|---|---|
+| [**KYC**](microservices/KYC) | C# | ✅ Complete, in CI | Customer registration and verification: the reference for every pattern here (CQRS, event store, outbox, jobs, cache, search, documents) |
+| [**Screening**](microservices/Screening) (AML) | C# | ✅ Core cases, in CI | Screens customers and transfers against a fictional sanctions list; KYC verifies or rejects from the result. Elasticsearch matching with Debezium CDC: 🚧 in progress |
+| [**Wallet**](microservices/Wallet) | C# | ✅ Core cases, in CI | Wallets for verified customers: top-up, transfer and withdrawal sagas over a double-entry ledger; each customer reaches only their own wallet |
+| [**Payout**](microservices/Payout) | C# | ✅ Core cases, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: work queue with leases, retries, idempotent partner calls |
+| [**Notification**](microservices/Notification) | C# | ✅ Core cases, in CI | Emails customers about their onboarding and money (to the message sandbox); inbox, retries, dead letters |
+| [**Audit**](microservices/Audit) | Go | ✅ Complete, in CI | Append-only trail of every event's envelope (never the payload) in ClickHouse, with a read API |
+| [**Analytics**](microservices/Analytics) | Go | ✅ Complete, in CI | Business analytics from the integration events (not CDC): facts and daily aggregates in ClickHouse, an API and the Grafana dashboard *Wallet business* |
+| [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | Go | 🔌 Compose overlay `identity` | Users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
+| [**Message sandbox**](tools/message-sandbox) | Go | 🧪 Dev tool, in CI | A fake SMTP and SMS provider with an inbox page and a JSON API |
+| [**Web client**](clients/web) | TypeScript | ✅ In CI | Next.js (App Router, Tailwind) through a server-side proxy; demo customers or Chabi sign-in |
+| [**Mobile client**](clients/mobile) | Dart | ✅ Android in CI | Flutter (Riverpod) with camera uploads; the iOS build has not been tried yet |
 
 ## ⚙️ Tech stack
 
-- **Platform:** .NET 10, ASP.NET Core 10, C#, central package management, `.slnx` solutions
+- **Platform:** .NET 10, ASP.NET Core 10, C# 14, central package management, `.slnx` solutions; Go for Audit, Analytics, the message sandbox and Chabi
 - **Application:** Mehedi.Mediator pipeline, FluentValidation, `Result<T>`, RFC 9457 problem details, `TimeProvider`
-- **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server (write), MongoDB (read), DistCache or Redis (cache), EventStoreDB (event store), MinIO (documents and photos)
-- **Search and analytics:** Elasticsearch, ClickHouse
-- **Messaging and jobs:** Apache Kafka with a transactional outbox and an idempotent inbox, worker hosts as consumers, a PostgreSQL job queue
-- **Go:** the Audit and Analytics services (franz-go, clickhouse-go, OpenTelemetry) and the message sandbox
+- **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server, MongoDB, DistCache or Redis, EventStoreDB, MinIO
+- **Search and analytics:** Elasticsearch, ClickHouse (refreshable materialized views)
+- **Messaging and jobs:** Apache Kafka with a transactional outbox and idempotent inbox, worker hosts, a PostgreSQL job queue; Debezium (in progress)
 - **Clients:** Next.js (React, TypeScript, Tailwind) and Flutter (Riverpod)
 - **Observability:** OpenTelemetry, Jaeger, Prometheus, Loki, Grafana
 - **Quality:** xUnit, NSubstitute, Testcontainers, k6, GitHub Actions, Dependabot
-- **Delivery:** Docker multi-stage builds, layered Docker Compose files, health checks
+- **Delivery:** Docker multi-stage builds, layered Docker Compose files, health checks, one-shot init containers
 
 ## 📦 Built on Mehedi.* packages
 
-The cross-cutting building blocks are maintained as separate open-source NuGet packages, so other projects can reuse them.
-These are the ones this repository depends on:
+The cross-cutting building blocks are separate open-source NuGet packages, so other projects can reuse them:
 
 - [![Mehedi.Core.SharedKernel](https://img.shields.io/nuget/v/Mehedi.Core.SharedKernel?label=Mehedi.Core.SharedKernel&color=512BD4)](https://www.nuget.org/packages/Mehedi.Core.SharedKernel)
   DDD building blocks and query-side repository ports. [Source](https://github.com/rabbicse/mehedi.core.sharedkernel)
@@ -283,62 +346,58 @@ These are the ones this repository depends on:
 
 | | |
 |---|---|
-| [Getting started](microservices/KYC/docs/getting-started.md) | Docker or IDE setup, user-secrets, EF migrations, troubleshooting |
-| [DevOps](devops/README.md) | Compose overlays, ports, environment variables, running the API on the host |
-| [Architecture](microservices/KYC/docs/architecture.md) | Layers, domain model, write and read flows, outbox, jobs, search, analytics, consistency |
-| [API reference](microservices/KYC/docs/api.md) | Every endpoint with request and response examples |
-| [Configuration](microservices/KYC/docs/configuration.md) | Every setting, environment variables, secrets handling |
-| [Observability](microservices/KYC/docs/observability.md) | Traces, metrics, logs and the Grafana dashboards |
-| [Testing](microservices/KYC/docs/testing.md) | The test pyramid and how to run and write each kind of test |
-| [Decision records](microservices/KYC/docs/adr) | Why the key design decisions were made |
-| [Review findings](microservices/KYC/docs/review-findings.md) | Known issues: what was fixed and what is still open |
-| [Digital wallet](docs/wallet/README.md) | The showcase storyline: services, core cases, sagas, events and diagrams |
+| [System design](docs/system-design/README.md) | The diagrams above with their walkthrough, delivery guarantees and building blocks |
+| [Digital wallet](docs/wallet/README.md) | The storyline: services, the six core cases, sagas, topics, wallet model, decisions |
 | [Event contract](docs/events.md) | Every topic, key, event, payload field, header and dead-letter topic |
-| [Identity](docs/identity.md) | Chabi as identity provider: token flow, roles and permissions, dev tokens, the `identity` overlay |
+| [Idempotency](docs/idempotency.md) | The three rules and where each service applies them |
+| [Identity](docs/identity.md) | Chabi: token flow, roles and permissions, dev tokens, the `identity` overlay |
+| [DevOps](devops/README.md) | Compose overlays, ports, environment variables, init containers |
+| [KYC architecture](microservices/KYC/docs/architecture.md) | Layers, domain model, write and read flows, outbox, jobs, search, consistency |
+| [KYC API](microservices/KYC/docs/api.md) · [Wallet API](microservices/Wallet/docs/api.md) | Endpoints with request and response examples |
+| [Configuration](microservices/KYC/docs/configuration.md) · [Observability](microservices/KYC/docs/observability.md) | Settings and secrets; traces, metrics, logs and dashboards |
+| [Testing](microservices/KYC/docs/testing.md) | The test pyramid and how to run and write each kind of test |
+| [Decision records](microservices/KYC/docs/adr) · [Review findings](microservices/KYC/docs/review-findings.md) | Why the key decisions were made; known open issues |
 | [Adding a service](docs/wiki/How-to-add-a-service.md) | The checklist: layout, database, topics, compose, CI, diagrams |
-| [Project wiki](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/wiki) | Concept guides, design walkthroughs, FAQ and roadmap |
+| [Project wiki](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/wiki) | Concept guides, design walkthroughs, FAQ |
 
 ## 🗺 Roadmap
 
-- [x] KYC service: rich domain model, CQRS, event store, Kafka integration events
-- [x] Full test pyramid and CI: unit, API, integration, end-to-end and load tests
-- [x] .NET 10 with central package management
-- [x] Transactional outbox for reliable, ordered integration events
-- [x] PostgreSQL write side behind PgBouncer, alongside SQL Server
-- [x] PostgreSQL-backed background job queue replacing Hangfire
-- [x] Elasticsearch full-text customer search
-- [x] ClickHouse analytics for the verification funnel
-- [x] OpenTelemetry traces, metrics and logs with a Grafana stack
-- [x] A root `devops/` folder with composable Docker Compose files
-- [x] Drive the read-model and search projections from the outbox (KYC.Worker with an inbox)
-- [x] Migrate from MediatR to Mehedi.Mediator
-- [x] Audit trail service in Go on ClickHouse
-- [x] Analytics service in Go on ClickHouse (events, refreshable materialized views, Grafana)
-- [x] [Digital wallet](docs/wallet/README.md): [event contract](docs/events.md) and a KYC inbox
-- [x] Skeletons for Wallet, Notification, Screening and Payout; a database per service, topics created up front, MinIO
-- [x] Wallet service: wallets for verified customers, top-up
-- [x] Notification service: inbox, retries, dead-letter topic
-- [x] Screening (AML) service and the P2P transfer saga
-- [x] Payout service and the withdrawal saga with compensation
-- [x] KYC documents and photos on MinIO (presigned upload and download)
-- [x] Identity via [Chabi](docs/identity.md): compose overlay, JWT validation in Wallet, Screening and Payout
-- [x] JWT validation in KYC, with each customer limited to their own record
-- [x] Web client (Next.js) and mobile client (Flutter)
-- [x] A [storyline E2E test](tests/Storyline.EndToEndTests/README.md) of all six core cases
-- [ ] An API gateway (YARP)
+Done:
+
+- [x] KYC: rich domain model, CQRS, EventStoreDB, outbox to Kafka, inbox-driven projections, PostgreSQL job queue, Elasticsearch search, ClickHouse funnel, MinIO documents
+- [x] The digital wallet: Screening, Wallet, Payout and Notification with all six core cases, sagas and compensation
+- [x] Idempotency across every service (requests, messages, partner calls)
+- [x] Audit trail and business Analytics in Go on ClickHouse
+- [x] Chabi identity: JWT validation in every API, customers limited to their own data
+- [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
+- [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 11 CI workflows
+
+Next:
+
+- [ ] 🚧 Screening sanctions matching on Elasticsearch, synced by Debezium CDC (in progress)
+- [ ] An API gateway (YARP) in front of the APIs (planned)
+- [ ] Live updates for the clients over WebSocket (planned)
+- [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge
+
+The full list is in [docs/development-todo.md](docs/development-todo.md).
 
 ## 🤝 Contributing
 
 Issues and pull requests are welcome. Please open an issue first for larger changes, keep the domain free of
 infrastructure concerns, and add tests at the right level of the pyramid (see [Testing](microservices/KYC/docs/testing.md)).
-If this project helped you, consider giving it a ⭐.
+[Adding a service](docs/wiki/How-to-add-a-service.md) lists everything a new service needs.
+
+## ⭐ Like it?
+
+If this repository helped you understand sagas, outboxes or Clean Architecture, **give it a star**: it helps other
+developers find it. Questions and ideas are welcome in [issues](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/issues).
 
 ## 📖 Further reading
 
-- [CQRS](https://martinfowler.com/bliki/CQRS.html) by Martin Fowler
+- [CQRS](https://martinfowler.com/bliki/CQRS.html) and [Event Sourcing](https://martinfowler.com/eaaDev/EventSourcing.html) by Martin Fowler
+- [Pattern: Saga](https://microservices.io/patterns/data/saga.html) and [Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html) on microservices.io
 - [eShop](https://github.com/dotnet/eShop), the .NET reference application
 - [Clean Architecture Solution Template](https://github.com/jasontaylordev/CleanArchitecture) by Jason Taylor
-- [ASP.NET Core CQRS, Event Sourcing and Clean Architecture](https://github.com/jeangatto/ASP.NET-Core-Clean-Architecture-CQRS-Event-Sourcing) by Jean Gatto
 - [CodeOpinion](https://www.youtube.com/@CodeOpinion) and [Milan Jovanović](https://www.youtube.com/@MilanJovanovicTech) on YouTube
 
 ## 📄 License
