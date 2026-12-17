@@ -377,7 +377,7 @@ Next:
 
 - [ ] An API gateway (YARP) in front of the APIs (planned)
 - [ ] Live updates for the clients over WebSocket (planned)
-- [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge
+- [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's erasure of the name on customer deletion
 
 The full list is in [docs/development-todo.md](docs/development-todo.md).
 

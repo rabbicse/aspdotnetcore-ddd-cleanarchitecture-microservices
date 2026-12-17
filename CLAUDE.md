@@ -32,7 +32,7 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`.
 - **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
-  `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO. One check
+  `GET /api/screenings` (`screening:read`). Stores the normalised name only; Screening.API's `ScreenedNamePurgeService` erases it (NULL) 30 days after the check (`NameRetention:*`). One check
   per customer details version (KYC `occurred-on`); result `event-id` = `screeningId`; a repeated transfer request
   re-sends the stored result. The list is table `sanctions_entries` (demo seed; admin API `/api/sanctions`,
   `screening:admin`, idempotent POST); names are matched via `ISanctionsMatcher` on Elasticsearch (candidates) and the

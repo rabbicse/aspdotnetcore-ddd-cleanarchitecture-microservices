@@ -92,6 +92,9 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
   that user, use the wallet. It is a pseudonymous id, not personal data in itself; no other event carries it.
   Notification derives a fake address from the id, `customer-{customerId}@wallet.example` (`wallet.example` is
   reserved for examples, RFC 2606); it never receives a name or an email.
+- **Screening stores the name and owns its retention:** the normalised name on its check, erased 30 days after the
+  check (Screening README, "The name purge"); its internal CDC topic `screening.cdc.screening_checks` keeps the name
+  for 7 days only and the search index loses it with the purge.
 - **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
   the two KYC events never reaches the audit trail.
 - **Analytics reads payloads but drops what is personal.** Its payload types have no field for `firstName`,
