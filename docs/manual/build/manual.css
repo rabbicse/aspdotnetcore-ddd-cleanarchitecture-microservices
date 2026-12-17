@@ -1,0 +1,195 @@
+/* Print stylesheet of the Digital Wallet System manual (A4). Page numbers and running headers are drawn by
+   build-pdf.mjs after printing, so the margins leave room for them. */
+
+@page {
+  size: A4;
+  margin: 20mm 17mm 18mm 17mm;
+}
+
+:root {
+  --ink: #1d2433;
+  --muted: #5b6475;
+  --rule: #d5dae3;
+  --accent: #1f5f9e;
+  --code-bg: #f5f7fa;
+  color-scheme: light;
+}
+
+html {
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 10pt;
+  line-height: 1.45;
+  color: var(--ink);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+body { margin: 0; }
+
+p, li { orphans: 3; widows: 3; }
+p { margin: 0 0 0.6em; }
+ul, ol { margin: 0 0 0.7em; padding-left: 1.4em; }
+li { margin: 0.15em 0; }
+li > p { margin: 0 0 0.3em; }
+
+a { color: var(--accent); text-decoration: none; }
+
+strong { font-weight: 600; }
+
+/* ---- Title page ------------------------------------------------------------------------------------------ */
+
+.title-page {
+  height: 255mm;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  break-after: page;
+}
+.title-page .band {
+  margin-top: 40mm;
+  border-left: 6px solid var(--accent);
+  padding-left: 9mm;
+}
+.title-page .kicker {
+  font-size: 10.5pt;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+  font-weight: 600;
+  margin-bottom: 6mm;
+}
+.title-page h1.doc-title {
+  font-size: 30pt;
+  line-height: 1.15;
+  margin: 0 0 4mm;
+  border: 0;
+  padding: 0;
+  font-weight: 700;
+}
+.title-page .subtitle {
+  font-size: 15pt;
+  color: var(--muted);
+  margin: 0 0 12mm;
+}
+.title-page .summary {
+  font-size: 10.5pt;
+  max-width: 140mm;
+  color: var(--ink);
+}
+.title-page .meta {
+  border-top: 1px solid var(--rule);
+  padding-top: 5mm;
+  font-size: 10.5pt;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+}
+.title-page .meta .author { color: var(--ink); font-weight: 600; font-size: 12pt; }
+
+/* ---- Table of contents ----------------------------------------------------------------------------------- */
+
+.toc { break-after: page; }
+.toc h1 { margin-top: 0; }
+.toc ol { list-style: none; padding: 0; margin: 0; }
+.toc li { margin: 0; }
+.toc a { color: var(--ink); display: flex; align-items: baseline; }
+.toc .t { flex: 0 1 auto; }
+.toc .dots { flex: 1 1 auto; border-bottom: 1px dotted #9aa3b2; margin: 0 2mm; transform: translateY(-0.25em); }
+.toc .p { flex: 0 0 auto; font-variant-numeric: tabular-nums; min-width: 7mm; text-align: right; }
+.toc li.l1 { font-weight: 600; font-size: 10.5pt; margin-top: 2.6mm; }
+.toc li.l2 { font-size: 9.2pt; padding-left: 7mm; color: var(--muted); }
+.toc li.l2 a { color: #333b4a; }
+
+/* ---- Headings -------------------------------------------------------------------------------------------- */
+
+h1, h2, h3, h4 { line-height: 1.25; break-after: avoid; page-break-after: avoid; position: relative; }
+h1 {
+  font-size: 21pt;
+  margin: 0 0 6mm;
+  padding-bottom: 3mm;
+  border-bottom: 2px solid var(--accent);
+  font-weight: 700;
+}
+section.chapter { break-before: page; }
+h2 { font-size: 14pt; margin: 7mm 0 2.5mm; color: var(--accent); font-weight: 650; }
+h3 { font-size: 11.5pt; margin: 5mm 0 2mm; font-weight: 650; }
+h4 { font-size: 10pt; margin: 4mm 0 1.5mm; font-weight: 650; }
+.marker { position: absolute; left: 0; top: 0; font-size: 2pt; color: #ffffff; white-space: nowrap; }
+
+/* ---- Code ------------------------------------------------------------------------------------------------ */
+
+code, pre, kbd {
+  font-variant-ligatures: none;
+  font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Courier New", monospace;
+}
+:not(pre) > code {
+  font-size: 0.86em;
+  background: #eef1f5;
+  border-radius: 3px;
+  padding: 0.05em 0.3em;
+  overflow-wrap: anywhere;
+}
+pre {
+  font-size: 7.4pt;
+  line-height: 1.4;
+  background: var(--code-bg);
+  border: 1px solid #e1e5ec;
+  border-left: 3px solid #b8c4d6;
+  border-radius: 3px;
+  padding: 2.5mm 3mm;
+  margin: 0 0 3.5mm;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+pre code, pre code.hljs { background: none; padding: 0; font-size: inherit; display: inline; overflow: visible; }
+
+/* ---- Tables ---------------------------------------------------------------------------------------------- */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 4mm;
+  font-size: 8.4pt;
+  line-height: 1.35;
+}
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+th, td {
+  border: 1px solid var(--rule);
+  padding: 1.3mm 1.8mm;
+  vertical-align: top;
+  text-align: left;
+  overflow-wrap: break-word;
+}
+th { background: #eaf0f7; font-weight: 600; }
+tbody tr:nth-child(even) td { background: #fafbfd; }
+td code, th code { font-size: 0.92em; overflow-wrap: anywhere; }
+
+/* ---- Figures, quotes ------------------------------------------------------------------------------------- */
+
+figure {
+  margin: 3mm 0 5mm;
+  text-align: center;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+figure img {
+  max-width: 100%;
+  max-height: 210mm;
+  height: auto;
+  border: 1px solid #e6e9ef;
+  border-radius: 3px;
+}
+figcaption { font-size: 8.5pt; color: var(--muted); margin-top: 1.5mm; font-style: italic; }
+
+blockquote {
+  margin: 0 0 4mm;
+  padding: 2mm 4mm;
+  border-left: 3px solid var(--accent);
+  background: #f3f7fc;
+  color: #2a3446;
+}
+blockquote p:last-child { margin-bottom: 0; }
+
+hr { border: 0; border-top: 1px solid var(--rule); margin: 5mm 0; }

@@ -1,0 +1,16 @@
+{
+  "name": "digital-wallet-manual-pdf",
+  "private": true,
+  "type": "module",
+  "description": "Builds docs/manual/digital-wallet-manual.pdf from the manual's Markdown chapters.",
+  "scripts": {
+    "build": "node build-pdf.mjs"
+  },
+  "dependencies": {
+    "highlight.js": "11.13.0",
+    "marked": "18.4.2",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "puppeteer-core": "26.3.0"
+  }
+}

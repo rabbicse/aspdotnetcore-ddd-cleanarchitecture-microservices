@@ -1,0 +1,187 @@
+# 11. Operations and troubleshooting
+
+## 11.1 Day-to-day commands
+
+```bash
+devops/scripts/up.sh all -- ps                       # state and health of every container
+devops/scripts/up.sh all -- logs -f wallet-worker    # follow one service
+devops/scripts/up.sh all -- restart payout-worker    # restart one service
+devops/scripts/up.sh all -- config                   # the merged configuration
+devops/scripts/up.sh all -- down                     # stop, keep the data volumes
+devops/scripts/up.sh all -- down --volumes           # stop and delete every volume
+```
+
+Always pass the **same overlay list** to every command. Most data lives in named volumes (`kyc-*-data`); the Kafka
+broker has **no volume**, so topics and their messages are recreated (empty) with each new `kafka` container.
+`kafka-init` recreates every topic from `devops/kafka/topics.txt`.
+
+### 11.1.1 One-shot init containers
+
+Each prepares a server on **every** start, is idempotent (creates what is missing, resets passwords and policies to
+the values in `devops/.env`, never deletes anything) and exits; dependants wait with
+`condition: service_completed_successfully`.
+
+| Container | Overlay | Prepares |
+|---|---|---|
+| `kafka-init` | base | Every topic in `kafka/topics.txt` (warns, never repartitions, if an existing topic has fewer partitions) |
+| `postgres-init` | postgres | Service roles and databases, `CONNECT` revoked from `PUBLIC`, the `screening_cdc` replication role |
+| `minio-init` | minio | Bucket `kyc-documents`, user `kyc-documents` and its policy |
+| `audit-init` | audit | Database `audit`, users `audit_writer` / `audit_reader` |
+| `analytics-init` | analytics | Databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` |
+| `identity-init` | identity | Chabi tenant `wallet`, permissions, role `operator`, application `wallet-app` |
+| `debezium-init` | screening | `PUT`s the `screening-cdc` connector config once `screening-api` has migrated, waits until it runs |
+
+If `up --wait` fails with `container …-init exited (1)`, read its log (`up.sh … -- logs kafka-init`); usually a wrong
+admin password in `devops/.env` for an existing volume.
+
+## 11.2 PostgreSQL and PgBouncer
+
+Every service reaches PostgreSQL through PgBouncer in **transaction** pooling mode (`edoburu/pgbouncer`, SCRAM auth,
+`max_prepared_statements=200`). Each transaction may run on a different server connection, so nothing may rely on
+session state.
+
+| Rule | Why |
+|---|---|
+| Client settings `No Reset On Close=true;Max Auto Prepare=0` | PgBouncer resets server connections; automatic prepared statements are per server connection |
+| Never `EnableRetryOnFailure` | It would re-run the unit of work's dispatch with the events already cleared |
+| Session features (`LISTEN/NOTIFY`, advisory locks, `SET`, logical replication) go **directly** to `postgres:5432` | They do not survive transaction pooling: KYC's job store (`ConnectionStrings:JobsConnection`) and Debezium do this |
+| Run heavy migration tooling against the direct port where possible | Multi-statement DDL gains nothing from transaction pooling |
+| Pools | Each service database `max_db_connections=PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS` (20); `kyc` 60; all under `max_connections=200` |
+
+```bash
+# psql through PgBouncer, and PgBouncer's admin console, from a throwaway container on the stack network
+docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres:19-alpine \
+  psql -h pgbouncer -p 6432 -U kyc -d kyc
+docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres:19-alpine \
+  psql -h pgbouncer -p 6432 -U kyc -d pgbouncer -c 'SHOW POOLS;'
+```
+
+| Symptom | Cause and fix |
+|---|---|
+| A service role cannot log in through PgBouncer | `postgres-init` did not run (it comes with the postgres overlay), or PgBouncer was not recreated after a password changed: run `up` again |
+| PgBouncer unhealthy, log says `password authentication failed` | The volume was initialised with a different `POSTGRES_PASSWORD`: `ALTER ROLE kyc PASSWORD '…'` as `postgres`, or `down --volumes` |
+| `prepared statement "…" does not exist` | The client is missing `Max Auto Prepare=0` / `No Reset On Close=true`, or `max_prepared_statements` is 0 |
+| KYC `/async` jobs stay `Queued` | No worker: check `BackgroundJobs:Enabled` and that `ConnectionStrings:JobsConnection` reaches PostgreSQL directly (host port 15432), not PgBouncer |
+| `/bin/sh^M: bad interpreter` in postgres or pgbouncer logs | The `.sh` files were checked out with CRLF; `devops/.gitattributes` forces LF: re-checkout or convert them |
+
+## 11.3 Migrations
+
+- Every .NET service manages its schema with EF Core migrations. In the `Docker` environment the API applies them at
+  startup (`Database:MigrateOnStartup=true`; Notification, which has no API, migrates from its worker); the worker
+  starts after the API is healthy. KYC also migrates in `Development`. Everywhere else it is `false`: apply
+  migrations as a deployment step (`dotnet ef database update` or a migration bundle).
+- A unit test in each service fails when the model changes without a migration.
+- **KYC needs a migration for both write providers** (PostgreSQL and SQL Server), plus its job store has its own
+  migrations (chapter 12).
+- KYC's `OneCustomerPerOwner` migration refuses to run, changing nothing, if an owner already has two live customers:
+  soft delete all but one of each, then migrate again.
+- The Go services migrate their ClickHouse schema on start: Audit creates `audit_events_v2` and copies the version-1
+  table once; Analytics recreates its refreshable views on every deploy (a changed fact table needs a new name).
+- Screening's migration creates the publication `screening_cdc`; the replication slot is created by Debezium.
+
+## 11.4 Dead letters and replay
+
+A message that keeps failing is retried with backoff, then published to the consuming service's dead-letter topic
+(`kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`,
+`accounting.dlq`, `audit.dlq`, `analytics.dlq`) and the partition moves on. **Nothing reads a dead-letter topic
+automatically.** The procedure:
+
+1. **Inspect.** Read the topic with its headers; `dlq-error`, `dlq-error-type`, `dlq-source-topic`,
+   `dlq-source-position`, `dlq-consumer` and `dlq-attempts` say what failed, where and how often.
+
+   ```bash
+   docker run --rm --network kyc-net apache/kafka:3.9.0 /opt/kafka/bin/kafka-console-consumer.sh \
+     --bootstrap-server kafka:9092 --topic wallet.dlq --from-beginning \
+     --property print.key=true --property print.headers=true --timeout-ms 10000
+   ```
+
+2. **Fix the cause**: a down dependency (database, Elasticsearch, SMTP), a bug, or a producer that broke the
+   contract.
+3. **Replay** the message to its `dlq-source-topic` with the **original key, payload and event headers**
+   (`event-name`, `event-id`, `occurred-on`, `traceparent`). The repository ships no replay tool, so this is a manual
+   operation with any Kafka client that can set headers. Replaying is safe by design: every consumer is behind an
+   inbox **and** idempotent on business state, so a message whose effect already happened changes nothing.
+
+Typical causes per service:
+
+| Dead letters on | Usually |
+|---|---|
+| `screening.dlq` | The sanctions index stayed behind or Elasticsearch was down past 10 attempts; or a transfer request with a currency other than `BDT` or a non-positive amount |
+| `payout.dlq` | A malformed request: non-positive amount, bad currency, empty or over-long (128+) `beneficiaryRef` |
+| `notification.dlq` | SMTP refused every attempt (for example `MESSAGE_SANDBOX_SMTP_FAILURE_RATE=1`) |
+| `kyc.customers.dlq` | A projection (MongoDB, Elasticsearch, ClickHouse) kept failing |
+| `kyc.dlq` | The write database was down while applying screening results |
+| `audit.dlq`, `analytics.dlq` | A message without a valid `event-id`, an unversioned name, a bad time, or a payload that breaks the contract |
+
+The **outbox** has a dead-letter state of its own: after `Messaging:Outbox:MaxAttempts` (10) failed publishes a row
+is marked dead-lettered in `outbox_messages`; the gauge `outbox.messages.dead_lettered.current` counts them and they
+need an operator. A broker outage alone only delays events.
+
+## 11.5 Stuck payouts (`PayoutsStuckPending`)
+
+The alert fires when a payout has been `Pending` longer than `PAYOUT_STUCK_AFTER` (15 minutes) for 2 minutes. Each
+stuck payout keeps its withdrawal's hold open in Wallet: the safe side for money.
+
+1. Check `payout_pending_outcome_unknown_count` in Grafana (*Wallet services*): non-zero means the bank keeps timing
+   out and the payout is being asked again with the same key, forever by design.
+2. Read payout-worker's log for the warning "payout(s) pending longer than".
+3. List them: `SELECT id, attempts, last_error, outcome_unknown, created_at FROM payouts WHERE status = 'Pending';`
+   (database `payout`), or `GET /api/payouts?withdrawalId=…`.
+4. If payout-worker is not processing at all, restart it; claims are leased, so another processor takes over when a
+   lease (30 s) ends.
+5. Resolving a payout the bank never answers is **manual** today: there is no review state yet, and without an
+   Alertmanager the alert is shown, not sent.
+
+## 11.6 Search, CDC and analytics
+
+| Symptom | Cause and fix |
+|---|---|
+| A new sanctions entry is not matched yet | CDC lag (about 1 s); customer screening waits for the index (`sanctions-index` readiness) |
+| Screening.Worker not ready, screening messages retried | The index is behind the table or Elasticsearch is down; check `curl -s localhost:18084/connectors/screening-cdc/status` |
+| PostgreSQL disk grows after removing the screening overlay | The replication slot holds WAL while the connector is down: `SELECT pg_drop_replication_slot('screening_cdc');` as `postgres` |
+| Elasticsearch exits with `vm.max_map_count … too low` | Linux host: `sudo sysctl -w vm.max_map_count=262144` |
+| `GET /api/customers/search` answers `503` | Elasticsearch is unreachable |
+| Analytics numbers lag | Aggregates refresh every 30 s; outcomes later than 7 days wait for the daily full rebuild |
+| Grafana's Jaeger datasource says *404 Not Found* | `GF_FEATURE_TOGGLES_ENABLE=jaegerEnableGrpcEndpoint` is missing |
+| Grafana panels say *No data* | The service is not running with the observability overlay, or there is no traffic; check <http://localhost:19090/targets> |
+| *Wallet business* is empty | The `analytics` overlay is off, or Grafana could not install the ClickHouse plugin (needs internet on first start) |
+
+## 11.7 Common failures
+
+| Symptom | Cause and fix |
+|---|---|
+| `Missing devops/.env`, or *Set … in devops/.env* | Copy `devops/.env.example` to `devops/.env` and fill it in; run Compose with `--env-file devops/.env` |
+| `service "x" depends on undefined service`, or a service missing from `ps` | Pass the same overlay list to every command |
+| `Bind for 127.0.0.1:NNNN failed: port is already allocated` | Change that port's variable in `devops/.env` |
+| SQL Server container exits immediately | `MSSQL_SA_PASSWORD` fails the complexity policy |
+| API restarts with connection errors | A dependency was not ready yet; `up.sh … -- ps` shows health |
+| `/health/ready` returns `503` | The JSON body names the failing check (write database, cache, job store, index) |
+| `POST` works but `GET` returns `404` right after | Eventual consistency; or the projection failed (KYC.Worker logs, `kyc.customers.dlq`) |
+| `GET /api/wallets/me` always `404` | Auth is off (there is no user), or the customer is not verified yet |
+| Every API answers `401` | The `identity` overlay is on: send a Chabi token, or run without it |
+| Gateway answers `502` with `"service": "…"` | That service's overlay is not running |
+| Realtime pushes do not arrive for an old customer | The owner index was bootstrapped from 7 days of `kyc.customers`; owners verified earlier get pushes after their next verification and fall back to polling meanwhile |
+| Kafka connection errors from the host | Use `localhost:29092` from the host and `kafka:9092` from containers |
+| Windows: `up.ps1 cannot be loaded because running scripts is disabled` | `powershell -ExecutionPolicy Bypass -File devops\scripts\up.ps1 …` |
+
+## 11.8 Password rotation
+
+| Secret | How to rotate |
+|---|---|
+| `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD`, `ACCOUNTING_DB_PASSWORD`, `IDENTITY_DB_PASSWORD`, `SCREENING_CDC_PASSWORD` | Change in `devops/.env` and run `up` again: `postgres-init` applies them on every start, and Compose recreates PgBouncer and the services whose environment changed |
+| `POSTGRES_PASSWORD` (role `kyc`), `POSTGRES_ADMIN_PASSWORD` | Applied only when the data volume is initialised: `ALTER ROLE … PASSWORD '…'` as `postgres` (for example with the `psql` container above, `-h postgres -p 5432 -U postgres`), then update `devops/.env` and run `up`; or recreate the volume |
+| `AUDIT_CLICKHOUSE_*`, `ANALYTICS_CLICKHOUSE_*` | Change and run `up`: `audit-init` / `analytics-init` reset the users' passwords on every start |
+| `KYC_DOCUMENTS_S3_SECRET`, MinIO root | Change and run `up`: `minio-init` resets the service user and policy on every start |
+| `GRAFANA_ADMIN_PASSWORD`, `DISTCACHE_PASSWORD`, `MSSQL_SA_PASSWORD`, `CHABI_ADMIN_KEY` | Change and recreate the affected containers; for servers that store the password in their volume (Grafana, SQL Server), change it in the server too or recreate the volume |
+| Passwords from old git history | Earlier revisions committed development passwords in `appsettings.*.json`: treat them as compromised and rotate wherever they were used |
+
+## 11.9 Scaling
+
+- **Workers** scale by replicas up to the partition count (3 per domain topic); all of one aggregate's events share a
+  partition, so they stay in order.
+- **Payout** processors scale freely: `FOR UPDATE SKIP LOCKED` claims disjoint payouts.
+- **KYC job workers** scale across instances (`SKIP LOCKED`, leases, fenced updates).
+- **Realtime** replicas each read every event (no consumer group for dispatch), so no sticky sessions are needed.
+- **Cleanup services** (idempotency keys, Screening's name purge) are safe on several replicas.
+- Kafka in Compose is a single node with replication factor 1; a real cluster would use 3 with
+  `min.insync.replicas=2`.
