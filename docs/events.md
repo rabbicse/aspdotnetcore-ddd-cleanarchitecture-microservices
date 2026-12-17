@@ -14,12 +14,12 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 
 | Topic | Key | Partitions | Retention | Producer | Consumers | Status |
 |---|---|---|---|---|---|---|
-| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all) | in use |
-| `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Audit | in use |
-| `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit | in use |
-| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Audit | in use |
-| `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Audit | in use |
-| `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Audit | in use |
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) | in use |
+| `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Audit, Analytics | in use |
+| `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
+| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Audit, Analytics | in use |
+| `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Audit, Analytics | in use |
+| `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Audit, Analytics | in use |
 
 Dead-letter topics are listed under [Dead letters](#dead-letters).
 
@@ -35,6 +35,17 @@ Why these numbers:
   and a new consumer group (for example Audit, which starts from the earliest offset) sees a week of history. The
   owning service's database and outbox remain the source of truth; Kafka is not an archive.
 - **Replication factor 1**: the compose broker is a single node. A real cluster would use 3 with `min.insync.replicas=2`.
+
+### Not events: change data capture topics
+
+`kafka-init` also creates topics that are **not part of this contract**: Screening's change data capture
+(`screening.cdc.sanctions_entries`, `screening.cdc.screening_checks`, written by Debezium from Screening's own tables),
+Debezium's heartbeat topic and Kafka Connect's state (`screening-connect.{configs,offsets,status}`). They carry row
+images (schema = table, no `event-*` headers, no versioning promise), are read only by Screening.Worker's indexer
+(group `screening-indexer`) to keep its Elasticsearch read model in step, and may change with any Screening migration.
+No other service may consume them, and the Audit and Analytics services do not: an audit trail of integration events
+records facts other services rely on, a CDC topic is a service's private replication stream. Integration events still
+leave through the outbox. See the Screening README, "Change data capture (CDC) and search".
 
 ## Headers
 
@@ -83,6 +94,9 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
   reserved for examples, RFC 2606); it never receives a name or an email.
 - **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
   the two KYC events never reaches the audit trail.
+- **Analytics reads payloads but drops what is personal.** Its payload types have no field for `firstName`,
+  `lastName`, `ownerId`, `beneficiaryRef` or `bankReference`, so they are never decoded, and it refuses free text in
+  reason codes and statuses ([microservices/Analytics](../microservices/Analytics/README.md#personal-data)).
 - A new event that needs personal data is a design change: discuss it, document it here, and keep it to the minimum
   one consumer needs.
 
@@ -128,7 +142,8 @@ file stays in KYC's private bucket, and only KYC hands out (short-lived) downloa
 | `screening.transfer-cleared.v1` | a transfer passed both rules | `screeningId` uuid, `transferId` uuid |
 | `screening.transfer-flagged.v1` | a transfer broke a rule | `screeningId` uuid, `transferId` uuid, `reasonCode` string (`amount-over-limit`, `recipient-flagged` or `sender-flagged`) |
 
-A flag carries a reason code, never the matched list entry or name. Customer events are keyed by `customerId`, transfer
+A flag carries a reason code, never the matched list entry or name (Screening records the entry id and score on its
+own check). Customer events are keyed by `customerId`, transfer
 events by `transferId`.
 
 Source: `microservices/Screening/src/Application/Screening.Application/IntegrationEvents/ScreeningIntegrationEvents.cs`.
@@ -220,6 +235,7 @@ is the one who must act, and `dlq-source-topic` says where the message came from
 | `payout.dlq` | Payout.Worker (group `payout`) | 1 | 30 days | in use |
 | `notification.dlq` | Notification.Worker (group `notification`) | 1 | 30 days | in use |
 | `audit.dlq` | Audit: only messages that can never be audited (no event id, unversioned name, bad time) | 1 | 30 days | in use |
+| `analytics.dlq` | Analytics (group `analytics`): a bad envelope or a payload that breaks this contract; unknown event names are skipped, not dead-lettered | 1 | 30 days | in use |
 
 One partition because order no longer matters there and one partition is easiest to read; 30 days
 (`retention.ms=2592000000`) so a dead letter survives a long weekend.
@@ -248,4 +264,6 @@ A dead-lettered message keeps the original **key, payload and event headers** (`
 - **Topics are never renamed or repartitioned in place.** A new layout is a new topic, migrated like a new version.
 - Changing this contract means updating this page, `devops/kafka/topics.txt` (for a new topic), the producer's event
   classes and the consumers' handlers in the same change, and `AUDIT_KAFKA_TOPICS` in
-  `devops/compose/compose.audit.yml` when a new domain topic goes live.
+  `devops/compose/compose.audit.yml` and `ANALYTICS_KAFKA_TOPICS` in `devops/compose/compose.analytics.yml` when a
+  new domain topic goes live. A new event analytics should count also needs a decoder in
+  `microservices/Analytics/internal/application/contract.go` (until then it is skipped).

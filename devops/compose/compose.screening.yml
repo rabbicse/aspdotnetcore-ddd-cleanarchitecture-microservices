@@ -12,13 +12,24 @@
 # Auth is off in the Docker environment (appsettings.Docker.json); set Auth__* on screening-api to require Chabi tokens
 # with the screening:read permission (docs/identity.md).
 #
-# Demo: register a KYC customer named "Ivan Sanctioned" (or another name in SanctionsList.FictionalEntries) and
+# Sanctions matching and search run on Elasticsearch (compose.search.yml; the helper scripts add "search" whenever
+# "screening" is on), kept in step with PostgreSQL by change data capture:
+#   postgres (screening: sanctions_entries, screening_checks; publication + slot "screening_cdc")
+#     -> kafka-connect (Debezium PostgreSQL connector "screening-cdc", pgoutput, role screening_cdc, straight to
+#        postgres:5432: logical replication cannot go through PgBouncer)
+#     -> topics screening.cdc.sanctions_entries / screening.cdc.screening_checks (internal to Screening, not events)
+#     -> screening-worker's indexer (group screening-indexer) -> aliases screening-sanctions / screening-checks
+#   kafka-connect     Kafka Connect + Debezium; REST on http://localhost:${SCREENING_CONNECT_PORT:-18084} (loopback)
+#   debezium-init     one-shot: registers devops/debezium/screening-cdc.json (PUT, idempotent), waits for RUNNING
+#
+# Demo: register a KYC customer named "Ivan Sanctioned" (or another demo name, GET /api/sanctions) and
 # GET /api/screenings?customerId=<id> shows a Flagged check with reason sanctions-match.
 
 x-screening-connection: &screening-connection
   # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions.
   ConnectionStrings__ScreeningConnection: "Host=pgbouncer;Port=6432;Database=screening;Username=screening;Password=${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
   ConnectionStrings__Kafka: "kafka:9092"
+  ConnectionStrings__Elasticsearch: "http://elasticsearch:9200"
 
 services:
   screening-api:
@@ -48,6 +59,8 @@ services:
       # screening.results must exist with its documented partitions before the relay publishes to it.
       kafka-init:
         condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
     healthcheck:
       # The runtime image has no curl; bash can speak HTTP over /dev/tcp. /health/ready includes the database.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
@@ -81,4 +94,66 @@ services:
         condition: service_started
       kafka-init:
         condition: service_completed_successfully
+      elasticsearch:
+        condition: service_healthy
     restart: unless-stopped
+
+  # Kafka Connect (distributed mode, one worker) with the Debezium connectors. Its state lives in the compacted topics
+  # screening-connect.{configs,offsets,status} (kafka-init). The replication password reaches the connector through
+  # the EnvVarConfigProvider ("${env:SCREENING_CDC_PASSWORD}" in the connector config), so it is never stored in Kafka.
+  kafka-connect:
+    image: quay.io/debezium/connect:3.7.1.Final
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${SCREENING_CONNECT_PORT:-18084}:8083"
+    environment:
+      BOOTSTRAP_SERVERS: "kafka:9092"
+      GROUP_ID: "screening-connect"
+      CONFIG_STORAGE_TOPIC: "screening-connect.configs"
+      OFFSET_STORAGE_TOPIC: "screening-connect.offsets"
+      STATUS_STORAGE_TOPIC: "screening-connect.status"
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      # Topics come from kafka-init; Connect must not create others with broker defaults.
+      CONNECT_TOPIC_CREATION_ENABLE: "false"
+      CONNECT_CONFIG_PROVIDERS: "env"
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: "org.apache.kafka.common.config.provider.EnvVarConfigProvider"
+      SCREENING_CDC_PASSWORD: "${SCREENING_CDC_PASSWORD:?Set SCREENING_CDC_PASSWORD in devops/.env}"
+      HEAP_OPTS: "${SCREENING_CONNECT_HEAP_OPTS:--Xms256m -Xmx512m}"
+    depends_on:
+      kafka:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      # The replication role exists (with the current password) once this has run.
+      postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/connectors >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+    restart: unless-stopped
+
+  # One-shot: registers the screening-cdc connector (devops/debezium/register.sh) once the API has migrated the
+  # database (tables and the publication "screening_cdc"), and waits until it runs. Idempotent, runs on every start.
+  debezium-init:
+    image: quay.io/debezium/connect:3.7.1.Final
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/debezium/register.sh"]
+    command: []
+    environment:
+      CONNECT_URL: "http://kafka-connect:8083"
+      CONNECTORS_DIR: /debezium
+    volumes:
+      - ../debezium:/debezium:ro
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+      screening-api:
+        condition: service_healthy
+    restart: "no"

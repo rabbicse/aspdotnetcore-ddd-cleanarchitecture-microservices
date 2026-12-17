@@ -17,6 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Application\Screening.Application\Screening.Application.csproj" />
     <ProjectReference Include="..\..\Infrastructures\Screening.Infrastructure\Screening.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Screening.Search.Elasticsearch.Infrastructure\Screening.Search.Elasticsearch.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

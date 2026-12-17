@@ -1,7 +1,8 @@
 # devops: local and CI infrastructure
 
 Everything needed to run the digital wallet in Docker, for development and for CI: KYC and its dependencies, the
-Wallet, Screening, Payout and Notification services, the audit trail, the message sandbox and the web client, on shared
+Wallet, Screening, Payout and Notification services, the audit trail, business analytics, the message sandbox and the
+web client, on shared
 groundwork: one PostgreSQL database per service, every Kafka topic created up front, and MinIO object storage.
 The stack is split into Compose files that you layer with `-f`; the helper scripts do the layering for you.
 
@@ -17,27 +18,32 @@ devops/
 │   ├── compose.minio.yml        MinIO object storage + minio-init (bucket kyc-documents, its service user)
 │   ├── compose.identity.yml     Chabi identity provider + identity-init (tenant, operator role, wallet-app)
 │   ├── compose.wallet.yml       wallet-api (:18081) + wallet-worker
-│   ├── compose.screening.yml    screening-api (:18082) + screening-worker
+│   ├── compose.screening.yml    screening-api (:18082) + screening-worker + kafka-connect/Debezium (:18084) + debezium-init
 │   ├── compose.payout.yml       payout-api (:18083) + payout-worker (fake bank)
 │   ├── compose.notification.yml notification-worker + message-sandbox (UI/API :18099, SMTP :11025)
 │   ├── compose.web.yml          the Next.js web client (:13080)
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, web: auth on / Chabi sign-in (added with identity)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
-│   ├── compose.analytics.yml    KYC analytics on ClickHouse (database "kyc")
+│   ├── compose.analytics.yml    KYC analytics (database "kyc") + the Analytics service: analytics-init, -consumer, -api (Go; :18085)
+│   ├── compose.analytics.observability.yml  analytics traces, Grafana ClickHouse plugin (added with analytics + observability)
+│   ├── compose.analytics.identity.yml       Analytics API requires analytics:read (added with analytics + identity)
 │   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
+├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
+├── clickhouse/analytics-init.sh creates databases "analytics", "analytics_daily" and users analytics_writer / analytics_reader
 ├── identity/identity-init.sh    Chabi tenant "wallet", role operator, application wallet-app (every start)
 ├── kafka/
-│   ├── topics.txt               every topic of docs/events.md: partitions and retention
+│   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
 │   └── kafka-init.sh            creates the missing ones (every start)
 ├── minio/minio-init.sh          bucket kyc-documents and its least-privilege user (every start)
-├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC dashboard
+├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC and Wallet business dashboards
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
-│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, identity (first and every start)
+│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, identity, and the
+│   │                            replication role screening_cdc (first and every start)
 │   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
 ```
@@ -68,12 +74,13 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
 | Everything | `up.sh all` (= `postgres search minio wallet screening payout notification web analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
-| Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>) |
+| Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout notification`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
 | Audit trail | `up.sh postgres audit` (audit API on <http://localhost:8090>) |
+| Business analytics | `up.sh postgres wallet screening payout notification analytics` (Analytics API on <http://localhost:18085/api/analytics/overview>; add `observability` for the Grafana dashboard *Wallet business*) |
 | SQL Server write store | `up.sh mssql` (adds `postgres` automatically: jobs live there) |
 | SQL Server + everything | `up.sh mssql search analytics observability` |
 | Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka kafka-init eventstore postgres postgres-init pgbouncer elasticsearch minio minio-init clickhouse otel-collector jaeger loki prometheus grafana` |
@@ -147,14 +154,17 @@ to databases already installed on the machine. Every one can be changed in `devo
 | KYC API | 8080 | `KYC_API_PORT` | `api:8080` |
 | KYC worker | none | | (no ports: consumes Kafka) |
 | Audit API (audit overlay) | 8090 | `AUDIT_API_PORT` | `audit-api:8080` |
+| Analytics API (analytics overlay) | 18085 | `ANALYTICS_API_PORT` | `analytics-api:8080` |
 | Chabi (identity overlay) | 18080 | `CHABI_PORT` | `chabi:8080` |
 | Wallet API (wallet overlay) | 18081 | `WALLET_API_PORT` | `wallet-api:8080` |
 | Screening API (screening overlay) | 18082 | `SCREENING_API_PORT` | `screening-api:8080` |
 | Payout API (payout overlay) | 18083 | `PAYOUT_API_PORT` | `payout-api:8080` |
+| Kafka Connect REST, Debezium (screening overlay) | 18084 | `SCREENING_CONNECT_PORT` | `kafka-connect:8083` |
 | Wallet, Screening, Payout, Notification workers | none | | (no ports: consume Kafka) |
 | Message sandbox UI and API / SMTP (notification overlay) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
 | Web client (web overlay) | 13080 | `WEB_PORT` | `web:3000` |
 | Audit consumer | none | | health on `audit-consumer:8081` |
+| Analytics consumer | none | | health on `analytics-consumer:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |
 | MinIO S3 API / console (minio overlay) | 19900 / 19901 | `MINIO_API_PORT` / `MINIO_CONSOLE_PORT` | `minio:9000` / `:9001` |
@@ -201,10 +211,11 @@ service waits for it, which is why each has at least one dependant.
 
 | Container | Overlay | Script | Prepares | Waited for by |
 |---|---|---|---|---|
-| `kafka-init` | base | `kafka/kafka-init.sh` | every topic in `kafka/topics.txt` | `api`, `worker`, `audit-consumer`, the wallet services' APIs and workers |
+| `kafka-init` | base | `kafka/kafka-init.sh` | every topic in `kafka/topics.txt` | `api`, `worker`, `audit-consumer`, `analytics-consumer`, the wallet services' APIs and workers |
 | `postgres-init` | postgres | `postgres/init/02-services.sh` | the service roles and databases | `pgbouncer` |
 | `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
+| `analytics-init` | analytics | `clickhouse/analytics-init.sh` | databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` | `analytics-consumer` |
 
 ### Secrets in devops/.env
 
@@ -216,10 +227,12 @@ as long as its overlay is in the list). `.env.example` has a `CHANGE_ME_*` place
 | `POSTGRES_ADMIN_PASSWORD` | postgres | superuser `postgres` (init scripts, you) |
 | `POSTGRES_PASSWORD` | postgres | role `kyc` |
 | `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD` | postgres | roles `wallet`, `screening`, `payout`, `notification` |
+| `SCREENING_CDC_PASSWORD` | postgres, screening | replication role `screening_cdc` (Debezium; passed to Kafka Connect as an environment variable, never stored in the connector config) |
 | `MSSQL_SA_PASSWORD` | mssql | SQL Server `sa` |
 | `DISTCACHE_PASSWORD` | base | DistCache |
 | `CLICKHOUSE_PASSWORD` | analytics, audit | ClickHouse administrator `kyc` |
 | `AUDIT_CLICKHOUSE_WRITER_PASSWORD`, `AUDIT_CLICKHOUSE_READER_PASSWORD` | audit | ClickHouse `audit_writer`, `audit_reader` |
+| `ANALYTICS_CLICKHOUSE_WRITER_PASSWORD`, `ANALYTICS_CLICKHOUSE_READER_PASSWORD` | analytics | ClickHouse `analytics_writer`, `analytics_reader` (also Grafana's *Analytics* datasource) |
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | minio | MinIO root (console login, `minio-init`); never given to a service |
 | `KYC_DOCUMENTS_S3_SECRET` | minio | secret key of MinIO user `kyc-documents` |
 | `GRAFANA_ADMIN_PASSWORD` | observability | Grafana `admin` |
@@ -235,6 +248,10 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `WEB_AUTH_MODE` | web | `none` (`chabi` with the identity overlay) | `none`: demo customers, no sign-in; `chabi`: sign in through Chabi |
 | `PAYOUT_FAKE_BANK_FAILURE_RATE` | payout | `0.2` | share of fake-bank calls that fail (`Payout__FakeBank__FailureRate`) |
 | `PAYOUT_MAX_ATTEMPTS` | payout | `5` | attempts before a payout fails with `attempts-exhausted` (`Payout__Processor__MaxAttempts`) |
+| `SCREENING_CONNECT_PORT` | screening | 18084 | host port of Kafka Connect's REST API (loopback only) |
+| `SCREENING_CONNECT_HEAP_OPTS` | screening | `-Xms256m -Xmx512m` | Kafka Connect JVM heap |
+| `ANALYTICS_API_PORT` | analytics | 18085 | host port of the Analytics API |
+| `ANALYTICS_REFRESH_INTERVAL` | analytics | `30s` | how often ClickHouse recomputes the daily aggregates from the facts |
 
 ### PostgreSQL and PgBouncer
 
@@ -289,9 +306,10 @@ topics are recreated with each new `kafka` container.
 | Topic | Partitions | Retention | Status |
 |---|---|---|---|
 | `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` | 3 | 7 days | in use |
-| `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq` | 1 | 30 days | in use |
+| `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq`, `analytics.dlq` | 1 | 30 days | in use |
 
-The audit consumer reads every domain topic (`AUDIT_KAFKA_TOPICS` in `compose/compose.audit.yml`).
+The audit and analytics consumers read every domain topic (`AUDIT_KAFKA_TOPICS` in `compose/compose.audit.yml`,
+`ANALYTICS_KAFKA_TOPICS` in `compose/compose.analytics.yml`).
 
 The services' own fallbacks stay: KYC.Worker's `Messaging:Consumer:CreateMissingTopics` and the audit consumer's
 dead-letter topic creation find the topics already there and change nothing, and still work outside compose. The
@@ -373,17 +391,47 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 - The observability overlay does not cover these services yet (`Observability__Enabled=false`).
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
   the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on
-  `postgres wallet screening payout notification`, the smallest set that covers the storyline.
+  `postgres search wallet screening payout notification`, the smallest set that covers the storyline (Screening matches
+  names on Elasticsearch).
+
+### Change data capture (Screening)
+
+The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/connect:3.7.1.Final`, group
+`screening-connect`) to copy Screening's tables `sanctions_entries` and `screening_checks` into Elasticsearch:
+
+- PostgreSQL runs with `wal_level=logical` (`max_replication_slots`, `max_wal_senders` 10; compose.postgres.yml). The
+  role `screening_cdc` (`SCREENING_CDC_PASSWORD`) has `REPLICATION`, may connect to database `screening` only and
+  select the two tables; `postgres-init` keeps it and its password in step. The publication `screening_cdc` is created
+  by Screening's migration; the slot `screening_cdc` by Debezium on its first start. Debezium connects to
+  `postgres:5432` directly (replication does not work through PgBouncer).
+- `debezium-init` (one-shot, every start) `PUT`s [`debezium/screening-cdc.json`](debezium/screening-cdc.json) to
+  `/connectors/screening-cdc/config` once `screening-api` has migrated, and waits until connector and task run.
+- Topics (all from `kafka-init`, `topics.txt`): `screening.cdc.sanctions_entries` (compacted),
+  `screening.cdc.screening_checks` (7 days), `__debezium-heartbeat.screening.cdc`, and Connect's compacted
+  `screening-connect.{configs,offsets,status}` (`kafka-init.sh` reads an optional `cleanup.policy` column). They are
+  internal to Screening, not events of [docs/events.md](../docs/events.md); Audit and Analytics do not read them.
+- Check it: `curl -s localhost:18084/connectors/screening-cdc/status`; Screening.Worker logs each indexed change with its
+  lag ("... ms after the commit").
+- The slot holds WAL while the connector is down. Removing the screening overlay for good on a long-lived volume:
+  `SELECT pg_drop_replication_slot('screening_cdc');` as `postgres`.
 
 ### Elasticsearch and ClickHouse
 
-- Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled.
+- Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled. Used by KYC
+  (customer search) and by Screening (sanctions matching, check search); the helper scripts add `search` whenever
+  `screening` is on.
 - ClickHouse 25.8 with user `kyc` / database `kyc` created from the environment; `curl -u kyc:<pwd> 'http://localhost:18123/?query=SELECT%201'`.
   `kyc` is the server's administrator.
 - The audit overlay's one-shot `audit-init` runs `devops/clickhouse/audit-init.sh` on every start: it creates database
   `audit`, user `audit_writer` (create table, insert, select) and user `audit_reader` (select), and resets their
   passwords from `AUDIT_CLICKHOUSE_WRITER_PASSWORD` / `AUDIT_CLICKHOUSE_READER_PASSWORD`. Neither can alter or delete
   rows. See `microservices/Audit/README.md`.
+- The analytics overlay's one-shot `analytics-init` runs `devops/clickhouse/analytics-init.sh` on every start: databases
+  `analytics` (facts, append only for the services) and `analytics_daily` (aggregates recomputed by refreshable
+  materialized views), user `analytics_writer` (consumer) and `analytics_reader` (API, Grafana). `analytics-consumer`
+  reads every domain topic (group `analytics`, dead letters `analytics.dlq`); `analytics-api` serves
+  <http://localhost:18085/api/analytics/overview>. KYC's own analytics (database `kyc`, KYC API `/api/analytics/*`)
+  stays an internal projection of KYC's state. See `microservices/Analytics/README.md`.
 
 ### Observability
 
@@ -391,7 +439,8 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 API --OTLP/gRPC--> otel-collector --+--> Jaeger v2 (traces)
                                     +--> Prometheus exporter :8889 <-- Prometheus scrape (metrics)
                                     +--> Loki /otlp (logs, native OTLP)
-Grafana: Prometheus + Jaeger + Loki datasources, dashboard "KYC / KYC API overview"
+Grafana: Prometheus + Jaeger + Loki datasources, dashboard "KYC / KYC API overview";
+         with analytics: ClickHouse datasource "Analytics", dashboard "Wallet business"
 ```
 
 - Collector pipelines: `memory_limiter` on every signal, batching in the exporters' sending queue (the `batch` processor
@@ -400,6 +449,11 @@ Grafana: Prometheus + Jaeger + Loki datasources, dashboard "KYC / KYC API overvi
   without it the Jaeger datasource reports *404 Not Found*. The Jaeger UI itself is at <http://localhost:16686>.
 - Prometheus `job` label = `service.namespace/service.name` (`kyc/kyc-api`); the dashboard's *Service* variable uses it.
 - Grafana: <http://localhost:13000>, anonymous read-only access, `admin` / `GRAFANA_ADMIN_PASSWORD` to edit.
+- With the analytics overlay, `compose.analytics.observability.yml` makes Grafana install `grafana-clickhouse-datasource`
+  (`GF_PLUGINS_PREINSTALL_SYNC`; needs internet on the first start, then kept in `kyc-grafana-data`) and gives it the
+  reader's password, so the provisioned datasource *Analytics* and the dashboard **Wallet business**
+  (<http://localhost:13000/d/wallet-business>) work. Without analytics the datasource is listed without its plugin and
+  that dashboard is empty; Grafana starts normally.
   Traces link to logs (by trace id) and log lines link back to Jaeger.
 - The starter dashboard expects these metric names (OpenTelemetry names converted by the Prometheus exporter):
   `http_server_request_duration_seconds_*` (ASP.NET Core), `outbox_messages_pending` (gauge `outbox.messages.pending`),

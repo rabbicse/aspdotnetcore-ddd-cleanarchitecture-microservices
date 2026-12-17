@@ -9,8 +9,10 @@
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
 #   "minio" adds MinIO object storage (bucket kyc-documents).
 #   "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
+#   "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
 #   "audit" adds the audit trail (Go consumer + API on ClickHouse).
 #   "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
+#   "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
 #   "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
 #   "web" adds the Next.js web client (http://localhost:13080).
 #   "all"   = postgres search minio wallet screening payout notification web analytics audit observability
@@ -56,7 +58,7 @@ while [[ $# -gt 0 ]]; do
     loadtest)      want_loadtest=1 ;;
     all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_notification=1 want_web=1
                    want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,30p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -66,6 +68,8 @@ done
 # Default write store, and the jobs database that SQL Server mode still needs.
 if [[ $any -eq 0 || $want_mssql -eq 1 ]]; then want_postgres=1; fi
 if [[ $want_postgres -eq 0 && $want_mssql -eq 0 ]]; then want_postgres=1; fi
+# Screening matches names on Elasticsearch, which the search overlay provides.
+if [[ $want_screening -eq 1 ]]; then want_search=1; fi
 
 if [[ ! -f "$env_file" ]]; then
   echo "Missing $env_file. Create it first:  cp devops/.env.example devops/.env  (then replace CHANGE_ME values)" >&2
@@ -97,6 +101,9 @@ fi
 [[ $want_audit -eq 1 ]]         && files+=(-f "$compose_dir/compose.audit.yml")
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")
 [[ $want_audit -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.audit.observability.yml")
+[[ $want_analytics -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.observability.yml")
+# After compose.analytics.yml, which defines analytics-api.
+[[ $want_analytics -eq 1 && $want_identity -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.identity.yml")
 [[ $want_loadtest -eq 1 ]]      && files+=(-f "$compose_dir/compose.loadtest.yml")
 
 if [[ $# -eq 0 ]]; then set -- up --build --detach --wait; fi

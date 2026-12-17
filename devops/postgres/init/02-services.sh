@@ -45,6 +45,26 @@ SQL
   echo "services: role and database '$service' ready"
 done
 
+# Screening's change data capture (Debezium, compose.screening.yml) reads the "screening" database as "screening_cdc":
+# a login with REPLICATION that may only connect to "screening" and read its two captured tables. It owns nothing and
+# cannot write. The publication "screening_cdc" itself is created by Screening's EF migration (the tables do not exist
+# yet when this runs on an empty volume), which also grants the SELECTs; the grant here covers a database migrated
+# before the role existed. Debezium connects to postgres:5432 directly: replication cannot go through PgBouncer.
+if [ -z "${SCREENING_CDC_PASSWORD:-}" ]; then
+  echo "services: SCREENING_CDC_PASSWORD is not set" >&2
+  exit 1
+fi
+psql -v ON_ERROR_STOP=1 -v pwd="$SCREENING_CDC_PASSWORD" --username "$POSTGRES_USER" --dbname screening <<'SQL'
+SET password_encryption = 'scram-sha-256';
+SELECT 'CREATE ROLE screening_cdc LOGIN REPLICATION' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'screening_cdc') \gexec
+ALTER ROLE screening_cdc WITH LOGIN REPLICATION NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'pwd';
+GRANT CONNECT ON DATABASE screening TO screening_cdc;
+GRANT USAGE ON SCHEMA public TO screening_cdc;
+SELECT 'GRANT SELECT ON TABLE public.sanctions_entries, public.screening_checks TO screening_cdc'
+WHERE to_regclass('public.sanctions_entries') IS NOT NULL AND to_regclass('public.screening_checks') IS NOT NULL \gexec
+SQL
+echo "services: replication role 'screening_cdc' ready"
+
 # KYC's database (01-kyc.sh) gets the same isolation; its owner "kyc" keeps every right.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 SELECT 'REVOKE CONNECT, TEMPORARY ON DATABASE kyc FROM PUBLIC' WHERE EXISTS (SELECT FROM pg_database WHERE datname = 'kyc') \gexec

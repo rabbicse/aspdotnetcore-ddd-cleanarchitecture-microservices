@@ -5,14 +5,16 @@
 > the compose stack (`up.sh all`). Open items are listed under
 > [Not done yet](#not-done-yet).
 
-The AML check. Screens new and changed customers against a seeded, **fictional** sanctions list (choreography
-participant in onboarding) and screens transfers on Wallet's request (request/reply over Kafka): an amount above the
-single-transfer limit (50,000 BDT) or a party flagged at onboarding is flagged. A flag carries a reason code, never the
-matched personal data.
+The AML check. Screens new and changed customers against a **fictional** sanctions list (choreography participant in
+onboarding) and screens transfers on Wallet's request (request/reply over Kafka): an amount above the single-transfer
+limit (50,000 BDT) or a party flagged at onboarding is flagged. A flag carries a reason code, never the matched personal
+data. The sanctions list is a table managed through an admin API; names are matched with fuzzy search on
+Elasticsearch, which **change data capture** (Debezium) keeps in step with PostgreSQL.
 
-Pattern it teaches: Choreography participant; request/reply over Kafka; a tiny rules engine over a fake sanctions list.
+Pattern it teaches: Choreography participant; request/reply over Kafka; a tiny rules engine; **CDC (Debezium) into a
+search index, next to the transactional outbox for events**.
 
-Owns: `ScreeningCheck`.
+Owns: `ScreeningCheck`, `SanctionsEntry`.
 
 ## Core cases
 
@@ -29,7 +31,7 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
 
 | Check | Rule | Reason code |
 |---|---|---|
-| Customer | Every word of a sanctions-list entry appears in the customer's name (any order, any case, accents and punctuation ignored) | `sanctions-match` |
+| Customer | The customer's name matches an active sanctions-list entry or one of its aliases (see [Sanctions matching](#sanctions-matching)) | `sanctions-match` |
 | Transfer | `amount` > 5,000,000 minor units (50,000 BDT); exactly 50,000 BDT is cleared | `amount-over-limit` |
 | Transfer | The recipient's latest customer check is flagged | `recipient-flagged` |
 | Transfer | The sender's latest customer check is flagged | `sender-flagged` |
@@ -43,7 +45,8 @@ becomes a space, spaces collapsed. `"  José O'Brien-Smith "` → `"jose o brien
 
 ### Demo: trigger a flag
 
-The list (`SanctionsList.FictionalEntries` in `Screening.Domain`) is invented and obviously fake:
+The list is the table `sanctions_entries`, seeded by the migration `SanctionsListAndIdempotencyKeys` with five invented,
+obviously fake entries (source `DEMO`, program `DEMO-FICTIONAL`); `GET /api/sanctions` lists them:
 
 | Entry | Register in KYC as (first name / last name) |
 |---|---|
@@ -51,11 +54,12 @@ The list (`SanctionsList.FictionalEntries` in `Screening.Domain`) is invented an
 | Olga Embargo | `Olga` / `Embargo` |
 | Boris Blacklist | `Boris` / `Blacklist` |
 | Mallory Watchlist | `Mallory` / `Watchlist` |
-| Victor Frozen-Assets | `Victor` / `Frozen-Assets` (or `Frozen Assets`) |
+| Victor Frozen-Assets (alias Viktor Frozenassets) | `Victor` / `Frozen-Assets` (or `Frozen Assets`, or `Viktor` / `Frozenassets`) |
 
-Case, accents, word order and extra middle names don't matter (`"SANCTIONED"` / `"Ivan Petrov"` matches too). Any
-other name, for example `Rahim` / `Uddin`, is cleared. A transfer of more than 50,000 BDT (`amount` > `5000000`), or to
-or from a flagged customer, is flagged.
+Case, accents, word order and extra middle names don't matter (`"SANCTIONED"` / `"Ivan Petrov"` matches too), and one
+typo in a long word is tolerated (`Ivan` / `Sanctionned`). Any other name, for example `Rahim` / `Uddin`, is cleared, and
+so are near misses such as `Ivana Sanctioned`, `Ivan Sanction`, `Doris Blacklist` or `Malory Watchlst`. A transfer of
+more than 50,000 BDT (`amount` > `5000000`), or to or from a flagged customer, is flagged.
 
 ```bash
 # with the screening overlay running (API on :18082)
@@ -63,6 +67,74 @@ curl -s -X POST http://localhost:8080/api/customers -H 'Content-Type: applicatio
   -d '{"firstName":"Ivan","lastName":"Sanctioned", ...}'          # KYC; note the customer id
 curl -s "http://localhost:18082/api/screenings?customerId=<id>"   # Status "Flagged", ReasonCode "sanctions-match"
 ```
+
+## Sanctions matching
+
+The decision is the domain's, the search engine only finds candidates:
+
+1. **Candidates (recall).** `ISanctionsMatcher` (`ElasticsearchSanctionsMatcher`) asks the `screening-sanctions` index
+   for at most 25 active entries (`Search:CandidateLimit`) whose full name or aliases come close to the customer's name:
+   a `multi_match` with `fuzziness: AUTO` plus an edge-n-gram prefix match, on an analyzer that folds case and accents
+   (`asciifolding`, `lowercase`; no plugins). AUTO allows more edits than the rule below, so the index never hides a
+   name the rule would match.
+2. **Decision (precision).** `SanctionsMatchRule` (Domain) is deterministic and documented in code:
+   - every word of the listed name must be found among the customer's words (each used once, any order; extra words,
+     such as a middle name, are fine);
+   - a listed word of **6 letters or more may differ by one typo** (insertion, deletion, substitution or swap of two
+     neighbouring letters); shorter words must be exact, so `Ivana` is not `Ivan` and `Doris` is not `Boris`;
+   - the score, the mean of `1 - distance / length` over the listed words, must reach **0.9**;
+   - aliases count like the full name; among several matches the highest score wins, then the lowest entry id.
+3. **Record.** A flagged check stores `matched_sanctions_entry_id` and `match_score` (an operator can see which entry and
+   how close); the published result still carries only the reason code.
+
+**Typos are a deliberate change.** The old hard-coded list matched exact words only. A sanctions screen that misses
+`Sanctionned` is a worse failure than one extra review, so one typo in a long word now flags; the 0.9 floor keeps two
+typos in a short name (`Malory Watchlst`, 0.87) cleared. Every demo case of the old list gives the same answer.
+
+**Never a false "cleared".** Before deciding, the handler compares the table with the index (`SanctionsIndexReadiness`:
+row count and the sum of row versions, index read first). If the index is behind (an entry added a moment ago, or the
+indexer still replaying after a start) it throws `SanctionsIndexNotReadyException`; if Elasticsearch cannot be reached
+it throws `SearchUnavailableException`. Either way nothing is committed, and the Kafka consumer retries the message
+(Worker: 10 attempts, backoff 1 s doubling to 60 s), so a customer is screened once the index has caught up, or ends in
+`screening.dlq` (no result at all) if it never does. Screening.Worker's `/health/ready` includes the same comparison
+(`sanctions-index`), so readiness is red while the index is behind or down. Transfer screening needs no index.
+
+## Change data capture (CDC) and search
+
+```text
+screening DB (PostgreSQL)                    Kafka                                   Elasticsearch
+ sanctions_entries ┐  publication +  Debezium  screening.cdc.sanctions_entries ┐  Screening.Worker   screening-sanctions
+ screening_checks  ┘  slot screening_cdc ───►  screening.cdc.screening_checks   ┘  indexer ────────►  screening-checks
+```
+
+- **Debezium** (Kafka Connect `quay.io/debezium/connect`, connector `screening-cdc`, config
+  [`devops/debezium/screening-cdc.json`](../../devops/debezium/screening-cdc.json)) reads the WAL through the
+  `pgoutput` plugin as the replication role `screening_cdc` (REPLICATION, `SELECT` on the two tables, nothing else),
+  connecting to `postgres:5432` directly: logical replication needs a session, PgBouncer's transaction mode can't carry
+  it. The publication `screening_cdc` lists the two tables and is created by the EF migration (Debezium's
+  auto-creation is off). Records are flattened (`ExtractNewRecordState`, with `__op`, `__lsn`, `__source_ts_ms`), keyed
+  by the row id; a delete becomes a `__deleted: "true"` record plus a tombstone. The password reaches the connector
+  through Connect's `EnvVarConfigProvider`, so it is never stored in Kafka.
+- **The indexer** (`CdcIndexerService` in Screening.Worker, group `screening-indexer`, `Search:Cdc:*`) writes each change
+  to its alias with the document id = row id and **external versioning on the LSN**: a redelivered or older change is
+  rejected by Elasticsearch (`409`, logged as `Stale`), so replays and reordering never overwrite a newer row. Offsets
+  are committed only after the write; an Elasticsearch error is retried in place with backoff (1 s to 30 s), so the
+  partition waits rather than skipping. An unreadable message is logged and skipped. Each applied change logs how many
+  milliseconds after the commit it arrived (the CDC lag).
+- **Indexes**: `screening-sanctions-v1` / `screening-checks-v1` behind the aliases `screening-sanctions` and
+  `screening-checks`, created at startup (`SearchIndexInitializer`) with strict mappings. The checks index keeps the
+  normalised name searchable but excluded from `_source`: no API returns it.
+
+**CDC or outbox?** Integration events (`screening.results`) still go through the **transactional outbox**: they are a
+published contract, chosen and shaped by the domain, versioned, consumed by other services. The **CDC topics** are a
+copy of Screening's own rows for its own read model: internal, schema = table, read only by Screening.Worker, not in
+[docs/events.md](../../docs/events.md)'s contract and not consumed by Audit or anyone else. CDC suits a read model
+because it sees every committed row change (including ones made by migrations or by hand), in commit order, without the
+application having to remember to publish.
+
+**Personal data.** `screening.cdc.screening_checks` carries the normalised name (as `screening_checks` does), so the
+topic keeps 7 days only; when the name is erased (`ForgetName`) the update flows through CDC and the index forgets it
+too. `screening.cdc.sanctions_entries` is compacted (latest row per entry).
 
 ## Idempotency
 
@@ -88,7 +160,12 @@ Migration `OneCheckPerCustomerDetailsVersion` replaces the index `(customer_id, 
 `(customer_id, requested_on_utc)`; before creating it, it deletes later duplicate checks of one version (keeping the
 first). The customer's "latest" check is now the newest *version*, not the last screened.
 
-The HTTP API is read-only (`GET` only), so it needs no `Idempotency-Key`.
+`POST /api/sanctions` follows [docs/idempotency.md](../../docs/idempotency.md): it requires an `Idempotency-Key` (1–200
+characters, scoped per caller; `400` without one, as Wallet's money operations), stored in `idempotency_keys` with the new entry; the same key and body again replays the first
+answer with `Idempotency-Replayed: true`, another body under the key is `422`, a request still in flight is `409`
+(`Retry-After: 1`). Keys expire after 24 h (`Idempotency:KeyLifetime`); `IdempotencyKeyCleanupService` in the API
+deletes them. `PUT` and `DELETE` are idempotent by state (the same values again change nothing, a second delete is
+`204`); of two concurrent writes to one entry, the loser gets `409` (row version as concurrency token).
 
 ## Personal data and retention
 
@@ -107,21 +184,32 @@ consumer that stores it, so it owns its retention:
 - **TODO:** the purge job (a periodic `ForgetName` over checks older than 30 days) and consuming
   `kyc.customer-deleted.v1` are not built yet.
 
-## Read API
+## HTTP API
 
-Screening.API is read-only; no service calls it (Kafka is the only link). For operators, demos and E2E assertions.
+No service calls Screening.API (Kafka is the only link). For operators, demos and E2E assertions.
 
-| Endpoint | Returns |
-|---|---|
-| `GET /api/screenings?customerId={id}` | The customer's checks, newest details version first (at most 50) |
-| `GET /api/screenings?transferId={id}` | The transfer's check |
-| `GET /api/screenings/{id}` | One check, or `404` |
+| Endpoint | Permission | Returns |
+|---|---|---|
+| `GET /api/screenings?customerId={id}` | `screening:read` | The customer's checks, newest details version first (at most 50) |
+| `GET /api/screenings?transferId={id}` | `screening:read` | The transfer's check |
+| `GET /api/screenings/{id}` | `screening:read` | One check, or `404` |
+| `GET /api/screenings/search?q=&outcome=&from=&to=&page=&pageSize=` | `screening:read` | Checks from the `screening-checks` index: `q` is an id (any of the check's ids) or text matched fuzzily against the screened name and reason code; `outcome` `Cleared`/`Flagged`; `from`/`to` screening time (UTC). `503` if Elasticsearch is down. Never returns the name |
+| `GET /api/sanctions[?includeRemoved=true]` | `screening:admin` | The list (from PostgreSQL) |
+| `GET /api/sanctions/{id}` | `screening:admin` | One entry, or `404` |
+| `GET /api/sanctions/search?q=` | `screening:admin` | Entries from the `screening-sanctions` index, fuzzy, best first, with score |
+| `POST /api/sanctions` | `screening:admin` | `201` + `Location`; body `fullName`, `aliases`, `listSource`, `program` (idempotent, see above) |
+| `PUT /api/sanctions/{id}` | `screening:admin` | `200` + the entry; `409` for a removed entry |
+| `DELETE /api/sanctions/{id}` | `screening:admin` | `204`: soft delete (`removed_on_utc`), so the index drops it from matching |
+
+A listed name needs at least two words; aliases at most 20. Search results reach the index within the CDC lag (about a
+second): a new entry is matched as soon as it is indexed, and customer screening waits until it is (see above).
 
 Exactly one of `customerId` and `transferId` (else `400`). A check: `id`, `kind` (`Customer`, `Transfer`), `status`
 (`Cleared`, `Flagged`), `reasonCode`, `customerId`, `transferId`, `senderCustomerId`, `recipientCustomerId`, `amount`,
 `currency`, `requestedOnUtc` (the requesting event's time), `screenedOnUtc`. Never the name.
 
-Auth: Chabi access tokens with the **`screening:read`** permission (`403` without it, `401` without a token); `GET
+Auth: Chabi access tokens with the permission in the table (`403` without it, `401` without a token); the `operator`
+role of `devops/identity/identity-init.sh` has both `screening:read` and `screening:admin`. `GET
 /api/me` echoes the caller. `Auth:Enabled` is off in `Development`, `Testing` and `Docker`. See
 [docs/identity.md](../../docs/identity.md).
 
@@ -143,14 +231,22 @@ Consumes (group `screening`, dead letters to `screening.dlq`):
 Headers as KYC's (`event-name`, `event-id`, `occurred-on`, W3C trace context). Its own PostgreSQL database
 (`screening`); no HTTP calls to other services.
 
+Internal CDC topics (not events, see [above](#change-data-capture-cdc-and-search)): `screening.cdc.sanctions_entries`
+(1 partition, compacted) and `screening.cdc.screening_checks` (3 partitions, 7 days), written by Debezium and read by
+the indexer (group `screening-indexer`); Kafka Connect keeps its state in `screening-connect.{configs,offsets,status}`.
+
 ## Hosts
 
 Two hosts, two images (`--target api`, the default, and `--target worker`):
 
-- **Screening.API**: the read API above, `/health/*`, and the **outbox relay** (`Messaging:Outbox:RelayEnabled`) that
-  publishes the results. Applies the migrations at startup when `Database:MigrateOnStartup` is true (`Docker`).
-- **Screening.Worker**: runs the Kafka consumers (`CustomerScreeningConsumer`, `TransferScreeningConsumer`); its
-  handlers stage results into the same outbox table. A web host only so it can answer `/health/live` and `/health/ready`.
+- **Screening.API**: the HTTP API above, `/health/*`, the **outbox relay** (`Messaging:Outbox:RelayEnabled`) that
+  publishes the results, and the idempotency-key cleanup. Applies the migrations at startup when
+  `Database:MigrateOnStartup` is true (`Docker`).
+- **Screening.Worker**: runs the Kafka consumers (`CustomerScreeningConsumer`, `TransferScreeningConsumer`) and the CDC
+  indexer; the handlers stage results into the same outbox table. A web host only so it can answer `/health/live` and
+  `/health/ready` (database and `sanctions-index`).
+
+Both create the indexes at startup if missing (`ConnectionStrings:Elasticsearch`, `Search:*`).
 
 ## Persistence
 
@@ -159,31 +255,38 @@ transaction mode; no `EnableRetryOnFailure`):
 
 | Table | What |
 |---|---|
-| `screening_checks` | One row per check: kind, status, reason code, customer id and normalised name (customer checks), transfer, sender, recipient, amount, currency (transfer checks), source event id, requested/screened times, `name_erased_on_utc` |
+| `screening_checks` | One row per check: kind, status, reason code, customer id and normalised name (customer checks), `matched_sanctions_entry_id` and `match_score` (flagged by a match), transfer, sender, recipient, amount, currency (transfer checks), source event id, requested/screened times, `name_erased_on_utc` |
+| `sanctions_entries` | The sanctions list: full name, normalised name, aliases (`text[]`), list source, program, active flag, added/updated/removed times, `version` (concurrency token, also the readiness fingerprint) |
+| `idempotency_keys` | `POST /api/sanctions` keys (24 h) |
 | `outbox_messages` | Results waiting for the relay (Mehedi.EventBus.Outbox) |
 | `inbox_messages` | Events the worker has handled |
 
-Migrations: `InitialCreate` (outbox, inbox), `AddScreeningChecks`, `OneCheckPerCustomerDetailsVersion`.
+Migrations: `InitialCreate` (outbox, inbox), `AddScreeningChecks`, `OneCheckPerCustomerDetailsVersion`,
+`SanctionsListAndIdempotencyKeys` (sanctions list + demo seed, idempotency keys, match columns, and the publication
+`screening_cdc` with `SELECT` granted to the role `screening_cdc` when it exists).
 
 ## Layout
 
-`Screening.API / Screening.Worker → Screening.Infrastructure → Screening.Application → Screening.Domain`.
+`Screening.API / Screening.Worker → Screening.Infrastructure, Screening.Search.Elasticsearch.Infrastructure →
+Screening.Application → Screening.Domain`.
 
 ```text
 Screening/
 ├── src/
-│   ├── Core/Screening.Domain/                      # ScreeningCheck, ScreenedName, SanctionsList, TransferRules
+│   ├── Core/Screening.Domain/                      # ScreeningCheck, ScreenedName, SanctionsEntry, SanctionsMatchRule, TransferRules
 │   ├── Application/Screening.Application/          # UseCases/Screenings: ScreenCustomer/ScreenTransfer commands,
 │   │                                               # queries, ports; IntegrationEvents: contract, consumers, mapper
-│   ├── Infrastructures/Screening.Infrastructure/   # EF Core (screening_checks, outbox, inbox), repository, Kafka, auth, OTel
+│   ├── Infrastructures/Screening.Infrastructure/   # EF Core (checks, sanctions, keys, outbox, inbox), repositories, Kafka, auth, OTel
+│   ├── Infrastructures/Screening.Search.Elasticsearch.Infrastructure/  # matcher, check search, CDC indexer, index health
 │   └── Presentation/
-│       ├── Screening.API/                          # /api/screenings, /api/me, /health/*, OpenAPI
-│       └── Screening.Worker/                       # Kafka consumers behind the inbox; /health/* only
+│       ├── Screening.API/                          # /api/screenings, /api/sanctions, /api/me, /health/*, OpenAPI
+│       └── Screening.Worker/                       # Kafka consumers behind the inbox, CDC indexer; /health/* only
 └── tests/
     ├── Screening.Domain.UnitTests/                 # normalisation, matching, rules, aggregate, dependency rule
     ├── Screening.Application.UnitTests/            # handlers (NSubstitute, FixedTimeProvider), consumers, mapper
     ├── Screening.Infrastructure.UnitTests/         # model + migrations, repository and outbox on SQLite
-    ├── Screening.Infrastructure.IntegrationTests/  # PostgreSQL (Testcontainers): migrations, indexes, inbox + outbox
+    ├── Screening.Infrastructure.IntegrationTests/  # Testcontainers: PostgreSQL (migrations, publication, inbox + outbox)
+    │                                               # and Elasticsearch (matching, near misses, versioned indexing)
     ├── Screening.API.Tests/                        # WebApplicationFactory: read API, auth, health
     └── Screening.Worker.Tests/                     # WebApplicationFactory: the consume → screen → outbox pipeline
 ```
@@ -207,7 +310,13 @@ docker build -t screening-worker --target worker .
 ```
 
 Compose: overlay `devops/compose/compose.screening.yml` (`screening-api` on `127.0.0.1:${SCREENING_API_PORT:-18082}`,
-`screening-worker`), needs `SCREENING_DB_PASSWORD` in `devops/.env`.
+`screening-worker`, `kafka-connect` with REST on `127.0.0.1:${SCREENING_CONNECT_PORT:-18084}`, one-shot
+`debezium-init`); the helper scripts add `search` (Elasticsearch) with it. Needs `SCREENING_DB_PASSWORD` and
+`SCREENING_CDC_PASSWORD` in `devops/.env`. Locally, `dotnet run` expects Elasticsearch on `localhost:19200`
+(`appsettings.Development.json`). Check the connector with `curl -s localhost:18084/connectors/screening-cdc/status`.
+
+A stopped connector keeps its replication slot, and PostgreSQL keeps the WAL for it: on a long-lived machine, drop the
+slot (`SELECT pg_drop_replication_slot('screening_cdc')`) if you remove the screening overlay for good.
 
 Package versions live only in `Directory.Packages.props` (central package management) and match KYC's. Mehedi.Mediator,
 never MediatR; no Hangfire. CI: [`.github/workflows/screening-ci.yml`](../../.github/workflows/screening-ci.yml).
@@ -215,5 +324,5 @@ never MediatR; no Hangfire. CI: [`.github/workflows/screening-ci.yml`](../../.gi
 ## Not done yet
 
 - The name purge job and consuming `kyc.customer-deleted.v1` (see [retention](#personal-data-and-retention)).
-- An automated E2E test through the compose stack.
 - `screening:review` (an operator overriding a flag) is out of scope.
+- Real sanctions lists (OFAC, UN, EU) and their import; transliteration and phonetic matching.

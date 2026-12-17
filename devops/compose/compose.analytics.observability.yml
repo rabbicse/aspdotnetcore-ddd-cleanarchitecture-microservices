@@ -1,0 +1,38 @@
+# The analytics overlay with observability: traces from the Analytics services to the OpenTelemetry Collector, and
+# Grafana's ClickHouse datasource ("Analytics", user analytics_reader) behind the "Wallet business" dashboard. The
+# helper scripts add this file when both the analytics and observability overlays are selected.
+#
+# The datasource and dashboard are provisioned from devops/observability/grafana/ in any case; this file installs the
+# plugin they need (grafana-clickhouse-datasource, downloaded on the first start and kept in volume kyc-grafana-data)
+# and hands Grafana the reader's password.
+
+services:
+  analytics-consumer:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_SERVICE_NAME: "analytics-consumer"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=analytics"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  analytics-api:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_SERVICE_NAME: "analytics-api"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=analytics"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  grafana:
+    environment:
+      # Installed before Grafana starts serving, so the provisioned datasource works on the first start.
+      GF_PLUGINS_PREINSTALL_SYNC: "grafana-clickhouse-datasource"
+      ANALYTICS_CLICKHOUSE_READER_PASSWORD: "${ANALYTICS_CLICKHOUSE_READER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_READER_PASSWORD in devops/.env}"
+    depends_on:
+      # The consumer creates the aggregate tables the dashboard reads.
+      analytics-consumer:
+        condition: service_healthy

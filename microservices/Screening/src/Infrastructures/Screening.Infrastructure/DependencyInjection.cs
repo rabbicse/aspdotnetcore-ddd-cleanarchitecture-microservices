@@ -5,7 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Screening.Application.Idempotency;
 using Screening.Application.IntegrationEvents;
+using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Infrastructure.Messaging;
 using Screening.Infrastructure.Persistence;
@@ -66,6 +68,27 @@ public static class DependencyInjection
         services.AddScoped<ScreeningCheckRepository>();
         services.AddScoped<IScreeningCheckRepository>(provider => provider.GetRequiredService<ScreeningCheckRepository>());
         services.AddScoped<IScreeningCheckReader>(provider => provider.GetRequiredService<ScreeningCheckRepository>());
+
+        // The sanctions list (source of truth; replicated to the search index by Debezium) and Idempotency-Keys.
+        services.AddScoped<ISanctionsEntryRepository, SanctionsEntryRepository>();
+        services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
+        return services;
+    }
+
+    /// <summary>
+    /// Runs <see cref="IdempotencyKeyCleanupService"/> in this host (Screening.API) unless
+    /// <c>Idempotency:Cleanup:Enabled</c> is false (Testing).
+    /// </summary>
+    public static IServiceCollection AddIdempotencyKeyCleanup(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        if (configuration.GetValue($"{IdempotencyOptions.SectionName}:Cleanup:Enabled", defaultValue: true))
+        {
+            services.AddHostedService<IdempotencyKeyCleanupService>();
+        }
+
         return services;
     }
 

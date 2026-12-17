@@ -22,6 +22,12 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <Using Include="Xunit" />
+    <Using Include="Screening.Tests.Shared" />
+  </ItemGroup>
+
+  <!-- The seeded demo sanctions list as matcher candidates, shared by every test project. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/DemoSanctions.cs" Link="Shared/DemoSanctions.cs" />
   </ItemGroup>
 
 </Project>

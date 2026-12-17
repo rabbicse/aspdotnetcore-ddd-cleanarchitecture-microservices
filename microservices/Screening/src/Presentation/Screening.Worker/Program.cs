@@ -1,9 +1,11 @@
 using Screening.Application;
 using Screening.Infrastructure;
 using Screening.Infrastructure.Observability;
+using Screening.Search.Elasticsearch.Infrastructure;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Screening.Worker: the host of Screening's Kafka consumers (customer screening and transfer screening).
+// Screening.Worker: the host of Screening's Kafka consumers (customer screening and transfer screening) and of the
+// CDC indexer (Debezium change topics → Elasticsearch).
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------
@@ -14,6 +16,13 @@ builder.Services.AddScreeningInfrastructureServices(builder.Configuration);
 // Inbox outermost (see KYC.Worker): kyc.customers (customer-created, customer-updated) and screening.requests;
 // retried, then dead-lettered to screening.dlq. Messaging:Consumer:Enabled=false in Testing.
 builder.Services.AddScreeningConsumers(builder.Configuration);
+
+// ---- Search read model (Elasticsearch) and the CDC indexer -------------------------------------
+// Customer screening matches names against the sanctions index; the indexer applies Debezium's changes of
+// sanctions_entries and screening_checks to it (Search:Cdc:Enabled; off in Testing). Readiness includes
+// "sanctions-index": ready only while the index holds the same list as the table.
+builder.Services.AddScreeningSearch(builder.Configuration);
+builder.Services.AddScreeningCdcIndexer(builder.Configuration);
 
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------
 builder.AddObservability();

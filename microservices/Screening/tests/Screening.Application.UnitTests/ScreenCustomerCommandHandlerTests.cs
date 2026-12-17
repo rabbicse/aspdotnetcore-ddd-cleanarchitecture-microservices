@@ -1,5 +1,8 @@
 using Mehedi.Core.SharedKernel;
 using NSubstitute;
+using Screening.Application.UseCases.Sanctions.DTOs;
+using Screening.Application.UseCases.Sanctions.Queries;
+using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.Commands;
 using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.ScreeningChecks;
@@ -14,8 +17,20 @@ public class ScreenCustomerCommandHandlerTests
     private readonly FixedTimeProvider _clock = new();
     private readonly ListLogger<ScreenCustomerCommandHandler> _logger = new();
 
+    private readonly ISanctionsEntryRepository _entries = Substitute.For<ISanctionsEntryRepository>();
+    private readonly ISanctionsMatcher _matcher = Substitute.For<ISanctionsMatcher>();
+
+    public ScreenCustomerCommandHandlerTests()
+    {
+        // An index in step with the table, offering the whole demo list as candidates: the domain rule decides.
+        var inSync = new SanctionsListChecksum(DemoSanctions.Candidates.Count, DemoSanctions.Candidates.Count);
+        _entries.GetChecksumAsync(Arg.Any<CancellationToken>()).Returns(inSync);
+        _matcher.GetChecksumAsync(Arg.Any<CancellationToken>()).Returns(inSync);
+        _matcher.FindCandidatesAsync(Arg.Any<ScreenedName>(), Arg.Any<CancellationToken>()).Returns(DemoSanctions.Candidates);
+    }
+
     private ScreenCustomerCommandHandler Handler() =>
-        new(_checks, SanctionsList.Fictional, _unitOfWork, _clock, _logger);
+        new(_checks, new SanctionsIndexReadiness(_entries, _matcher), _matcher, _unitOfWork, _clock, _logger);
 
     private static ScreenCustomerCommand Command(string firstName, string lastName, Guid? customerId = null, Guid? eventId = null) =>
         new(customerId ?? Guid.NewGuid(), firstName, lastName, eventId ?? Guid.NewGuid(), FixedTimeProvider.Default.UtcDateTime.AddSeconds(-5));
@@ -50,11 +65,58 @@ public class ScreenCustomerCommandHandlerTests
     }
 
     [Fact]
+    public async Task A_flag_records_the_matched_entry_and_the_score()
+    {
+        var command = Command("Ivan", "Sanctionned"); // one typo in a long word: still a match, scored below 1
+
+        var outcome = await Handler().Handle(command, CancellationToken.None);
+
+        Assert.Equal(ScreeningStatus.Flagged, outcome.Status);
+        _checks.Received(1).Add(Arg.Is<ScreeningCheck>(check =>
+            check.MatchedSanctionsEntryId == DemoSanctions.IvanSanctioned && check.MatchScore == 0.95));
+    }
+
+    [Fact]
+    public async Task Nobody_is_screened_while_the_sanctions_index_is_behind_the_table()
+    {
+        // Six entries in the table, five indexed: an entry was added and is not searchable yet.
+        _entries.GetChecksumAsync(Arg.Any<CancellationToken>()).Returns(new SanctionsListChecksum(6, 6));
+
+        await Assert.ThrowsAsync<SanctionsIndexNotReadyException>(() => Handler().Handle(Command("Rahim", "Uddin"), CancellationToken.None));
+
+        _checks.DidNotReceive().Add(Arg.Any<ScreeningCheck>());
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _matcher.DidNotReceive().FindCandidatesAsync(Arg.Any<ScreenedName>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_search_that_failed_never_clears_anyone()
+    {
+        _matcher.FindCandidatesAsync(Arg.Any<ScreenedName>(), Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<Domain.Sanctions.SanctionsCandidate>>(_ => throw new SearchUnavailableException("down"));
+
+        await Assert.ThrowsAsync<SearchUnavailableException>(() => Handler().Handle(Command("Rahim", "Uddin"), CancellationToken.None));
+
+        _checks.DidNotReceive().Add(Arg.Any<ScreeningCheck>());
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Nobody_is_screened_while_the_sanctions_index_cannot_be_reached()
+    {
+        _matcher.GetChecksumAsync(Arg.Any<CancellationToken>()).Returns<SanctionsListChecksum>(_ => throw new SearchUnavailableException("down"));
+
+        await Assert.ThrowsAsync<SearchUnavailableException>(() => Handler().Handle(Command("Rahim", "Uddin"), CancellationToken.None));
+
+        _checks.DidNotReceive().Add(Arg.Any<ScreeningCheck>());
+    }
+
+    [Fact]
     public async Task A_redelivered_request_changes_nothing()
     {
         var command = Command("Ivan", "Sanctioned");
         var first = ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), command.CustomerId, ScreenedName.From("Ivan", "Sanctioned"), SanctionsList.Fictional,
+            Guid.CreateVersion7(), command.CustomerId, ScreenedName.From("Ivan", "Sanctioned"), DemoSanctions.Candidates,
             command.SourceEventId, command.RequestedOnUtc, command.RequestedOnUtc);
         _checks.FindBySourceEventAsync(command.SourceEventId, Arg.Any<CancellationToken>()).Returns(first);
 
@@ -70,7 +132,7 @@ public class ScreenCustomerCommandHandlerTests
     private ScreeningCheck ScreenedBefore(Guid customerId, string firstName, string lastName, DateTime requestedOnUtc)
     {
         var check = ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), SanctionsList.Fictional,
+            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), DemoSanctions.Candidates,
             Guid.NewGuid(), requestedOnUtc, requestedOnUtc.AddSeconds(1));
         _checks.FindLatestForCustomerAsync(customerId, Arg.Any<CancellationToken>()).Returns(check);
         return check;

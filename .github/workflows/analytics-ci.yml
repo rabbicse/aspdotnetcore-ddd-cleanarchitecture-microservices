@@ -1,0 +1,62 @@
+name: Analytics CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    paths:
+      - "microservices/Analytics/**"
+      - "devops/clickhouse/**"
+      - ".github/workflows/analytics-ci.yml"
+  pull_request:
+    paths:
+      - "microservices/Analytics/**"
+      - "devops/clickhouse/**"
+      - ".github/workflows/analytics-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analytics-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANALYTICS_DIR: microservices/Analytics
+
+jobs:
+  # Format, vet, unit tests, then the Testcontainers integration tests (ClickHouse + Kafka; Docker is preinstalled):
+  # the real init script and grants, the refreshable views, de-duplication, dead letters and that no personal data
+  # reaches a fact.
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.ANALYTICS_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.ANALYTICS_DIR }}/go.mod
+          cache-dependency-path: ${{ env.ANALYTICS_DIR }}/go.sum
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Vet
+        run: go vet -tags integration ./...
+
+      - name: Unit tests
+        run: go test -race -count=1 ./...
+
+      - name: Integration tests
+        run: go test -count=1 -tags integration ./internal/...
+
+      - name: Build images
+        run: |
+          docker build --target consumer -t analytics-consumer:ci .
+          docker build --target api -t analytics-api:ci .

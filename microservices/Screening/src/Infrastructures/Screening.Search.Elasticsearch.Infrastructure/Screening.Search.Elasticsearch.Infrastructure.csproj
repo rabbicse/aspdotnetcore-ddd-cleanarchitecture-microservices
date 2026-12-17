@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Screening's search read model on Elasticsearch: the sanctions index (customer screening's candidates, the admin
+    lookup) and the checks index (operator search), and the CDC indexer that keeps both in step with PostgreSQL from
+    Debezium's change topics. Depends on the Application only, like KYC's search project.
+  -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Confluent.Kafka" />
+    <PackageReference Include="Elastic.Clients.Elasticsearch" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\Screening.Application\Screening.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Screening.Infrastructure.UnitTests" />
+    <InternalsVisibleTo Include="Screening.Infrastructure.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

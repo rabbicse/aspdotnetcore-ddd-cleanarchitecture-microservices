@@ -8,6 +8,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\DatabaseBackedSearch.cs" Link="Shared\DatabaseBackedSearch.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Presentation\Screening.API\Screening.API.csproj" />
   </ItemGroup>
 

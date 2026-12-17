@@ -6,11 +6,13 @@ on:
     paths:
       - "microservices/Screening/**"
       - "devops/compose/compose.screening.yml"
+      - "devops/debezium/**"
       - ".github/workflows/screening-ci.yml"
   pull_request:
     paths:
       - "microservices/Screening/**"
       - "devops/compose/compose.screening.yml"
+      - "devops/debezium/**"
       - ".github/workflows/screening-ci.yml"
   workflow_dispatch:
 

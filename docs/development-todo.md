@@ -22,6 +22,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Compose runs everything:** overlays `wallet`, `screening`, `payout`, `notification` (with the Go message sandbox) and `web` are in `all`; `identity` stays opt-in and turns auth on for every API and Chabi sign-in for the web client.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
 - **Storyline E2E:** `tests/Storyline.EndToEndTests` runs all six cases against the compose stack (`storyline-e2e.yml`).
+- **Analytics** (Go, ClickHouse; branch `feature/analytics-service`) builds cross-service business analytics from the integration events (overlay `analytics`, API on :18085, Grafana dashboard *Wallet business*).
 - **Not built yet:** the YARP gateway.
 
 ## 0. Release the packages (blocks CI)
@@ -133,6 +134,10 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - `GET /api/transfers/{id}`.
 - [x] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
 - [ ] Screening: the 30-day name purge job and consuming `kyc.customer-deleted.v1`.
+- [x] Screening: sanctions list as a table (`sanctions_entries`, demo seed) with an admin API (`/api/sanctions`, `screening:admin`, idempotent `POST`); fuzzy matching on Elasticsearch (`ISanctionsMatcher`, deterministic `SanctionsMatchRule`: one typo in words of 6+ letters, score >= 0.9) with the matched entry and score on the check; `GET /api/screenings/search` and `/api/sanctions/search`.
+  - Debezium (Kafka Connect, overlay `screening`) streams the two tables to `screening.cdc.*`; Screening.Worker indexes them with the LSN as external version.
+  - Customer screening waits until the index has caught up with the table and retries while Elasticsearch is down (never a false "cleared"); Worker readiness reflects it.
+- [ ] Screening: a real sanctions list import (OFAC/UN/EU format) and phonetic/transliteration matching.
 
 ## 7. Payout, plus the withdrawal saga (case 6)
 
@@ -164,6 +169,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 10. Root compose
 
 - [x] Overlays `wallet`, `screening`, `payout`, `notification` (with the message sandbox) and `web`, all in `up.sh all`; `identity` turns their auth on.
+- [x] `screening` brings Kafka Connect + Debezium (`debezium-init`, REST on :18084) and implies `search`; PostgreSQL runs with `wal_level=logical`.
 - [x] `devops/README.md`: a port table for every service.
 - [ ] Add the gateway once it exists.
 - [ ] Extend the observability overlay to Wallet, Screening, Payout and Notification (they run with `Observability__Enabled=false`).
@@ -176,6 +182,19 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [ ] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications.
   - A small push service consumes `wallet.events` and `kyc.customers` from Kafka and pushes each signed-in user their own events (by token `sub`, through the gateway); clients reconnect with backoff and fall back to polling.
   - Events stay ids and statuses only: the client re-reads the resource through the API after a push.
+
+## 11b. Analytics service: Go + ClickHouse (branch `feature/analytics-service`)
+
+- [x] Source is the integration events on Kafka (the public contract), not CDC from the service databases; group `analytics`, dead letters `analytics.dlq`, at least once.
+- [x] Facts in database `analytics` (`ReplacingMergeTree` per domain, keyed by event id, read with `FINAL`); personal data and partner references are never decoded.
+- [x] Daily aggregates in `analytics_daily`, recomputed by refreshable materialized views per business id (a redelivery or a republish under a new id never double counts): volumes, transfer outcomes and time to decision, KYC funnel, payouts (attempts, latency), screenings.
+- [x] Least-privilege users `analytics_writer` / `analytics_reader` (`devops/clickhouse/analytics-init.sh`); facts append only.
+- [x] Read-only API `/api/analytics/*` with optional Chabi verification (`analytics:read`, granted to `operator`).
+- [x] Grafana: ClickHouse plugin and the *Wallet business* dashboard with the observability overlay.
+- [x] Unit and Testcontainers tests, `analytics-ci.yml`; verified on 192.168.0.50 with the storyline E2E.
+- [ ] Archify diagrams: add Analytics to the system and events diagrams.
+- [ ] At scale: recompute only recent partitions in the refreshable views (they recompute everything every 30 s today).
+- [ ] An Analytics page for operators in the web client.
 
 ## 12. Docs and polish
 

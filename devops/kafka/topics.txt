@@ -1,7 +1,7 @@
 # Every Kafka topic of the system, created by kafka-init (devops/kafka/kafka-init.sh) before any service starts.
 # The contract behind each topic (key, events, producers, consumers) is docs/events.md; keep the two in step.
 #
-# <topic>                partitions  retention.ms   status
+# <topic>                partitions  retention.ms   [cleanup.policy]  status
 # Domain topics: 3 partitions (ordering is per key, so a key's events stay in order), 7 days.
 kyc.customers            3           604800000      # in use: KYC
 screening.requests       3           604800000      # in use: Wallet -> Screening
@@ -17,3 +17,14 @@ wallet.dlq               1           2592000000     # in use: Wallet
 payout.dlq               1           2592000000     # in use: Payout
 notification.dlq         1           2592000000     # in use: Notification
 audit.dlq                1           2592000000     # in use: Audit
+analytics.dlq            1           2592000000     # in use: Analytics
+# Change data capture (Screening's Debezium connector, compose.screening.yml). Internal to Screening: row images of its
+# own tables, read only by Screening.Worker's indexer (group screening-indexer). Not part of the event contract in
+# docs/events.md, and the Audit service does not consume them.
+screening.cdc.sanctions_entries   1   -1          compact   # in use: Debezium -> Screening.Worker indexer (latest row per id)
+screening.cdc.screening_checks    3   604800000             # in use: Debezium -> Screening.Worker indexer
+__debezium-heartbeat.screening.cdc 1  86400000              # in use: Debezium heartbeats (keep the slot moving on idle tables)
+# Kafka Connect's own state (group screening-connect): compacted, never expire.
+screening-connect.configs         1   -1          compact   # in use: Kafka Connect connector configs
+screening-connect.offsets         5   -1          compact   # in use: Kafka Connect source offsets (WAL position)
+screening-connect.status          3   -1          compact   # in use: Kafka Connect connector and task status

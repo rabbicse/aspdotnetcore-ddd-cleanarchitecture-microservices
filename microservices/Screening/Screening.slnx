@@ -2,11 +2,13 @@
   <Folder Name="/src/Core/">
     <Project Path="src/Core/Screening.Domain/Screening.Domain.csproj" />
   </Folder>
+  <Folder Name="/src/" />
   <Folder Name="/src/Application/">
     <Project Path="src/Application/Screening.Application/Screening.Application.csproj" />
   </Folder>
   <Folder Name="/src/Infrastructures/">
     <Project Path="src/Infrastructures/Screening.Infrastructure/Screening.Infrastructure.csproj" />
+    <Project Path="src/Infrastructures/Screening.Search.Elasticsearch.Infrastructure/Screening.Search.Elasticsearch.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Presentation/">
     <Project Path="src/Presentation/Screening.API/Screening.API.csproj" />

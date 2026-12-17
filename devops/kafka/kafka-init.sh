@@ -3,7 +3,7 @@
 # Safe to run on every start: a topic that already exists is left alone. If an existing topic has fewer partitions
 # than the file asks for, the script warns instead of adding partitions, because that would move keys to other
 # partitions and break per-key ordering; recreate it (down --volumes, or delete the topic) to change it.
-# retention.ms is applied when a topic is created.
+# retention.ms (and the optional cleanup.policy column, e.g. "compact") is applied when a topic is created.
 #
 # Environment:
 #   KAFKA_BOOTSTRAP_SERVERS   (default kafka:9092)
@@ -48,9 +48,9 @@ awk -F '\t' '/PartitionCount:/ {
   }' "$work/existing.txt" > "$work/partitions.txt"
 
 pids=""
-# Strip comments and blank lines, then read "topic partitions retention.ms".
+# Strip comments and blank lines, then read "topic partitions retention.ms [cleanup.policy]".
 sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$topics_file" > "$work/wanted.txt"
-while read -r topic partitions retention; do
+while read -r topic partitions retention policy; do
   current="$(awk -v t="$topic" '$1 == t { print $2 }' "$work/partitions.txt")"
   if [ -n "$current" ]; then
     if [ "$current" -lt "$partitions" ]; then
@@ -60,11 +60,15 @@ while read -r topic partitions retention; do
     fi
     continue
   fi
+  extra=""
+  if [ -n "$policy" ]; then extra="--config cleanup.policy=$policy"; fi
   # Topics are created in parallel: each kafka-topics.sh call starts a JVM.
   (
+    # $extra is unquoted on purpose: empty, or one "--config k=v" pair.
+    # shellcheck disable=SC2086
     topics --create --if-not-exists --topic "$topic" --partitions "$partitions" \
-      --replication-factor "$replication" --config "retention.ms=$retention" > "$work/$topic.log" 2>&1 \
-      && echo "kafka-init: created $topic ($partitions partitions, retention.ms=$retention)" \
+      --replication-factor "$replication" --config "retention.ms=$retention" $extra > "$work/$topic.log" 2>&1 \
+      && echo "kafka-init: created $topic ($partitions partitions, retention.ms=$retention${policy:+, cleanup.policy=$policy})" \
       || { echo "kafka-init: could not create $topic" >&2; cat "$work/$topic.log" >&2; exit 1; }
   ) &
   pids="$pids $!"
