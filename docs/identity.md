@@ -11,8 +11,9 @@ Chabi issues, locally, against Chabi's public keys. No service calls Chabi on a 
 | Access token | JWT signed **RS512** (`CHABI_ACCESS_TOKEN_ALG`), `kid` in the header, 15 minutes by default |
 | Claims | `iss` (= `CHABI_ISSUER`), `sub` (user id), `aud` and `client_id` (the application signed in through), `tid` (tenant), `sid` (session), `roles`, `permissions`, `token_use: "access"` |
 | Keys | `GET /.well-known/jwks.json` (each key listed once per algorithm); discovery at `/.well-known/openid-configuration` |
-| Refresh token | Opaque `chr_…`, single use, rotated on every refresh |
+| Refresh token | Opaque `chr_…`, single use, rotated on every refresh; presenting a used one revokes the whole session (`refresh_token_reused`) |
 | Grants | Direct login (`POST /api/v1/auth/login`), authorization code + PKCE, refresh, client credentials |
+| Refresh | Two equivalent endpoints (same service call): `POST /api/v1/auth/refresh`, JSON `{client_id, refresh_token}` → `{"data": tokens}`, refused with `401` `{"error": {"code": "invalid_refresh_token" \| "refresh_token_reused"}}`; and the OAuth token endpoint `POST /api/v1/oauth/token`, form `grant_type=refresh_token`, → bare tokens, refused with `400` `{"error": "invalid_grant"}`. Both clients use `/api/v1/auth/refresh`, next to `/login` and `/logout` |
 
 An ID token (OpenID Connect, `token_use: "id"`) is signed by the same keys and has the same issuer and audience; the
 APIs refuse it.
@@ -21,6 +22,8 @@ APIs refuse it.
 
 ```text
 client (web, mobile, curl) --email+password, client_id--> Chabi /api/v1/auth/login --> access + refresh token
+client --client_id, refresh token--> Chabi /api/v1/auth/refresh --> new access + new refresh token (old one spent)
+       refused (401) --> the client signs the user out; Chabi unreachable or 5xx --> the session is kept, retried later
 client --Authorization: Bearer <access token>--> KYC / Wallet / Screening / Payout API
 API: signature (JWKS, cached; re-read on an unknown kid, at most every 30 s), alg = RS512, iss, aud, exp/nbf,
      token_use = access  -->  401 if any fails; then the endpoint checks permissions or ownership --> 403
