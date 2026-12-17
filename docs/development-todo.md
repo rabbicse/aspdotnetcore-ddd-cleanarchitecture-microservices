@@ -204,7 +204,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Balanced, append-only journal: a deferred constraint trigger checks debits = credits per entry, triggers refuse UPDATE/DELETE/TRUNCATE; corrections are reversals (`accounting:adjust`).
 - [x] Idempotency: inbox by event id plus one entry per `(kind, source id)` with a stable id; any arrival order posts the same ledger.
 - [x] Read API `/api/*` (accounts, balances as of, journal entries, trial balance, reconciliation) behind `accounting:read`; unit, API, worker and Testcontainers tests, `accounting-ci.yml`; a storyline check.
-- [ ] Run the Testcontainers tests and the storyline with `accounting` on 192.168.0.50 (written, not run yet).
+- [x] Run the Testcontainers tests and the storyline with `accounting` on 192.168.0.50 (13 integration tests; storyline 9/9 with the trial balance balanced).
 - [ ] Contract: an optional `amount` + `currency` on `payout.succeeded.v1` (additive) so a payout settles without waiting for Wallet's event; a card settlement event to clear `card-clearing`.
 - [ ] Daily close (lock a period, carry balances forward) and a runtime database role that cannot run DDL or disable the triggers.
 - [ ] Archify diagrams: add Accounting to the system and events diagrams.
@@ -212,10 +212,51 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 12. Docs and polish
 
 - [x] Root README: the storyline, a status table and the "run everything" command.
+- [ ] Regenerate the system-design diagrams: the gateway and Realtime are built (still drawn as planned); add Accounting.
 - [ ] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service.
 - [x] Archify diagrams: add Audit.
 - [x] Archify diagrams: the system and event diagrams draw the message sandbox and `audit_events_v2`; the system design set is in `docs/system-design/`.
 - [x] CLAUDE.md: generalize from "KYC is the only service".
+
+## 13. KYC: full event sourcing on EventStoreDB (next)
+
+Today EventStoreDB is a write-only side log, not event sourcing: `Customer` lives in PostgreSQL/SQL Server through EF
+Core, the unit of work stages integration events in the outbox in the same transaction, and only *after* the commit
+`UnitOfWork.DispatchAsync` appends the domain events to `customer-{id}` (best effort: a crash or an EventStoreDB outage
+in that window loses them from the stream; `LogDispatchFailed`). Nothing reads the stream back (no `ReadStreamAsync`,
+no subscription), yet README and the manual say "event sourcing". Goal: the stream becomes the source of truth.
+
+- [ ] ADR `microservices/KYC/docs/adr/0006-event-sourced-customer.md`: the decisions below, the trade-offs, and why the
+  Postgres outbox goes (no shared transaction with EventStoreDB).
+- [ ] Domain: `Customer` rehydrates from its events (`Apply`/`When` per event, a `Version`); the seven events
+  (created, updated, verified, rejected, deleted, document requested/uploaded) carry everything state needs. Domain
+  stays dependency-free (`DomainDependencyTests`).
+- [ ] Write: an event-sourced `ICustomerRepository` (read stream → rehydrate; append with the expected revision →
+  409 on a conflict, as today). Pick the client: `EventStore.Client.Grpc.Streams` 23.3.9 is the legacy line; check
+  the maintained KurrentDB .NET client (.NET 10, never 11.x).
+- [ ] Publishing: a catch-up subscription (`$ce-customer`) maps domain events to the *same* integration events on
+  `kyc.customers` (key, headers, payloads unchanged; `docs/events.md` byte-compatible), with a deterministic
+  `event-id` from the stored event id so every consumer's inbox dedupes redeliveries; checkpoint in Postgres;
+  at least once. Decide the host (API or Worker) and how it shares the relay's leases.
+- [ ] Idempotency keys keep their HTTP semantics (`docs/idempotency.md`): e.g. customer id derived from
+  (caller, key) so a repeated create hits `StreamState.NoStream` and replays; payload hash for the 422.
+- [ ] One live customer per owner without the relational index `UX_Customer_OwnerId_Live`: a reservation stream
+  `customer-owner-{ownerId}` appended with an expected state, released on delete; keep the 409 and the job's
+  permanent failure (`OwnerAlreadyHasCustomerException`).
+- [ ] Screening results consumer: the aggregate append and the inbox mark can no longer share a transaction;
+  rely on deterministic event ids and idempotent-by-state transitions, and say so in the ADR.
+- [ ] `ICustomerSnapshotReader` rehydrates from the stream (projections in KYC.Worker unchanged); lists still come from
+  Mongo/Elasticsearch, never from the event store.
+- [ ] Relational write DB keeps idempotency keys, inbox, checkpoint and the job store; drop the `Customer` /
+  `CustomerDocument` tables with migrations for BOTH providers, or keep SQL Server only for those tables. Decide
+  whether the `mssql` overlay still makes sense.
+- [ ] One-off, idempotent import of existing rows into streams (the server has ~100 customers whose streams may be
+  incomplete), run before the switch.
+- [ ] Tests: rehydration, concurrency, idempotent create, owner reservation, subscription mapping and ids (unit);
+  an in-memory event store for `KycApiFactory`; Testcontainers EventStoreDB tests; `KYC.EndToEndTests` and the
+  storyline must pass unchanged (HTTP and Kafka contracts stay the same).
+- [ ] Docs: KYC architecture/configuration/testing, root CLAUDE.md write path, README, manual chapters 2–3, the
+  system-design diagrams.
 
 ## Mehedi.\* package change list (for you)
 
