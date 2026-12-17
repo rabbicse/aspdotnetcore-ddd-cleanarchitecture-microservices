@@ -130,8 +130,8 @@ func TestRecentWindowAndFullRebuild(t *testing.T) {
 		for _, r := range rows {
 			got[r.Outcome] = r
 		}
-		if len(rows) != 2 || got["completed"].Count != 1 || got["pending"].Count != 1 {
-			t.Fatalf("yesterday = %+v, want the inside transfer completed and the re-sent one still pending", rows)
+		if len(rows) != 1 || got["completed"].Count != 1 {
+			t.Fatalf("yesterday = %+v, want the inside transfer completed (and no longer pending)", rows)
 		}
 		wantSeconds := today.Add(time.Minute).Sub(day(1).Add(10 * time.Hour)).Seconds()
 		if a := got["completed"].Decision.AvgSeconds; a == nil || *a != wantSeconds {
@@ -145,8 +145,8 @@ func TestRecentWindowAndFullRebuild(t *testing.T) {
 		if got := transfers(day(5), day(5)); got != day(5).Format("01-02")+" pending:1 " {
 			t.Errorf("5 days ago after a recent refresh = %q", got)
 		}
-		if got := transfers(day(2), today); got != fmt.Sprintf("%s completed:1 %s pending:1 ", day(1).Format("01-02"), day(1).Format("01-02")) {
-			t.Errorf("recent days = %q, want only yesterday's two transfers", got)
+		if got := transfers(day(2), today); got != day(1).Format("01-02")+" completed:1 " {
+			t.Errorf("recent days = %q, want only yesterday's transfer", got)
 		}
 		if got := kyc(day(5)); got != "registered 1 verified 0 pending 1" {
 			t.Errorf("kyc cohort 5 days ago after a recent refresh = %q", got)
@@ -171,8 +171,8 @@ func TestRecentWindowAndFullRebuild(t *testing.T) {
 		if recent := snapshot(); recent != full {
 			t.Errorf("after the full rebuild:   %s\nafter a recent refresh: %s", full, recent)
 		}
-		want := fmt.Sprintf("%s completed:1 %s pending:1 %s completed:1 %s pending:1 | kyc registered 1 verified 1 pending 0",
-			day(5).Format("01-02"), day(3).Format("01-02"), day(1).Format("01-02"), day(1).Format("01-02"))
+		want := fmt.Sprintf("%s completed:1 %s pending:1 %s completed:1 | kyc registered 1 verified 1 pending 0",
+			day(5).Format("01-02"), day(3).Format("01-02"), day(1).Format("01-02"))
 		if full != want {
 			t.Errorf("got  %s\nwant %s", full, want)
 		}
