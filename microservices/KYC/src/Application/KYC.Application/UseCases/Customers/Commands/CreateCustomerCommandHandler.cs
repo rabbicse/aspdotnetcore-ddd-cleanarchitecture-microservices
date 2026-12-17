@@ -1,4 +1,5 @@
 using KYC.Application.Abstractions.Identity;
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
@@ -17,23 +18,37 @@ namespace KYC.Application.UseCases.Customers.Commands;
 /// <para>The customer belongs to <see cref="CreateCustomerCommand.OwnerId"/> or, when that is not set, to the caller
 /// (the token's <c>sub</c>; nobody with auth off). A user has at most one customer record: registering a second one
 /// while the first is not deleted is a conflict (409).</para>
+/// <para>With an idempotency key (scoped by the owner), the earlier answer is looked up first, so a retry of a
+/// registration that succeeded gets its 201 again instead of the "already have one" conflict. The answer is stored
+/// with the customer, in the same transaction; a request with the same key stored at the same moment wins, and this
+/// one is a 409 with nothing saved.</para>
 /// </remarks>
 public sealed class CreateCustomerCommandHandler(
     ICustomerRepository repository,
     IUnitOfWork unitOfWork,
+    IIdempotencyStore idempotency,
     ILogger<CreateCustomerCommandHandler> logger,
     TimeProvider timeProvider,
     ICurrentCaller caller)
-    : IRequestHandler<CreateCustomerCommand, Result<CreatedCustomerResponse>>
+    : IRequestHandler<CreateCustomerCommand, Result<IdempotentResponse<CreatedCustomerResponse>>>
 {
-    public async Task<Result<CreatedCustomerResponse>> Handle(
+    public async Task<Result<IdempotentResponse<CreatedCustomerResponse>>> Handle(
         CreateCustomerCommand request,
         CancellationToken cancellationToken)
     {
         var ownerId = request.OwnerId ?? caller.UserId;
+
+        var key = IdempotencyKeys.For(
+            CreateCustomerCommand.Operation, ownerId, request.IdempotencyKey, request.CanonicalRequest());
+        var earlier = await IdempotencyKeys.FindAsync<CreatedCustomerResponse>(idempotency, key, cancellationToken);
+        if (earlier is not null)
+        {
+            return Result<IdempotentResponse<CreatedCustomerResponse>>.Success(earlier);
+        }
+
         if (ownerId is not null && await repository.ExistsForOwnerAsync(ownerId, cancellationToken))
         {
-            return Result<CreatedCustomerResponse>.Conflict(
+            return Result<IdempotentResponse<CreatedCustomerResponse>>.Conflict(
                 "You already have a customer record; update it instead (GET /api/customers/me finds it).");
         }
 
@@ -43,14 +58,26 @@ public sealed class CreateCustomerCommandHandler(
 
         await repository.AddAsync(customer, cancellationToken);
 
-        var saved = await unitOfWork.SaveChangesAsync(cancellationToken);
+        var response = new CreatedCustomerResponse(customer.Id);
+        IdempotencyKeys.Remember(idempotency, key, 201, response, timeProvider.GetUtcNow().UtcDateTime);
+
+        bool saved;
+        try
+        {
+            saved = await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdempotencyKeyInUseException)
+        {
+            return Result<IdempotentResponse<CreatedCustomerResponse>>.Conflict(IdempotencyMessages.InUse);
+        }
+
         if (!saved)
         {
             logger.LogError("Customer {CustomerId} could not be saved.", customer.Id);
-            return Result<CreatedCustomerResponse>.Error("The customer could not be saved.");
+            return Result<IdempotentResponse<CreatedCustomerResponse>>.Error("The customer could not be saved.");
         }
 
-        return Result<CreatedCustomerResponse>.Success(
-            new CreatedCustomerResponse(customer.Id), "Successfully registered!");
+        return Result<IdempotentResponse<CreatedCustomerResponse>>.Success(
+            IdempotentResponse.Created(response), "Successfully registered!");
     }
 }

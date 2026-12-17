@@ -22,10 +22,19 @@ namespace KYC.API.Controllers;
 public class CustomerDocumentsController(IMediator mediator) : ControllerBase
 {
     /// <summary>Starts a document upload and returns a presigned upload URL (HTTP 201).</summary>
-    /// <response code="201">The document is recorded as pending. PUT the file to <c>uploadUrl</c> with <c>headers</c>.</response>
-    /// <response code="400">The kind, content type or size is not allowed.</response>
+    /// <param name="customerId">The customer.</param>
+    /// <param name="request">The kind, content type and exact size of the file.</param>
+    /// <param name="idempotencyKey">
+    /// Optional key (1 to 200 characters), scoped to the caller. Retrying with the same key and body returns the same
+    /// <c>documentId</c> (with a freshly signed URL while it is pending, and <c>Idempotency-Replayed: true</c>) instead
+    /// of recording a second document.
+    /// </param>
+    /// <param name="cancellationToken">Aborted when the client disconnects.</param>
+    /// <response code="201">The document is recorded as pending (or replayed). PUT the file to <c>uploadUrl</c> with <c>headers</c>.</response>
+    /// <response code="400">The kind, content type, size or idempotency key is not allowed.</response>
     /// <response code="404">No customer has this id.</response>
-    /// <response code="409">The customer was deleted or has too many documents.</response>
+    /// <response code="409">The customer was deleted or has too many documents; a request with the same key is in progress; or the key's document was already uploaded.</response>
+    /// <response code="422">The idempotency key was used before for a different request.</response>
     /// <response code="503">Document storage is not configured.</response>
     [HttpPost]
     [Consumes(MediaTypeNames.Application.Json)]
@@ -33,33 +42,60 @@ public class CustomerDocumentsController(IMediator mediator) : ControllerBase
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> RequestUpload(
         Guid customerId,
         [FromBody, Required] DocumentUploadRequest request,
+        [FromHeader(Name = IdempotencyKeyHeader.Name)] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
-        var result = await mediator.Send(
-            new RequestDocumentUploadCommand(customerId, request.Kind, request.ContentType, request.Size), cancellationToken);
+        ArgumentNullException.ThrowIfNull(request);
+        if (!IdempotencyKeyHeader.IsValid(idempotencyKey, ModelState))
+        {
+            return ValidationProblem(ModelState);
+        }
 
-        return result.ToActionResult(this, upload => Created((string?)null, upload));
+        var result = await mediator.Send(
+            new RequestDocumentUploadCommand(customerId, request.Kind, request.ContentType, request.Size, idempotencyKey),
+            cancellationToken);
+
+        return result.ToIdempotentActionResult(this, upload => Created((string?)null, upload));
     }
 
-    /// <summary>Confirms an upload once the file is in storage (HTTP 204).</summary>
+    /// <summary>Confirms an upload once the file is in storage (HTTP 204). Repeating it changes nothing.</summary>
+    /// <param name="customerId">The customer.</param>
+    /// <param name="documentId">The document.</param>
+    /// <param name="idempotencyKey">Optional key (1 to 200 characters); a retry with it gets <c>Idempotency-Replayed: true</c>.</param>
+    /// <param name="cancellationToken">Aborted when the client disconnects.</param>
     /// <response code="204">The document is uploaded (or already was).</response>
+    /// <response code="400">The idempotency key is invalid.</response>
     /// <response code="404">No such customer or document.</response>
-    /// <response code="409">Nothing was uploaded yet, or the file's type or size differs from what was declared (the file is then deleted).</response>
+    /// <response code="409">Nothing was uploaded yet, or the file's type or size differs from what was declared (the file is then deleted); or a request with the same key is in progress.</response>
+    /// <response code="422">The idempotency key was used before for a different request.</response>
     /// <response code="503">Document storage is not configured.</response>
     [HttpPost("{documentId:guid}/complete")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
-    public async Task<IActionResult> CompleteUpload(Guid customerId, Guid documentId, CancellationToken cancellationToken)
+    public async Task<IActionResult> CompleteUpload(
+        Guid customerId,
+        Guid documentId,
+        [FromHeader(Name = IdempotencyKeyHeader.Name)] string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        var result = await mediator.Send(new CompleteDocumentUploadCommand(customerId, documentId), cancellationToken);
+        if (!IdempotencyKeyHeader.IsValid(idempotencyKey, ModelState))
+        {
+            return ValidationProblem(ModelState);
+        }
 
-        return result.ToActionResult(this, _ => NoContent());
+        var result = await mediator.Send(
+            new CompleteDocumentUploadCommand(customerId, documentId, idempotencyKey), cancellationToken);
+
+        return result.ToIdempotentActionResult(this, _ => NoContent());
     }
 
     /// <summary>A short-lived URL to download an uploaded document.</summary>

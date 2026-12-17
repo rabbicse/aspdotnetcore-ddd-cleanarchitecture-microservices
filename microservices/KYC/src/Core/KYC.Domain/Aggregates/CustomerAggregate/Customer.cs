@@ -150,12 +150,20 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>Whether <paramref name="userId"/> (a token's <c>sub</c>) owns this customer. Never true for a null or unowned id.</summary>
     public bool IsOwnedBy(string? userId) => OwnerId is not null && userId is not null && string.Equals(OwnerId, userId, StringComparison.Ordinal);
 
-    /// <summary>Marks a pending customer as verified and raises <see cref="CustomerVerifiedDomainEvent"/>.</summary>
-    /// <exception cref="DomainException">The customer is deleted or not pending.</exception>
+    /// <summary>
+    /// Marks a pending customer as verified and raises <see cref="CustomerVerifiedDomainEvent"/>. Verifying a customer
+    /// that is already verified changes nothing and raises no event, so a retried decision is harmless.
+    /// </summary>
+    /// <exception cref="DomainException">The customer is deleted or rejected.</exception>
     public void Verify(TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
         EnsureNotDeleted();
+        if (Status == KYCStatus.Verified)
+        {
+            return;
+        }
+
         EnsurePending("verified");
 
         Status = KYCStatus.Verified;
@@ -163,16 +171,28 @@ public sealed class Customer : AggregateRoot<Guid>
         Raise(new CustomerVerifiedDomainEvent(Id, Now(clock), OwnerId));
     }
 
-    /// <summary>Marks a pending customer as rejected and raises <see cref="CustomerRejectedDomainEvent"/>.</summary>
+    /// <summary>
+    /// Marks a pending customer as rejected and raises <see cref="CustomerRejectedDomainEvent"/>. Rejecting a customer
+    /// that is already rejected for the same reason changes nothing and raises no event, so a retried decision is
+    /// harmless; another reason is a different decision and is refused.
+    /// </summary>
     /// <param name="reason">Why verification failed. Required, at most <see cref="MaxRejectionReasonLength"/> characters.</param>
-    /// <exception cref="DomainException">The reason is invalid, or the customer is deleted or not pending.</exception>
+    /// <exception cref="DomainException">
+    /// The reason is invalid, or the customer is deleted, verified, or already rejected for another reason.
+    /// </exception>
     public void Reject(string reason, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
         EnsureNotDeleted();
-        EnsurePending("rejected");
 
         var trimmed = reason?.Trim() ?? string.Empty;
+        if (Status == KYCStatus.Rejected && string.Equals(RejectionReason, trimmed, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        EnsurePending("rejected");
+
         if (trimmed.Length == 0)
         {
             throw new DomainException("A rejection needs a reason.");
@@ -189,12 +209,17 @@ public sealed class Customer : AggregateRoot<Guid>
         Raise(new CustomerRejectedDomainEvent(Id, trimmed, Now(clock)));
     }
 
-    /// <summary>Deletes the customer (soft delete) and raises <see cref="CustomerDeletedDomainEvent"/>.</summary>
-    /// <exception cref="DomainException">The customer is already deleted.</exception>
+    /// <summary>
+    /// Deletes the customer (soft delete) and raises <see cref="CustomerDeletedDomainEvent"/>. Deleting a deleted
+    /// customer changes nothing and raises no event.
+    /// </summary>
     public void Delete(TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
-        EnsureNotDeleted();
+        if (IsDeleted)
+        {
+            return;
+        }
 
         IsDeleted = true;
 

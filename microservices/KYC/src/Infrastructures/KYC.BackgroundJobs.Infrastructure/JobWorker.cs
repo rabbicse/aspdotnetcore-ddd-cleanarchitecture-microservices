@@ -256,7 +256,7 @@ internal sealed partial class JobWorker : BackgroundService
         }
     }
 
-    /// <summary>Recovers expired leases and purges finished jobs past their retention.</summary>
+    /// <summary>Recovers expired leases, expires old idempotency keys and purges finished jobs past their retention.</summary>
     private async Task MaintainAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -268,6 +268,12 @@ internal sealed partial class JobWorker : BackgroundService
                 {
                     LogRecovered(_logger, recovered);
                     Wake();
+                }
+
+                var expired = await _store.ExpireIdempotencyKeysAsync(_options.IdempotencyKeyLifetime, stoppingToken);
+                if (expired > 0)
+                {
+                    LogKeysExpired(_logger, expired);
                 }
 
                 var purged = await _store.PurgeFinishedAsync(_options.RetentionPeriod, stoppingToken);
@@ -325,6 +331,9 @@ internal sealed partial class JobWorker : BackgroundService
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Recovered {Count} job(s) whose worker stopped responding")]
     private static partial void LogRecovered(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Cleared the idempotency key of {Count} job(s) past its lifetime")]
+    private static partial void LogKeysExpired(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Purged {Count} finished job(s) past their retention period")]
     private static partial void LogPurged(ILogger logger, int count);

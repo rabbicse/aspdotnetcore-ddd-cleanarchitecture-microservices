@@ -6,6 +6,22 @@ public readonly record struct JobId(Guid Value)
     public override string ToString() => Value.ToString();
 }
 
+/// <summary>What <see cref="IJobScheduler.EnqueueAsync{TPayload}"/> did.</summary>
+public enum JobEnqueueOutcome
+{
+    /// <summary>A new job was queued.</summary>
+    Created,
+
+    /// <summary>The idempotency key was already stored with the same payload: the earlier job, nothing queued.</summary>
+    Existing,
+
+    /// <summary>The idempotency key was already stored with another payload: <see cref="JobEnqueueResult.Id"/> is that job; nothing queued.</summary>
+    KeyReused,
+}
+
+/// <summary>The job an enqueue queued or found, and which of the two it was.</summary>
+public readonly record struct JobEnqueueResult(JobId Id, JobEnqueueOutcome Outcome);
+
 /// <summary>
 /// Queues work to run later on a background worker. The payload is stored as plain JSON under the job kind its type
 /// declares with <see cref="JobKindAttribute"/>; no .NET type names are stored, so a stored job can never choose which
@@ -19,15 +35,18 @@ public interface IJobScheduler
     /// </summary>
     /// <param name="payload">The job's input.</param>
     /// <param name="idempotencyKey">
-    /// Optional client-chosen key, unique per job kind and owner. Enqueuing again with a key that is already stored
-    /// for the same owner returns the existing job and queues nothing.
+    /// Optional client-chosen key, unique per job kind and owner, kept for 24 hours
+    /// (<c>BackgroundJobs:IdempotencyKeyLifetime</c>). Enqueuing again with a key that is already stored for the same
+    /// owner queues nothing: the existing job is returned (<see cref="JobEnqueueOutcome.Existing"/>), or refused when it
+    /// was queued with another payload (<see cref="JobEnqueueOutcome.KeyReused"/>). The key is stored with the job in
+    /// one statement, so two enqueues at the same moment get the same job.
     /// </param>
     /// <param name="owner">
     /// The user the job belongs to (a token's <c>sub</c>), or null. Only the owner (and an operator) may read the job;
     /// see <see cref="JobSnapshot.Owner"/>.
     /// </param>
     /// <param name="cancellationToken">Cancels the enqueue.</param>
-    Task<JobId> EnqueueAsync<TPayload>(
+    Task<JobEnqueueResult> EnqueueAsync<TPayload>(
         TPayload payload,
         string? idempotencyKey = null,
         string? owner = null,

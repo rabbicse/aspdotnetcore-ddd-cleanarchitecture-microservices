@@ -4,6 +4,7 @@ using Mehedi.EventBus;
 using Mehedi.EventBus.Outbox;
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions;
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Aggregates.CustomerAggregate.Events;
 using KYC.Domain.ValueObjects;
@@ -509,6 +510,62 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         Assert.Equal(1, names.Count(name => name == "kyc.customer-document-uploaded.v1"));
     }
     #endregion
+
+    [Fact]
+    public async Task Two_requests_storing_the_same_idempotency_key_at_once_commit_once_and_the_other_is_key_in_use()
+    {
+        using var provider = BuildProvider();
+        var key = $"it-{Guid.NewGuid():N}";
+        var customers = new[] { NewCustomer("First"), NewCustomer("Second") };
+
+        async Task<Exception?> SaveAsync(Customer customer)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
+            scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(
+                new IdempotencyRecord(key, "customers.create", new string('a', 64), 201, "{}", DateTime.UtcNow));
+            try
+            {
+                await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+                return null;
+            }
+            catch (Exception exception)
+            {
+                return exception;
+            }
+        }
+
+        var outcomes = await Task.WhenAll(customers.Select(SaveAsync));
+
+        Assert.Single(outcomes, outcome => outcome is null);
+        Assert.IsType<IdempotencyKeyInUseException>(Assert.Single(outcomes, outcome => outcome is not null));
+        await using var verify = sql.CreateContext();
+        var ids = customers.Select(c => c.Id).ToList();
+        Assert.Equal(1, await verify.Customers.CountAsync(c => ids.Contains(c.Id)));
+        Assert.Equal(1, await verify.IdempotencyKeys.CountAsync(r => r.Key == key));
+    }
+
+    [Fact]
+    public async Task A_deleted_customer_is_found_for_a_repeated_delete_which_changes_nothing()
+    {
+        using var provider = BuildProvider();
+        var customer = NewCustomer("Deleted");
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().AddAsync(customer);
+            customer.Delete(TimeProvider.System);
+            await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+        }
+
+        await using var again = provider.CreateAsyncScope();
+        var repository = again.ServiceProvider.GetRequiredService<ICustomerRepository>();
+        Assert.Null(await repository.GetByIdAsync(customer.Id));
+        var deleted = await repository.GetByIdIncludingDeletedAsync(customer.Id);
+
+        Assert.NotNull(deleted);
+        deleted.Delete(TimeProvider.System);
+        Assert.Empty(deleted.DomainEvents);
+    }
 }
 
 [Trait("Category", "Integration")]
