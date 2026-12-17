@@ -9,7 +9,7 @@ optionally, to [Chabi](../../docs/identity.md) for login.
 
 | Screen | What it does | Endpoints |
 |---|---|---|
-| Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`) | `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout` |
+| Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`) | `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout` (JSON) |
 | Open your wallet | Register as a KYC customer: name, date of birth, optional city and country | `POST /api/customers` |
 | Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold and the ledger | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=` (or `/api/wallets/me` signed in), `GET /api/wallets/{id}`, `GET .../ledger?limit=50` |
 | Top up | Case 3; shows when the server replayed an earlier request | `POST /api/wallets/{id}/top-ups` + `Idempotency-Key` |
@@ -102,7 +102,9 @@ The simulator shares the Mac's `localhost`, so the presigned upload URLs work as
 **Cleartext HTTP is allowed in debug builds only.** Android: `android/app/src/debug` adds a network security config
 that permits it; release builds keep the default (HTTPS only). iOS: the build phase *Allow Local HTTP (Debug)* adds
 `NSAllowsLocalNetworking` to the built `Info.plist` of Debug builds; Release and Profile keep App Transport Security's
-defaults. Camera and photo-library permissions are declared in `ios/Runner/Info.plist`; Android's photo picker and camera
+defaults. (The app's HTTP goes through `dart:io`, which ATS does not govern; the exception covers anything that uses
+the platform's networking.) Bundle id `dev.rabbicse.walletMobile` (Android: `dev.rabbicse.wallet_mobile`; iOS ids allow no
+underscore), display name *Wallet*, iOS 13+; plugins come in through Swift Package Manager (no Podfile). Camera and photo-library permissions are declared in `ios/Runner/Info.plist`; Android's photo picker and camera
 intent need no permission.
 
 ## Test
@@ -111,10 +113,12 @@ intent need no permission.
 flutter analyze
 flutter test                                   # unit + widget tests; no backend, HTTP is faked
 flutter build apk --debug
+flutter build ios --debug --no-codesign        # macOS with Xcode only
 ```
 
 CI: [`.github/workflows/mobile-ci.yml`](../../.github/workflows/mobile-ci.yml) runs format check, analyze, tests and
-the Android debug build. iOS is not built in CI (it needs macOS).
+the Android debug build on Linux, and the unsigned iOS debug build (`flutter build ios --debug --no-codesign`) on
+`macos-latest`, both on Flutter 3.44.0.
 
 ## Known limits
 
