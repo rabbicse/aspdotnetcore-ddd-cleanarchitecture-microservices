@@ -23,6 +23,8 @@ services:
       WALLET_API_URL: "${WEB_WALLET_API_URL:-http://wallet-api:8080}"
       SANDBOX_URL: "${WEB_SANDBOX_URL:-http://message-sandbox:8080}"
       AUTH_MODE: "${WEB_AUTH_MODE:-none}"
+      # Where the browser opens the live-updates WebSocket (overlay realtime); empty turns live updates off.
+      REALTIME_PUBLIC_URL: "${WEB_REALTIME_URL:-ws://localhost:18086/ws}"
       # Chabi mode only. Chabi as the server reaches it; the issuer the APIs check stays CHABI_ISSUER.
       CHABI_URL: "http://chabi:8080"
       CHABI_CLIENT_ID: "${WALLET_APP_CLIENT_ID:-}"
