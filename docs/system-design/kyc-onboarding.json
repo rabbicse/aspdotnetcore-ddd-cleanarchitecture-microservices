@@ -128,7 +128,7 @@
       "to": "screening",
       "label": "kyc.customers",
       "variant": "dashed",
-      "note": "match name; one check per details version",
+      "note": "Elasticsearch candidates + domain rule",
       "y": 558
     },
     {

@@ -181,7 +181,7 @@
       "id": "screening",
       "type": "backend",
       "label": "Screening",
-      "sublabel": "AML rules :18082",
+      "sublabel": "API + Worker :18082",
       "pos": [
         1170,
         590
@@ -190,21 +190,6 @@
         150,
         56
       ]
-    },
-    {
-      "id": "es-sanctions",
-      "type": "database",
-      "label": "Elasticsearch",
-      "sublabel": "sanctions matching",
-      "pos": [
-        1280,
-        730
-      ],
-      "size": [
-        150,
-        56
-      ],
-      "tag": "in progress"
     },
     {
       "id": "eventstore",
@@ -266,7 +251,7 @@
       "id": "screening-db",
       "type": "database",
       "label": "screening DB",
-      "sublabel": "PostgreSQL",
+      "sublabel": "sanctions_entries, checks",
       "pos": [
         1090,
         730
@@ -365,7 +350,7 @@
       "id": "debezium",
       "type": "cloud",
       "label": "Debezium",
-      "sublabel": "Kafka Connect, CDC",
+      "sublabel": "Kafka Connect :18084",
       "pos": [
         1400,
         590
@@ -373,8 +358,7 @@
       "size": [
         150,
         56
-      ],
-      "tag": "in progress"
+      ]
     },
     {
       "id": "push",
@@ -392,18 +376,19 @@
       "tag": "planned"
     },
     {
-      "id": "es-kyc",
+      "id": "elastic",
       "type": "database",
-      "label": "Elasticsearch",
-      "sublabel": "customer search",
+      "label": "Elasticsearch (shared)",
+      "sublabel": "kyc-customers, screening-sanctions, screening-checks",
       "pos": [
-        250,
-        730
+        1090,
+        870
       ],
       "size": [
-        150,
+        300,
         56
-      ]
+      ],
+      "explanation": "One cluster (compose overlay search). KYC.Worker projects customers into kyc-customers; Screening.Worker's CDC indexer keeps screening-sanctions and screening-checks in sync (doc id = row id, LSN as external version), and Screening matches names against it."
     },
     {
       "id": "sandbox",
@@ -453,7 +438,7 @@
       "label": "OpenTelemetry",
       "sublabel": "Collector, OTLP",
       "pos": [
-        710,
+        480,
         870
       ],
       "size": [
@@ -467,7 +452,7 @@
       "label": "Grafana",
       "sublabel": "Jaeger, Prometheus, Loki :13000",
       "pos": [
-        1020,
+        740,
         870
       ],
       "size": [
@@ -477,6 +462,29 @@
     }
   ],
   "connections": [
+    {
+      "id": "kyc-kafka",
+      "from": "kyc-api",
+      "to": "kafka",
+      "label": "outbox",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "via": [
+        [
+          325,
+          400
+        ],
+        [
+          215,
+          400
+        ],
+        [
+          215,
+          478
+        ]
+      ]
+    },
     {
       "id": "mobile-kyc",
       "from": "mobile",
@@ -569,13 +577,6 @@
       "label": "one tx"
     },
     {
-      "id": "kyc-kafka",
-      "from": "kyc-api",
-      "to": "kafka",
-      "label": "outbox",
-      "variant": "emphasis"
-    },
-    {
       "id": "wallet-db-tx",
       "from": "wallet",
       "to": "wallet-db",
@@ -616,7 +617,7 @@
       "id": "screening-kafka",
       "from": "kafka",
       "to": "screening",
-      "label": "inbox, CDC",
+      "label": "inbox + CDC",
       "variant": "dashed"
     },
     {
@@ -628,20 +629,20 @@
     {
       "id": "screening-es",
       "from": "screening",
-      "to": "es-sanctions",
-      "label": "match"
+      "to": "elastic",
+      "label": "index + match"
     },
     {
       "id": "screening-db-debezium",
       "from": "screening-db",
       "to": "debezium",
-      "label": "WAL"
+      "label": "pgoutput"
     },
     {
       "id": "debezium-kafka",
       "from": "debezium",
       "to": "kafka",
-      "label": "CDC topics",
+      "label": "screening.cdc.*",
       "variant": "dashed"
     },
     {
@@ -688,7 +689,7 @@
     {
       "id": "kycw-es",
       "from": "kyc-worker",
-      "to": "es-kyc",
+      "to": "elastic",
       "label": "index"
     },
     {
@@ -754,7 +755,7 @@
       "title": "Data ownership",
       "items": [
         "Each service owns its PostgreSQL database, reached through PgBouncer (transaction mode); Notification and Chabi too",
-        "KYC.Worker also projects the verification funnel into ClickHouse; CDC stays inside Screening"
+        "CDC stays inside Screening: Debezium reads its tables over logical replication (direct to PostgreSQL, not PgBouncer) into internal screening.cdc.* topics, about 1 s from commit to searchable"
       ]
     },
     {
@@ -770,7 +771,7 @@
       "title": "Not built yet",
       "items": [
         "planned: YARP gateway, WebSocket live updates",
-        "in progress: Screening matching on Elasticsearch fed by Debezium CDC"
+        "OpenTelemetry export from the wallet services in compose"
       ]
     }
   ]

@@ -98,7 +98,7 @@
       "id": "screening-db",
       "type": "database",
       "label": "screening DB",
-      "sublabel": "WAL (in progress)",
+      "sublabel": "sanctions, checks",
       "stage": 0,
       "row": 3
     },
@@ -106,23 +106,23 @@
       "id": "debezium",
       "type": "backend",
       "label": "Debezium",
-      "sublabel": "Kafka Connect",
+      "sublabel": "pgoutput, :18084",
       "stage": 1,
       "row": 3
     },
     {
       "id": "cdc",
       "type": "messagebus",
-      "label": "CDC topics",
-      "sublabel": "row changes",
+      "label": "screening.cdc.*",
+      "sublabel": "internal topics",
       "stage": 2,
       "row": 3
     },
     {
       "id": "indexer",
       "type": "backend",
-      "label": "ES indexer",
-      "sublabel": "Screening.Worker",
+      "label": "CDC indexer",
+      "sublabel": "to Elasticsearch",
       "stage": 3,
       "row": 3
     }
@@ -210,7 +210,7 @@
       "title": "Outbox vs CDC",
       "items": [
         "Integration events between services: outbox, a versioned contract (docs/events.md)",
-        "CDC (Debezium, in progress) only replicates Screening's own tables into its search index, so no service couples to another's schema"
+        "CDC only inside Screening: Debezium streams its sanctions_entries and screening_checks tables (logical replication, direct to PostgreSQL) to screening.cdc.* topics; Screening.Worker indexes them into Elasticsearch about 1 s after the commit. Audit and Analytics never read them"
       ]
     }
   ]
