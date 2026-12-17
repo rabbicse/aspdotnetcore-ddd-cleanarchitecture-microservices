@@ -5,7 +5,9 @@ source (`<name>.json`) with an interactive page (`<name>.html`, open it locally 
 static SVG that follows GitHub's light or dark theme. To change one, edit the JSON and run Archify's `finalize`, then
 `bin/export-svg.mjs <name>.html <name>.svg auto` (Archify is installed as a project skill in `.claude/skills`).
 
-Items marked **planned** (the YARP gateway and WebSocket live updates) are not built; everything else is.
+Items marked **planned** (WebSocket live updates) are not built; everything else is. The YARP gateway, still drawn as
+planned, is built: [`microservices/Gateway`](../../microservices/Gateway) (overlay `gateway`, :18090); the clients do not
+call it yet.
 
 | # | Diagram | Kind | Shows |
 |---|---|---|---|

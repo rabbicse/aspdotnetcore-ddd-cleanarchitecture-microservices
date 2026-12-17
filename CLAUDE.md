@@ -63,6 +63,16 @@ stages mapped domain events through `IOutbox`, the relay in the API, and the Wor
 inbox (dead letters to `<s>.dlq`). `Testing` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`)
 and the test factories use SQLite.
 
+`microservices/Gateway` is the API gateway: one YARP project (`Gateway.slnx`, `src/Gateway.API`, tests, `gateway-ci.yml`),
+routes and clusters from config (`ReverseProxy`): `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, `/accounting`,
+`/realtime` (WebSockets), prefix stripped (`/wallet/api/wallets/me` → `/api/wallets/me`), `Location` rewritten back, a
+missing service is a 502 problem. Edge: `X-Correlation-Id`, W3C trace context, token bucket per verified `sub` or client
+address (`RateLimiting:*`), `Limits:MaxRequestBodySize`, `Cors:AllowedOrigins`, `/health/ready` from YARP's active
+health checks, OpenTelemetry. It forwards `Authorization` and `Idempotency-*` unchanged; `Auth:*` (same shape as the
+APIs, off in Development/Docker/Testing) adds an edge token check, `/realtime` stays anonymous there. Overlay `gateway`
+(:18090, in `all`; `compose.gateway.{identity,observability}.yml`). Tests run the gateway on Kestrel in front of fake
+services (`dotnet test Gateway.slnx`, no Docker). The clients don't use it yet.
+
 Clients and tools: `clients/web` is a Next.js app (proxy `/backend/{kyc,wallet,sandbox}`, `AUTH_MODE` `none|chabi`;
 `npm run lint` / `typecheck` / `test` / `build`; `web-ci.yml`). `clients/mobile` is a Flutter app (Riverpod,
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
@@ -119,10 +129,10 @@ dotnet ef migrations add <Name> \
   `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
   `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
-  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`),
+  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `notification`
   (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `web` (Next.js on :13080; Grafana keeps :13000),
-  `loadtest`. `all` = postgres search minio wallet screening payout notification web analytics audit observability;
+  `loadtest`. `all` = postgres search minio wallet screening payout notification web gateway analytics audit observability;
   `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout and
   switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`) run on every start and are
   idempotent. Pass the same overlay list to every compose command; host ports are non-default.

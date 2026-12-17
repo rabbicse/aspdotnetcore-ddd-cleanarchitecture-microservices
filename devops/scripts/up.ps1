@@ -7,7 +7,7 @@
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
   Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | notification | web
-            | analytics | audit | observability | loadtest | all
+            | gateway | analytics | audit | observability | loadtest | all
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
     "minio" adds MinIO object storage (bucket kyc-documents).
@@ -18,7 +18,8 @@
     "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
     "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
     "web" adds the Next.js web client (http://localhost:13080).
-    "all"   = postgres search minio wallet screening payout notification web analytics audit observability
+    "gateway" adds the YARP API gateway (http://localhost:18090): /kyc, /wallet, /screening, /payout, /analytics, ...
+    "all"   = postgres search minio wallet screening payout notification web gateway analytics audit observability
               (identity is opt-in: "all identity" turns auth on)
   Without "-- ...", the command is: up --build --detach --wait
 
@@ -40,7 +41,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; notification = $false; web = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; notification = $false; web = $false; gateway = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -50,7 +51,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         break
     }
     switch ($a) {
-        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.wallet = $true; $want.screening = $true; $want.payout = $true; $want.notification = $true; $want.web = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
+        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.wallet = $true; $want.screening = $true; $want.payout = $true; $want.notification = $true; $want.web = $true; $want.gateway = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
         { $_ -in '-h', '--help', '-?' } { Get-Help $PSCommandPath -Detailed; exit 0 }
         default {
             if (-not $want.ContainsKey($a)) {
@@ -81,8 +82,8 @@ if (-not (Test-Path $envFile)) {
 $files = @('-f', (Join-Path $composeDir 'compose.yml'))
 # ClickHouse serves both analytics and the audit trail; the audit services export traces when observability is on.
 # identity after the services: it switches their auth on.
-$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'notification', 'web', 'identity')
-foreach ($svc in 'wallet', 'screening', 'payout', 'web') {
+$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'notification', 'web', 'gateway', 'identity')
+foreach ($svc in 'wallet', 'screening', 'payout', 'web', 'gateway') {
     $overlays += "$svc.identity"
     $want["$svc.identity"] = $want[$svc] -and $want.identity
 }
@@ -90,12 +91,14 @@ if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
 $overlays += 'analytics', 'audit', 'observability'
 if ($want.audit -and $want.observability) { $overlays += 'audit.observability' }
 if ($want.analytics -and $want.observability) { $overlays += 'analytics.observability' }
+if ($want.gateway -and $want.observability) { $overlays += 'gateway.observability' }
 # After compose.analytics.yml, which defines analytics-api.
 if ($want.analytics -and $want.identity) { $overlays += 'analytics.identity' }
 $overlays += 'loadtest'
 $want['clickhouse'] = $want.analytics -or $want.audit
 $want['audit.observability'] = $want.audit -and $want.observability
 $want['analytics.observability'] = $want.analytics -and $want.observability
+$want['gateway.observability'] = $want.gateway -and $want.observability
 $want['analytics.identity'] = $want.analytics -and $want.identity
 foreach ($name in $overlays) {
     if ($want[$name]) { $files += @('-f', (Join-Path $composeDir "compose.$name.yml")) }

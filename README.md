@@ -187,6 +187,7 @@ sign-in. Want less? `up.sh` alone starts KYC and its core; see [devops/README.md
 |---|---|
 | Web client | <http://localhost:13080> |
 | KYC API · OpenAPI | <http://localhost:8080> · <http://localhost:8080/openapi/v1.json> |
+| API gateway (YARP: `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, ...) | <http://localhost:18090> (e.g. <http://localhost:18090/wallet/api/wallets/me>) |
 | Wallet · Screening · Payout APIs | <http://localhost:18081> · <http://localhost:18082> · <http://localhost:18083> |
 | Analytics API · Audit API | <http://localhost:18085/api/analytics/overview> · <http://localhost:8090> |
 | Message sandbox (the customers' emails) | <http://localhost:18099> (SMTP on 11025) |
@@ -307,6 +308,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 | [**Notification**](microservices/Notification) | C# | ✅ Core cases, in CI | Emails customers about their onboarding and money (to the message sandbox); inbox, retries, dead letters |
 | [**Audit**](microservices/Audit) | Go | ✅ Complete, in CI | Append-only trail of every event's envelope (never the payload) in ClickHouse, with a read API |
 | [**Analytics**](microservices/Analytics) | Go | ✅ Complete, in CI | Business analytics from the integration events (not CDC): facts and daily aggregates in ClickHouse, an API and the Grafana dashboard *Wallet business* |
+| [**Gateway**](microservices/Gateway) | C# | ✅ In CI | YARP reverse proxy, the single entry point: prefix routes to every API and the realtime WebSocket, correlation ids, per-client rate limits, CORS, active health checks, optional token check at the edge |
 | [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | Go | 🔌 Compose overlay `identity` | Users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
 | [**Message sandbox**](tools/message-sandbox) | Go | 🧪 Dev tool, in CI | A fake SMTP and SMS provider with an inbox page and a JSON API |
 | [**Web client**](clients/web) | TypeScript | ✅ In CI | Next.js (App Router, Tailwind) through a server-side proxy; demo customers or Chabi sign-in |
@@ -371,11 +373,12 @@ Done:
 - [x] Screening's sanctions matching on Elasticsearch, kept in sync by Debezium CDC
 - [x] Chabi identity: JWT validation in every API, customers limited to their own data
 - [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
+- [x] A YARP API gateway in front of the APIs (overlay `gateway`, :18090)
 - [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 11 CI workflows
 
 Next:
 
-- [ ] An API gateway (YARP) in front of the APIs (planned)
+- [ ] The web and mobile clients call the gateway only
 - [ ] Live updates for the clients over WebSocket (planned)
 - [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge
 

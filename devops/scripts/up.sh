@@ -4,7 +4,7 @@
 #   devops/scripts/up.sh [overlay ...] [-- <docker compose args>]
 #
 # Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | notification | web
-#           | analytics | audit | observability | loadtest | all
+#           | gateway | analytics | audit | observability | loadtest | all
 #   "redis" switches the cache from DistCache (default) to Redis.
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
 #   "minio" adds MinIO object storage (bucket kyc-documents).
@@ -15,7 +15,8 @@
 #   "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
 #   "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
 #   "web" adds the Next.js web client (http://localhost:13080).
-#   "all"   = postgres search minio wallet screening payout notification web analytics audit observability
+#   "gateway" adds the YARP API gateway (http://localhost:18090): /kyc, /wallet, /screening, /payout, /analytics, ...
+#   "all"   = postgres search minio wallet screening payout notification web gateway analytics audit observability
 #             (identity is opt-in: "all identity" turns auth on)
 # Without "-- ...", the command is: up --build --detach --wait
 # The first argument that is not an overlay name also starts the compose arguments ("--" is optional).
@@ -36,7 +37,7 @@ devops_dir="$(cd "$script_dir/.." && pwd)"
 compose_dir="$devops_dir/compose"
 env_file="${KYC_ENV_FILE:-$devops_dir/.env}"
 
-want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_notification=0 want_web=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0
+want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_notification=0 want_web=0 want_gateway=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0
 any=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -52,13 +53,14 @@ while [[ $# -gt 0 ]]; do
     payout)        want_payout=1 ;;
     notification)  want_notification=1 ;;
     web)           want_web=1 ;;
+    gateway)       want_gateway=1 ;;
     analytics)     want_analytics=1 ;;
     audit)         want_audit=1 ;;
     observability) want_observability=1 ;;
     loadtest)      want_loadtest=1 ;;
-    all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_notification=1 want_web=1
+    all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_notification=1 want_web=1 want_gateway=1
                    want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,32p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -88,10 +90,11 @@ files=(-f "$compose_dir/compose.yml")
 [[ $want_payout -eq 1 ]]        && files+=(-f "$compose_dir/compose.payout.yml")
 [[ $want_notification -eq 1 ]]  && files+=(-f "$compose_dir/compose.notification.yml")
 [[ $want_web -eq 1 ]]           && files+=(-f "$compose_dir/compose.web.yml")
+[[ $want_gateway -eq 1 ]]       && files+=(-f "$compose_dir/compose.gateway.yml")
 # identity after the services: it switches their auth on.
 [[ $want_identity -eq 1 ]]      && files+=(-f "$compose_dir/compose.identity.yml")
 if [[ $want_identity -eq 1 ]]; then
-  for svc in wallet screening payout web; do
+  for svc in wallet screening payout web gateway; do
     var="want_$svc"; [[ ${!var} -eq 1 ]] && files+=(-f "$compose_dir/compose.$svc.identity.yml")
   done
 fi
@@ -102,6 +105,7 @@ fi
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")
 [[ $want_audit -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.audit.observability.yml")
 [[ $want_analytics -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.observability.yml")
+[[ $want_gateway -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.gateway.observability.yml")
 # After compose.analytics.yml, which defines analytics-api.
 [[ $want_analytics -eq 1 && $want_identity -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.identity.yml")
 [[ $want_loadtest -eq 1 ]]      && files+=(-f "$compose_dir/compose.loadtest.yml")
