@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Screening.Application;
+using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
 
@@ -45,6 +46,8 @@ public sealed class PostgresFixture : IAsyncLifetime
         services.AddApplications();
         services.AddScreeningInfrastructureServices(configuration);
         services.AddScreeningConsumers(configuration);
+        // Elasticsearch is not part of this fixture: candidates come straight from sanctions_entries.
+        services.AddSingleton<ISanctionsMatcher, DatabaseSanctionsMatcher>();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         await using var scope = _services.CreateAsyncScope();

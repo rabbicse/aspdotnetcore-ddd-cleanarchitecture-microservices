@@ -8,6 +8,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The worker pipeline tests (PostgresFixture) match against the database's sanctions list; the matcher on a real
+         Elasticsearch has its own tests (ElasticsearchSearchTests). -->
+    <Compile Include="..\Shared\DatabaseBackedSearch.cs" Link="Shared\DatabaseBackedSearch.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructures\Screening.Infrastructure\Screening.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Infrastructures\Screening.Search.Elasticsearch.Infrastructure\Screening.Search.Elasticsearch.Infrastructure.csproj" />
   </ItemGroup>
