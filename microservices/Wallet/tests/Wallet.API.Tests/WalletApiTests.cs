@@ -56,6 +56,21 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
     }
 
     [Fact]
+    public async Task With_auth_off_there_is_no_my_wallet_and_every_wallet_is_whole()
+    {
+        var customerId = Guid.NewGuid();
+        await SendAsync(new OpenWalletCommand(customerId, DateTime.UtcNow, "someone"));
+        using var client = factory.CreateClient();
+
+        using var me = await client.GetAsync(new Uri("/api/wallets/me", UriKind.Relative));
+        var byCustomer = await client.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/wallets?customerId={customerId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, me.StatusCode);
+        Assert.True(byCustomer.TryGetProperty("balance", out _));
+        Assert.True(byCustomer.TryGetProperty("version", out _));
+    }
+
+    [Fact]
     public async Task Looking_up_a_wallet_needs_a_customer_id()
     {
         using var client = factory.CreateClient();

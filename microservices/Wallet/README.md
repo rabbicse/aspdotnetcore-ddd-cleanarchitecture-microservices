@@ -1,8 +1,8 @@
 # Wallet service
 
 > **Status: core cases implemented** (1, 3, 4-5, 6 of the [wallet design](../../docs/wallet/README.md)). HTTP
-> contract: [docs/api.md](docs/api.md). Known gap: wallet ownership is not checked against the caller's token yet
-> (`TODO(wallet): ownership`, see [docs/api.md](docs/api.md#auth)).
+> contract: [docs/api.md](docs/api.md). With auth on, a wallet is for its owner (the Chabi `sub` KYC recorded) and
+> operators only ([ownership](docs/api.md#ownership)).
 
 Owns the money. Opens a wallet for every verified customer, credits top-ups and orchestrates the two sagas that move money out of a wallet: peer-to-peer transfers (screened by Screening) and withdrawals (paid out by Payout). Holds instead of up-front debits, a double-entry ledger, idempotency keys and optimistic concurrency on `wallets.version`.
 
@@ -15,7 +15,7 @@ Owns: `Wallet` (with `Hold`s, `Money` in BDT minor units), `Transfer` and `Withd
 Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.md#core-cases).
 
 - 1 Onboarding, cleared: Wallet.Worker consumes `kyc.customer-verified.v1`, records a `verified_customers` row and opens
-  a wallet with a zero balance (both idempotent: a redelivery or a second verification opens nothing), publishing
+  a wallet with a zero balance, owned by the event's `ownerId` (the Chabi `sub` that registered the customer) (both idempotent: a redelivery or a second verification opens nothing), publishing
   `wallet.opened.v1`.
 - 3 Top-up: `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`. One local transaction: the fake card gateway
   charge (always approves, idempotent by top-up id), the credit, the ledger posting (wallet +, card gateway -), the
@@ -61,7 +61,9 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
 
 - **Wallet.API**: Clients call Wallet directly (until the gateway exists): wallets, top-ups, transfers, withdrawals.
   Every endpoint but `/health/*` requires a Chabi access token (`Auth:*`, off in `Development`, `Docker` and `Testing`);
-  `GET /api/me` echoes the caller. See [docs/api.md](docs/api.md) and [docs/identity.md](../../docs/identity.md).
+  `GET /api/me` echoes the caller. A wallet, its ledger and its transfers and withdrawals are for the wallet's owner and
+  operators (`wallet:read`; `wallet:operate` to also move money); `GET /api/wallets/me` is the caller's own. See
+  [docs/api.md](docs/api.md#ownership) and [docs/identity.md](../../docs/identity.md).
 - **Wallet.Worker**: runs the Kafka consumers. It is a web host only so it can answer `/health/live` and `/health/ready`.
 
 ## Persistence and messaging
@@ -75,8 +77,8 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 
   | Table | Holds |
   |---|---|
-  | `verified_customers` | customers KYC verified (id, verified_on); the wallet's foreign key |
-  | `wallets` | `balance_minor`, `currency`, `version` (concurrency token), unique `customer_id` |
+  | `verified_customers` | customers KYC verified (id, verified_on, owner_id); the wallet's foreign key |
+  | `wallets` | `balance_minor`, `currency`, `version` (concurrency token), unique `customer_id`, indexed `owner_id` |
   | `holds` | per wallet: amount, reason (`Transfer`/`Withdrawal`) and its id, `Open`/`Captured`/`Released` |
   | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`), each posting sums to zero |
   | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) |
@@ -124,7 +126,7 @@ Wallet/
     └── Wallet.Worker.Tests/                        # WebApplicationFactory: consumers through the dispatcher, inbox
 ```
 
-Not here yet: the ownership check (`TODO(wallet)`), an expiry job for idempotency keys, a real card gateway.
+Not here yet: an expiry job for idempotency keys, a real card gateway.
 
 ## Build and test
 

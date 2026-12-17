@@ -33,7 +33,8 @@ them and may act on every customer.
 - `GET /api/customers/me` returns the caller's own customer, `404` while they have none (or before the registration has
   reached the read model, a moment after `201`).
 - `GET /api/jobs/{id}`: the user who queued the job, or an operator; anyone else `403`. `Idempotency-Key`s are per user.
-- The owner id never leaves KYC in an event.
+- The owner id leaves KYC in one event only, `kyc.customer-verified.v1` (`ownerId`), so Wallet can give the wallet the
+  same owner.
 
 Auth is **off** in `Development`, `Docker` and `Testing` (`appsettings.*.json`): the compose stack turns it on only with
 the `identity` overlay, which sets `Auth__*` on the `api` service. The examples below omit the header.

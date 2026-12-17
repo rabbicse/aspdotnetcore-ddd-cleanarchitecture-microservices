@@ -150,6 +150,11 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
 
+                    b.Property<string>("OwnerId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("owner_id");
+
                     b.Property<DateTime>("VerifiedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("verified_on");
@@ -341,6 +346,11 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("opened_on");
 
+                    b.Property<string>("OwnerId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("owner_id");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
@@ -366,6 +376,8 @@ namespace Wallet.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CustomerId")
                         .IsUnique();
+
+                    b.HasIndex("OwnerId");
 
                     b.ToTable("wallets", (string)null);
                 });

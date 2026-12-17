@@ -37,6 +37,23 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
     }
 
     [Fact]
+    public async Task The_owner_in_customer_verified_owns_the_wallet_and_stays_out_of_wallet_opened()
+    {
+        var verified = new CustomerVerifiedIntegrationEvent(Guid.NewGuid(), "chabi-user-42");
+
+        await DispatchAsync("kyc.customers", "kyc.customer-verified.v1", verified);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var wallet = await db.Set<WalletAccount>().SingleAsync(w => w.CustomerId == verified.CustomerId);
+        Assert.Equal("chabi-user-42", wallet.OwnerId);
+        var customer = await db.Set<Domain.Customers.VerifiedCustomer>().SingleAsync(c => c.Id == verified.CustomerId);
+        Assert.Equal("chabi-user-42", customer.OwnerId);
+        var opened = await db.Set<OutboxMessage>().SingleAsync(m => m.EventName == "wallet.opened.v1" && m.Key == wallet.Id.ToString());
+        Assert.DoesNotContain("chabi-user-42", opened.Payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_second_verification_of_the_same_customer_keeps_one_wallet()
     {
         var customerId = Guid.NewGuid();

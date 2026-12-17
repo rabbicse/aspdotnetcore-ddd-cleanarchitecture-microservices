@@ -2,6 +2,7 @@ using Mehedi.Core.SharedKernel;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Abstractions.Identity;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.Transfers;
@@ -41,6 +42,9 @@ internal sealed class Ports
 
     public IUnitOfWork UnitOfWork { get; } = Substitute.For<IUnitOfWork>();
 
+    /// <summary>The caller of the use case: the service itself (full access) unless a test signs someone in.</summary>
+    public TestCaller Caller { get; } = new();
+
     public Ports()
     {
         UnitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(true);
@@ -48,10 +52,10 @@ internal sealed class Ports
             .Returns(call => new CardCharge(true, $"ref-{call.ArgAt<Guid>(0)}"));
     }
 
-    /// <summary>An open wallet with a balance, known to the wallet repository.</summary>
-    public WalletAccount Wallet(long balance = 0)
+    /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository.</summary>
+    public WalletAccount Wallet(long balance = 0, string? ownerId = null)
     {
-        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), Clock);
+        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), Clock, ownerId);
         if (balance > 0)
         {
             wallet.TopUp(Guid.NewGuid(), Money.Of(balance), Clock);
@@ -69,6 +73,36 @@ internal sealed class Ports
             .Returns<bool>(_ => throw new ConcurrencyConflictException("conflict"));
 
     internal static NullLogger<T> Log<T>() => NullLogger<T>.Instance;
+}
+
+/// <summary>
+/// A configurable <see cref="ICurrentCaller"/>: by default the service itself (full access); <see cref="Customer"/>,
+/// <see cref="Reader"/> and <see cref="Operator"/> sign a user in.
+/// </summary>
+internal sealed class TestCaller : ICurrentCaller
+{
+    public string? Subject { get; private set; }
+
+    public bool IsOperator { get; private set; } = true;
+
+    public bool CanOperateAnyWallet { get; private set; } = true;
+
+    /// <summary>A customer: only their own wallets.</summary>
+    public TestCaller Customer(string subject) => Set(subject, isOperator: false, canOperate: false);
+
+    /// <summary>An operator with <c>wallet:read</c>: reads every wallet, moves money only in their own.</summary>
+    public TestCaller Reader(string subject) => Set(subject, isOperator: true, canOperate: false);
+
+    /// <summary>An operator with <c>wallet:operate</c>: everything.</summary>
+    public TestCaller Operator(string subject) => Set(subject, isOperator: true, canOperate: true);
+
+    private TestCaller Set(string subject, bool isOperator, bool canOperate)
+    {
+        Subject = subject;
+        IsOperator = isOperator;
+        CanOperateAnyWallet = canOperate;
+        return this;
+    }
 }
 
 /// <summary>Like the <c>idempotency_keys</c> table, but records become visible only when the unit of work "saves".</summary>

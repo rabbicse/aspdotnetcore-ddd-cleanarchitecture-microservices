@@ -16,7 +16,7 @@ public class WithdrawalHandlerTests
 
     private RequestWithdrawalCommandHandler RequestHandler() => new(
         _ports.Wallets, _ports.Withdrawals, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
-        Ports.Log<RequestWithdrawalCommandHandler>());
+        _ports.Caller, Ports.Log<RequestWithdrawalCommandHandler>());
 
     private PayoutResultHandlers ResultHandlers() => new(
         _ports.Withdrawals, _ports.Wallets, _ports.Ledger, _ports.UnitOfWork, _ports.Clock,
@@ -143,5 +143,29 @@ public class OpenWalletCommandHandlerTests
         var result = await Handler().Handle(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow), CancellationToken.None);
 
         Assert.Equal(ResultStatus.Conflict, result.Status);
+    }
+
+    [Fact]
+    public async Task The_wallet_and_the_customer_belong_to_the_owner_from_kyc()
+    {
+        var customerId = Guid.NewGuid();
+        WalletAccount? opened = null;
+        _ports.Wallets.Add(Arg.Do<WalletAccount>(w => opened = w));
+
+        await Handler().Handle(new OpenWalletCommand(customerId, DateTime.UtcNow, "chabi-user-1"), CancellationToken.None);
+
+        _ports.Customers.Received(1).Add(Arg.Is<VerifiedCustomer>(c => c.OwnerId == "chabi-user-1"));
+        Assert.Equal("chabi-user-1", opened?.OwnerId);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void A_blank_owner_is_invalid(string ownerId)
+    {
+        var validator = new OpenWalletCommandValidator();
+
+        Assert.False(validator.Validate(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow, ownerId)).IsValid);
+        Assert.True(validator.Validate(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow)).IsValid);
     }
 }

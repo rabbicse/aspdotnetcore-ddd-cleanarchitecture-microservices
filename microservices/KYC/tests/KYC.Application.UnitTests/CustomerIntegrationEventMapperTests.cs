@@ -88,6 +88,34 @@ public class CustomerIntegrationEventMapperTests
     }
 
     [Fact]
+    public void Verified_carries_the_owner_so_wallet_can_tie_the_wallet_to_its_user()
+    {
+        var owned = Customer.Register(
+            PersonName.Create("Ada", "Lovelace"), DateOfBirth.Create(new DateOnly(1990, 5, 17), Clock), null, Clock,
+            ownerId: "chabi-user-1");
+        owned.Verify(Clock);
+        var unowned = NewCustomer();
+        unowned.Verify(Clock);
+
+        var ownedEvent = Assert.IsType<CustomerVerifiedIntegrationEvent>(_mapper.Map(Last(owned))?.Event);
+        var unownedEvent = Assert.IsType<CustomerVerifiedIntegrationEvent>(_mapper.Map(Last(unowned))?.Event);
+
+        Assert.Equal("chabi-user-1", ownedEvent.OwnerId);
+        Assert.Null(unownedEvent.OwnerId);
+    }
+
+    [Fact]
+    public void Only_customer_verified_carries_the_owner_id()
+    {
+        var carriers = typeof(CustomerIntegrationEventMapper).Assembly.GetTypes()
+            .Where(type => typeof(IntegrationEvent).IsAssignableFrom(type) && !type.IsAbstract)
+            .Where(type => type.GetProperty("OwnerId") is not null)
+            .ToList();
+
+        Assert.Equal([typeof(CustomerVerifiedIntegrationEvent)], carriers);
+    }
+
+    [Fact]
     public void Personal_data_never_leaves_KYC()
     {
         // Document metadata stays in KYC too: other services learn that a document exists, never what is in it.

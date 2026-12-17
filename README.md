@@ -218,7 +218,7 @@ cross-service flows are in the [wallet design](docs/wallet/README.md).
 | [**KYC**](microservices/KYC) | ✅ Complete, tested, in CI | Customer registration and verification: the reference implementation of every pattern in this repo |
 | [**Audit**](microservices/Audit) | ✅ Complete, tested, in CI | Written in Go: an append-only trail of every event on Kafka, stored in ClickHouse, with a read API |
 | [**Screening**](microservices/Screening) (AML) | ✅ Core cases, tested, in CI | Screens customers and transfers against a fictional sanctions list; KYC verifies or rejects from the result |
-| [**Wallet**](microservices/Wallet) | ✅ Core cases, tested, in CI | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger. Wallet ownership by token is in progress |
+| [**Wallet**](microservices/Wallet) | ✅ Core cases, tested, in CI | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger. Each customer reaches only their own wallet (token `sub`) |
 | [**Payout**](microservices/Payout) | ✅ Core cases, tested, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: retries, backoff, compensation |
 | [**Notification**](microservices/Notification) | ✅ Core cases, tested, in CI | Emails customers about their money (to the message sandbox in compose); idempotent inbox, retries, dead-letter topic |
 | [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | 🔌 Compose overlay `identity` | The identity provider, a Go identity server: users, sessions, roles; issues RS512 JWTs that the APIs verify locally |

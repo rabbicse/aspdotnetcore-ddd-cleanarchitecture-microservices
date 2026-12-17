@@ -36,7 +36,7 @@ Tenant `wallet`, created by `identity-init` (`devops/identity/identity-init.sh`)
 | Who | How they are recognised | Can |
 |---|---|---|
 | Customer | Any user signed in through `wallet-app`; no role | Act on their own resources only: the API compares the token's `sub` with the resource's owner |
-| Operator (back office) | Role `operator` | `kyc:read`, `kyc:review` (verify, reject), `screening:read`, `screening:review`, `wallet:read`, `payout:read` |
+| Operator (back office) | Role `operator` | `kyc:read`, `kyc:review` (verify, reject), `screening:read`, `screening:review`, `wallet:read`, `wallet:operate`, `payout:read` |
 | Service | Not used | Services talk over Kafka only; none calls another over HTTP |
 
 Per service:
@@ -44,13 +44,15 @@ Per service:
 | Service | Customer | Operator permission |
 |---|---|---|
 | KYC | registers one customer record (owned by their `sub`; a second is `409`), reads it (`GET /api/customers/me`) and updates it, uploads and downloads its documents, reads their own jobs; anyone else's is `403` | `kyc:read` (list, search, analytics), `kyc:review` (verify, reject, delete); either one reaches every customer, document and job |
-| Wallet | their own wallet, top-ups, transfers, withdrawals | `wallet:read` |
+| Wallet | their own wallet (`GET /api/wallets/me`), its ledger, top-ups, transfers out of it and withdrawals; the transfers they receive; any customer's wallet id and currency (to address a transfer) | `wallet:read` (read any wallet, ledger, transfer, withdrawal), `wallet:operate` (also top up, transfer from and withdraw from any wallet) |
 | Screening | — | `screening:read` (`GET /api/screenings`); `screening:review` is granted to `operator` but no endpoint uses it yet |
 | Payout | — (withdrawals go through Wallet) | `payout:read` (`GET /api/payouts`) |
 
-All four APIs verify tokens. KYC limits a customer's token to their own record: `Customer.OwnerId` is the `sub` of the
-token that registered it, and the use cases check access through `ICurrentCaller`. The permission and ownership tables
-are in [its API reference](../microservices/KYC/docs/api.md#authentication).
+All four APIs verify tokens. KYC and Wallet limit a customer's token to their own resources: KYC records the `sub` of
+the token that registered the customer as its owner (`Customer.OwnerId`, checked through `ICurrentCaller`), publishes
+it in `kyc.customer-verified.v1` (`ownerId`), and Wallet gives the wallet the same owner. Both expose the caller's own
+resource at `.../me`. The permission and ownership tables are in KYC's
+[API reference](../microservices/KYC/docs/api.md#authentication) and Wallet's [API reference](../microservices/Wallet/docs/api.md#auth).
 
 An endpoint asks for a permission with
 `.RequireAuthorization(policy => policy.RequireClaim("permissions", "kyc:review"))`. Roles and permissions in a token
@@ -60,7 +62,8 @@ are a snapshot: a change shows in the next token (at the latest after 15 minutes
 
 Wallet, Screening and Payout share the same wiring, `Infrastructure/Authentication/AuthenticationExtensions.cs`
 (`builder.AddAuth()`); KYC has a copy in `KYC.Identity.Infrastructure` that also registers the policies `kyc:read` and
-`kyc:review` (allow-all when auth is off). All are configured by the `Auth` section:
+`kyc:review` (allow-all when auth is off). Wallet's also registers `wallet:read` and `wallet:operate`, and like KYC's
+provides the application's `ICurrentCaller` (`sub`, operator or not) for the ownership checks. All are configured by the `Auth` section:
 
 | Setting | Meaning | Compose value |
 |---|---|---|

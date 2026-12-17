@@ -21,7 +21,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Clients:** the Next.js web client (`clients/web`, overlay `web` on :13080) and the Flutter app (`clients/mobile`; Android built in CI, iOS never built).
 - **Compose runs everything:** overlays `wallet`, `screening`, `payout`, `notification` (with the Go message sandbox) and `web` are in `all`; `identity` stays opt-in and turns auth on for every API and Chabi sign-in for the web client.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
-- **Not built yet:** Wallet ownership by token `sub` (in progress on its own branch), the storyline E2E suite and the YARP gateway.
+- **Not built yet:** the storyline E2E suite and the YARP gateway.
 
 ## 0. Release the packages (blocks CI)
 
@@ -104,7 +104,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Optimistic concurrency on `wallets.version`.
 - [x] Outbox publishes to `wallet.events`.
 - [x] Unit, API, worker and Testcontainers integration tests. The E2E through compose is part of the storyline suite (section 8).
-- [ ] Wallet ownership: match the token's `sub` to the wallet's customer (`TODO(wallet): ownership`; in progress on its own branch).
+- [x] Wallet ownership: the wallet's owner is the token `sub` KYC publishes in `kyc.customer-verified.v1` (`ownerId`); `GET /api/wallets/me`.
 - [ ] An expiry job for `idempotency_keys`.
 
 ## 5. Notification

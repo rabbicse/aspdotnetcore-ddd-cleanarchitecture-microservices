@@ -1,5 +1,6 @@
 using FluentValidation;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Behaviors;
 using Wallet.Application.IntegrationEvents;
 using Mehedi.Application.SharedKernel.Behaviors;
@@ -25,6 +26,9 @@ public static class DependencyInjection
 
         // Code takes TimeProvider; tests swap in a fixed clock.
         services.TryAddSingleton(TimeProvider.System);
+
+        // The caller of a use case: the service itself unless the API replaces it with the token's user (AddAuth).
+        services.TryAddSingleton<ICurrentCaller>(SystemCaller.Instance);
 
         // Which domain events leave the service, and in what shape (the unit of work stages them in the outbox).
         services.TryAddSingleton<IIntegrationEventMapper, WalletIntegrationEventMapper>();

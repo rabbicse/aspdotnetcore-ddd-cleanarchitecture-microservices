@@ -19,7 +19,8 @@ cases (`docs/wallet/README.md`) and documented in its own README:
 - **Wallet** (cases 1, 3, 4–5, 6): opens a wallet on `kyc.customer-verified.v1`; top-ups with a fake card gateway;
   transfer saga (hold → Screening) and withdrawal saga (hold → Payout) with compensation; double-entry ledger,
   `wallets.version` concurrency, idempotency keys per operation and wallet. HTTP contract `microservices/Wallet/docs/api.md`.
-  Wallet ownership by token `sub` is in progress (`TODO(wallet): ownership`).
+  Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
+  it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`.
 - **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
   `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO.
@@ -142,7 +143,9 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   context. Integration events carry ids, statuses and times only, with one deliberate exception:
   `kyc.customer-created.v1` and `kyc.customer-updated.v1` also carry the customer's name (`firstName`, `lastName`) so
   Screening can screen it. No other event may carry the name, and no event carries any other personal data (birth date,
-  address, rejection reason). A consumer that stores the name (Screening) owns its retention; the Audit service reads
+  address, rejection reason). `kyc.customer-verified.v1` alone also carries the nullable `ownerId` (the Chabi `sub`
+  that registered the customer, a pseudonymous id) so Wallet can tie the wallet to its user; no other event carries
+  the owner id. A consumer that stores the name (Screening) owns its retention; the Audit service reads
   only the envelope (key and `event-*` headers), never the payload.
 - Projections: **KYC.Worker** consumes `kyc.customers` (group `kyc-projections`) behind the package's inbox filter
   (`inbox_messages` in the write DB, same transaction). `CustomerProjectionHandler` (Application) reloads the customer's

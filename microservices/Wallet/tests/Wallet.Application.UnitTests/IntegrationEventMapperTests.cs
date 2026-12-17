@@ -94,6 +94,18 @@ public class IntegrationEventMapperTests
     }
 
     [Fact]
+    public void No_event_wallet_publishes_carries_the_owner()
+    {
+        var carriers = typeof(WalletIntegrationEventMapper).Assembly.GetTypes()
+            .Where(type => typeof(Mehedi.EventBus.IntegrationEvent).IsAssignableFrom(type) && !type.IsAbstract)
+            .Where(type => type.Namespace == typeof(WalletIntegrationEventMapper).Namespace)
+            .Where(type => type.GetProperty("OwnerId") is not null)
+            .ToList();
+
+        Assert.Empty(carriers);
+    }
+
+    [Fact]
     public void Hold_events_stay_internal()
     {
         Assert.Null(_mapper.Map(new HoldPlacedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), 1, HoldReason.Transfer, Guid.NewGuid(), Now)));

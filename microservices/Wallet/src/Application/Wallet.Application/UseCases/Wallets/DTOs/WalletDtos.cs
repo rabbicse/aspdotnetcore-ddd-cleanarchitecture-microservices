@@ -24,6 +24,25 @@ public sealed record WalletResponse(
     }
 }
 
+/// <summary>
+/// What <c>GET /api/wallets?customerId=</c> shows a caller who neither owns the wallet nor is an operator: enough to
+/// address a transfer to the customer, nothing about the money.
+/// </summary>
+public sealed record WalletSummaryResponse(Guid WalletId, Guid CustomerId, string Currency)
+{
+    public static WalletSummaryResponse From(WalletAccount wallet)
+    {
+        ArgumentNullException.ThrowIfNull(wallet);
+        return new WalletSummaryResponse(wallet.Id, wallet.CustomerId, wallet.Currency);
+    }
+}
+
+/// <summary>
+/// The answer to a wallet lookup by customer: <see cref="Wallet"/> when the caller may see the whole wallet (its owner,
+/// an operator), otherwise null and only <see cref="Summary"/> is shown.
+/// </summary>
+public sealed record WalletLookup(WalletResponse? Wallet, WalletSummaryResponse Summary);
+
 /// <summary>One of a wallet's ledger lines: <c>GET /api/wallets/{walletId}/ledger</c>. Amount is signed (credit +, debit −).</summary>
 public sealed record LedgerEntryResponse(Guid EntryId, Guid PostingId, string Kind, long Amount, DateTime CreatedOn)
 {

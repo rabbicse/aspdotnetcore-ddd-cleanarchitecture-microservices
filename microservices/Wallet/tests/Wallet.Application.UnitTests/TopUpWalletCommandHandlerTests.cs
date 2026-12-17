@@ -14,7 +14,7 @@ public class TopUpWalletCommandHandlerTests
 
     private TopUpWalletCommandHandler Handler() => new(
         _ports.Wallets, _ports.Ledger, _ports.Idempotency, _ports.CardGateway, _ports.UnitOfWork, _ports.Clock,
-        Ports.Log<TopUpWalletCommandHandler>());
+        _ports.Caller, Ports.Log<TopUpWalletCommandHandler>());
 
     [Fact]
     public async Task A_top_up_charges_the_card_credits_the_wallet_books_the_ledger_and_stores_the_key()

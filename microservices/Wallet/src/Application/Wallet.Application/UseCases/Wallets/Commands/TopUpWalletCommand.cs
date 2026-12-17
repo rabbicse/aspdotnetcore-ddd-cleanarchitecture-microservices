@@ -4,6 +4,7 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
 using Wallet.Application.UseCases.Wallets.DTOs;
 using Wallet.Domain.Ledger;
@@ -16,7 +17,7 @@ namespace Wallet.Application.UseCases.Wallets.Commands;
 /// Case 3: tops up a wallet from a card. One local transaction: the (fake) card gateway approves, the wallet is
 /// credited, the ledger posting (wallet +, card gateway −), the idempotency record and <c>wallet.topped-up.v1</c> in
 /// the outbox are saved together. The same <see cref="IdempotencyKey"/> with the same request returns the first
-/// response and changes nothing.
+/// response and changes nothing. Only the wallet's owner (or a <c>wallet:operate</c> operator) may top it up (403).
 /// </summary>
 /// <param name="WalletId">The wallet to credit.</param>
 /// <param name="Amount">Minor units (poisha), 1 to 100,000,000.</param>
@@ -48,6 +49,7 @@ public sealed partial class TopUpWalletCommandHandler(
     ICardGateway cardGateway,
     IUnitOfWork unitOfWork,
     TimeProvider clock,
+    ICurrentCaller caller,
     ILogger<TopUpWalletCommandHandler> logger)
     : IRequestHandler<TopUpWalletCommand, Result<IdempotentResponse<TopUpResponse>>>
 {
@@ -56,18 +58,24 @@ public sealed partial class TopUpWalletCommandHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // Ownership first, so a replay never shows another user's earlier answer.
+        var wallet = await wallets.GetAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
+        if (wallet is null)
+        {
+            return Result<IdempotentResponse<TopUpResponse>>.NotFound($"No wallet found by Id: {request.WalletId}");
+        }
+
+        if (!caller.CanOperate(wallet.OwnerId))
+        {
+            return Result<IdempotentResponse<TopUpResponse>>.Forbidden();
+        }
+
         var key = IdempotencyKeys.Scope(TopUpWalletCommand.Operation, request.WalletId, request.IdempotencyKey);
         var hash = IdempotencyKeys.Hash(new { request.WalletId, request.Amount });
         var earlier = await IdempotencyKeys.FindAsync<TopUpResponse>(idempotency, key, hash, cancellationToken).ConfigureAwait(false);
         if (earlier is not null)
         {
             return Result<IdempotentResponse<TopUpResponse>>.Success(earlier);
-        }
-
-        var wallet = await wallets.GetAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
-        if (wallet is null)
-        {
-            return Result<IdempotentResponse<TopUpResponse>>.NotFound($"No wallet found by Id: {request.WalletId}");
         }
 
         // Derived from the key: a retry after a failed save charges the same top-up, which the gateway does once.

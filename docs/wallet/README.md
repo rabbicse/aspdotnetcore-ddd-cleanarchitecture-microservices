@@ -23,7 +23,7 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 |---|---|---|---|
 | **KYC** | ✅ Done | `Customer` (Pending → Verified / Rejected) | Rich aggregate, CQRS, event store, transactional outbox, jobs, cache, search. Consumes screening results (group `kyc-screening`) |
 | **Screening** (AML) | ✅ Done ([README](../../microservices/Screening/README.md)) | `ScreeningCheck` | Choreography participant; request/reply over Kafka; a tiny rules engine over a fake sanctions list |
-| **Wallet** | ✅ Done ([README](../../microservices/Wallet/README.md)); ownership by token in progress | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
+| **Wallet** | ✅ Done ([README](../../microservices/Wallet/README.md)), including ownership by token `sub` | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
 | **Payout** | ✅ Done ([README](../../microservices/Payout/README.md)) | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
 | **Notification** | ✅ Done ([README](../../microservices/Notification/README.md)) | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
 | **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
@@ -200,8 +200,8 @@ so one trace follows a transfer through every service in Jaeger.
 4. ✅ **Screening**: onboarding screening (cases 1–2), then transfer screening; P2P transfer saga in Wallet (cases 4–5).
 5. ✅ **Payout** and the withdrawal saga (case 6).
 6. A storyline E2E test through compose that runs all six cases, and a k6 scenario for transfers.
-7. Identity: Chabi is [done](../identity.md) for every API, and KYC limits a customer to their own record; Wallet
-   ownership is in progress. Then the YARP gateway.
+7. Identity: Chabi is [done](../identity.md) for every API, and KYC and Wallet limit a customer to their own
+   customer and wallet. Then the YARP gateway.
 
 Still open besides 6 and 7: Screening's 30-day name purge job, an expiry job for Wallet's idempotency keys, the fake
 bank's memory of paid keys (in process only), and observability for the new services. See the

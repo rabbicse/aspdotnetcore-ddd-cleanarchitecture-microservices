@@ -23,6 +23,12 @@ internal sealed class WalletRepository(WalletDbContext dbContext) : IWalletRepos
     public Task<WalletAccount?> GetByCustomerIdAsync(Guid customerId, CancellationToken cancellationToken) =>
         Wallets.SingleOrDefaultAsync(wallet => wallet.CustomerId == customerId, cancellationToken);
 
+    public Task<WalletAccount?> GetByOwnerAsync(string ownerId, CancellationToken cancellationToken) =>
+        Wallets.Where(wallet => wallet.OwnerId == ownerId)
+            .OrderBy(wallet => wallet.OpenedOn)
+            .ThenBy(wallet => wallet.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
     public void Add(WalletAccount wallet) => dbContext.Add(wallet);
 }
 

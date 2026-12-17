@@ -32,8 +32,8 @@ public class AuthDisabledTests(WalletAPIFactory factory) : IClassFixture<WalletA
 /// </summary>
 public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<AuthEnabledTests.Factory>
 {
-    private const string Issuer = "https://id.example.test";
-    private const string Audience = "app_wallet_test";
+    internal const string Issuer = "https://id.example.test";
+    internal const string Audience = "app_wallet_test";
     private static readonly string[] Roles = ["customer"];
     private static readonly string[] Permissions = ["wallet:read"];
 
@@ -122,7 +122,13 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
 
         public Factory() => _key = new RsaSecurityKey(_rsa) { KeyId = "test-key" };
 
-        public string Token(string audience, string tokenUse = "access", DateTime? expires = null)
+        /// <summary>A Chabi-like access token for <paramref name="subject"/> with <paramref name="permissions"/> (default <c>wallet:read</c>).</summary>
+        public string Token(
+            string audience,
+            string tokenUse = "access",
+            DateTime? expires = null,
+            string subject = "user-1",
+            string[]? permissions = null)
         {
             var expiresAt = expires ?? DateTime.UtcNow.AddMinutes(15);
             return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -135,11 +141,11 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
                 SigningCredentials = new SigningCredentials(_key, SecurityAlgorithms.RsaSha512),
                 Claims = new Dictionary<string, object>
                 {
-                    ["sub"] = "user-1",
+                    ["sub"] = subject,
                     ["client_id"] = audience,
                     ["token_use"] = tokenUse,
                     ["roles"] = Roles,
-                    ["permissions"] = Permissions,
+                    ["permissions"] = permissions ?? Permissions,
                 },
             });
         }
