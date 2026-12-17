@@ -26,6 +26,18 @@ describe("walletApi", () => {
     expect(await walletApi(createHttpClient(stub.fetch)).findWalletByCustomer("c1")).toBeNull();
   });
 
+  it("finds the signed-in user's own wallet", async () => {
+    const stub = stubFetch(json(200, wallet));
+    const found = await walletApi(createHttpClient(stub.fetch)).getMyWallet();
+    expect(stub.calls[0].url).toBe("/backend/wallet/api/wallets/me");
+    expect(found).toEqual(wallet);
+  });
+
+  it("answers null while the user has no wallet yet (404)", async () => {
+    const stub = stubFetch(problem(404, { title: "Not Found", status: 404 }));
+    expect(await walletApi(createHttpClient(stub.fetch)).getMyWallet()).toBeNull();
+  });
+
   it("tops up with the Idempotency-Key and the amount in minor units", async () => {
     const body = { topUpId: "t1", walletId: "w1", amount: 2500, currency: "BDT", balance: 12500, availableBalance: 10000 };
     const stub = stubFetch(json(201, body));

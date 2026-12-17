@@ -46,6 +46,23 @@ void main() {
     expect(wallet, isNull);
   });
 
+  test('finds the signed-in user\'s own wallet', () async {
+    late Uri url;
+    final wallet = await _api((request) async {
+      url = request.url;
+      return _json(_wallet);
+    }).myWallet();
+
+    expect(url.path, '/api/wallets/me');
+    expect(url.queryParameters, isEmpty);
+    expect(wallet!.walletId, 'w1');
+  });
+
+  test('no wallet of their own yet is null, not an error', () async {
+    final wallet = await _api((_) async => _json({'title': 'Not Found', 'status': 404}, 404)).myWallet();
+    expect(wallet, isNull);
+  });
+
   test('reads the ledger', () async {
     final ledger = await _api((request) async {
       expect(request.url.path, '/api/wallets/w1/ledger');
