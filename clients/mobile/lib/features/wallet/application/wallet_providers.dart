@@ -5,11 +5,16 @@ import '../../../core/polling/poll.dart';
 import '../domain/wallet_models.dart';
 
 /// The customer's wallet, polled until Wallet has opened it (it does so after `kyc.customer-verified.v1`).
+///
+/// Signed in, it is the user's own wallet (`GET /api/wallets/me`, found by the token's `sub`). Without login the APIs
+/// run with auth off, so there is no user and `/me` is always `404`: the wallet is looked up by the customer id kept
+/// on the device instead.
 final walletLookupProvider = StreamProvider.autoDispose.family<Wallet?, String>((ref, customerId) {
   final api = ref.watch(walletApiProvider);
+  final config = ref.watch(appConfigProvider);
   return poll(
-    () => api.walletOfCustomer(customerId),
-    interval: ref.watch(appConfigProvider).pollInterval,
+    () => config.requiresLogin ? api.myWallet() : api.walletOfCustomer(customerId),
+    interval: config.pollInterval,
     isDone: (wallet) => wallet != null,
   );
 });

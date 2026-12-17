@@ -14,16 +14,16 @@ internal sealed class PostgresJobStore(IDbContextFactory<JobsDbContext> contextF
     private const string LeaseExpiredError =
         "The worker running the job stopped before finishing it (its lease expired).";
 
-    public async Task<(Guid Id, bool Created)> EnqueueAsync(NewJob job, CancellationToken cancellationToken)
+    public async Task<(Guid Id, EnqueueOutcome Outcome)> EnqueueAsync(NewJob job, CancellationToken cancellationToken)
     {
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
 
         var inserted = await db.Database.SqlQuery<Guid>($$"""
             INSERT INTO jobs.jobs
-                (id, kind, payload, status, attempts, max_attempts, next_attempt_at, idempotency_key, owner, created_at, trace_parent)
+                (id, kind, payload, status, attempts, max_attempts, next_attempt_at, idempotency_key, request_hash, owner, created_at, trace_parent)
             VALUES
                 ({{job.Id}}, {{job.Kind}}, CAST({{job.PayloadJson}} AS jsonb), 'Queued', 0, {{job.MaxAttempts}}, now(),
-                 {{job.IdempotencyKey}}, {{job.Owner}}, now(), {{job.TraceParent}})
+                 {{job.IdempotencyKey}}, {{job.RequestHash}}, {{job.Owner}}, now(), {{job.TraceParent}})
             ON CONFLICT (kind, owner, idempotency_key) DO NOTHING
             RETURNING id AS "Value"
             """).ToListAsync(cancellationToken);
@@ -31,17 +31,19 @@ internal sealed class PostgresJobStore(IDbContextFactory<JobsDbContext> contextF
         if (inserted.Count == 0)
         {
             // The key is taken. ON CONFLICT waited for the other insert to commit, so a new statement sees its row.
-            var existing = await db.Database.SqlQuery<Guid>($$"""
-                SELECT id AS "Value" FROM jobs.jobs
-                WHERE kind = {{job.Kind}} AND owner = {{job.Owner}} AND idempotency_key = {{job.IdempotencyKey}}
-                """).ToListAsync(cancellationToken);
+            var existing = await db.Jobs.AsNoTracking()
+                .Where(j => j.Kind == job.Kind && j.Owner == job.Owner && j.IdempotencyKey == job.IdempotencyKey)
+                .Select(j => new { j.Id, j.RequestHash })
+                .SingleAsync(cancellationToken);
 
-            return (existing.Single(), false);
+            // An older job without a hash cannot be compared: it is returned, as before hashes were stored.
+            var sameRequest = existing.RequestHash is null || existing.RequestHash == job.RequestHash;
+            return (existing.Id, sameRequest ? EnqueueOutcome.Existing : EnqueueOutcome.KeyReused);
         }
 
         // Autocommit: the insert is already visible, so a woken worker will find it.
         await NotifyAsync(db, cancellationToken);
-        return (inserted[0], true);
+        return (inserted[0], EnqueueOutcome.Created);
     }
 
     public async Task<JobRecord?> GetAsync(Guid id, CancellationToken cancellationToken)
@@ -172,6 +174,20 @@ internal sealed class PostgresJobStore(IDbContextFactory<JobsDbContext> contextF
             WHERE id = ANY(ARRAY(
                 SELECT id FROM jobs.jobs
                 WHERE finished_at IS NOT NULL AND finished_at < now() - {{retention}}
+                LIMIT 1000))
+            """, cancellationToken);
+    }
+
+    public async Task<int> ExpireIdempotencyKeysAsync(TimeSpan lifetime, CancellationToken cancellationToken)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        // The job stays (readable by id until its retention ends); only its key stops answering, so it may be reused.
+        return await db.Database.ExecuteSqlAsync($$"""
+            UPDATE jobs.jobs SET idempotency_key = NULL, request_hash = NULL
+            WHERE id = ANY(ARRAY(
+                SELECT id FROM jobs.jobs
+                WHERE idempotency_key IS NOT NULL AND created_at < now() - {{lifetime}}
                 LIMIT 1000))
             """, cancellationToken);
     }

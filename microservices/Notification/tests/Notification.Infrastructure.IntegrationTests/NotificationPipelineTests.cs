@@ -2,6 +2,9 @@ using Mehedi.EventBus;
 using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Notification.Application.Abstractions.Email;
+using Notification.Application.UseCases.Notifications.Templates;
 using Notification.Application.IntegrationEvents.Consumed;
 using Notification.Domain.Notifications;
 using Notification.Infrastructure.IntegrationTests.Fixtures;
@@ -41,6 +44,8 @@ public sealed class NotificationPipelineTests(PostgresFixture postgres, MailpitF
         Assert.Equal(AddressOf(customerId), notification.Recipient);
         Assert.Equal(1, notification.Attempts);
         Assert.NotNull(notification.SentOnUtc);
+        Assert.Equal($"ToppedUp:{@event.TopUpId:D}", notification.DeduplicationKey);
+        Assert.Equal(notification.MessageId, email.MessageId);
         Assert.True(await context.Set<InboxMessage>().AnyAsync(m => m.EventId == @event.EventId && m.Consumer == "notification"));
     }
 
@@ -57,6 +62,66 @@ public sealed class NotificationPipelineTests(PostgresFixture postgres, MailpitF
         Assert.Single(await mailpit.MessagesToAsync(AddressOf(customerId)));
         await using var context = postgres.CreateContext();
         Assert.Equal(1, await context.Notifications.CountAsync(n => n.SourceEventId == @event.EventId));
+    }
+
+    [Fact]
+    public async Task The_same_fact_published_again_under_a_new_event_id_is_emailed_once()
+    {
+        await using var services = WorkerServices.Build(postgres.ConnectionString, mailpit.SmtpHost, mailpit.SmtpPortOnHost);
+        var customerId = Guid.NewGuid();
+        var @event = new WithdrawalCompletedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), customerId, 10000, "BDT");
+        var duplicate = @event with { EventId = Guid.CreateVersion7() };
+
+        await DispatchAsync(services, "wallet.withdrawal-completed.v1", @event);
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync(services, "wallet.withdrawal-completed.v1", duplicate));
+
+        Assert.Single(await mailpit.MessagesToAsync(AddressOf(customerId)));
+        await using var context = postgres.CreateContext();
+        var notification = await context.Notifications.SingleAsync(n => n.CustomerId == customerId);
+        Assert.Equal(@event.EventId, notification.SourceEventId);
+        Assert.True(await context.Set<InboxMessage>().AnyAsync(m => m.EventId == duplicate.EventId));
+    }
+
+    [Fact]
+    public async Task A_crash_between_the_send_and_the_sent_record_resends_with_the_same_message_id()
+    {
+        var customerId = Guid.NewGuid();
+        var @event = new WalletOpenedIntegrationEvent(Guid.NewGuid(), customerId, "BDT");
+
+        // The first attempt: recorded Sending, accepted by the mail server, then the process died before "Sent".
+        var notification = CustomerNotification.Create(
+            CustomerNotification.KeyFor(NotificationTemplate.Welcome, @event.WalletId.ToString("D")), @event.EventId,
+            "wallet.opened.v1", customerId, NotificationTemplate.Welcome, DateTimeOffset.UtcNow);
+        notification.BeginAttempt(DateTimeOffset.UtcNow);
+        await using (var context = postgres.CreateContext())
+        {
+            context.Add(notification);
+            await context.SaveChangesAsync();
+        }
+
+        var content = NotificationTemplates.Render(NotificationTemplate.Welcome, new TemplateData(Currency: "BDT"));
+        var smtp = new Email.SmtpEmailSender(
+            Options.Create(new Email.SmtpOptions { Host = mailpit.SmtpHost, Port = mailpit.SmtpPortOnHost }), TimeProvider.System);
+        await smtp.SendAsync(
+            new EmailMessage(notification.Recipient, content.Subject, content.Text, content.Html, notification.MessageId),
+            CancellationToken.None);
+
+        // The consumer's retry: the outcome is unknown, so it sends again (at least once), with the same Message-ID.
+        await using (var services = WorkerServices.Build(postgres.ConnectionString, mailpit.SmtpHost, mailpit.SmtpPortOnHost))
+        {
+            Assert.Equal(DispatchOutcome.Handled, await DispatchAsync(services, "wallet.opened.v1", @event));
+        }
+
+        await using (var context = postgres.CreateContext())
+        {
+            var sent = await context.Notifications.SingleAsync(n => n.Id == notification.Id);
+            Assert.Equal(NotificationStatus.Sent, sent.Status);
+            Assert.Equal(2, sent.Attempts);
+        }
+
+        // A mail system that deduplicates by Message-ID shows it once.
+        var email = Assert.Single(await mailpit.MessagesToAsync(AddressOf(customerId)));
+        Assert.Equal(notification.MessageId, email.MessageId);
     }
 
     [Fact]

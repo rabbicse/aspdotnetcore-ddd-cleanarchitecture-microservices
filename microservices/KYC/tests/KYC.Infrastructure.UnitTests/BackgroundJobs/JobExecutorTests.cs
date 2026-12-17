@@ -47,8 +47,11 @@ internal sealed class RecordingJobStore : IJobStore
 
     public (string Error, TimeSpan? RetryAfter)? Failure { get; private set; }
 
-    public Task<(Guid Id, bool Created)> EnqueueAsync(NewJob job, CancellationToken cancellationToken) =>
+    public Task<(Guid Id, EnqueueOutcome Outcome)> EnqueueAsync(NewJob job, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
+
+    public Task<int> ExpireIdempotencyKeysAsync(TimeSpan lifetime, CancellationToken cancellationToken) =>
+        Task.FromResult(0);
 
     public Task<JobRecord?> GetAsync(Guid id, CancellationToken cancellationToken) => throw new NotSupportedException();
 

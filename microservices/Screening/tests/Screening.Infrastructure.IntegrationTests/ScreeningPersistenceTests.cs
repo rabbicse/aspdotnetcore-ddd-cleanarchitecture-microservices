@@ -80,7 +80,77 @@ public sealed class ScreeningPersistenceTests(PostgresFixture postgres) : IClass
         Assert.Equal(20_000, check.Amount);
         var message = await context.Set<OutboxMessage>().SingleAsync(m => m.Key == request.TransferId.ToString());
         Assert.Equal("screening.transfer-flagged.v1", message.EventName);
+        Assert.Equal(check.Id, message.Id);
         Assert.Contains("\"reasonCode\":\"recipient-flagged\"", message.Payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_transfer_asked_about_again_after_publishing_requeues_the_same_result()
+    {
+        var request = new TransferScreeningRequestedIntegrationEvent(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 6_000_000, "BDT");
+        await postgres.DispatchAsync(Requests, "wallet.transfer-screening-requested.v1", request);
+        await using (var context = postgres.CreateContext())
+        {
+            var published = await context.Set<OutboxMessage>().SingleAsync(m => m.Key == request.TransferId.ToString());
+            published.PublishedOnUtc = DateTime.UtcNow;
+            published.Attempts = 1;
+            await context.SaveChangesAsync();
+        }
+
+        var second = request with { EventId = Guid.CreateVersion7() };
+        Assert.Equal(DispatchOutcome.Handled, await postgres.DispatchAsync(Requests, "wallet.transfer-screening-requested.v1", second));
+
+        await using (var context = postgres.CreateContext())
+        {
+            var check = await context.Set<ScreeningCheck>().SingleAsync(c => c.TransferId == request.TransferId);
+            var message = await context.Set<OutboxMessage>().SingleAsync(m => m.Key == request.TransferId.ToString());
+            Assert.Equal(check.Id, message.Id);
+            Assert.Null(message.PublishedOnUtc);
+            Assert.Equal(0, message.Attempts);
+            Assert.Equal("screening.transfer-flagged.v1", message.EventName);
+            Assert.True(await context.Set<InboxMessage>().AnyAsync(m => m.EventId == second.EventId));
+        }
+    }
+
+    [Fact]
+    public async Task One_customer_details_version_is_screened_once_and_an_older_one_is_skipped()
+    {
+        var customerId = Guid.NewGuid();
+        // Sub-microsecond ticks on purpose: PostgreSQL keeps microseconds, the comparison must still match.
+        var at = new DateTime(2026, 12, 17, 8, 0, 0, DateTimeKind.Utc).AddTicks(1_234_567);
+        var created = new CustomerCreatedIntegrationEvent(customerId, "Ivan", "Sanctioned", "Pending") { OccurredOnUtc = at };
+        var updated = new CustomerUpdatedIntegrationEvent(customerId, "Ivan", "Rahman", "Pending") { OccurredOnUtc = at.AddSeconds(1) };
+
+        await postgres.DispatchAsync(KycCustomers, "kyc.customer-updated.v1", updated);
+        await postgres.DispatchAsync(KycCustomers, "kyc.customer-updated.v1", updated with { EventId = Guid.CreateVersion7() });
+        await postgres.DispatchAsync(KycCustomers, "kyc.customer-created.v1", created);
+
+        await using var context = postgres.CreateContext();
+        var check = await context.Set<ScreeningCheck>().SingleAsync(c => c.CustomerId == customerId);
+        Assert.Equal(ScreeningStatus.Cleared, check.Status);
+        Assert.Equal(1, await context.Set<OutboxMessage>().CountAsync(m => m.Key == customerId.ToString()));
+    }
+
+    [Fact]
+    public async Task The_database_refuses_a_second_check_of_one_customer_details_version()
+    {
+        var customerId = Guid.NewGuid();
+        var at = new DateTime(2026, 12, 16, 9, 0, 0, DateTimeKind.Utc);
+        ScreeningCheck Customer() => ScreeningCheck.ScreenCustomer(
+            Guid.CreateVersion7(), customerId, ScreenedName.From("Rahim", "Uddin"), SanctionsList.Fictional, Guid.NewGuid(), at, at);
+
+        await using (var context = postgres.CreateContext())
+        {
+            context.Add(Customer());
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = postgres.CreateContext())
+        {
+            context.Add(Customer());
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        }
     }
 
     [Fact]

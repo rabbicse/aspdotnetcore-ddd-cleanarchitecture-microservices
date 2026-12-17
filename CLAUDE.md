@@ -18,17 +18,25 @@ cases (`docs/wallet/README.md`) and documented in its own README:
 
 - **Wallet** (cases 1, 3, 4–5, 6): opens a wallet on `kyc.customer-verified.v1`; top-ups with a fake card gateway;
   transfer saga (hold → Screening) and withdrawal saga (hold → Payout) with compensation; double-entry ledger,
-  `wallets.version` concurrency, idempotency keys per operation and wallet. HTTP contract `microservices/Wallet/docs/api.md`.
+  `wallets.version` concurrency, idempotency keys per operation and wallet (expire after 24 h, `Idempotency:KeyLifetime`,
+  deleted by Wallet.API's `IdempotencyKeyCleanupService`; a top-up commits its key in flight with the top-up id before
+  charging the card; ledger `(posting_id, wallet_id)` is unique). HTTP contract `microservices/Wallet/docs/api.md`.
   Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
   it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`.
 - **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
-  `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO.
+  `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO. One check
+  per customer details version (KYC `occurred-on`); result `event-id` = `screeningId`; a repeated transfer request
+  re-sends the stored result.
 - **Payout**: `Payout` aggregate, fake bank (`FAIL-`/`FLAKY-`/`OK-` beneficiary prefixes, else `FailureRate`), retries
   with exponential backoff and jitter, `SKIP LOCKED` claims with leases (no `LISTEN`, so it works through PgBouncer);
-  results on `payout.results`; read API `GET /api/payouts` (`payout:read`).
+  results on `payout.results` (stable event ids from the payout id); read API `GET /api/payouts` (`payout:read`). The
+  fake bank's idempotency is durable (`fake_bank.payments`); an unknown outcome (timeout, crash mid-call) is asked again
+  with the same key and never fails the payout.
 - **Notification**: worker only; emails `customer-{customerId}@wallet.example` over SMTP (MailKit) on `wallet.events` and
-  `kyc.customer-rejected.v1`. Its notifications log commits outside the inbox transaction so a sent email is never re-sent.
+  `kyc.customer-rejected.v1`. Its notifications log commits outside the inbox transaction and is keyed by a business
+  key (template + wallet/top-up/transfer/withdrawal id), so a sent email is never re-sent even under a new event id;
+  `Sending` is recorded before SMTP (at least once in that crash window, stable `Message-ID`).
 
 They share KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests, `<s>-ci.yml`;
 Notification has no API); build and test with `dotnet test <S>.slnx` from `microservices/<S>`. Their APIs verify Chabi
@@ -47,6 +55,7 @@ Clients and tools: `clients/web` is a Next.js app (proxy `/backend/{kyc,wallet,s
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
 `flutter build apk --debug`; base URLs and `AUTH_MODE`/`CLIENT_ID` via `--dart-define`; `mobile-ci.yml`; iOS never
 built). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
+`tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres wallet screening payout notification`).
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
 `screening`, `payout`, `notification`, and `identity` for Chabi; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction
@@ -159,6 +168,12 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   Customers reach only their own customer, documents and jobs (`403` otherwise); operators (`kyc:read` or `kyc:review`)
   reach everything. `GET /api/customers/me` returns the caller's customer; one customer per user (`409`). See "Ownership"
   in `docs/architecture.md`.
+- Idempotency (all services follow `docs/idempotency.md`): every creating POST takes an optional `Idempotency-Key`
+  (1–200 chars, per caller + operation), stored in `idempotency_keys` (write DB, both providers) with the change; replay
+  with `Idempotency-Replayed: true`, 422 on another body, 409 in flight; keys expire after 24 h (`IdempotencyKeyCleanup`
+  in the API, `Idempotency:*`). `/async` keeps the key and a payload hash on the job row; `CreateCustomerJob` registers
+  under `job:{jobId}`. Transitions are idempotent by state (verify on verified, reject with the same reason, delete on
+  deleted, unchanged update: 204, no event). See "Idempotency" in `docs/architecture.md`.
 - Read: queries never touch the write database. Cache-aside: cache → on miss MongoDB → populate the cache. The cache server is
   picked by `Cache:Provider` in `KYC.Hosting/CacheRegistration.cs`: DistCache (default,
   https://github.com/rabbicse/distcache) or Redis. Both speak the Redis protocol, so the shared `KYC.Cache.Infrastructure`

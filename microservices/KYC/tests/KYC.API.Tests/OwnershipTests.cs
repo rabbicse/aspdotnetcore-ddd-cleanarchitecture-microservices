@@ -241,6 +241,58 @@ public sealed class OwnershipTests(AuthEnabledTests.Factory factory) : IClassFix
     }
     #endregion
 
+    #region Idempotency keys
+    private static async Task<HttpResponseMessage> PostWithKeyAsync(HttpClient client, string path, object body, string key)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url(path)) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", key);
+        return await client.SendAsync(request);
+    }
+
+    [Fact]
+    public async Task Two_users_with_the_same_key_each_register_their_own_customer()
+    {
+        using var ada = Customer(NewUser());
+        using var grace = Customer(NewUser());
+
+        using var first = await PostWithKeyAsync(ada, "/api/customers", Ada, "signup");
+        using var second = await PostWithKeyAsync(grace, "/api/customers", Ada, "signup");
+
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.False(second.Headers.Contains("Idempotency-Replayed"));
+        Assert.NotEqual(
+            (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(),
+            (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_user_who_registered_with_a_key_and_retries_gets_the_replay_not_a_409()
+    {
+        using var client = Customer(NewUser());
+
+        using var first = await PostWithKeyAsync(client, "/api/customers", Ada, "signup-retry");
+        using var retry = await PostWithKeyAsync(client, "/api/customers", Ada, "signup-retry");
+
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.True(retry.Headers.Contains("Idempotency-Replayed"));
+    }
+
+    [Fact]
+    public async Task Ownership_is_checked_before_a_replay()
+    {
+        using var owner = Customer(NewUser());
+        var id = await RegisterAsync(owner);
+        var selfie = new { kind = "Selfie", contentType = "image/jpeg", size = 10 };
+        using var first = await PostWithKeyAsync(owner, $"/api/customers/{id}/documents", selfie, "upload-1");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        using var other = Customer(NewUser());
+
+        using var response = await PostWithKeyAsync(other, $"/api/customers/{id}/documents", selfie, "upload-1");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+    #endregion
+
     #region Background jobs
     private static async Task<Uri> RegisterInBackgroundAsync(HttpClient client, string? idempotencyKey = null)
     {

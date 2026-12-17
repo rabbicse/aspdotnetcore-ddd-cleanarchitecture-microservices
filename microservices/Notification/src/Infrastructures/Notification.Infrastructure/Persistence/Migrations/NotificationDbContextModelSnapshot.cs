@@ -65,6 +65,11 @@ namespace Notification.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CustomerId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("DeduplicationKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTime?>("LastAttemptOnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -100,10 +105,12 @@ namespace Notification.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CustomerId", "CreatedOnUtc");
-
-                    b.HasIndex("SourceEventId", "CustomerId", "Template")
+                    b.HasIndex("DeduplicationKey")
                         .IsUnique();
+
+                    b.HasIndex("SourceEventId");
+
+                    b.HasIndex("CustomerId", "CreatedOnUtc");
 
                     b.ToTable("notifications", (string)null);
                 });

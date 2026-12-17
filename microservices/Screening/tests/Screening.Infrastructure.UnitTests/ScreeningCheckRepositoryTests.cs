@@ -99,4 +99,113 @@ public class ScreeningCheckRepositoryTests
         await SaveAsync(store, Transfer());
         await Assert.ThrowsAsync<DbUpdateException>(() => SaveAsync(store, Transfer()));
     }
+
+    [Fact]
+    public async Task A_second_check_of_the_same_customer_details_version_is_refused_by_the_database()
+    {
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var customerId = Guid.NewGuid();
+        await SaveAsync(store, Customer(customerId, "Rahim", "Uddin", At));
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => SaveAsync(store, Customer(customerId, "Rahim", "Uddin", At)));
+        await SaveAsync(store, Customer(customerId, "Rahim", "Uddin", At.AddMicroseconds(1))); // a newer version
+    }
+
+    [Fact]
+    public async Task The_latest_check_is_the_newest_details_version_not_the_latest_screened()
+    {
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var customerId = Guid.NewGuid();
+        // Screened in the wrong order (before the version rule): the newer version first.
+        var newer = ScreeningCheck.ScreenCustomer(
+            Guid.CreateVersion7(), customerId, ScreenedName.From("Ivan", "Rahman"), SanctionsList.Fictional,
+            Guid.NewGuid(), At.AddMinutes(1), At.AddMinutes(2));
+        var older = ScreeningCheck.ScreenCustomer(
+            Guid.CreateVersion7(), customerId, ScreenedName.From("Ivan", "Sanctioned"), SanctionsList.Fictional,
+            Guid.NewGuid(), At, At.AddMinutes(3));
+        await SaveAsync(store, newer, older);
+
+        await using var scope = store.CreateScope();
+        var repository = new ScreeningCheckRepository(scope.ServiceProvider.GetRequiredService<ScreeningDbContext>());
+        Assert.Equal(newer.Id, (await repository.FindLatestForCustomerAsync(customerId))?.Id);
+    }
+
+    [Fact]
+    public async Task A_resent_result_still_waiting_in_the_outbox_is_left_alone()
+    {
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var check = ScreeningCheck.ScreenTransfer(
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+        await SaveAsync(store, check);
+
+        await ResendAsync(store, check.Id);
+
+        await using var scope = store.CreateScope();
+        var message = Assert.Single(await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().Set<OutboxMessage>().ToListAsync());
+        Assert.Equal(check.Id, message.Id);
+        Assert.Null(message.PublishedOnUtc);
+    }
+
+    [Fact]
+    public async Task A_resent_result_already_published_is_queued_again_under_the_same_event_id()
+    {
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var check = ScreeningCheck.ScreenTransfer(
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 5_000_001, "BDT", false, false, Guid.NewGuid(), At, At);
+        await SaveAsync(store, check);
+        string payload;
+        await using (var scope = store.CreateScope())
+        {
+            var message = await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().Set<OutboxMessage>().SingleAsync();
+            message.PublishedOnUtc = At.AddSeconds(1);
+            message.Attempts = 1;
+            payload = message.Payload;
+            await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().SaveChangesAsync();
+        }
+
+        await ResendAsync(store, check.Id);
+
+        await using (var scope = store.CreateScope())
+        {
+            var message = Assert.Single(await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().Set<OutboxMessage>().ToListAsync());
+            Assert.Equal(check.Id, message.Id);
+            Assert.Null(message.PublishedOnUtc);
+            Assert.Null(message.DeadLetteredOnUtc);
+            Assert.Equal(0, message.Attempts);
+            Assert.Equal(payload, message.Payload); // the same result, byte for byte
+            Assert.Contains($"\"eventId\":\"{check.Id}\"", message.Payload, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task A_resent_result_whose_outbox_row_was_cleaned_up_is_staged_anew()
+    {
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var check = ScreeningCheck.ScreenTransfer(
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+        await SaveAsync(store, check);
+        await using (var scope = store.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<ScreeningDbContext>();
+            dbContext.RemoveRange(await dbContext.Set<OutboxMessage>().ToListAsync());
+            await dbContext.SaveChangesAsync();
+        }
+
+        await ResendAsync(store, check.Id);
+
+        await using (var scope = store.CreateScope())
+        {
+            var message = Assert.Single(await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().Set<OutboxMessage>().ToListAsync());
+            Assert.Equal(check.Id, message.Id);
+            Assert.Equal("screening.transfer-cleared.v1", message.EventName);
+        }
+    }
+
+    private static async Task ResendAsync(TestWriteStore store, Guid checkId)
+    {
+        await using var scope = store.CreateScope();
+        var check = await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().Set<ScreeningCheck>().SingleAsync(c => c.Id == checkId);
+        check.ResendResult();
+        await scope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync();
+    }
 }

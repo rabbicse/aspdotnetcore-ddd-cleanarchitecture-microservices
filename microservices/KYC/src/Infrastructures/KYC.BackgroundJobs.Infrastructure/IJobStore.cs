@@ -10,7 +10,16 @@ internal sealed record NewJob(
     int MaxAttempts,
     string? IdempotencyKey,
     string? TraceParent,
-    string Owner = "");
+    string Owner = "",
+    string? RequestHash = null);
+
+/// <summary>What an enqueue did: queued a new job, found the job queued earlier with the key, or refused the key.</summary>
+internal enum EnqueueOutcome
+{
+    Created,
+    Existing,
+    KeyReused,
+}
 
 /// <summary>
 /// The job table's operations. Every state change after a claim is fenced by the worker id <b>and</b> the attempt
@@ -18,8 +27,15 @@ internal sealed record NewJob(
 /// </summary>
 internal interface IJobStore
 {
-    /// <summary>Inserts the job and notifies idle workers; with an idempotency key already stored for the kind and owner, returns that job instead.</summary>
-    Task<(Guid Id, bool Created)> EnqueueAsync(NewJob job, CancellationToken cancellationToken);
+    /// <summary>
+    /// Inserts the job and notifies idle workers. With an idempotency key already stored for the kind and owner, returns
+    /// that job instead (<see cref="EnqueueOutcome.Existing"/>), or <see cref="EnqueueOutcome.KeyReused"/> when it was
+    /// queued for another request (another <see cref="NewJob.RequestHash"/>).
+    /// </summary>
+    Task<(Guid Id, EnqueueOutcome Outcome)> EnqueueAsync(NewJob job, CancellationToken cancellationToken);
+
+    /// <summary>Clears the idempotency key of jobs queued more than <paramref name="lifetime"/> ago; returns how many.</summary>
+    Task<int> ExpireIdempotencyKeysAsync(TimeSpan lifetime, CancellationToken cancellationToken);
 
     Task<JobRecord?> GetAsync(Guid id, CancellationToken cancellationToken);
 

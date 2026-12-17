@@ -112,7 +112,12 @@ internal sealed class LedgerEntryConfiguration : IEntityTypeConfiguration<Ledger
         builder.Property(entry => entry.CreatedOn).HasColumnName("created_on");
         builder.HasOne<WalletAccount>().WithMany().HasForeignKey(entry => entry.WalletId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(entry => new { entry.WalletId, entry.CreatedOn });
-        builder.HasIndex(entry => entry.PostingId);
+
+        // A posting touches each wallet once (top-up and withdrawal: one wallet; transfer: two different ones), so a
+        // second posting of the same top-up, transfer or withdrawal to a wallet cannot commit: the database refuses a
+        // double credit or debit even if a use case let one through. External legs (wallet_id null) are not unique,
+        // but they are written only together with their wallet leg.
+        builder.HasIndex(entry => new { entry.PostingId, entry.WalletId }).IsUnique();
         builder.Ignore(entry => entry.DomainEvents);
     }
 }
@@ -185,8 +190,10 @@ internal sealed class WithdrawalConfiguration : IEntityTypeConfiguration<Withdra
 }
 
 /// <summary>
-/// <c>idempotency_keys</c>: the first response to a request with an <c>Idempotency-Key</c>. The key is the primary key,
-/// so two requests that store the same key at once cannot both commit.
+/// <c>idempotency_keys</c>: a request with an <c>Idempotency-Key</c>, in flight or with its response. The key is the
+/// primary key, so two requests that store the same key at once cannot both commit; <c>version</c> is the
+/// optimistic-concurrency token, so two requests cannot both take over or complete one record. <c>expires_on</c> is
+/// indexed for the cleanup job.
 /// </summary>
 internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<IdempotencyRecord>
 {
@@ -198,8 +205,14 @@ internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<
         builder.HasKey(record => record.Key);
         builder.Property(record => record.Key).HasColumnName("key").HasMaxLength(MaxKeyLength);
         builder.Property(record => record.RequestHash).HasColumnName("request_hash").HasMaxLength(64);
+        builder.Property(record => record.ResourceId).HasColumnName("resource_id");
         builder.Property(record => record.StatusCode).HasColumnName("response_status");
         builder.Property(record => record.ResponseBody).HasColumnName("response_body");
         builder.Property(record => record.CreatedOn).HasColumnName("created_on");
+        builder.Property(record => record.ExpiresOn).HasColumnName("expires_on");
+        builder.Property(record => record.LockedUntil).HasColumnName("locked_until");
+        builder.Property(record => record.Version).HasColumnName("version").IsConcurrencyToken();
+        builder.HasIndex(record => record.ExpiresOn);
+        builder.Ignore(record => record.IsCompleted);
     }
 }

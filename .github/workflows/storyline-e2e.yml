@@ -1,0 +1,109 @@
+name: Storyline E2E
+
+# The digital wallet's six core cases (docs/wallet/README.md) end to end: KYC, Screening, Wallet, Payout and
+# Notification from devops/compose, tested from the outside by tests/Storyline.EndToEndTests.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "microservices/**"
+      - "tools/message-sandbox/**"
+      - "devops/**"
+      - "tests/Storyline.EndToEndTests/**"
+      - ".github/workflows/storyline-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storyline-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  TEST_DIR: tests/Storyline.EndToEndTests
+  # The smallest stack the storyline needs, passed to every compose command (same list each time, so ps/logs/down see
+  # every service). The base file always brings KYC (API + worker), MongoDB, DistCache, Kafka + kafka-init and
+  # EventStoreDB; "postgres" adds PostgreSQL + PgBouncer and every service's database; the four services bring their
+  # APIs and workers, and "notification" the message sandbox. Not needed: search (KYC.Worker skips the index without
+  # ConnectionStrings:Elasticsearch and the API only warns), minio (documents), analytics, audit, observability, web.
+  STORYLINE_OVERLAYS: postgres wallet screening payout notification
+
+jobs:
+  storyline:
+    name: Storyline (six core cases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-storyline-${{ runner.os }}-${{ hashFiles('tests/Storyline.EndToEndTests/Directory.Packages.props') }}
+          restore-keys: nuget-storyline-${{ runner.os }}-
+
+      # Build the tests first: a compile error fails in a minute instead of after the stack has started.
+      - name: Build the tests
+        working-directory: ${{ env.TEST_DIR }}
+        run: dotnet build --configuration Release
+
+      - name: Create devops/.env from the template
+        run: cp devops/.env.example devops/.env
+
+      - name: Validate the compose configuration
+        run: devops/scripts/up.sh $STORYLINE_OVERLAYS -- config --quiet
+
+      - name: Start the stack
+        run: devops/scripts/up.sh $STORYLINE_OVERLAYS -- up --build --detach --wait --wait-timeout 900
+
+      - name: Storyline tests
+        working-directory: ${{ env.TEST_DIR }}
+        env:
+          STORYLINE_KYC_URL: http://localhost:8080
+          STORYLINE_WALLET_URL: http://localhost:18081
+          STORYLINE_SCREENING_URL: http://localhost:18082
+          STORYLINE_PAYOUT_URL: http://localhost:18083
+          STORYLINE_SANDBOX_URL: http://localhost:18099
+        run: >
+          dotnet test --no-build --configuration Release
+          --filter "Category=E2E"
+          --logger "trx;LogFileName=storyline.trx"
+          --logger "console;verbosity=normal"
+          --results-directory TestResults
+
+      - name: Collect container state and logs
+        if: failure()
+        run: |
+          devops/scripts/up.sh $STORYLINE_OVERLAYS -- ps --all > "$TEST_DIR/compose-ps.log" 2>&1 || true
+          devops/scripts/up.sh $STORYLINE_OVERLAYS -- logs --no-color --timestamps > "$TEST_DIR/compose.log" 2>&1 || true
+
+      - name: Report failures as annotations
+        if: failure()
+        working-directory: ${{ env.TEST_DIR }}
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/report-failures.py" TestResults --log compose.log
+
+      - name: Upload results and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: storyline-e2e-results
+          path: |
+            ${{ env.TEST_DIR }}/TestResults
+            ${{ env.TEST_DIR }}/compose.log
+            ${{ env.TEST_DIR }}/compose-ps.log
+          if-no-files-found: ignore
+
+      - name: Stop the stack
+        if: always()
+        run: devops/scripts/up.sh $STORYLINE_OVERLAYS -- down --volumes

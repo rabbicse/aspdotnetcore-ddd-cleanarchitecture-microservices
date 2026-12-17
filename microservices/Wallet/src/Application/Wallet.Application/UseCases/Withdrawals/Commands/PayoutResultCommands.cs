@@ -47,7 +47,7 @@ public sealed partial class PayoutResultHandlers(
     public Task<Result<Unit>> Handle(CompleteWithdrawalCommand request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return ApplyAsync(request.WithdrawalId, (withdrawal, wallet) =>
+        return ApplyAsync(request.WithdrawalId, WithdrawalStatus.Completed, (withdrawal, wallet) =>
         {
             ledger.Append(withdrawal.Complete(wallet, clock));
             LogCompleted(logger, withdrawal.Id);
@@ -57,7 +57,7 @@ public sealed partial class PayoutResultHandlers(
     public Task<Result<Unit>> Handle(FailWithdrawalCommand request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return ApplyAsync(request.WithdrawalId, (withdrawal, wallet) =>
+        return ApplyAsync(request.WithdrawalId, WithdrawalStatus.Failed, (withdrawal, wallet) =>
         {
             withdrawal.Fail(wallet, request.ReasonCode, clock);
             LogFailed(logger, withdrawal.Id, withdrawal.FailureReason!);
@@ -65,7 +65,7 @@ public sealed partial class PayoutResultHandlers(
     }
 
     private async Task<Result<Unit>> ApplyAsync(
-        Guid withdrawalId, Action<Withdrawal, WalletAccount> change, CancellationToken cancellationToken)
+        Guid withdrawalId, WithdrawalStatus outcome, Action<Withdrawal, WalletAccount> change, CancellationToken cancellationToken)
     {
         var withdrawal = await withdrawals.GetAsync(withdrawalId, cancellationToken).ConfigureAwait(false);
         if (withdrawal is null)
@@ -75,7 +75,17 @@ public sealed partial class PayoutResultHandlers(
 
         if (withdrawal.IsFinished)
         {
-            LogAlreadyFinished(logger, withdrawal.Id, withdrawal.Status);
+            // Never settled twice: the same result again is a no-op; a contradicting one (failed after succeeded, or
+            // the other way round) too, with a warning, since Payout answers once per withdrawal.
+            if (withdrawal.Status == outcome)
+            {
+                LogAlreadyFinished(logger, withdrawal.Id, withdrawal.Status);
+            }
+            else
+            {
+                LogContradicting(logger, withdrawal.Id, withdrawal.Status, outcome);
+            }
+
             return Result<Unit>.Success(Unit.Value);
         }
 
@@ -107,4 +117,8 @@ public sealed partial class PayoutResultHandlers(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Withdrawal {WithdrawalId} is already {Status}; the payout result changes nothing")]
     private static partial void LogAlreadyFinished(ILogger logger, Guid withdrawalId, WithdrawalStatus status);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Withdrawal {WithdrawalId} is already {Status}; a late payout result asking for {Outcome} is ignored")]
+    private static partial void LogContradicting(ILogger logger, Guid withdrawalId, WithdrawalStatus status, WithdrawalStatus outcome);
 }

@@ -91,8 +91,8 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>
-    /// Tops up the wallet from a card (the fake gateway always approves) in one transaction: credit, ledger, idempotency
-    /// key and <c>wallet.topped-up.v1</c>. Repeating the request with the same <c>Idempotency-Key</c> returns the first
+    /// Tops up the wallet from a card: the key is committed in flight, the card is charged (keyed by the top-up id),
+    /// then one transaction books the credit, the ledger, the completed key and <c>wallet.topped-up.v1</c>. Repeating the request with the same <c>Idempotency-Key</c> returns the first
     /// response with <c>Idempotency-Replayed: true</c> and changes nothing.
     /// </summary>
     /// <param name="walletId">The wallet to credit.</param>
@@ -103,7 +103,7 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
     /// <response code="400">The amount or the Idempotency-Key is missing or out of range.</response>
     /// <response code="403">The wallet is not the caller's, and the caller has no <c>wallet:operate</c>.</response>
     /// <response code="404">No wallet has this id.</response>
-    /// <response code="409">Another request changed the wallet at the same moment, or is using the same key. Retry.</response>
+    /// <response code="409">Another request changed the wallet at the same moment, or the same key is still in flight (Retry-After), or the card was declined. Retry.</response>
     /// <response code="422">The Idempotency-Key was used before for a different request.</response>
     [HttpPost("{walletId:guid}/top-ups")]
     [Consumes(MediaTypeNames.Application.Json)]

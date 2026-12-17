@@ -6,7 +6,7 @@ using Mehedi.Application.SharedKernel.Responses;
 
 namespace KYC.Application.UseCases.Customers.Commands;
 
-/// <summary>Marks a pending customer as verified.</summary>
+/// <summary>Marks a pending customer as verified. Verifying a verified customer again changes nothing (204, no event).</summary>
 public sealed record VerifyCustomerCommand(Guid Id) : IRequest<Result<Unit>>;
 
 public sealed class VerifyCustomerCommandValidator : AbstractValidator<VerifyCustomerCommand>

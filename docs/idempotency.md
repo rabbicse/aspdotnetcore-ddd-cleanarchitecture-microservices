@@ -1,0 +1,76 @@
+# Idempotency
+
+Every request and every message in the wallet can arrive more than once: clients retry after a timeout, the outbox
+relays publish at least once, Kafka redelivers after a rebalance or a crash before the offset commit, and partner calls
+time out without telling us whether they worked. This page is the rule every service follows so that a retry is
+always safe, and where each service applies it. Each service's README has the details.
+
+## The three rules
+
+### 1. Requests: `Idempotency-Key`
+
+Every `POST` that creates something or starts work accepts an `Idempotency-Key` header (1 to 200 characters), scoped
+to the caller and the operation.
+
+| Situation | Answer |
+|---|---|
+| New key | The request runs; the key, the request's hash and the response are stored in the **same transaction** as the change |
+| Same key, same body | The stored status and body again, with header `Idempotency-Replayed: true`; nothing changes |
+| Same key, different body | `422` problem |
+| Same key, first request still running | `409` (with `Retry-After` where the service knows the lease) |
+| Key older than 24 h | Expired: it no longer answers, and a cleanup deletes it |
+
+Ownership and authorization are checked **before** a replay, so another user's key never returns someone else's
+response. `PUT`, `DELETE` and state transitions are safe to repeat by design (see KYC below).
+
+### 2. Messages: inbox plus business state
+
+Delivery is at least once. Each consumer runs behind Mehedi.EventBus.Outbox's inbox, which drops a repeated
+`event-id` in the same transaction as the handler's change. The inbox is not enough on its own: its rows are pruned,
+and a producer can publish the same fact under a new id. So every handler is also idempotent on **business state**:
+
+- it finds the thing the message is about by its business key (customer, wallet, transfer, withdrawal, payout id),
+  backed by a unique index;
+- a message for something already in the target state is a no-op, never an exception (an exception would end in the
+  dead-letter topic);
+- a late or contradicting message for something already finished is logged as a warning and ignored;
+- out-of-order messages are recognised by time or version (KYC's `DetailsChangedAt`, Screening's details version).
+
+Events a service publishes have **stable ids** where a re-run could publish them again (Screening's `screeningId`,
+Payout's ids derived from the payout id), and the outbox row's primary key is the event id, so a second, contradicting
+event can never be staged.
+
+### 3. Partner calls: a fixed key, and "unknown" is not "failed"
+
+A call to something outside the service's transaction (a card gateway, a bank, an SMTP server) is made with a fixed
+key, so a retry cannot charge, pay or send twice. The key and the attempt are committed **before** the call. A timeout
+or a crash mid-call means the outcome is unknown: the call is repeated with the same key until the partner answers
+definitively. It is never treated as a failure, because compensating (releasing a hold) after a payment that did
+happen would pay twice.
+
+## Where each service applies them
+
+| Service | Requests | Messages | Partner calls |
+|---|---|---|---|
+| **KYC** | Optional `Idempotency-Key` on every creating `POST` (register, `/async`, document upload URL, complete), stored in `idempotency_keys` in the write DB (both providers) with the change; `/async` keeps the key and a payload hash on the job row. Transitions are idempotent by state: verify on verified, reject with the same reason, delete on deleted and an unchanged update give `204` and publish nothing; a contradicting decision is still `409` | Projections write the current snapshot, so a late or repeated event is harmless; a screening result for a customer no longer pending, or older than `DetailsChangedAt`, is ignored; `CreateCustomerJob` registers under `job:{jobId}`, so a rerun replays the same customer | none (documents go straight to MinIO by presigned URL) |
+| **Wallet** | `Idempotency-Key` on top-up, transfer and withdrawal, scoped per wallet and operation; expiry 24 h (`Idempotency:KeyLifetime`) with `IdempotencyKeyCleanupService` | One wallet per customer on `kyc.customer-verified.v1`; a finished transfer or withdrawal ignores later or contradicting screening and payout results; ledger `(posting_id, wallet_id)` is unique, so nothing is posted twice | Top-up: the key is committed in flight with a new top-up id, the card is charged with that id, then the credit commits; a retry after a crash resumes with the same id |
+| **Screening** | Read only | One check per customer details version (KYC's `occurred-on`); an older version after a newer one is skipped; a transfer is screened once (unique transfer id) and a repeated request re-sends the stored result under the same event id | none |
+| **Payout** | Read only | One payout per withdrawal (unique withdrawal id) | The bank is called with the payout id as its key; the fake bank keeps its answers in `fake_bank.payments`; `outcome_unknown` is saved before each call, and a timeout or crash is asked again with the same key, even past `MaxAttempts` |
+| **Notification** | No API | Emails are deduplicated by a business key (template + wallet, top-up, transfer or withdrawal id), not only the event id | `Sending` is committed before SMTP and each email has a stable `Message-ID`; a crash between the send and the commit re-sends (at least once, by decision) |
+| **Audit** | Read only | `audit_events_v2` is a `ReplacingMergeTree` keyed by event id whose version is the first recording, read with `FINAL`; a message without a valid `event-id` goes to `audit.dlq` | none |
+
+## Known limits
+
+- A payout whose bank never answers definitively stays `Pending` and keeps Wallet's hold open. That is the safe side
+  for money; an alert on stuck payouts is on the [to-do list](development-todo.md).
+- Notification's crash window is at least once: the message sandbox does not deduplicate by `Message-ID`, so a crash
+  between the SMTP send and the commit shows two emails there.
+- KYC's one-customer-per-user rule is a query, not a constraint: two registrations by one user with different keys can still race (KYC `docs/review-findings.md`, item 11).
+- Expired keys can be reused: after 24 h the same `Idempotency-Key` starts a new operation.
+
+## Tests
+
+Each service tests its own rules (replay, `422`, `409` in flight, duplicate and out-of-order messages, crash windows)
+in its unit, API and Testcontainers suites. The storyline suite
+([`tests/Storyline.EndToEndTests`](../tests/Storyline.EndToEndTests/README.md)) checks the top-up replay and `422`
+end to end against the running stack.

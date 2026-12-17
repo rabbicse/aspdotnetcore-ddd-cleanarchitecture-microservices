@@ -37,9 +37,11 @@ public sealed class ScreenTransferCommandValidator : AbstractValidator<ScreenTra
 /// <c>screening.transfer-flagged.v1</c> in the outbox, in one transaction.
 /// </summary>
 /// <remarks>
-/// A transfer is screened once. A second request for a transfer that has a check (a redelivery, or Wallet asking again
-/// under a new event id) changes nothing and publishes nothing: Wallet already has, or will get, the first answer.
-/// A customer Screening has never seen counts as not flagged.
+/// A transfer is screened once (unique index on <c>transfer_id</c>). A second request for a transfer that has a check
+/// (a redelivery past the inbox, or Wallet asking again under a new event id) is not screened again: the stored result
+/// is re-sent unchanged (<see cref="ScreeningCheck.ResendResult"/>: same screening id, so the same <c>event-id</c>,
+/// outcome and time). A requester that lost the first answer gets it; one that has it drops the copy in its inbox.
+/// Never a new decision, never an error. A customer Screening has never seen counts as not flagged.
 /// </remarks>
 public sealed partial class ScreenTransferCommandHandler(
     IScreeningCheckRepository checks,
@@ -53,6 +55,16 @@ public sealed partial class ScreenTransferCommandHandler(
 
         if (await checks.FindByTransferAsync(request.TransferId, cancellationToken) is { } existing)
         {
+            if (existing.Amount != request.Amount
+                || existing.SenderCustomerId != request.SenderCustomerId
+                || existing.RecipientCustomerId != request.RecipientCustomerId)
+            {
+                LogDifferentRequest(logger, request.TransferId, existing.Id);
+            }
+
+            existing.ResendResult();
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+
             LogAlreadyScreened(logger, request.TransferId, existing.Id);
             return ScreeningOutcome.From(existing, alreadyScreened: true);
         }
@@ -89,6 +101,10 @@ public sealed partial class ScreenTransferCommandHandler(
     private static partial void LogScreened(ILogger logger, Guid transferId, Guid screeningId, ScreeningStatus status, string? reasonCode);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Transfer {TransferId} was screened before by check {ScreeningId}; nothing to do")]
+        Message = "Transfer {TransferId} was screened before by check {ScreeningId}; its result is sent again")]
     private static partial void LogAlreadyScreened(ILogger logger, Guid transferId, Guid screeningId);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Transfer {TransferId} was asked about again with different parties or amount; check {ScreeningId} stands")]
+    private static partial void LogDifferentRequest(ILogger logger, Guid transferId, Guid screeningId);
 }

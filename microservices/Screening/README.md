@@ -66,11 +66,29 @@ curl -s "http://localhost:18082/api/screenings?customerId=<id>"   # Status "Flag
 
 ## Idempotency
 
-- The **inbox** (`inbox_messages`, consumer `screening`) skips an `event-id` it has handled; the check, its outbox row
-  and the inbox mark commit in one transaction.
-- A check remembers the event that asked for it (`source_event_id`, unique): a request handled before is a no-op.
-- A **transfer is screened once** (`transfer_id`, unique where not null): if Wallet asks again under a new event id, the
-  finished check stands and nothing more is published (Wallet already has, or will get, the first answer).
+Kafka delivers at least once. The inbox drops a redelivered `event-id`, but a handler must also stay right when the
+*same fact* arrives under another event id (a producer staging it twice, a requester asking again) or out of order.
+
+| Case | What happens | Backed by |
+|---|---|---|
+| Same `event-id` again | The **inbox** (`inbox_messages`, consumer `screening`) skips it; the check, its outbox row and the inbox mark commit in one transaction. Past the inbox (after its retention), the check that event produced is found and nothing is done. | inbox primary key; `source_event_id` unique |
+| Same customer details version, new `event-id` | One check per **version of the customer's details**: the `occurred-on` of `kyc.customer-created/updated.v1`, which is the moment KYC changed the details (`requested_on_utc`, kept to the microsecond). The second event is acknowledged; nothing is screened or published. | unique `(customer_id, requested_on_utc)` |
+| Older customer version after a newer one (out of order) | Skipped: the newer check stands. Screening it would publish a result about an old name *after* the current one, and KYC could not tell it is stale (a result's time is when Screening decided). | handler compares with the latest check's version |
+| Transfer asked about again (new `event-id`) | **A transfer is screened once.** No new decision and no error: the stored result is **re-sent unchanged** (same screening id, outcome, reason code and time), so a requester that lost the first answer gets it, and one that has it drops the copy in its inbox. A second request with other parties or amount gets the first decision too (logged as a warning). | unique `transfer_id` (where not null) |
+
+**Stable event ids.** A result's `event-id` is its check's id (`screeningId`), not a fresh one. A check has exactly one
+result, so a re-sent result is the same message. Re-sending it stages that event id again; the outbox's primary key is
+the event id, so the unit of work re-arms the existing `outbox_messages` row instead (still pending: left alone;
+published or dead-lettered: queued again with a fresh attempt count; already cleaned up: staged anew).
+
+Two deliveries racing on one version or one transfer: one commits, the other hits the unique index, rolls back with the
+inbox transaction, and on the consumer's retry finds the first check.
+
+Migration `OneCheckPerCustomerDetailsVersion` replaces the index `(customer_id, screened_on_utc)` with the unique
+`(customer_id, requested_on_utc)`; before creating it, it deletes later duplicate checks of one version (keeping the
+first). The customer's "latest" check is now the newest *version*, not the last screened.
+
+The HTTP API is read-only (`GET` only), so it needs no `Idempotency-Key`.
 
 ## Personal data and retention
 
@@ -95,7 +113,7 @@ Screening.API is read-only; no service calls it (Kafka is the only link). For op
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/screenings?customerId={id}` | The customer's checks, newest first (at most 50) |
+| `GET /api/screenings?customerId={id}` | The customer's checks, newest details version first (at most 50) |
 | `GET /api/screenings?transferId={id}` | The transfer's check |
 | `GET /api/screenings/{id}` | One check, or `404` |
 
@@ -145,7 +163,7 @@ transaction mode; no `EnableRetryOnFailure`):
 | `outbox_messages` | Results waiting for the relay (Mehedi.EventBus.Outbox) |
 | `inbox_messages` | Events the worker has handled |
 
-Migrations: `InitialCreate` (outbox, inbox), `AddScreeningChecks`.
+Migrations: `InitialCreate` (outbox, inbox), `AddScreeningChecks`, `OneCheckPerCustomerDetailsVersion`.
 
 ## Layout
 

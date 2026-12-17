@@ -175,4 +175,63 @@ public class ScreeningCheckTests
         Assert.True(check.IsFlagged);
         Assert.Equal(ReasonCodes.SanctionsMatch, check.ReasonCode);
     }
+
+    [Fact]
+    public void Resending_a_transfer_result_raises_the_same_result_again_and_changes_nothing()
+    {
+        var check = Transfer(5_000_001);
+        check.ClearDomainEvents();
+
+        check.ResendResult();
+
+        var resent = Assert.IsType<TransferScreenedDomainEvent>(Assert.Single(check.DomainEvents));
+        Assert.Equal(check.Id, resent.ScreeningId);
+        Assert.Equal(check.TransferId, resent.TransferId);
+        Assert.Equal(ScreeningStatus.Flagged, resent.Status);
+        Assert.Equal(ReasonCodes.AmountOverLimit, resent.ReasonCode);
+        Assert.Equal(Now, resent.OccurredOn);
+        Assert.Equal(ScreeningStatus.Flagged, check.Status);
+        Assert.Equal(Now, check.ScreenedOnUtc);
+    }
+
+    [Fact]
+    public void Resending_a_customer_result_raises_the_same_result_again()
+    {
+        var check = Customer("Ivan", "Sanctioned");
+        check.ClearDomainEvents();
+
+        check.ResendResult();
+
+        var resent = Assert.IsType<CustomerScreenedDomainEvent>(Assert.Single(check.DomainEvents));
+        Assert.Equal(check.Id, resent.ScreeningId);
+        Assert.Equal(ScreeningStatus.Flagged, resent.Status);
+        Assert.Equal(Now, resent.OccurredOn);
+    }
+
+    [Fact]
+    public void The_details_version_is_kept_to_the_microsecond_as_PostgreSQL_stores_it()
+    {
+        var precise = Requested.AddTicks(1_234_567); // 0.1234567 s
+
+        var check = ScreeningCheck.ScreenCustomer(
+            Guid.CreateVersion7(), Guid.NewGuid(), ScreenedName.From("Rahim", "Uddin"), SanctionsList.Fictional,
+            Guid.NewGuid(), precise, Now);
+
+        Assert.Equal(Requested.AddTicks(1_234_560), check.RequestedOnUtc);
+        Assert.Equal(DateTimeKind.Utc, check.RequestedOnUtc.Kind);
+        Assert.Equal(check.RequestedOnUtc, ScreeningCheck.DetailsVersion(precise));
+        Assert.Equal(Requested, ScreeningCheck.DetailsVersion(DateTime.SpecifyKind(Requested, DateTimeKind.Unspecified)));
+    }
+
+    [Fact]
+    public void A_customer_check_covers_its_own_version_and_older_ones_but_not_newer_ones()
+    {
+        var check = Customer("Rahim", "Uddin");
+
+        Assert.True(check.CoversDetailsOf(Requested));
+        Assert.True(check.CoversDetailsOf(Requested.AddTicks(5))); // the same microsecond
+        Assert.True(check.CoversDetailsOf(Requested.AddMinutes(-1)));
+        Assert.False(check.CoversDetailsOf(Requested.AddMicroseconds(1)));
+        Assert.False(Transfer(100).CoversDetailsOf(Requested));
+    }
 }

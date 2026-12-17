@@ -44,7 +44,7 @@ public class WriteModelTests
     }
 
     [Fact]
-    public void The_notifications_log_is_mapped_with_one_row_per_event_customer_and_template()
+    public void The_notifications_log_is_mapped_with_one_row_per_business_key()
     {
         using var context = CreateContext();
         var entity = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(CustomerNotification));
@@ -53,8 +53,12 @@ public class WriteModelTests
         Assert.Equal("notifications", entity.GetTableName());
         var unique = Assert.Single(entity.GetIndexes(), index => index.IsUnique);
         Assert.Equal(
-            ["SourceEventId", "CustomerId", "Template"],
+            [nameof(CustomerNotification.DeduplicationKey)],
             unique.Properties.Select(property => property.Name));
+        Assert.Equal(
+            CustomerNotification.MaxDeduplicationKeyLength,
+            entity.FindProperty(nameof(CustomerNotification.DeduplicationKey))!.GetMaxLength());
+        Assert.Null(entity.FindProperty(nameof(CustomerNotification.MessageId)));
         Assert.Equal(typeof(string), entity.FindProperty(nameof(CustomerNotification.Status))!.GetProviderClrType());
         Assert.Equal(typeof(string), entity.FindProperty(nameof(CustomerNotification.Template))!.GetProviderClrType());
         Assert.Equal(CustomerNotification.MaxErrorLength, entity.FindProperty(nameof(CustomerNotification.LastError))!.GetMaxLength());
@@ -67,5 +71,6 @@ public class WriteModelTests
         using var context = CreateContext();
 
         Assert.Contains(context.Database.GetMigrations(), migration => migration.EndsWith("_AddNotifications", StringComparison.Ordinal));
+        Assert.Contains(context.Database.GetMigrations(), migration => migration.EndsWith("_DeduplicateNotificationsByBusinessKey", StringComparison.Ordinal));
     }
 }

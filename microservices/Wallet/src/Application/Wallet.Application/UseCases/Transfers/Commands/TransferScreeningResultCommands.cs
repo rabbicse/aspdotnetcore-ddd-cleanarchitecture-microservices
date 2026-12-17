@@ -57,7 +57,7 @@ public sealed partial class TransferScreeningResultHandlers(
 
         if (transfer.IsFinished)
         {
-            LogAlreadyFinished(logger, transfer.Id, transfer.Status);
+            Ignore(transfer, TransferStatus.Completed);
             return Result<Unit>.Success(Unit.Value);
         }
 
@@ -91,7 +91,7 @@ public sealed partial class TransferScreeningResultHandlers(
 
         if (transfer.IsFinished)
         {
-            LogAlreadyFinished(logger, transfer.Id, transfer.Status);
+            Ignore(transfer, TransferStatus.Rejected);
             return Result<Unit>.Success(Unit.Value);
         }
 
@@ -110,6 +110,21 @@ public sealed partial class TransferScreeningResultHandlers(
 
         LogRejected(logger, transfer.Id, transfer.RejectionReason!);
         return Result<Unit>.Success(Unit.Value);
+    }
+
+    // A finished transfer never moves money again: the same result twice (another event id, so the inbox let it
+    // through) is a no-op; a contradicting one (cleared after flagged, or the other way round) is a no-op too, but
+    // worth a warning, because Screening should answer once per transfer.
+    private void Ignore(Transfer transfer, TransferStatus outcome)
+    {
+        if (transfer.Status == outcome)
+        {
+            LogAlreadyFinished(logger, transfer.Id, transfer.Status);
+        }
+        else
+        {
+            LogContradicting(logger, transfer.Id, transfer.Status, outcome);
+        }
     }
 
     private async Task<bool> TrySaveAsync(CancellationToken cancellationToken)
@@ -133,4 +148,8 @@ public sealed partial class TransferScreeningResultHandlers(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Transfer {TransferId} is already {Status}; the screening result changes nothing")]
     private static partial void LogAlreadyFinished(ILogger logger, Guid transferId, TransferStatus status);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Transfer {TransferId} is already {Status}; a late screening result asking for {Outcome} is ignored")]
+    private static partial void LogContradicting(ILogger logger, Guid transferId, TransferStatus status, TransferStatus outcome);
 }

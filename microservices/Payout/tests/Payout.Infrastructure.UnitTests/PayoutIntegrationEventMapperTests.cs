@@ -37,6 +37,26 @@ public class PayoutIntegrationEventMapperTests
     }
 
     [Fact]
+    public void An_outcome_has_a_stable_event_id_and_the_domain_events_time()
+    {
+        var payoutId = Guid.NewGuid();
+        var withdrawalId = Guid.NewGuid();
+
+        var first = _mapper.Map(new PayoutSucceededDomainEvent(payoutId, withdrawalId, 1, "FB-1", Now))!.Event;
+        var rerun = _mapper.Map(new PayoutSucceededDomainEvent(payoutId, withdrawalId, 2, "FB-1", Now.AddMinutes(1)))!.Event;
+        var failed = _mapper.Map(new PayoutFailedDomainEvent(payoutId, withdrawalId, 1, "bank-declined", Now))!.Event;
+        var other = _mapper.Map(new PayoutSucceededDomainEvent(Guid.NewGuid(), withdrawalId, 1, "FB-1", Now))!.Event;
+
+        // A re-run of the same outcome (after a crash before the commit) carries the same id, so inboxes drop it.
+        Assert.Equal(first.EventId, rerun.EventId);
+        Assert.Equal(StableEventId.For("payout.succeeded.v1", payoutId), first.EventId);
+        Assert.NotEqual(first.EventId, failed.EventId);
+        Assert.NotEqual(first.EventId, other.EventId);
+        Assert.Equal(8, first.EventId.Version);
+        Assert.Equal(Now, first.OccurredOnUtc);
+    }
+
+    [Fact]
     public void Requests_and_retries_stay_internal()
     {
         Assert.Null(_mapper.Map(new PayoutRequestedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Now)));

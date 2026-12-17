@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
 using FluentValidation;
 using KYC.API.Http;
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.Abstractions.Identity;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UseCases.Customers.Commands;
@@ -24,22 +25,38 @@ namespace KYC.API.Controllers;
 public class CustomersController(IMediator mediator) : ControllerBase
 {
     /// <summary>Registers a new customer and returns its id (HTTP 201).</summary>
-    /// <response code="201">The customer was registered. The Location header points to the new resource.</response>
-    /// <response code="400">The request is invalid. The body lists the failing fields.</response>
-    /// <response code="409">The caller already has a customer record (auth on only).</response>
+    /// <param name="command">The customer to register.</param>
+    /// <param name="idempotencyKey">
+    /// Optional key (1 to 200 characters), scoped to the caller. Retrying with the same key and body returns the first
+    /// 201 again (with <c>Idempotency-Replayed: true</c>) and registers nobody twice.
+    /// </param>
+    /// <param name="cancellationToken">Aborted when the client disconnects.</param>
+    /// <response code="201">The customer was registered (or replayed). The Location header points to the new resource.</response>
+    /// <response code="400">The request or the idempotency key is invalid. The body lists the failing fields.</response>
+    /// <response code="409">The caller already has a customer record (auth on only), or a request with the same key is in progress.</response>
+    /// <response code="422">The idempotency key was used before for a different request.</response>
     [HttpPost]
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<CreatedCustomerResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Create(
         [FromBody, Required] CreateCustomerCommand command,
+        [FromHeader(Name = IdempotencyKeyHeader.Name)] string? idempotencyKey,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(command);
+        if (!IdempotencyKeyHeader.IsValid(idempotencyKey, ModelState))
+        {
+            return ValidationProblem(ModelState);
+        }
+
+        command.IdempotencyKey = idempotencyKey;
         var result = await mediator.Send(command, cancellationToken);
 
-        return result.ToActionResult(this, created =>
+        return result.ToIdempotentActionResult(this, created =>
             CreatedAtAction(nameof(GetById), new { id = created.Id }, created));
     }
 
@@ -49,26 +66,27 @@ public class CustomersController(IMediator mediator) : ControllerBase
     /// </summary>
     /// <param name="command">The customer to register.</param>
     /// <param name="idempotencyKey">
-    /// Optional key (at most 200 characters). Retrying with the same key returns the job queued the first time
-    /// instead of registering the customer twice.
+    /// Optional key (1 to 200 characters), scoped to the caller. Retrying with the same key and body returns the job
+    /// queued the first time (same job id, <c>Idempotency-Replayed: true</c>) instead of registering the customer twice.
     /// </param>
-    /// <response code="202">The job was queued (or already existed for this idempotency key).</response>
+    /// <response code="202">The job was queued (or replayed: it already existed for this idempotency key).</response>
     /// <response code="400">The request or the idempotency key is invalid. Nothing was queued.</response>
+    /// <response code="422">The idempotency key was used before for a different request. Nothing was queued.</response>
     [HttpPost("async")]
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<AcceptedJobResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> CreateAsync(
         [FromBody, Required] CreateCustomerCommand command,
-        [FromHeader(Name = IdempotencyKeyHeader)] string? idempotencyKey,
+        [FromHeader(Name = IdempotencyKeyHeader.Name)] string? idempotencyKey,
         [FromServices] IValidator<CreateCustomerCommand> validator,
         [FromServices] IJobScheduler scheduler,
         [FromServices] ICurrentCaller caller,
         CancellationToken cancellationToken)
     {
-        if (idempotencyKey is not null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > MaxIdempotencyKeyLength))
+        if (!IdempotencyKeyHeader.IsValid(idempotencyKey, ModelState))
         {
-            ModelState.AddModelError(IdempotencyKeyHeader, $"The idempotency key must be 1 to {MaxIdempotencyKeyLength} characters.");
             return ValidationProblem(ModelState);
         }
 
@@ -80,11 +98,24 @@ public class CustomersController(IMediator mediator) : ControllerBase
         }
 
         // The job runs without the request, so it carries the owner; the job itself is the caller's to poll.
-        var jobId = await scheduler.EnqueueAsync(
+        // The job row is the idempotency record: key, payload hash and job are stored in one statement.
+        var queued = await scheduler.EnqueueAsync(
             new CreateCustomerJob(command, caller.UserId), idempotencyKey, caller.UserId, cancellationToken);
 
+        switch (queued.Outcome)
+        {
+            case JobEnqueueOutcome.KeyReused:
+                return Problem(
+                    detail: IdempotencyMessages.KeyReused,
+                    statusCode: StatusCodes.Status422UnprocessableEntity,
+                    title: "The idempotency key does not match the request.");
+            case JobEnqueueOutcome.Existing:
+                Response.Headers[IdempotencyKeyHeader.ReplayedHeader] = "true";
+                break;
+        }
+
         return AcceptedAtAction(
-            nameof(JobsController.GetById), "Jobs", new { id = jobId.Value }, new AcceptedJobResponse(jobId.Value));
+            nameof(JobsController.GetById), "Jobs", new { id = queued.Id.Value }, new AcceptedJobResponse(queued.Id.Value));
     }
 
     /// <summary>Gets the caller's own customer: the one registered with the caller's token.</summary>
@@ -162,10 +193,10 @@ public class CustomersController(IMediator mediator) : ControllerBase
         return result.ToActionResult(this, _ => NoContent());
     }
 
-    /// <summary>Marks a pending customer as verified (HTTP 204).</summary>
-    /// <response code="204">The customer is verified.</response>
+    /// <summary>Marks a pending customer as verified (HTTP 204). Repeating it on a verified customer changes nothing.</summary>
+    /// <response code="204">The customer is verified (now, or already was: no new event).</response>
     /// <response code="404">No customer has this id.</response>
-    /// <response code="409">The customer is not pending (already verified or rejected) or was deleted.</response>
+    /// <response code="409">The customer is rejected or was deleted.</response>
     [HttpPost("{id:guid}/verify")]
     [Authorize(Policy = "kyc:review")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -178,11 +209,13 @@ public class CustomersController(IMediator mediator) : ControllerBase
         return result.ToActionResult(this, _ => NoContent());
     }
 
-    /// <summary>Marks a pending customer as rejected, with the reason (HTTP 204).</summary>
-    /// <response code="204">The customer is rejected.</response>
+    /// <summary>
+    /// Marks a pending customer as rejected, with the reason (HTTP 204). Repeating it with the same reason changes nothing.
+    /// </summary>
+    /// <response code="204">The customer is rejected (now, or already was for this reason: no new event).</response>
     /// <response code="400">The reason is missing or too long.</response>
     /// <response code="404">No customer has this id.</response>
-    /// <response code="409">The customer is not pending (already verified or rejected) or was deleted.</response>
+    /// <response code="409">The customer is verified, rejected for another reason, or was deleted.</response>
     [HttpPost("{id:guid}/reject")]
     [Authorize(Policy = "kyc:review")]
     [Consumes(MediaTypeNames.Application.Json)]
@@ -200,9 +233,9 @@ public class CustomersController(IMediator mediator) : ControllerBase
         return result.ToActionResult(this, _ => NoContent());
     }
 
-    /// <summary>Deletes a customer (HTTP 204). It disappears from every query.</summary>
-    /// <response code="204">The customer is deleted.</response>
-    /// <response code="404">No customer has this id (or it was already deleted).</response>
+    /// <summary>Deletes a customer (HTTP 204). It disappears from every query. Repeating it changes nothing.</summary>
+    /// <response code="204">The customer is deleted (now, or already was: no new event).</response>
+    /// <response code="404">No customer has this id.</response>
     [HttpDelete("{id:guid}")]
     [Authorize(Policy = "kyc:review")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -213,7 +246,4 @@ public class CustomersController(IMediator mediator) : ControllerBase
 
         return result.ToActionResult(this, _ => NoContent());
     }
-
-    private const string IdempotencyKeyHeader = "Idempotency-Key";
-    private const int MaxIdempotencyKeyLength = 200;
 }

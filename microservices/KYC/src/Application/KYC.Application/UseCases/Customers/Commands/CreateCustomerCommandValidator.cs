@@ -1,4 +1,5 @@
 using FluentValidation;
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Domain.ValueObjects;
 
@@ -32,8 +33,15 @@ public abstract class CustomerDetailsValidator<TCommand> : AbstractValidator<TCo
     }
 }
 
-public sealed class CreateCustomerCommandValidator(TimeProvider timeProvider)
-    : CustomerDetailsValidator<CreateCustomerCommand>(timeProvider);
+public sealed class CreateCustomerCommandValidator : CustomerDetailsValidator<CreateCustomerCommand>
+{
+    public CreateCustomerCommandValidator(TimeProvider timeProvider) : base(timeProvider) =>
+        RuleFor(command => command.IdempotencyKey)
+            .Must(IdempotencyKeys.IsValid)
+            .When(command => command.IdempotencyKey is not null)
+            .OverridePropertyName("Idempotency-Key")
+            .WithMessage($"The idempotency key must be 1 to {IdempotencyKeys.MaxLength} characters.");
+}
 
 public class AddressRequestValidator : AbstractValidator<AddressRequest>
 {

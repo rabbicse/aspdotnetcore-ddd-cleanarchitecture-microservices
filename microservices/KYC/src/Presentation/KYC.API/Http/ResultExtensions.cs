@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Idempotency;
 using Mehedi.Application.SharedKernel.Enums;
 using Mehedi.Application.SharedKernel.Responses;
 using Microsoft.AspNetCore.Mvc;
@@ -34,5 +35,35 @@ internal static class ResultExtensions
             detail: detail.Length == 0 ? null : detail,
             statusCode: statusCode,
             title: title);
+    }
+
+    /// <summary>
+    /// An idempotent command's answer: the response (first time, or replayed with <c>Idempotency-Replayed: true</c>),
+    /// or 422 when the key was used before for a different request. Failures map as in <see cref="ToActionResult{T}"/>.
+    /// </summary>
+    public static IActionResult ToIdempotentActionResult<T>(
+        this Result<IdempotentResponse<T>> result,
+        ControllerBase controller,
+        Func<T, IActionResult> onSuccess)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(onSuccess);
+
+        return result.ToActionResult(controller, response =>
+        {
+            switch (response.Outcome)
+            {
+                case IdempotentOutcome.KeyReused:
+                    return controller.Problem(
+                        detail: IdempotencyMessages.KeyReused,
+                        statusCode: StatusCodes.Status422UnprocessableEntity,
+                        title: "The idempotency key does not match the request.");
+                case IdempotentOutcome.Replayed:
+                    controller.Response.Headers[IdempotencyKeyHeader.ReplayedHeader] = "true";
+                    break;
+            }
+
+            return onSuccess(response.Body!);
+        });
     }
 }

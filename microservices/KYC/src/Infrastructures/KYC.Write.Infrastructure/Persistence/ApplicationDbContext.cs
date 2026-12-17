@@ -1,4 +1,5 @@
 using System.Reflection;
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using Mehedi.Application.SharedKernel.Persistence;
 using KYC.Domain.SeedWork;
@@ -17,6 +18,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
     /// <summary>The customers.</summary>
     public DbSet<Customer> Customers => Set<Customer>();
+
+    /// <summary>The stored answers to requests that carried an <c>Idempotency-Key</c> (table <c>idempotency_keys</c>).</summary>
+    public DbSet<IdempotencyRecord> IdempotencyKeys => Set<IdempotencyRecord>();
 
     /// <summary>
     /// Defers <paramref name="work"/> until the current transaction commits (run by the after-commit interceptor that

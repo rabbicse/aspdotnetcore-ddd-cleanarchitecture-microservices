@@ -16,7 +16,8 @@ public class EmailTests
         "customer-6b1d2c8e-0f4a-4c3e-9a51-2f7d1e0b9c44@wallet.example",
         "You added BDT 500.00 to your wallet",
         "Hello,\n\nBDT 500.00 was added to your wallet.\n",
-        "<!DOCTYPE html><html><body><p>BDT 500.00 was added to your wallet.</p></body></html>");
+        "<!DOCTYPE html><html><body><p>BDT 500.00 was added to your wallet.</p></body></html>",
+        "notification-0193c1a27f3e7c419d0a5b2e8f1c4a77@wallet.example");
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
     {
@@ -32,6 +33,8 @@ public class EmailTests
 
         Assert.Equal(Email.Subject, message.Subject);
         Assert.Equal(now, message.Date);
+        Assert.Equal(Email.MessageId, message.MessageId); // stable per notification: every attempt carries the same id
+        Assert.Equal("<notification-0193c1a27f3e7c419d0a5b2e8f1c4a77@wallet.example>", message.Headers[HeaderId.MessageId]);
         Assert.Equal("no-reply@wallet.example", Assert.Single(message.From.Mailboxes).Address);
         Assert.Equal("Wallet", message.From.Mailboxes.Single().Name);
         Assert.Equal(Email.To, Assert.Single(message.To.Mailboxes).Address);

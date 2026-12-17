@@ -10,6 +10,11 @@ namespace Screening.Application.IntegrationEvents;
 /// (docs/events.md): customer results keyed by customer id, transfer results keyed by transfer id (lower-case UUIDs).
 /// A flag carries its reason code only, never the screened name or the matched entry.
 /// </summary>
+/// <remarks>
+/// The event id is the check's id (<c>ScreeningId</c>), not a fresh one: a check has exactly one result, so the same
+/// result re-sent (a transfer asked about again) carries the same <c>event-id</c> and a consumer's inbox drops it if it
+/// already has it.
+/// </remarks>
 public sealed class ScreeningIntegrationEventMapper : IIntegrationEventMapper
 {
     public OutgoingIntegrationEvent? Map(IDomainEvent domainEvent)
@@ -23,18 +28,18 @@ public sealed class ScreeningIntegrationEventMapper : IIntegrationEventMapper
                 screened.CustomerId.ToString(),
                 screened.Status == ScreeningStatus.Flagged
                     ? new CustomerFlaggedIntegrationEvent(screened.ScreeningId, screened.CustomerId, screened.ReasonCode!)
-                    { OccurredOnUtc = screened.OccurredOn }
+                    { EventId = screened.ScreeningId, OccurredOnUtc = screened.OccurredOn }
                     : new CustomerClearedIntegrationEvent(screened.ScreeningId, screened.CustomerId)
-                    { OccurredOnUtc = screened.OccurredOn }),
+                    { EventId = screened.ScreeningId, OccurredOnUtc = screened.OccurredOn }),
 
             TransferScreenedDomainEvent screened => new OutgoingIntegrationEvent(
                 ScreeningTopics.Results,
                 screened.TransferId.ToString(),
                 screened.Status == ScreeningStatus.Flagged
                     ? new TransferFlaggedIntegrationEvent(screened.ScreeningId, screened.TransferId, screened.ReasonCode!)
-                    { OccurredOnUtc = screened.OccurredOn }
+                    { EventId = screened.ScreeningId, OccurredOnUtc = screened.OccurredOn }
                     : new TransferClearedIntegrationEvent(screened.ScreeningId, screened.TransferId)
-                    { OccurredOnUtc = screened.OccurredOn }),
+                    { EventId = screened.ScreeningId, OccurredOnUtc = screened.OccurredOn }),
 
             _ => null,
         };

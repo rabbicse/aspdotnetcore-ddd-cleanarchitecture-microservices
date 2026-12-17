@@ -1,7 +1,12 @@
+using KYC.Application.Abstractions.Idempotency;
 using System.Text.Json;
 using FluentValidation;
 using FluentValidation.Results;
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.Abstractions.Jobs;
+using KYC.Application.UnitTests.Support;
+using KYC.Domain.Aggregates.CustomerAggregate;
+using Microsoft.Extensions.Logging.Abstractions;
 using KYC.Application.UseCases.Customers.Commands;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Jobs;
@@ -29,7 +34,7 @@ public class CreateCustomerJobHandlerTests
         CustomerAddress = new AddressRequest { City = "London" }
     });
 
-    private void Returns(Result<CreatedCustomerResponse> result) =>
+    private void Returns(Result<IdempotentResponse<CreatedCustomerResponse>> result) =>
         _sender.Send(Arg.Any<CreateCustomerCommand>(), Arg.Any<CancellationToken>()).Returns(result);
 
     private Task<JobResult> RunAsync() => new CreateCustomerJobHandler(_sender).HandleAsync(Job(), Context, CancellationToken.None);
@@ -38,7 +43,7 @@ public class CreateCustomerJobHandlerTests
     public async Task A_registered_customer_succeeds_with_its_id_as_the_result()
     {
         var id = Guid.NewGuid();
-        Returns(Result<CreatedCustomerResponse>.Success(new CreatedCustomerResponse(id)));
+        Returns(Result<IdempotentResponse<CreatedCustomerResponse>>.Success(IdempotentResponse.Created(new CreatedCustomerResponse(id))));
 
         var result = await RunAsync();
 
@@ -73,7 +78,7 @@ public class CreateCustomerJobHandlerTests
     [Fact]
     public async Task A_conflict_fails_permanently()
     {
-        Returns(Result<CreatedCustomerResponse>.Conflict("Already registered."));
+        Returns(Result<IdempotentResponse<CreatedCustomerResponse>>.Conflict("Already registered."));
 
         var result = await RunAsync();
 
@@ -83,7 +88,7 @@ public class CreateCustomerJobHandlerTests
     [Fact]
     public async Task Not_found_fails_permanently()
     {
-        Returns(Result<CreatedCustomerResponse>.NotFound("Missing."));
+        Returns(Result<IdempotentResponse<CreatedCustomerResponse>>.NotFound("Missing."));
 
         var result = await RunAsync();
 
@@ -93,7 +98,7 @@ public class CreateCustomerJobHandlerTests
     [Fact]
     public async Task A_failed_save_is_retried()
     {
-        Returns(Result<CreatedCustomerResponse>.Error("The customer could not be saved."));
+        Returns(Result<IdempotentResponse<CreatedCustomerResponse>>.Error("The customer could not be saved."));
 
         var result = await RunAsync();
 
@@ -108,6 +113,56 @@ public class CreateCustomerJobHandlerTests
             .Throws(new TimeoutException("SQL Server did not answer."));
 
         await Assert.ThrowsAsync<TimeoutException>(RunAsync);
+    }
+
+    [Fact]
+    public async Task The_registration_carries_the_job_id_as_its_idempotency_key()
+    {
+        CreateCustomerCommand? sent = null;
+        _sender.Send(Arg.Do<CreateCustomerCommand>(command => sent = command), Arg.Any<CancellationToken>())
+            .Returns(Result<IdempotentResponse<CreatedCustomerResponse>>.Success(
+                IdempotentResponse.Created(new CreatedCustomerResponse(Guid.NewGuid()))));
+
+        await RunAsync();
+
+        Assert.Equal($"job:{Context.JobId.Value:D}", sent?.IdempotencyKey);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("u1")]
+    public async Task A_job_that_runs_again_registers_the_customer_once_and_succeeds_with_the_same_id(string? owner)
+    {
+        // The real use case behind the sender, with a unit of work that commits customer and key together.
+        var repository = Substitute.For<ICustomerRepository>();
+        var unitOfWork = Substitute.For<IUnitOfWork>();
+        var idempotency = new InMemoryIdempotencyStore();
+        var saved = new List<Customer>();
+        Customer? added = null;
+        repository.AddAsync(Arg.Do<Customer>(customer => added = customer), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        repository.ExistsForOwnerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => saved.Any(customer => customer.OwnerId == call.Arg<string>()));
+        unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            idempotency.Commit();
+            saved.Add(added!);
+            return true;
+        });
+        var useCase = new CreateCustomerCommandHandler(
+            repository, unitOfWork, idempotency, NullLogger<CreateCustomerCommandHandler>.Instance,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero)), SystemCaller.Instance);
+        _sender.Send(Arg.Any<CreateCustomerCommand>(), Arg.Any<CancellationToken>())
+            .Returns(call => useCase.Handle(call.Arg<CreateCustomerCommand>(), CancellationToken.None));
+        var handler = new CreateCustomerJobHandler(_sender);
+
+        // The worker died after the first run committed: the lease expires and the same job runs again.
+        var first = await handler.HandleAsync(Job() with { OwnerId = owner }, Context, CancellationToken.None);
+        var rerun = await handler.HandleAsync(Job() with { OwnerId = owner }, Context with { Attempt = 2 }, CancellationToken.None);
+
+        Assert.Equal(JobOutcome.Succeeded, first.Outcome);
+        Assert.Equal(JobOutcome.Succeeded, rerun.Outcome);
+        Assert.Equal(first.Value, rerun.Value);
+        Assert.Single(saved);
     }
 }
 

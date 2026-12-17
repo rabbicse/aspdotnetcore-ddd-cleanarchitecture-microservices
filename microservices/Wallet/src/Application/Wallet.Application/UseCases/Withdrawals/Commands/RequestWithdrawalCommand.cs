@@ -3,6 +3,7 @@ using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
@@ -48,6 +49,7 @@ public sealed partial class RequestWithdrawalCommandHandler(
     IUnitOfWork unitOfWork,
     TimeProvider clock,
     ICurrentCaller caller,
+    IOptions<IdempotencyOptions> options,
     ILogger<RequestWithdrawalCommandHandler> logger)
     : IRequestHandler<RequestWithdrawalCommand, Result<IdempotentResponse<WithdrawalAcceptedResponse>>>
 {
@@ -70,11 +72,12 @@ public sealed partial class RequestWithdrawalCommandHandler(
 
         var key = IdempotencyKeys.Scope(RequestWithdrawalCommand.Operation, request.WalletId, request.IdempotencyKey);
         var hash = IdempotencyKeys.Hash(new { request.WalletId, request.Amount, request.BankAccountRef });
-        var earlier = await IdempotencyKeys.FindAsync<WithdrawalAcceptedResponse>(idempotency, key, hash, cancellationToken)
+        var now = clock.GetUtcNow().UtcDateTime;
+        var check = await IdempotencyKeys.CheckAsync<WithdrawalAcceptedResponse>(idempotency, key, hash, now, cancellationToken)
             .ConfigureAwait(false);
-        if (earlier is not null)
+        if (check.Answer is not null)
         {
-            return Result<IdempotentResponse<WithdrawalAcceptedResponse>>.Success(earlier);
+            return Result<IdempotentResponse<WithdrawalAcceptedResponse>>.Success(check.Answer);
         }
 
         Withdrawal withdrawal;
@@ -91,7 +94,7 @@ public sealed partial class RequestWithdrawalCommandHandler(
         withdrawals.Add(withdrawal);
 
         var response = new WithdrawalAcceptedResponse(withdrawal.Id, withdrawal.Status.ToString());
-        IdempotencyKeys.Remember(idempotency, key, hash, 202, response, clock.GetUtcNow().UtcDateTime);
+        check.Remember(idempotency, withdrawal.Id, 202, response, now, options.Value.KeyLifetime);
 
         try
         {

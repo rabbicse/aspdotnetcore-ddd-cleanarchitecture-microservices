@@ -126,6 +126,19 @@ public sealed partial class PayoutProcessor : BackgroundService
             LogLeaseLost(_logger, claim.PayoutId);
             return PayoutAttemptOutcome.LeaseLost;
         }
+        catch (DbUpdateException exception)
+        {
+            if (await LeaseLostAsync(claim).ConfigureAwait(false))
+            {
+                // The same, found by another constraint first: the processor that took over has recorded the outcome,
+                // and its result event (the same, stable event id) is in the outbox. Nothing of this save was kept.
+                LogLeaseLost(_logger, claim.PayoutId);
+                return PayoutAttemptOutcome.LeaseLost;
+            }
+
+            LogAttemptFailed(_logger, exception, claim.PayoutId);
+            return PayoutAttemptOutcome.Error;
+        }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
@@ -136,6 +149,22 @@ public sealed partial class PayoutProcessor : BackgroundService
         {
             LogAttemptFailed(_logger, exception, claim.PayoutId);
             return PayoutAttemptOutcome.Error;
+        }
+    }
+
+    private async Task<bool> LeaseLostAsync(PayoutClaim claim)
+    {
+        try
+        {
+            await using var scope = _scopes.CreateAsyncScope();
+            var store = scope.ServiceProvider.GetRequiredService<IPayoutClaimStore>();
+            return await store.LoadClaimedAsync(claim, CancellationToken.None).ConfigureAwait(false) is null;
+        }
+#pragma warning disable CA1031 // Only a check: if it fails, the original error is reported.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return false;
         }
     }
 

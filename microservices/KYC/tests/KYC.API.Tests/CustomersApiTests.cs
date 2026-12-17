@@ -345,10 +345,10 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
     }
 
     [Fact]
-    public async Task Verifying_twice_returns_409_with_the_domain_message()
+    public async Task Verifying_a_rejected_customer_returns_409_with_the_domain_message()
     {
         var id = await RegisterAsync();
-        await _client.PostAsync($"/api/customers/{id}/verify", content: null);
+        await _client.PostAsJsonAsync($"/api/customers/{id}/reject", new { reason = "No match" });
 
         var response = await _client.PostAsync($"/api/customers/{id}/verify", content: null);
 
@@ -434,8 +434,8 @@ public sealed class CustomersApiTests(KycApiFactory factory) : IClassFixture<Kyc
         await AssertStatusAsync(HttpStatusCode.NoContent, await _client.DeleteAsync($"/api/customers/{id}"));
 
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.GetAsync($"/api/customers/{id}"));
-        await AssertStatusAsync(HttpStatusCode.NotFound, await _client.DeleteAsync($"/api/customers/{id}"));
         await AssertStatusAsync(HttpStatusCode.NotFound, await _client.PostAsync($"/api/customers/{id}/verify", content: null));
+        await AssertStatusAsync(HttpStatusCode.NotFound, await _client.PutAsJsonAsync($"/api/customers/{id}", ValidCustomer()));
     }
     #endregion
 

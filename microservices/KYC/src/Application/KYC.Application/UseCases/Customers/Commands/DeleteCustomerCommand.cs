@@ -6,7 +6,10 @@ using Mehedi.Application.SharedKernel.Responses;
 
 namespace KYC.Application.UseCases.Customers.Commands;
 
-/// <summary>Deletes a customer (soft delete: the record is kept, but no longer loaded or listed).</summary>
+/// <summary>
+/// Deletes a customer (soft delete: the record is kept, but no longer loaded or listed). Deleting a customer that is
+/// already deleted succeeds again (204) and changes nothing, so a retried DELETE gets the same answer.
+/// </summary>
 public sealed record DeleteCustomerCommand(Guid Id) : IRequest<Result<Unit>>;
 
 public sealed class DeleteCustomerCommandValidator : AbstractValidator<DeleteCustomerCommand>
@@ -24,5 +27,6 @@ public sealed class DeleteCustomerCommandHandler(
         CustomerChange.ApplyAsync(
             repository, unitOfWork, request.Id,
             customer => customer.Delete(timeProvider),
-            cancellationToken);
+            cancellationToken,
+            includeDeleted: true);
 }

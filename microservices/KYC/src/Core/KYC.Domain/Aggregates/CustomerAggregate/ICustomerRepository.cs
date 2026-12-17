@@ -14,6 +14,12 @@ public interface ICustomerRepository
     /// <summary>Loads a customer for modification, or null when none has the id.</summary>
     Task<Customer?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Loads a customer for modification even when it is deleted (soft delete), or null when none has the id. Only
+    /// for use cases that must tell "already deleted" from "never existed", such as a repeated delete.
+    /// </summary>
+    Task<Customer?> GetByIdIncludingDeletedAsync(Guid id, CancellationToken cancellationToken = default);
+
     /// <summary>Whether <paramref name="ownerId"/> already owns a customer that is not deleted.</summary>
     Task<bool> ExistsForOwnerAsync(string ownerId, CancellationToken cancellationToken = default);
 

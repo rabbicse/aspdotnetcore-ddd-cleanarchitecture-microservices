@@ -19,6 +19,7 @@ builder.Services.AddOpenApi();
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
 builder.Services.AddWalletInfrastructureServices(builder.Configuration); // write store, outbox + relay to Kafka
+builder.Services.AddIdempotencyKeyCleanup(builder.Configuration); // deletes expired Idempotency-Keys (off in Testing)
 
 // ---- Authentication (Chabi bearer tokens; off in Testing) ------------------------------------
 builder.AddAuth();

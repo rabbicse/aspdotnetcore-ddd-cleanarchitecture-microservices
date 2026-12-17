@@ -21,7 +21,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Clients:** the Next.js web client (`clients/web`, overlay `web` on :13080) and the Flutter app (`clients/mobile`; Android built in CI, iOS never built).
 - **Compose runs everything:** overlays `wallet`, `screening`, `payout`, `notification` (with the Go message sandbox) and `web` are in `all`; `identity` stays opt-in and turns auth on for every API and Chabi sign-in for the web client.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
-- **Not built yet:** the storyline E2E suite and the YARP gateway.
+- **Storyline E2E:** `tests/Storyline.EndToEndTests` runs all six cases against the compose stack (`storyline-e2e.yml`).
+- **Not built yet:** the YARP gateway.
 
 ## 0. Release the packages (blocks CI)
 
@@ -65,7 +66,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - It consumes every domain topic (`AUDIT_KAFKA_TOPICS`: all six).
 - [x] Domain `audit.Entry` (standard library only). Use cases: `Recorder` and `Queries` (cursor paging).
 - [x] ClickHouse store:
-  - `ReplacingMergeTree` plus `FINAL`, so the table itself is idempotent by event id.
+  - `ReplacingMergeTree` plus `FINAL`, so the table itself is idempotent by event id (table `audit_events_v2`; version = first recording, so a redelivery never moves `recorded_on`).
   - Users `audit_writer` (create table, insert, select) and `audit_reader` (select), created by `devops/clickhouse/audit-init.sh`.
 - [x] Consumer (franz-go):
   - Batch insert, then commit.
@@ -130,7 +131,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Cleared: post both wallets and the ledger in one transaction.
   - Flagged: release the hold.
   - `GET /api/transfers/{id}`.
-- [ ] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
+- [x] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
 - [ ] Screening: the 30-day name purge job and consuming `kyc.customer-deleted.v1`.
 
 ## 7. Payout, plus the withdrawal saga (case 6)
@@ -142,12 +143,14 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Publishes `payout.succeeded/failed.v1`.
 - [x] Wallet: the `Withdrawal` saga. `POST /api/withdrawals` places a hold; then capture, or release as compensation. `GET /api/withdrawals/{id}`.
 - [x] Background retries: the payouts table is the work queue (`SKIP LOCKED` claims with leases, no `LISTEN`, so it works through PgBouncer), never Hangfire.
-- [ ] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
-- [ ] The fake bank remembers paid and declined keys in process memory only; a restarted worker forgets them.
+- [x] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
+- [x] The fake bank keeps paid and declined keys in the database (`fake_bank.payments`); a timeout or crash mid-call is asked again with the same key and never fails the payout ([idempotency](idempotency.md)).
+- [ ] Alert on stuck payouts: a payout whose outcome stays unknown (bank timeouts past `MaxAttempts`) stays `Pending` and keeps Wallet's hold open. Raise an alert (metric + Grafana rule) on `outcome_unknown` payouts older than a threshold, or move them to a manual-review state.
+- [ ] Retention for `fake_bank.payments` (kept forever today).
 
 ## 8. Storyline tests
 
-- [ ] One E2E suite that runs all six cases through the root compose.
+- [x] One E2E suite that runs all six cases through the root compose: `tests/Storyline.EndToEndTests`, CI `storyline-e2e.yml`.
 - [ ] A k6 scenario for transfers.
 - [ ] Check that one trace spans every service in Jaeger.
 
@@ -170,13 +173,16 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history, notifications (`web-ci.yml`).
 - [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS never built, no Mac).
 - [ ] Both call the gateway only.
+- [ ] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications.
+  - A small push service consumes `wallet.events` and `kyc.customers` from Kafka and pushes each signed-in user their own events (by token `sub`, through the gateway); clients reconnect with backoff and fall back to polling.
+  - Events stay ids and statuses only: the client re-reads the resource through the API after a push.
 
 ## 12. Docs and polish
 
 - [x] Root README: the storyline, a status table and the "run everything" command.
 - [ ] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service.
 - [x] Archify diagrams: add Audit.
-- [ ] Archify diagrams: update the system and event diagrams as services land (they still draw Mailpit instead of the message sandbox).
+- [ ] Archify diagrams: update the system and event diagrams as services land (they still draw Mailpit instead of the message sandbox, and `audit.audit_events` instead of `audit_events_v2`).
 - [x] CLAUDE.md: generalize from "KYC is the only service".
 
 ## Mehedi.\* package change list (for you)

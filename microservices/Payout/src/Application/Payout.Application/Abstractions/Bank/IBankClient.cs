@@ -17,7 +17,7 @@ public enum BankOutcome
     /// <summary>Refused for good (<see cref="BankPayoutResponse.Code"/>, e.g. <c>account-closed</c>). Do not retry.</summary>
     Declined,
 
-    /// <summary>Not processed now (HTTP 503 and the like). Retry later.</summary>
+    /// <summary>Not processed (HTTP 503 and the like): definitively nothing was paid. Retry later.</summary>
     Unavailable,
 }
 
@@ -34,13 +34,15 @@ public sealed record BankPayoutResponse(BankOutcome Outcome, string? BankReferen
 /// <summary>Error codes Payout records for failed attempts (<c>Payout.LastError</c>).</summary>
 public static class BankErrorCodes
 {
-    /// <summary>The bank did not answer within <c>Payout:Processor:BankTimeout</c>. Transient.</summary>
+    /// <summary>The bank did not answer within <c>Payout:Processor:BankTimeout</c>. The outcome is unknown (the bank
+    /// may have paid): retried with the same key, never failed.</summary>
     public const string Timeout = "timeout";
 
     /// <summary>The bank answered "try later" (503). Transient.</summary>
     public const string Unavailable = "unavailable";
 
-    /// <summary>The call failed in an unexpected way (connection reset, a bug). Treated as transient.</summary>
+    /// <summary>The call failed in an unexpected way (connection reset, a bug). The outcome is unknown, as for
+    /// <see cref="Timeout"/>.</summary>
     public const string Error = "error";
 
     /// <summary>A permanent decline: the destination account is closed.</summary>
@@ -48,8 +50,10 @@ public static class BankErrorCodes
 }
 
 /// <summary>
-/// The bank, Payout's unreliable partner. Implementations must honour the idempotency key and the cancellation token;
-/// a timeout is the caller's (the processor cancels the call), and any exception counts as a transient failure.
+/// The bank, Payout's unreliable partner. Implementations must honour the idempotency key durably (a repeated key gets
+/// the first definitive answer again, across restarts) and the cancellation token; a timeout is the caller's (the
+/// processor cancels the call), and a timeout or any exception leaves the outcome unknown, so the caller asks again
+/// with the same key.
 /// </summary>
 public interface IBankClient
 {
