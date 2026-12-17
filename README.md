@@ -18,6 +18,7 @@
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml/badge.svg?branch=master" alt="Screening CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml/badge.svg?branch=master" alt="Payout CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml/badge.svg?branch=master" alt="Notification CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/accounting-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/accounting-ci.yml/badge.svg?branch=master" alt="Accounting CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/audit-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/audit-ci.yml/badge.svg?branch=master" alt="Audit CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/analytics-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/analytics-ci.yml/badge.svg?branch=master" alt="Analytics CI"></a>
   <br>
@@ -187,8 +188,11 @@ sign-in. Want less? `up.sh` alone starts KYC and its core; see [devops/README.md
 |---|---|
 | Web client | <http://localhost:13080> |
 | KYC API · OpenAPI | <http://localhost:8080> · <http://localhost:8080/openapi/v1.json> |
+| API gateway (YARP: `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, ...) | <http://localhost:18090> (e.g. <http://localhost:18090/wallet/api/wallets/me>) |
 | Wallet · Screening · Payout APIs | <http://localhost:18081> · <http://localhost:18082> · <http://localhost:18083> |
 | Analytics API · Audit API | <http://localhost:18085/api/analytics/overview> · <http://localhost:8090> |
+| Accounting API (trial balance, reconciliation) | <http://localhost:18087/api/trial-balance> · <http://localhost:18087/api/reconciliation> |
+| Realtime (live updates, WebSocket) | `ws://localhost:18086/ws` |
 | Message sandbox (the customers' emails) | <http://localhost:18099> (SMTP on 11025) |
 | Chabi identity (with `identity`) · Kafka Connect (Debezium) | <http://localhost:18080> · <http://127.0.0.1:18084> |
 | Grafana · Jaeger · Prometheus | <http://localhost:13000> · <http://localhost:16686> · <http://localhost:19090> |
@@ -231,7 +235,7 @@ Each service is self-contained (its own solution or Go module, CI workflow and R
 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and, for Audit and Analytics, Go.
 
 ```bash
-cd microservices/KYC                     # or Wallet, Screening, Payout, Notification
+cd microservices/KYC                     # or Wallet, Screening, Payout, Notification, Accounting
 dotnet test KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: unit + in-memory API tests, no Docker
 dotnet test tests/KYC.Infrastructure.IntegrationTests                  # real databases via Testcontainers
 cd ../Audit && go test ./...             # Go services (integration: go test -tags integration ./internal/...)
@@ -305,8 +309,11 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 | [**Wallet**](microservices/Wallet) | C# | ✅ Core cases, in CI | Wallets for verified customers: top-up, transfer and withdrawal sagas over a double-entry ledger; each customer reaches only their own wallet |
 | [**Payout**](microservices/Payout) | C# | ✅ Core cases, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: work queue with leases, retries, idempotent partner calls |
 | [**Notification**](microservices/Notification) | C# | ✅ Core cases, in CI | Emails customers about their onboarding and money (to the message sandbox); inbox, retries, dead letters |
+| [**Accounting**](microservices/Accounting) | C# | ✅ Core cases, in CI | General ledger from the integration events: a chart of accounts, balanced append-only journal entries (reversals, never edits), trial balance and reconciliation against Wallet and Payout |
 | [**Audit**](microservices/Audit) | Go | ✅ Complete, in CI | Append-only trail of every event's envelope (never the payload) in ClickHouse, with a read API |
 | [**Analytics**](microservices/Analytics) | Go | ✅ Complete, in CI | Business analytics from the integration events (not CDC): facts and daily aggregates in ClickHouse, an API and the Grafana dashboard *Wallet business* |
+| [**Realtime**](microservices/Realtime) | Go | ✅ In CI | Live updates over WebSocket: pushes each user ids and statuses of their own KYC and wallet events; the clients re-read instead of polling |
+| [**Gateway**](microservices/Gateway) | C# | ✅ In CI | YARP reverse proxy, the single entry point: prefix routes to every API and the realtime WebSocket, correlation ids, per-client rate limits, CORS, active health checks, optional token check at the edge |
 | [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | Go | 🔌 Compose overlay `identity` | Users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
 | [**Message sandbox**](tools/message-sandbox) | Go | 🧪 Dev tool, in CI | A fake SMTP and SMS provider with an inbox page and a JSON API |
 | [**Web client**](clients/web) | TypeScript | ✅ In CI | Next.js (App Router, Tailwind) through a server-side proxy; demo customers or Chabi sign-in |
@@ -314,7 +321,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 
 ## ⚙️ Tech stack
 
-- **Platform:** .NET 10, ASP.NET Core 10, C# 14, central package management, `.slnx` solutions; Go for Audit, Analytics, the message sandbox and Chabi
+- **Platform:** .NET 10, ASP.NET Core 10, C# 14, central package management, `.slnx` solutions; Go for Audit, Analytics, Realtime, the message sandbox and Chabi
 - **Application:** Mehedi.Mediator pipeline, FluentValidation, `Result<T>`, RFC 9457 problem details, `TimeProvider`
 - **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server, MongoDB, DistCache or Redis, EventStoreDB, MinIO
 - **Search and analytics:** Elasticsearch, ClickHouse (refreshable materialized views)
@@ -368,16 +375,19 @@ Done:
 - [x] The digital wallet: Screening, Wallet, Payout and Notification with all six core cases, sagas and compensation
 - [x] Idempotency across every service (requests, messages, partner calls)
 - [x] Audit trail and business Analytics in Go on ClickHouse
+- [x] Accounting: a general ledger posted from the integration events, with trial balance and reconciliation
 - [x] Screening's sanctions matching on Elasticsearch, kept in sync by Debezium CDC
 - [x] Chabi identity: JWT validation in every API, customers limited to their own data
 - [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
-- [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 11 CI workflows
+- [x] Live updates for the clients over WebSocket (Realtime, Go)
+- [x] A YARP API gateway in front of the APIs (overlay `gateway`, :18090)
+- [x] OpenTelemetry from every service, an alert on stuck payouts, Screening's 30-day name purge
+- [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 14 CI workflows
 
 Next:
 
-- [ ] An API gateway (YARP) in front of the APIs (planned)
-- [ ] Live updates for the clients over WebSocket (planned)
-- [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge
+- [ ] The web and mobile clients call the gateway only
+- [ ] Screening erases the name when a customer is deleted; an Alertmanager to route alerts
 
 The full list is in [docs/development-todo.md](docs/development-todo.md).
 

@@ -6,7 +6,7 @@
 kyc.customers            3           604800000      # in use: KYC
 screening.requests       3           604800000      # in use: Wallet -> Screening
 screening.results        3           604800000      # in use: Screening -> KYC (group kyc-screening), Wallet
-wallet.events            3           604800000      # in use: Wallet -> Notification
+wallet.events            3           604800000      # in use: Wallet -> Notification, Accounting
 payout.requests          3           604800000      # in use: Wallet -> Payout
 payout.results           3           604800000      # in use: Payout -> Wallet
 # Dead-letter topics: one per consuming service, 1 partition (no ordering to keep), 30 days to inspect them.
@@ -18,6 +18,7 @@ payout.dlq               1           2592000000     # in use: Payout
 notification.dlq         1           2592000000     # in use: Notification
 audit.dlq                1           2592000000     # in use: Audit
 analytics.dlq            1           2592000000     # in use: Analytics
+accounting.dlq           1           2592000000     # in use: Accounting
 # Change data capture (Screening's Debezium connector, compose.screening.yml). Internal to Screening: row images of its
 # own tables, read only by Screening.Worker's indexer (group screening-indexer). Not part of the event contract in
 # docs/events.md, and the Audit service does not consume them.
@@ -28,3 +29,7 @@ __debezium-heartbeat.screening.cdc 1  86400000              # in use: Debezium h
 screening-connect.configs         1   -1          compact   # in use: Kafka Connect connector configs
 screening-connect.offsets         5   -1          compact   # in use: Kafka Connect source offsets (WAL position)
 screening-connect.status          3   -1          compact   # in use: Kafka Connect connector and task status
+# Realtime's own state (microservices/Realtime): customer id -> owner (Chabi sub), compacted, never expires. Written by
+# group realtime from kyc.customer-verified.v1 / kyc.customer-deleted.v1, read back by every Realtime replica on start.
+# Not part of the event contract; no other service reads it.
+realtime.owners                   3   -1          compact   # in use: Realtime

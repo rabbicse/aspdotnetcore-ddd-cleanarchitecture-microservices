@@ -118,7 +118,10 @@ namespace KYC.Write.Postgres.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("OwnerId");
+                    b.HasIndex("OwnerId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Customer_OwnerId_Live")
+                        .HasFilter("\"OwnerId\" IS NOT NULL AND NOT \"IsDeleted\"");
 
                     b.ToTable("Customer", (string)null);
                 });

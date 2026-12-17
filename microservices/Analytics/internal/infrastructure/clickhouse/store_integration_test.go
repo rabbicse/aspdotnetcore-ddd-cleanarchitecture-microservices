@@ -278,8 +278,8 @@ func testGrants(t *testing.T, server testsupport.ClickHouse) {
 		},
 		"analytics_reader": {
 			"INSERT INTO analytics.customer_events (event_id) VALUES (generateUUIDv4())",
-			"INSERT INTO analytics_daily.daily_kyc (day) VALUES (today())",
-			"TRUNCATE TABLE analytics_daily.daily_kyc",
+			"INSERT INTO analytics_daily.daily_kyc_versions (day) VALUES (today())",
+			"TRUNCATE TABLE analytics_daily.daily_kyc_versions",
 			"DROP VIEW analytics_daily.daily_kyc_mv",
 		},
 	}

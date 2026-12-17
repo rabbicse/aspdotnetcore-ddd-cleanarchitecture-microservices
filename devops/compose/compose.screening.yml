@@ -96,6 +96,10 @@ services:
         condition: service_completed_successfully
       elasticsearch:
         condition: service_healthy
+      # The worker indexes the CDC topics, so it starts once the connector is registered. This also gives the
+      # one-shot a dependant, so "up --wait" does not count its exit as a failure.
+      debezium-init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # Kafka Connect (distributed mode, one worker) with the Debezium connectors. Its state lives in the compacted topics

@@ -14,12 +14,12 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 
 | Topic | Key | Partitions | Retention | Producer | Consumers | Status |
 |---|---|---|---|---|---|---|
-| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) | in use |
-| `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Audit, Analytics | in use |
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all), Realtime (verified, rejected, deleted) | in use |
+| `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics | in use |
 | `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
-| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Audit, Analytics | in use |
-| `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Audit, Analytics | in use |
-| `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Audit, Analytics | in use |
+| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime | in use |
+| `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics | in use |
+| `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics | in use |
 
 Dead-letter topics are listed under [Dead letters](#dead-letters).
 
@@ -35,6 +35,17 @@ Why these numbers:
   and a new consumer group (for example Audit, which starts from the earliest offset) sees a week of history. The
   owning service's database and outbox remain the source of truth; Kafka is not an archive.
 - **Replication factor 1**: the compose broker is a single node. A real cluster would use 3 with `min.insync.replicas=2`.
+
+### Realtime: a fan-out, not a processor
+
+Realtime ([microservices/Realtime](../microservices/Realtime/README.md)) pushes WebSocket notifications to the users the
+events concern. It changes no business state, so it has **no inbox and no dead-letter topic**, and delivery to a socket
+is **best effort**: its dispatcher reads `kyc.customers` and `wallet.events` from the end on every replica without a
+consumer group and commits nothing; clients re-read their state on every (re)connect. Consumer group **`realtime`**
+reads `kyc.customers` from the earliest offset to keep the private compacted topic **`realtime.owners`** (key
+customerId, value `{"ownerId":…}`, a tombstone on `kyc.customer-deleted.v1`) in step. Like the CDC topics below,
+`realtime.owners` is not part of this contract; no other service reads it. An event that breaks the contract is
+logged and skipped.
 
 ### Not events: change data capture topics
 
@@ -92,11 +103,20 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
   that user, use the wallet. It is a pseudonymous id, not personal data in itself; no other event carries it.
   Notification derives a fake address from the id, `customer-{customerId}@wallet.example` (`wallet.example` is
   reserved for examples, RFC 2606); it never receives a name or an email.
+- **Screening stores the name and owns its retention:** the normalised name on its check, erased 30 days after the
+  check (Screening README, "The name purge"); its internal CDC topic `screening.cdc.screening_checks` keeps the name
+  for 7 days only and the search index loses it with the purge.
 - **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
   the two KYC events never reaches the audit trail.
+- **Realtime reads ids only.** Its payload type has fields for ids and `ownerId` alone; `ownerId` goes into its private
+  customer → owner index (`realtime.owners`) and is never sent to a client. Its WebSocket notifications carry the
+  event type, ids, a status and `occurredOn`: no names, amounts or reason codes ([microservices/Realtime](../microservices/Realtime/README.md)).
 - **Analytics reads payloads but drops what is personal.** Its payload types have no field for `firstName`,
   `lastName`, `ownerId`, `beneficiaryRef` or `bankReference`, so they are never decoded, and it refuses free text in
   reason codes and statuses ([microservices/Analytics](../microservices/Analytics/README.md#personal-data)).
+- **Accounting reads money events only.** Its payload types have no field for `beneficiaryRef` or `bankReference`;
+  it stores ids, amounts, currencies and times
+  ([microservices/Accounting](../microservices/Accounting/README.md#posting-rules)).
 - A new event that needs personal data is a design change: discuss it, document it here, and keep it to the minimum
   one consumer needs.
 
@@ -188,7 +208,9 @@ Key: `walletId`; for the transfer events, `senderWalletId`.
 
 Source: `microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/WalletIntegrationEvents.cs` (also
 the two request events). Notification emails the customer on each of the six events (sender and recipient on
-`wallet.transfer-completed.v1`).
+`wallet.transfer-completed.v1`). Accounting posts a journal entry for each money event (not `wallet.opened.v1`) and
+compares the `balance` of `wallet.topped-up.v1` with its sub-ledger
+([posting rules](../microservices/Accounting/README.md#posting-rules)).
 
 ### `payout.requests` (Wallet, in use)
 
@@ -214,7 +236,9 @@ answers definitively; `attempts-exhausted` follows only a definitive "not proces
 
 Source: `microservices/Payout/src/Application/Payout.Application/IntegrationEvents/PayoutIntegrationEvents.cs`. The
 bank's own decline code (for example `account-closed`) stays in Payout as the payout's `lastError`; the event carries
-only the reason code.
+only the reason code. They carry no `amount` or `currency`: Accounting settles a payout (Dr payout clearing, Cr bank
+settlement) with the amount of the withdrawal's Wallet events, so an additive optional `amount` + `currency` here
+would let it settle without waiting for them.
 
 ## Dead letters
 
@@ -234,6 +258,7 @@ is the one who must act, and `dlq-source-topic` says where the message came from
 | `wallet.dlq` | Wallet.Worker (group `wallet`) | 1 | 30 days | in use |
 | `payout.dlq` | Payout.Worker (group `payout`) | 1 | 30 days | in use |
 | `notification.dlq` | Notification.Worker (group `notification`) | 1 | 30 days | in use |
+| `accounting.dlq` | Accounting.Worker (group `accounting`) | 1 | 30 days | in use |
 | `audit.dlq` | Audit: only messages that can never be audited (no event id, unversioned name, bad time) | 1 | 30 days | in use |
 | `analytics.dlq` | Analytics (group `analytics`): a bad envelope or a payload that breaks this contract; unknown event names are skipped, not dead-lettered | 1 | 30 days | in use |
 

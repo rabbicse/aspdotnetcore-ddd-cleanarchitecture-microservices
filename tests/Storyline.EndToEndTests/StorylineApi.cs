@@ -31,6 +31,7 @@ public sealed class StorylineApi : IDisposable
         Screening = Client(StorylineEnvironment.Screening);
         Payout = Client(StorylineEnvironment.Payout);
         Sandbox = Client(StorylineEnvironment.Sandbox);
+        Accounting = Client(StorylineEnvironment.Accounting);
     }
 
     public HttpClient Kyc { get; }
@@ -43,6 +44,8 @@ public sealed class StorylineApi : IDisposable
 
     public HttpClient Sandbox { get; }
 
+    public HttpClient Accounting { get; }
+
     public void Dispose()
     {
         Kyc.Dispose();
@@ -50,6 +53,7 @@ public sealed class StorylineApi : IDisposable
         Screening.Dispose();
         Payout.Dispose();
         Sandbox.Dispose();
+        Accounting.Dispose();
     }
 
     private static HttpClient Client(Uri baseAddress) => new() { BaseAddress = baseAddress, Timeout = TimeSpan.FromSeconds(30) };
@@ -194,6 +198,27 @@ public sealed class StorylineApi : IDisposable
             message => message.Text.Contains($"Reference: {reference:D}", StringComparison.OrdinalIgnoreCase)
                        && message.Subject.Contains(subjectPart, StringComparison.Ordinal),
             $"\"{subjectPart}\" about {reference}");
+
+    // ---- Accounting ----
+
+    /// <summary>The journal entries posted for one business id (top-up, transfer or withdrawal id).</summary>
+    public async Task<IReadOnlyList<JournalEntryDto>> GetJournalEntriesAsync(Guid sourceId) =>
+        (await GetAsync<JournalEntryPageDto>(Accounting, $"/api/journal-entries?sourceId={sourceId}&pageSize=200")).Items;
+
+    /// <summary>Waits until the entries posted for <paramref name="sourceId"/> include every one of <paramref name="kinds"/>.</summary>
+    public Task<IReadOnlyList<JournalEntryDto>> WaitForJournalEntriesAsync(Guid sourceId, params string[] kinds) =>
+        EventuallyAsync<IReadOnlyList<JournalEntryDto>>(
+            async () =>
+            {
+                var entries = await GetJournalEntriesAsync(sourceId);
+                return kinds.All(kind => entries.Any(entry => entry.Kind == kind)) ? entries : null;
+            },
+            SagaPatience,
+            $"journal entries {string.Join(", ", kinds)} for {sourceId}");
+
+    public Task<TrialBalanceDto> GetTrialBalanceAsync() => GetAsync<TrialBalanceDto>(Accounting, "/api/trial-balance");
+
+    public Task<ReconciliationDto> GetReconciliationAsync() => GetAsync<ReconciliationDto>(Accounting, "/api/reconciliation");
 
     // ---- Plumbing ----
 

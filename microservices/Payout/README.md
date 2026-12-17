@@ -65,6 +65,39 @@ Payout.API outbox relay ──► payout.results (keyed by withdrawalId)
 | `BatchSize` | 10 | Payouts claimed and processed concurrently per round |
 | `PollInterval` | 1 s | Idle wait between rounds |
 
+## Stuck payouts: metrics and alert
+
+A payout whose bank never answers definitively (timeouts, outcome unknown) is asked again with the same key forever
+and stays `Pending`, and so does Wallet's hold on the withdrawn amount. That is the safe side for money, but someone
+has to look. Payout.Worker's `PendingPayoutMonitor` counts the pending payouts every `Interval` with one aggregate
+query (`count(*) FILTER (...)`, `min(created_at)` over the rows the partial index `ix_payouts_due` covers) and reports
+the latest count as observable gauges on the `Payout` meter:
+
+| Instrument (Prometheus name) | Unit | Meaning |
+|---|---|---|
+| `payout.pending.count` (`payout_pending_count`) | `{payout}` | payouts not final yet |
+| `payout.pending.stuck.count` (`payout_pending_stuck_count`) | `{payout}` | pending longer than `StuckAfter` |
+| `payout.pending.outcome_unknown.count` (`payout_pending_outcome_unknown_count`) | `{payout}` | pending, last bank call without a definitive answer |
+| `payout.pending.oldest.age` (`payout_pending_oldest_age_seconds`) | `s` | age of the oldest pending payout (0 without any), aged to the export |
+| `payout.pending.stuck.threshold` (`payout_pending_stuck_threshold_seconds`) | `s` | `StuckAfter`, for dashboards |
+
+The callbacks never query the database; a count older than five intervals (database unreachable) is not reported, so
+the series go stale instead of repeating old numbers. Every worker replica reports the same table: aggregate with
+`max`. The worker logs a warning whenever the stuck count changes to a non-zero value.
+
+The alert is a Prometheus rule, `PayoutsStuckPending` (`devops/observability/alerts/payout.rules.yml`):
+`max(payout_pending_stuck_count) > 0` for 2 minutes. The threshold lives in the service (`StuckAfter`), not in the rule.
+Grafana's **Wallet services** dashboard shows the gauges and the firing alerts. The stack has no Alertmanager, so the
+alert is visible (Prometheus `/alerts`, Grafana) but not sent anywhere. See devops/README.md, *Alerts*.
+
+### Settings (`Payout:Monitoring`, Payout.Worker)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Enabled` | `true` (`false` in Testing) | Run the periodic count |
+| `StuckAfter` | 15 min (`PAYOUT_STUCK_AFTER` in compose) | A payout pending longer than this counts as stuck |
+| `Interval` | 30 s | How often the pending payouts are counted |
+
 ## The fake bank
 
 `Payout.Infrastructure/Bank/FakeBank.cs`, in-process in Payout.Worker (settings `Payout:FakeBank`):

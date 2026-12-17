@@ -80,14 +80,21 @@ class AuthRepository implements AccessTokenSource {
       final tokens = await _api.refresh(session.refreshToken);
       await _save(AuthSession.fromTokens(tokens, email: session.email, now: _clock()));
       return true;
-    } on ApiException {
-      // Refused (expired, reused or revoked): the user has to sign in again.
+    } on ApiException catch (e) {
+      // Chabi failing or rate limiting says nothing about the token: keep the session for the next try.
+      if (!isRefusal(e)) rethrow;
+      // Refused (expired, reused or revoked; Chabi answers 401 invalid_refresh_token or refresh_token_reused):
+      // the user has to sign in again.
       await _clear();
       _signedOut.add(null);
       return false;
     }
     // A NetworkException propagates: the session may still be valid once the network is back.
   }
+
+  /// Whether Chabi refused the refresh token itself (a 4xx other than 408 and 429), as opposed to failing.
+  static bool isRefusal(ApiException e) =>
+      e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408 && e.statusCode != 429;
 
   Future<AuthSession> _save(AuthSession session) async {
     _session = session;

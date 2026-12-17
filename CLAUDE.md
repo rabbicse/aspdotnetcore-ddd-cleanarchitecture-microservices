@@ -20,6 +20,16 @@ per business id in `analytics_daily` (so nothing double counts); read API `/api/
 `analytics:read`), Grafana dashboard *Wallet business*; dead letters `analytics.dlq`; users from
 `devops/clickhouse/analytics-init.sh`. KYC's own `/api/analytics/*` (database `kyc`) is a separate, internal projection.
 
+`microservices/Realtime` (**Go**, own `go.mod`, README, `realtime-ci.yml`; same test commands) pushes live updates over
+WebSocket (`GET /ws`, :18086; the gateway's `/realtime/ws`): ids and statuses of a user's own KYC and wallet events,
+never names or amounts; clients re-read through the API (best effort, nothing replayed; re-read on reconnect). It maps
+events to the Chabi `sub` through a customer → owner index kept in the compacted topic `realtime.owners` (group
+`realtime` writes it from `kyc.customer-verified.v1`, every replica reads it on start; no database); the dispatcher
+reads `kyc.customers` and `wallet.events` from the end without a group. Auth (RS512, token as `Authorization`,
+subprotocol `access_token.<jwt>` or `?access_token=`) is off by default, on with `identity`; `realtime:read` sees
+everything. Clients: web `lib/client/use-realtime.ts` (URL from `/api/realtime`, `REALTIME_PUBLIC_URL`), mobile
+`lib/features/realtime` (`REALTIME_URL` dart-define).
+
 Screening, Wallet, Payout and Notification form a small digital wallet around KYC; each is implemented for its core
 cases (`docs/wallet/README.md`) and documented in its own README:
 
@@ -32,7 +42,7 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`.
 - **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
-  `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO. One check
+  `GET /api/screenings` (`screening:read`). Stores the normalised name only; Screening.API's `ScreenedNamePurgeService` erases it (NULL) 30 days after the check (`NameRetention:*`). One check
   per customer details version (KYC `occurred-on`); result `event-id` = `screeningId`; a repeated transfer request
   re-sends the stored result. The list is table `sanctions_entries` (demo seed; admin API `/api/sanctions`,
   `screening:admin`, idempotent POST); names are matched via `ISanctionsMatcher` on Elasticsearch (candidates) and the
@@ -45,11 +55,18 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   with exponential backoff and jitter, `SKIP LOCKED` claims with leases (no `LISTEN`, so it works through PgBouncer);
   results on `payout.results` (stable event ids from the payout id); read API `GET /api/payouts` (`payout:read`). The
   fake bank's idempotency is durable (`fake_bank.payments`); an unknown outcome (timeout, crash mid-call) is asked again
-  with the same key and never fails the payout.
+  with the same key and never fails the payout; payout-worker's `payout.pending.*` gauges drive the Prometheus alert
+  `PayoutsStuckPending` (`devops/observability/alerts`, threshold `Payout:Monitoring:StuckAfter`).
 - **Notification**: worker only; emails `customer-{customerId}@wallet.example` over SMTP (MailKit) on `wallet.events` and
   `kyc.customer-rejected.v1`. Its notifications log commits outside the inbox transaction and is keyed by a business
   key (template + wallet/top-up/transfer/withdrawal id), so a sent email is never re-sent even under a new event id;
   `Sending` is recorded before SMTP (at least once in that crash window, stable `Message-ID`).
+- **Accounting**: general ledger (not a wallet case; `microservices/Accounting/README.md`). Worker group `accounting`
+  posts balanced journal entries from the money events of `wallet.events`, `screening.requests`, `payout.requests` and
+  `payout.results` (inbox only, publishes nothing; dead letters `accounting.dlq`). One entry per `(kind, source id)`
+  with a stable id; append-only tables and a deferred debits = credits check are PostgreSQL triggers (in the
+  migration); corrections are reversals. Read API (:18087) `accounts`, `balances?asOf`, `journal-entries`,
+  `trial-balance`, `reconciliation` (`accounting:read`); `POST journal-entries/{id}/reversal` (`accounting:adjust`).
 
 They share KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests, `<s>-ci.yml`;
 Notification has no API); build and test with `dotnet test <S>.slnx` from `microservices/<S>`. Their APIs verify Chabi
@@ -63,15 +80,25 @@ stages mapped domain events through `IOutbox`, the relay in the API, and the Wor
 inbox (dead letters to `<s>.dlq`). `Testing` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`)
 and the test factories use SQLite.
 
+`microservices/Gateway` is the API gateway: one YARP project (`Gateway.slnx`, `src/Gateway.API`, tests, `gateway-ci.yml`),
+routes and clusters from config (`ReverseProxy`): `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, `/accounting`,
+`/realtime` (WebSockets), prefix stripped (`/wallet/api/wallets/me` → `/api/wallets/me`), `Location` rewritten back, a
+missing service is a 502 problem. Edge: `X-Correlation-Id`, W3C trace context, token bucket per verified `sub` or client
+address (`RateLimiting:*`), `Limits:MaxRequestBodySize`, `Cors:AllowedOrigins`, `/health/ready` from YARP's active
+health checks, OpenTelemetry. It forwards `Authorization` and `Idempotency-*` unchanged; `Auth:*` (same shape as the
+APIs, off in Development/Docker/Testing) adds an edge token check, `/realtime` stays anonymous there. Overlay `gateway`
+(:18090, in `all`; `compose.gateway.{identity,observability}.yml`). Tests run the gateway on Kestrel in front of fake
+services (`dotnet test Gateway.slnx`, no Docker). The clients don't use it yet.
+
 Clients and tools: `clients/web` is a Next.js app (proxy `/backend/{kyc,wallet,sandbox}`, `AUTH_MODE` `none|chabi`;
 `npm run lint` / `typecheck` / `test` / `build`; `web-ci.yml`). `clients/mobile` is a Flutter app (Riverpod,
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
-`flutter build apk --debug`; base URLs and `AUTH_MODE`/`CLIENT_ID` via `--dart-define`; `mobile-ci.yml`; iOS never
-built). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
-`tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres search wallet screening payout notification`).
+`flutter build apk --debug`, `flutter build ios --debug --no-codesign` on macOS; base URLs and `AUTH_MODE`/`CLIENT_ID`
+via `--dart-define`; `mobile-ci.yml`). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
+`tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres search wallet screening payout notification accounting`).
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
-`screening`, `payout`, `notification`, and `identity` for Chabi; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction
+`screening`, `payout`, `notification`, `accounting`, and `identity` for Chabi; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction
 mode. `docs/wiki/How-to-add-a-service.md` is the checklist for a new service. `docs/wallet/README.md` is the wallet design (core cases, sagas, topics, event names) and `docs/wallet/diagrams/` holds the
 Archify diagrams (`<name>.json` source → `.html` + `.svg`; Archify is installed as a project skill in `.claude/skills`).
 `docs/system-design/` holds the whole-system diagrams the README shows (architecture, event backbone, sagas, idempotency
@@ -117,13 +144,14 @@ dotnet ef migrations add <Name> \
   `devops/compose` stack (postgres + search + analytics overlays).
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
   `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
-  `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
+  `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability` (with it the scripts add
+  `compose.<svc>.observability.yml` for wallet/screening/payout/notification/accounting/audit/analytics),
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
-  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`),
+  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `notification`
-  (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `web` (Next.js on :13080; Grafana keeps :13000),
-  `loadtest`. `all` = postgres search minio wallet screening payout notification web analytics audit observability;
-  `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout and
+  (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `accounting` (:18087 + accounting-worker), `web` (Next.js on :13080; Grafana keeps :13000),
+  `realtime` (WebSocket push, :18086), `gateway` (YARP, :18090), `loadtest`. `all` = postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability;
+  `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout/accounting/realtime/gateway and
   switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`) run on every start and are
   idempotent. Pass the same overlay list to every compose command; host ports are non-default.
 

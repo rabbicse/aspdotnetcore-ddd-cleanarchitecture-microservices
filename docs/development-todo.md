@@ -18,12 +18,13 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Identity** is [Chabi](identity.md), run by the compose overlay `identity`; the template scaffold is gone. KYC, Wallet, Screening and Payout verify its tokens.
 - **Audit** (Go, ClickHouse) is built and merged; it is in the system and events diagrams.
 - **Wallet, Notification, Screening and Payout implement their core cases** (cases 1–6 of the [wallet design](wallet/README.md)), with unit, API/worker and Testcontainers tests and CI. KYC.Worker consumes Screening's customer results (group `kyc-screening`), and KYC limits a customer's token to their own record.
-- **Clients:** the Next.js web client (`clients/web`, overlay `web` on :13080) and the Flutter app (`clients/mobile`; Android built in CI, iOS never built).
+- **Clients:** the Next.js web client (`clients/web`, overlay `web` on :13080) and the Flutter app (`clients/mobile`; Android and iOS built in CI).
 - **Compose runs everything:** overlays `wallet`, `screening`, `payout`, `notification` (with the Go message sandbox) and `web` are in `all`; `identity` stays opt-in and turns auth on for every API and Chabi sign-in for the web client.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
 - **Storyline E2E:** `tests/Storyline.EndToEndTests` runs all six cases against the compose stack (`storyline-e2e.yml`).
 - **Analytics** (Go, ClickHouse; branch `feature/analytics-service`) builds cross-service business analytics from the integration events (overlay `analytics`, API on :18085, Grafana dashboard *Wallet business*).
-- **Not built yet:** the YARP gateway.
+- **Accounting** (C#; branch `feature/accounting-service`) keeps a general ledger posted from the integration events: chart of accounts, balanced append-only journal entries, trial balance and reconciliation (overlay `accounting`, API on :18087).
+- **Gateway** (YARP, `microservices/Gateway`; branch `feature/api-gateway`): one entry point on :18090 (overlay `gateway`), routes `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, `/accounting`, `/realtime` (WebSockets).
 
 ## 0. Release the packages (blocks CI)
 
@@ -133,7 +134,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Flagged: release the hold.
   - `GET /api/transfers/{id}`.
 - [x] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
-- [ ] Screening: the 30-day name purge job and consuming `kyc.customer-deleted.v1`.
+- [x] Screening: the 30-day name purge job (`ScreenedNamePurgeService` in Screening.API, batched and replica-safe; CDC removes the name from the search index).
+- [ ] Screening: consume `kyc.customer-deleted.v1` and erase the name at once.
 - [x] Screening: sanctions list as a table (`sanctions_entries`, demo seed) with an admin API (`/api/sanctions`, `screening:admin`, idempotent `POST`); fuzzy matching on Elasticsearch (`ISanctionsMatcher`, deterministic `SanctionsMatchRule`: one typo in words of 6+ letters, score >= 0.9) with the matched entry and score on the check; `GET /api/screenings/search` and `/api/sanctions/search`.
   - Debezium (Kafka Connect, overlay `screening`) streams the two tables to `screening.cdc.*`; Screening.Worker indexes them with the LSN as external version.
   - Customer screening waits until the index has caught up with the table and retries while Elasticsearch is down (never a false "cleared"); Worker readiness reflects it.
@@ -150,7 +152,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Background retries: the payouts table is the work queue (`SKIP LOCKED` claims with leases, no `LISTEN`, so it works through PgBouncer), never Hangfire.
 - [x] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
 - [x] The fake bank keeps paid and declined keys in the database (`fake_bank.payments`); a timeout or crash mid-call is asked again with the same key and never fails the payout ([idempotency](idempotency.md)).
-- [ ] Alert on stuck payouts: a payout whose outcome stays unknown (bank timeouts past `MaxAttempts`) stays `Pending` and keeps Wallet's hold open. Raise an alert (metric + Grafana rule) on `outcome_unknown` payouts older than a threshold, or move them to a manual-review state.
+- [x] Alert on stuck payouts: Payout.Worker's `payout.pending.*` gauges (pending longer than `Payout:Monitoring:StuckAfter`, 15 min in Docker; oldest age; outcome unknown) and the Prometheus rule `PayoutsStuckPending` (`devops/observability/alerts`, promtool-tested), shown in Grafana's *Wallet services* dashboard. Still open: an Alertmanager to route it, and a manual-review state.
 - [ ] Retention for `fake_bank.payments` (kept forever today).
 
 ## 8. Storyline tests
@@ -163,7 +165,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - [x] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens: overlay `identity`, JWT validation in Wallet, Screening and Payout ([identity.md](identity.md)).
 - [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics; `kyc:review` on verify, reject, delete; a customer reaches only their own customer, documents and jobs).
-- [ ] YARP gateway: route KYC and Wallet, check JWTs.
+- [x] YARP gateway: routes every API and the realtime WebSocket, prefix stripped; correlation id, per-client rate limits, body limit, CORS, active health checks, OpenTelemetry; JWT check at the edge with `identity` (`microservices/Gateway`).
 - [ ] Clients switch to the gateway (today they call KYC and Wallet directly).
 
 ## 10. Root compose
@@ -171,15 +173,15 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Overlays `wallet`, `screening`, `payout`, `notification` (with the message sandbox) and `web`, all in `up.sh all`; `identity` turns their auth on.
 - [x] `screening` brings Kafka Connect + Debezium (`debezium-init`, REST on :18084) and implies `search`; PostgreSQL runs with `wal_level=logical`.
 - [x] `devops/README.md`: a port table for every service.
-- [ ] Add the gateway once it exists.
-- [ ] Extend the observability overlay to Wallet, Screening, Payout and Notification (they run with `Observability__Enabled=false`).
+- [x] Add the gateway: overlay `gateway` (:18090) in `all`, with `compose.gateway.identity.yml` and `compose.gateway.observability.yml`.
+- [x] Extend the observability overlay to Wallet, Screening, Payout and Notification: `compose.<svc>.observability.yml` (added by the scripts with `observability`); Npgsql, outbox, MailKit and Elasticsearch telemetry; Grafana dashboard *Wallet services*.
 
 ## 11. Clients
 
 - [x] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history, notifications (`web-ci.yml`).
-- [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS never built, no Mac).
+- [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS built unsigned on `macos-latest`).
 - [ ] Both call the gateway only.
-- [ ] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications.
+- [x] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications (`microservices/Realtime`, Go; overlay `realtime`, :18086; the wallet screens re-read on a push and poll less; branch `feature/realtime-push`).
   - A small push service consumes `wallet.events` and `kyc.customers` from Kafka and pushes each signed-in user their own events (by token `sub`, through the gateway); clients reconnect with backoff and fall back to polling.
   - Events stay ids and statuses only: the client re-reads the resource through the API after a push.
 
@@ -193,8 +195,19 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Grafana: ClickHouse plugin and the *Wallet business* dashboard with the observability overlay.
 - [x] Unit and Testcontainers tests, `analytics-ci.yml`; verified on 192.168.0.50 with the storyline E2E.
 - [ ] Archify diagrams: add Analytics to the system and events diagrams.
-- [ ] At scale: recompute only recent partitions in the refreshable views (they recompute everything every 30 s today).
+- [x] At scale: the refreshable views rewrite only the last `ANALYTICS_RECENT_DAYS` (7) days every 30 s, reading twice that many days of facts, into versioned `daily_*_versions` tables; a full rebuild (daily and on start) covers later outcomes (branch `feature/analytics-incremental`).
 - [ ] An Analytics page for operators in the web client.
+
+## 11c. Accounting service: general ledger (branch `feature/accounting-service`)
+
+- [x] Chart of accounts (card clearing, bank settlement, customer wallets with a per-wallet sub-ledger, customer holds, payout clearing); posting rules for every money event of `wallet.events`, `screening.requests`, `payout.requests` and `payout.results`; group `accounting`, dead letters `accounting.dlq`.
+- [x] Balanced, append-only journal: a deferred constraint trigger checks debits = credits per entry, triggers refuse UPDATE/DELETE/TRUNCATE; corrections are reversals (`accounting:adjust`).
+- [x] Idempotency: inbox by event id plus one entry per `(kind, source id)` with a stable id; any arrival order posts the same ledger.
+- [x] Read API `/api/*` (accounts, balances as of, journal entries, trial balance, reconciliation) behind `accounting:read`; unit, API, worker and Testcontainers tests, `accounting-ci.yml`; a storyline check.
+- [ ] Run the Testcontainers tests and the storyline with `accounting` on 192.168.0.50 (written, not run yet).
+- [ ] Contract: an optional `amount` + `currency` on `payout.succeeded.v1` (additive) so a payout settles without waiting for Wallet's event; a card settlement event to clear `card-clearing`.
+- [ ] Daily close (lock a period, carry balances forward) and a runtime database role that cannot run DDL or disable the triggers.
+- [ ] Archify diagrams: add Accounting to the system and events diagrams.
 
 ## 12. Docs and polish
 

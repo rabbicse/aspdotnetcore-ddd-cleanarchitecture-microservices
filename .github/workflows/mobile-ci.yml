@@ -24,7 +24,7 @@ env:
 
 jobs:
   # Analyze, run the unit and widget tests (no backend needed: HTTP is faked), then prove the Android build.
-  # iOS needs macOS and Xcode; it is not built here.
+  # The iOS build runs in its own job below, on macOS.
   build-and-test:
     name: Analyze, test and Android build
     runs-on: ubuntu-latest
@@ -69,3 +69,32 @@ jobs:
           name: wallet-mobile-debug-apk
           path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
+
+  # Proves the iOS app compiles: a debug build for a device, unsigned (no certificates in CI). Same Flutter and the
+  # same dart-defines as the APK (none: the defaults in lib/app/config.dart). Plugins come in through Swift Package
+  # Manager (ios/Runner.xcodeproj references FlutterGeneratedPluginSwiftPackage); no Podfile.
+  ios:
+    name: iOS build (debug, unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.APP_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.44.0
+          cache: true
+
+      - name: Use Swift Package Manager for plugins
+        run: flutter config --enable-swift-package-manager
+
+      - name: Restore packages
+        run: flutter pub get
+
+      - name: Build iOS (debug, no codesign)
+        run: flutter build ios --debug --no-codesign

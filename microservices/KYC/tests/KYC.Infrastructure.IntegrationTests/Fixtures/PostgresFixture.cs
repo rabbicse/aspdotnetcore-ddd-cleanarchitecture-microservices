@@ -36,6 +36,13 @@ public sealed class PostgresFixture : IAsyncLifetime, IWriteStoreFixture
     public IServiceCollection AddWriteInfrastructure(IServiceCollection services, IConfiguration configuration) =>
         services.AddPostgresWriteInfrastructureServices(configuration);
 
+    public ApplicationDbContext CreateContext(string database)
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>();
+        options.UseKycPostgres(new Npgsql.NpgsqlConnectionStringBuilder(ConnectionString) { Database = database }.ConnectionString);
+        return new ApplicationDbContext(options.Options);
+    }
+
     public ApplicationDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>();

@@ -1,0 +1,89 @@
+name: Gateway CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    paths:
+      - "microservices/Gateway/**"
+      - "devops/compose/compose.gateway*.yml"
+      - ".github/workflows/gateway-ci.yml"
+  pull_request:
+    paths:
+      - "microservices/Gateway/**"
+      - "devops/compose/compose.gateway*.yml"
+      - ".github/workflows/gateway-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SERVICE_DIR: microservices/Gateway
+
+jobs:
+  # Build, run the in-process proxy tests (fake services on loopback, no Docker), then build the image.
+  build-and-test:
+    name: Build, test and image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.SERVICE_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-gateway-${{ runner.os }}-${{ hashFiles('microservices/Gateway/Directory.Packages.props') }}
+          restore-keys: nuget-gateway-${{ runner.os }}-
+
+      - name: Restore
+        run: mkdir -p logs && dotnet restore Gateway.slnx 2>&1 | tee logs/restore.log
+
+      - name: Build
+        run: dotnet build Gateway.slnx --no-restore --configuration Release 2>&1 | tee logs/build.log
+
+      - name: Tests
+        run: >
+          dotnet test Gateway.slnx --no-build --configuration Release
+          --logger "trx;LogFileName=gateway.trx"
+          --results-directory TestResults/unit
+
+      - name: Report failed tests as annotations
+        if: failure()
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/report-failures.py" TestResults --log logs/restore.log logs/build.log
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gateway-test-results
+          path: ${{ env.SERVICE_DIR }}/TestResults
+          if-no-files-found: warn
+
+      - name: Build image
+        run: docker build -t gateway:ci .
+
+      # The image starts and answers its health checks with no service behind it (every route would answer 502).
+      - name: Smoke-test the image
+        run: |
+          docker run -d --name gateway -p 127.0.0.1:18090:8080 gateway:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:18090/health/live && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18090/health/ready
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/wallet/api/wallets/me)" = 502
+          docker rm -f gateway

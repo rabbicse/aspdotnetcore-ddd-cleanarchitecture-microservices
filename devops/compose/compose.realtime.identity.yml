@@ -1,0 +1,13 @@
+# Turns on Chabi token checks for Realtime's /ws (a customer receives their own events; realtime:read, granted to the
+# operator role by identity-init, receives everything). The helper scripts add this
+# file when both the "realtime" and the "identity" overlays are on.
+services:
+  realtime:
+    environment:
+      REALTIME_AUTH_ENABLED: "true"
+      REALTIME_AUTH_AUTHORITY: "http://chabi:8080"
+      REALTIME_AUTH_ISSUER: "${CHABI_ISSUER:-http://localhost:18080}"
+      REALTIME_AUTH_AUDIENCES: "${WALLET_APP_CLIENT_ID:?Set WALLET_APP_CLIENT_ID in devops/.env (docs/identity.md)}"
+    depends_on:
+      identity-init:
+        condition: service_completed_successfully

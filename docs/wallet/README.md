@@ -29,7 +29,8 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 | **Notification** | ✅ Done ([README](../../microservices/Notification/README.md)) | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
 | **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
 | **Analytics** | ✅ Done ([README](../../microservices/Analytics/README.md)) | facts and daily aggregates (read model only) | Written in **Go**, stores to **ClickHouse**. Consumes every domain topic and keeps ids, statuses, amounts and times (never the name), then refreshable materialized views roll them up per day: volumes, transfer outcomes, KYC funnel, payout success and latency. Built from the event contract, not CDC; counts business ids, so a redelivery never double counts. Grafana dashboard *Wallet business* |
-| **Identity + gateway** | 🔌 Identity: compose overlay; gateway later | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
+| **Accounting** | ✅ Done ([README](../../microservices/Accounting/README.md)) | `JournalEntry` (append only), chart of accounts | General ledger from the integration events: balanced entries checked by the database, reversals instead of edits, stable entry ids per business id (any arrival order posts the same ledger), trial balance and reconciliation with Wallet and Payout |
+| **Identity + gateway** | 🔌 Identity: compose overlay; ✅ gateway: `microservices/Gateway` | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
 
 Rules every service follows, the same as KYC:
 
@@ -158,13 +159,14 @@ The full contract (payload fields, headers, dead-letter topics, partitions, vers
 | Topic | Key | Producer | Events | Consumers |
 |---|---|---|---|---|
 | `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) |
-| `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening, Audit, Analytics |
+| `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening, Accounting, Audit, Analytics |
 | `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics |
-| `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Audit, Analytics |
-| `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout, Audit, Analytics |
-| `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet, Audit, Analytics |
+| `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Accounting, Audit, Analytics |
+| `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout, Accounting, Audit, Analytics |
+| `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet, Accounting, Audit, Analytics |
 | `audit.dlq` | original key | Audit | a message the audit trail can never store (no event id, bad name), plus the error | (inspect by hand) |
 | `notification.dlq` | original key | Notification | the original message plus the last error | (inspect by hand) |
+| `accounting.dlq` | original key | Accounting | the original message plus the last error | (inspect by hand) |
 | `analytics.dlq` | original key | Analytics | a message that breaks the contract (bad envelope or payload), plus the error | (inspect by hand) |
 
 Audit and Analytics consume every domain topic above (`AUDIT_KAFKA_TOPICS` in `devops/compose/compose.audit.yml`,
@@ -212,7 +214,7 @@ so one trace follows a transfer through every service in Jaeger.
 7. Identity: Chabi is [done](../identity.md) for every API, and KYC and Wallet limit a customer to their own
    customer and wallet. Then the YARP gateway.
 
-Still open besides 6 and 7: Screening's 30-day name purge job, an alert on stuck payouts, live updates over WebSocket
+Still open besides 6 and 7: Screening's erasure of the name on `kyc.customer-deleted.v1`, an alert on stuck payouts, live updates over WebSocket
 for the clients, and observability for the new services. Idempotency across services is described in
 [idempotency.md](../idempotency.md). See the
 [to-do list](../development-todo.md).

@@ -362,6 +362,10 @@ namespace Screening.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ScreenedOnUtc")
+                        .HasDatabaseName("ix_screening_checks_name_retention")
+                        .HasFilter("screened_name IS NOT NULL");
+
                     b.HasIndex("SourceEventId")
                         .IsUnique()
                         .HasDatabaseName("ux_screening_checks_source_event_id");

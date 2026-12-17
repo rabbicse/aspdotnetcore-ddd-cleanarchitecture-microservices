@@ -127,6 +127,49 @@ public sealed class OwnershipTests(AuthEnabledTests.Factory factory) : IClassFix
 
         Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
     }
+
+    [Fact]
+    public async Task Two_registrations_of_one_user_at_the_same_moment_leave_one_customer_and_the_loser_gets_a_409()
+    {
+        // Both pass the "already have one?" check; the store's unique owner index refuses the one that saves second.
+        var user = NewUser();
+        using var client = Customer(user);
+        factory.SimulateConcurrentRegistrationOnNextOwnerCheck();
+
+        using var response = await PostWithKeyAsync(client, "/api/customers", Ada, $"signup-{Guid.NewGuid():N}");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("already have a customer record", (await response.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Single(factory.Aggregates.Values, customer => customer.OwnerId == user && !customer.IsDeleted);
+    }
+
+    [Fact]
+    public async Task A_background_registration_that_loses_the_race_fails_for_good()
+    {
+        var user = NewUser();
+        using var client = Customer(user);
+        factory.SimulateConcurrentRegistrationOnNextOwnerCheck();
+
+        var job = await RegisterInBackgroundAsync(client);
+
+        using var response = await client.GetAsync(job);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Failed", body.GetProperty("status").GetString());
+        Assert.Single(factory.Aggregates.Values, customer => customer.OwnerId == user && !customer.IsDeleted);
+    }
+
+    [Fact]
+    public async Task A_user_whose_customer_was_deleted_can_register_again()
+    {
+        using var client = Customer(NewUser());
+        var id = await RegisterAsync(client);
+        using var operatorClient = Operator();
+        using var deleted = await operatorClient.DeleteAsync(Url($"/api/customers/{id}"));
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        await RegisterAsync(client);
+    }
     #endregion
 
     #region GET /api/customers/me

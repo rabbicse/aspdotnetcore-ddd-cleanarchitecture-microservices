@@ -2,6 +2,11 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# Alerting rules (devops/observability/alerts, mounted read-only). No Alertmanager: alerts show in Prometheus
+# (/alerts) and Grafana but are not routed anywhere.
+rule_files:
+  - /etc/prometheus/alerts/*.rules.yml
+
 scrape_configs:
   # Application metrics the API pushed over OTLP, re-exposed by the collector's Prometheus exporter.
   # honor_labels keeps the job/instance labels the exporter derives from service.name / service.instance.id.

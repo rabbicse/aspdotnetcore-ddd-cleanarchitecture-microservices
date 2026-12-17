@@ -1,0 +1,28 @@
+# Prometheus alerting rules for Payout (loaded through rule_files in ../prometheus.yml; mounted at
+# /etc/prometheus/alerts). Firing alerts show at http://localhost:19090/alerts, as the ALERTS series in Grafana's
+# "Wallet services" dashboard, and in Grafana's alert list (Prometheus datasource rules). The stack runs no
+# Alertmanager, so nothing is sent anywhere: add one (alerting.alertmanagers) to route them to people.
+#
+# Unit tests: payout.rules.test.yml (promtool test rules; see devops/README.md "Alerts").
+
+groups:
+  - name: payout
+    rules:
+      # A payout pending longer than Payout:Monitoring:StuckAfter (PAYOUT_STUCK_AFTER, 15 minutes in Docker). The
+      # threshold is applied in payout-worker, which counts the pending payouts every 30 s; the rule only asks whether
+      # any is stuck. Usually the bank never answered definitively (timeouts: outcome unknown, asked again with the
+      # same key forever), or the worker is not processing at all. Each stuck payout keeps a Wallet hold open.
+      # max, not sum: every worker replica reports the same table.
+      - alert: PayoutsStuckPending
+        expr: max(payout_pending_stuck_count) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: payout
+        annotations:
+          summary: "{{ $value }} payout(s) pending longer than the stuck threshold"
+          description: >-
+            Payout has payouts that are neither paid nor failed after Payout:Monitoring:StuckAfter; each keeps the
+            withdrawn amount on hold in Wallet. Check payout_pending_outcome_unknown_count (the bank keeps timing out)
+            and payout-worker's logs (warning "payout(s) pending longer than"); list them with
+            SELECT id, attempts, last_error, outcome_unknown, created_at FROM payouts WHERE status = 'Pending'.

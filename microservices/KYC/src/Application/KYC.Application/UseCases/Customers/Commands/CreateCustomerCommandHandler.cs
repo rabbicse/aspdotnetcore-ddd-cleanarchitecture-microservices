@@ -17,7 +17,10 @@ namespace KYC.Application.UseCases.Customers.Commands;
 /// <para>Input is validated by <see cref="Behaviors.ValidationBehavior{TRequest, TResponse}"/> before this handler runs.</para>
 /// <para>The customer belongs to <see cref="CreateCustomerCommand.OwnerId"/> or, when that is not set, to the caller
 /// (the token's <c>sub</c>; nobody with auth off). A user has at most one customer record: registering a second one
-/// while the first is not deleted is a conflict (409).</para>
+/// while the first is not deleted is a conflict (409). The repository check gives the usual answer; the write store's
+/// unique index on the live owner decides a race (two registrations by one user with different keys, or the sync and
+/// <c>/async</c> paths, at the same moment): the loser's save throws <see cref="OwnerAlreadyHasCustomerException"/>,
+/// nothing of it is stored, and it gets the same 409.</para>
 /// <para>With an idempotency key (scoped by the owner), the earlier answer is looked up first, so a retry of a
 /// registration that succeeded gets its 201 again instead of the "already have one" conflict. The answer is stored
 /// with the customer, in the same transaction; a request with the same key stored at the same moment wins, and this
@@ -32,6 +35,10 @@ public sealed class CreateCustomerCommandHandler(
     ICurrentCaller caller)
     : IRequestHandler<CreateCustomerCommand, Result<IdempotentResponse<CreatedCustomerResponse>>>
 {
+    /// <summary>The 409's detail when the owner already has a customer that is not deleted.</summary>
+    public const string AlreadyHasCustomer =
+        "You already have a customer record; update it instead (GET /api/customers/me finds it).";
+
     public async Task<Result<IdempotentResponse<CreatedCustomerResponse>>> Handle(
         CreateCustomerCommand request,
         CancellationToken cancellationToken)
@@ -48,8 +55,7 @@ public sealed class CreateCustomerCommandHandler(
 
         if (ownerId is not null && await repository.ExistsForOwnerAsync(ownerId, cancellationToken))
         {
-            return Result<IdempotentResponse<CreatedCustomerResponse>>.Conflict(
-                "You already have a customer record; update it instead (GET /api/customers/me finds it).");
+            return Result<IdempotentResponse<CreatedCustomerResponse>>.Conflict(AlreadyHasCustomer);
         }
 
         // Registering raises CustomerCreatedDomainEvent; the unit of work turns it into the outbox message and the projection.
@@ -69,6 +75,11 @@ public sealed class CreateCustomerCommandHandler(
         catch (IdempotencyKeyInUseException)
         {
             return Result<IdempotentResponse<CreatedCustomerResponse>>.Conflict(IdempotencyMessages.InUse);
+        }
+        catch (OwnerAlreadyHasCustomerException)
+        {
+            // Another registration of this user committed between the check above and this save.
+            return Result<IdempotentResponse<CreatedCustomerResponse>>.Conflict(AlreadyHasCustomer);
         }
 
         if (!saved)

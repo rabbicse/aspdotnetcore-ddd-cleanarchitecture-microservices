@@ -12,8 +12,9 @@ public static class StorylineEnvironment
     public const string ScreeningVariable = "STORYLINE_SCREENING_URL";
     public const string PayoutVariable = "STORYLINE_PAYOUT_URL";
     public const string SandboxVariable = "STORYLINE_SANDBOX_URL";
+    public const string AccountingVariable = "STORYLINE_ACCOUNTING_URL";
 
-    private static readonly string[] Variables = [KycVariable, WalletVariable, ScreeningVariable, PayoutVariable, SandboxVariable];
+    private static readonly string[] Variables = [KycVariable, WalletVariable, ScreeningVariable, PayoutVariable, SandboxVariable, AccountingVariable];
 
     /// <summary>True when at least one <c>STORYLINE_*_URL</c> variable is set.</summary>
     public static bool IsConfigured =>
@@ -28,6 +29,8 @@ public static class StorylineEnvironment
     public static Uri Payout => Url(PayoutVariable, "http://localhost:18083");
 
     public static Uri Sandbox => Url(SandboxVariable, "http://localhost:18099");
+
+    public static Uri Accounting => Url(AccountingVariable, "http://localhost:18087");
 
     private static Uri Url(string variable, string fallback)
     {

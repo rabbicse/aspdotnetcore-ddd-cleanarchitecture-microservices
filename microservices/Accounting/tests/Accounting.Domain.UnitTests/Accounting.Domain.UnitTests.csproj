@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Core\Accounting.Domain\Accounting.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

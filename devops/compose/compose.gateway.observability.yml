@@ -1,0 +1,14 @@
+# The gateway with observability: traces, metrics and logs over OTLP to the collector (added with gateway +
+# observability). Each proxied request is a server span with the forwarded call as a child span; the service receives
+# that span's traceparent, so its own spans join the same trace once it exports too.
+services:
+  gateway:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "gateway"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=gateway"
+    depends_on:
+      otel-collector:
+        condition: service_started

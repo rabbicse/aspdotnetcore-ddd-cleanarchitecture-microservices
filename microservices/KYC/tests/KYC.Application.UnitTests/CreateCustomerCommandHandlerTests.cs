@@ -234,6 +234,21 @@ public class CreateCustomerCommandHandlerTests
         Assert.Empty(_saved);
     }
 
+    [Fact]
+    public async Task A_registration_the_store_refuses_for_an_owner_with_a_customer_is_the_one_customer_per_user_conflict()
+    {
+        // Another registration of the same user (another key) committed between the check and this save; the store's
+        // unique owner index refuses it.
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>())
+            .Returns<bool>(_ => throw new OwnerAlreadyHasCustomerException());
+
+        var result = await _handler.Handle(WithKey("signup-5"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Conflict, result.Status);
+        Assert.Contains(CreateCustomerCommandHandler.AlreadyHasCustomer, result.Errors);
+        Assert.Empty(_saved);
+    }
+
     private static IEnumerable<string> IdempotencyKeysOf(CreateCustomerCommand command) =>
         [IdempotencyKeys.For(CreateCustomerCommand.Operation, null, command.IdempotencyKey, new { })!.Key];
 }

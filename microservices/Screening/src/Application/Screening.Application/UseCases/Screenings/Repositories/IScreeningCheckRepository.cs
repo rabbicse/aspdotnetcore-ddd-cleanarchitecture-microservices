@@ -20,6 +20,15 @@ public interface IScreeningCheckRepository
     /// <see cref="ScreeningCheck.RequestedOnUtc"/>), or <see langword="null"/> if Screening has never screened them.
     /// </summary>
     Task<ScreeningCheck?> FindLatestForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Erases the name of up to <paramref name="batchSize"/> checks screened before <paramref name="erasableBefore"/>
+    /// that still hold one (<see cref="NameRetentionPolicy.IsDue"/>, applied as <see cref="ScreeningCheck.ForgetName"/>
+    /// would: name set to null, <see cref="ScreeningCheck.NameErasedOnUtc"/> = <paramref name="now"/>), oldest first, in
+    /// one statement that commits on its own. Returns how many it erased. Idempotent and safe to run on several
+    /// replicas at once: a check whose name is already gone is never written again.
+    /// </summary>
+    Task<int> ForgetNamesScreenedBeforeAsync(DateTime erasableBefore, DateTime now, int batchSize, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The read side's port: checks as <see cref="ScreeningCheckDto"/>s, never tracked, never with the name.</summary>

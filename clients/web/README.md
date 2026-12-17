@@ -30,6 +30,13 @@ library: the whole client is a few small modules you can read in one sitting.
 - **Eventual consistency.** Reads lag writes (outbox → Kafka → projection), so the pages poll
   ([`lib/client/use-poll.ts`](lib/client/use-poll.ts)) until the thing they wait for appears: the new customer, the
   KYC decision, the wallet, the end of a saga.
+- **Live updates** ([`lib/client/use-realtime.ts`](lib/client/use-realtime.ts)). The wallet screen opens a WebSocket to
+  the [Realtime](../../microservices/Realtime/README.md) service and re-reads balance and ledger when a push about the
+  wallet arrives (and after every reconnect); while connected it polls every 60 s instead of 5 s. Route handlers
+  cannot upgrade a connection, so the socket does not go through `/backend`: `GET /api/realtime` tells the browser
+  where to connect (`REALTIME_PUBLIC_URL`) and, signed in, hands it the short-lived access token, which it sends as the
+  subprotocol `access_token.<jwt>` (browsers cannot set headers on a WebSocket). That is the one place a token reaches
+  browser JavaScript; the refresh token stays in its httpOnly cookie. Reconnects back off from 1 s to 30 s.
 - **Documents** go straight from the browser to object storage with KYC's presigned URL: declare the file, `PUT` it
   with the returned headers, then confirm ([`components/document-upload.tsx`](components/document-upload.tsx)).
 - **Errors** are RFC 9457 problem details from the services; the UI shows `title`, `detail` and validation `errors`.
@@ -56,7 +63,10 @@ The browser only calls its own origin, so the services need no CORS. The proxy f
   `wallet-app` (client id, no secret; [docs/identity.md](../../docs/identity.md)). The route handlers keep the access
   token and Chabi's rotating refresh token in **httpOnly cookies**; browser JavaScript never sees a token. The proxy
   adds `Authorization: Bearer …` to KYC and Wallet calls and refreshes the access token shortly before it expires
-  (concurrent requests share one refresh, since refresh tokens are single use). The customer record comes from
+  (`POST /api/v1/auth/refresh`, JSON, like the mobile app; concurrent requests share one refresh, since refresh tokens
+  are single use, and the rotated token replaces the old one). A refused refresh token (`401`
+  `invalid_refresh_token` or `refresh_token_reused`) signs the user out; when Chabi is only unreachable or failing,
+  the cookies stay and the next request tries again. The customer record comes from
   `GET /api/customers/me`; until KYC has it, the id registered from this browser is remembered per user. The wallet
   comes from `GET /api/wallets/me` (the wallet whose owner is the token's `sub`; `404` until it opens). The operator
   page needs a user with Chabi's `operator` role.
@@ -100,6 +110,7 @@ Read when a request arrives, so one build (and one image) runs anywhere.
 | `NEXT_PUBLIC_AUTH_MODE` | `none` | Build-time default for the auth mode (Docker build arg) |
 | `CHABI_URL` | `http://localhost:18080` | Chabi, as this server reaches it (compose: `http://chabi:8080`) |
 | `CHABI_CLIENT_ID` | (none) | `wallet-app`'s client id, printed by `identity-init`; required with `AUTH_MODE=chabi` |
+| `REALTIME_PUBLIC_URL` | `ws://localhost:18086/ws` | Where the **browser** opens the live-updates WebSocket (Realtime, or a gateway path such as `/realtime/ws`); empty turns live updates off |
 
 Compose maps them from `devops/.env`: `WEB_PORT` (13080), `WEB_AUTH_MODE`, `WALLET_APP_CLIENT_ID`, and
 `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` / `WEB_SANDBOX_URL` to point elsewhere.

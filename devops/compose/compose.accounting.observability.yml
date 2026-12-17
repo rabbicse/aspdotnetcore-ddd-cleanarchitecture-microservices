@@ -1,0 +1,28 @@
+# The accounting overlay with observability: traces, metrics and logs from the accounting services over OTLP to the OpenTelemetry
+# Collector (Jaeger, Prometheus, Loki; see compose.observability.yml). The helper scripts add this file when both the
+# accounting and observability overlays are selected. The Prometheus job label is "accounting/<service>" (service.namespace/service.name).
+
+services:
+  accounting-api:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "accounting-api"
+      Observability__ServiceName: "accounting-api"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=accounting"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  accounting-worker:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "accounting-worker"
+      Observability__ServiceName: "accounting-worker"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=accounting"
+    depends_on:
+      otel-collector:
+        condition: service_started

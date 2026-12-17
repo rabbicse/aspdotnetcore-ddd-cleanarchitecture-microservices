@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Screening.Application.Abstractions;
 using Screening.Application.IntegrationEvents;
+using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.SeedWork;
 using Screening.Infrastructure.Persistence;
 
@@ -64,6 +65,7 @@ public sealed class TestWriteStore : IAsyncDisposable
         services.AddSingleton(mapper);
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IScreeningCheckRepository, ScreeningCheckRepository>();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         using var scope = _services.CreateScope();

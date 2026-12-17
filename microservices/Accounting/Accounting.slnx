@@ -1,0 +1,30 @@
+<Solution>
+  <Folder Name="/src/Core/">
+    <Project Path="src/Core/Accounting.Domain/Accounting.Domain.csproj" />
+  </Folder>
+  <Folder Name="/src/Application/">
+    <Project Path="src/Application/Accounting.Application/Accounting.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Infrastructures/">
+    <Project Path="src/Infrastructures/Accounting.Infrastructure/Accounting.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Presentation/">
+    <Project Path="src/Presentation/Accounting.API/Accounting.API.csproj" />
+    <Project Path="src/Presentation/Accounting.Worker/Accounting.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Accounting.Domain.UnitTests/Accounting.Domain.UnitTests.csproj" />
+    <Project Path="tests/Accounting.Application.UnitTests/Accounting.Application.UnitTests.csproj" />
+    <Project Path="tests/Accounting.Infrastructure.UnitTests/Accounting.Infrastructure.UnitTests.csproj" />
+    <Project Path="tests/Accounting.Infrastructure.IntegrationTests/Accounting.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="tests/Accounting.API.Tests/Accounting.API.Tests.csproj" />
+    <Project Path="tests/Accounting.Worker.Tests/Accounting.Worker.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="Dockerfile" />
+    <File Path="README.md" />
+  </Folder>
+</Solution>

@@ -44,6 +44,30 @@ public sealed class ScreeningCheckRepository(ScreeningDbContext dbContext) : ISc
         return [.. checks.Select(ScreeningCheckDto.From)];
     }
 
+    // One UPDATE ... WHERE id IN (SELECT id ... ORDER BY screened_on_utc LIMIT n). The outer WHERE repeats
+    // "screened_name IS NOT NULL": when two replicas pick the same rows, the second waits for the first's row locks,
+    // PostgreSQL re-checks that condition on the committed row, and the row is skipped instead of written twice (no
+    // second CDC change, NameErasedOnUtc stays the first erasure's). The partial index
+    // ix_screening_checks_name_retention keeps the inner query cheap as the table grows.
+    public Task<int> ForgetNamesScreenedBeforeAsync(DateTime erasableBefore, DateTime now, int batchSize, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+        var due = Checks
+            .Where(check => check.ScreenedName != null && check.ScreenedOnUtc < erasableBefore)
+            .OrderBy(check => check.ScreenedOnUtc)
+            .ThenBy(check => check.Id)
+            .Take(batchSize)
+            .Select(check => check.Id);
+
+        return Checks
+            .Where(check => check.ScreenedName != null && check.ScreenedOnUtc < erasableBefore && due.Contains(check.Id))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(check => check.ScreenedName, (string?)null)
+                    .SetProperty(check => check.NameErasedOnUtc, now),
+                cancellationToken);
+    }
+
     // Newest version of the details first (RequestedOnUtc, unique per customer); then the screening time and the id
     // (UUID v7, time-ordered) for rows from before that rule.
     private IQueryable<ScreeningCheck> CustomerChecks(Guid customerId) =>

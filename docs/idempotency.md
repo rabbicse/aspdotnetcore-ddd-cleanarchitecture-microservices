@@ -58,15 +58,18 @@ happen would pay twice.
 | **Payout** | Read only | One payout per withdrawal (unique withdrawal id) | The bank is called with the payout id as its key; the fake bank keeps its answers in `fake_bank.payments`; `outcome_unknown` is saved before each call, and a timeout or crash is asked again with the same key, even past `MaxAttempts` |
 | **Notification** | No API | Emails are deduplicated by a business key (template + wallet, top-up, transfer or withdrawal id), not only the event id | `Sending` is committed before SMTP and each email has a stable `Message-ID`; a crash between the send and the commit re-sends (at least once, by decision) |
 | **Audit** | Read only | `audit_events_v2` is a `ReplacingMergeTree` keyed by event id whose version is the first recording, read with `FINAL`; a message without a valid `event-id` goes to `audit.dlq` | none |
+| **Accounting** | Read only, except `POST /api/journal-entries/{id}/reversal` (`accounting:adjust`), idempotent by state: an entry has at most one reversal, so a repeat returns the existing one (`200`), even under concurrency (unique `(kind, source_id)`) | Inbox by event id, then a business key: one entry per `(kind, source id)` (unique index) with a stable id derived from them, so a redelivery or the same fact under a new event id posts nothing; results that arrive before their hold, or contradict a finished saga, are posted or flagged without double counting; append-only tables (triggers) | none |
 | **Analytics** | Read only | Facts are `ReplacingMergeTree` keyed by event id, read with `FINAL`; the daily aggregates are recomputed from them by refreshable views that count business ids (transfer, withdrawal, customer, screening, top-up), so a redelivery or the same fact under a new event id never double counts; a message that breaks the contract goes to `analytics.dlq` | none |
 
 ## Known limits
 
 - A payout whose bank never answers definitively stays `Pending` and keeps Wallet's hold open. That is the safe side
-  for money; an alert on stuck payouts is on the [to-do list](development-todo.md).
+  for money, and it is watched: Payout.Worker reports `payout.pending.stuck.count` (pending longer than
+  `Payout:Monitoring:StuckAfter`, 15 minutes in Docker) and the Prometheus alert `PayoutsStuckPending` fires when it
+  stays above 0 for 2 minutes (Payout README, *Stuck payouts*). Resolving one is manual: nothing moves it to a
+  review state yet, and without an Alertmanager the alert is only shown, not sent.
 - Notification's crash window is at least once: the message sandbox does not deduplicate by `Message-ID`, so a crash
   between the SMTP send and the commit shows two emails there.
-- KYC's one-customer-per-user rule is a query, not a constraint: two registrations by one user with different keys can still race (KYC `docs/review-findings.md`, item 11).
 - Expired keys can be reused: after 24 h the same `Idempotency-Key` starts a new operation.
 
 ## Tests

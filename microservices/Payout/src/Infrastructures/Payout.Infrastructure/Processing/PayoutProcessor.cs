@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,13 @@ namespace Payout.Infrastructure.Processing;
 /// </remarks>
 public sealed partial class PayoutProcessor : BackgroundService
 {
+    /// <summary>
+    /// The span of one attempt (<c>payout attempt</c>): its own trace, since the claim runs outside any request, so the
+    /// attempt's database commands and bank call show up in Jaeger as one unit. Source name: Observability's
+    /// <c>ActivitySourceName</c> ("Payout").
+    /// </summary>
+    internal static readonly ActivitySource ActivitySource = new(Observability.ObservabilityExtensions.ActivitySourceName);
+
     private readonly IServiceScopeFactory _scopes;
     private readonly PayoutProcessingOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -113,6 +121,22 @@ public sealed partial class PayoutProcessor : BackgroundService
     }
 
     private async Task<PayoutAttemptOutcome> RunAsync(PayoutClaim claim, CancellationToken cancellationToken)
+    {
+        using var activity = ActivitySource.StartActivity("payout attempt", ActivityKind.Internal);
+        activity?.SetTag("payout.id", claim.PayoutId.ToString());
+        activity?.SetTag("payout.processor.id", ProcessorId);
+
+        var outcome = await AttemptAsync(claim, cancellationToken).ConfigureAwait(false);
+        activity?.SetTag("payout.attempt.outcome", outcome.ToString());
+        if (outcome == PayoutAttemptOutcome.Error)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+        }
+
+        return outcome;
+    }
+
+    private async Task<PayoutAttemptOutcome> AttemptAsync(PayoutClaim claim, CancellationToken cancellationToken)
     {
         try
         {
