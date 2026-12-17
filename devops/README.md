@@ -21,8 +21,9 @@ devops/
 │   ├── compose.screening.yml    screening-api (:18082) + screening-worker + kafka-connect/Debezium (:18084) + debezium-init
 │   ├── compose.payout.yml       payout-api (:18083) + payout-worker (fake bank)
 │   ├── compose.notification.yml notification-worker + message-sandbox (UI/API :18099, SMTP :11025)
+│   ├── compose.accounting.yml   accounting-api (:18087) + accounting-worker (the general ledger)
 │   ├── compose.web.yml          the Next.js web client (:13080)
-│   ├── compose.<svc>.identity.yml  wallet, screening, payout, web: auth on / Chabi sign-in (added with identity)
+│   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web: auth on / Chabi sign-in (added with identity)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
 │   ├── compose.analytics.yml    KYC analytics (database "kyc") + the Analytics service: analytics-init, -consumer, -api (Go; :18085)
 │   ├── compose.analytics.observability.yml  analytics traces, Grafana ClickHouse plugin (added with analytics + observability)
@@ -42,7 +43,7 @@ devops/
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC and Wallet business dashboards
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
-│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, identity, and the
+│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, identity, and the
 │   │                            replication role screening_cdc (first and every start)
 │   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
@@ -73,9 +74,10 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification web analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
+| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification accounting web analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
 | Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout notification`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
+| General ledger | `up.sh postgres wallet screening payout accounting` (Accounting API on <http://localhost:18087/api/trial-balance> and `/api/reconciliation`) |
 | Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
@@ -159,8 +161,9 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Wallet API (wallet overlay) | 18081 | `WALLET_API_PORT` | `wallet-api:8080` |
 | Screening API (screening overlay) | 18082 | `SCREENING_API_PORT` | `screening-api:8080` |
 | Payout API (payout overlay) | 18083 | `PAYOUT_API_PORT` | `payout-api:8080` |
+| Accounting API (accounting overlay) | 18087 | `ACCOUNTING_API_PORT` | `accounting-api:8080` |
 | Kafka Connect REST, Debezium (screening overlay) | 18084 | `SCREENING_CONNECT_PORT` | `kafka-connect:8083` |
-| Wallet, Screening, Payout, Notification workers | none | | (no ports: consume Kafka) |
+| Wallet, Screening, Payout, Notification, Accounting workers | none | | (no ports: consume Kafka) |
 | Message sandbox UI and API / SMTP (notification overlay) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
 | Web client (web overlay) | 13080 | `WEB_PORT` | `web:3000` |
 | Audit consumer | none | | health on `audit-consumer:8081` |
@@ -226,7 +229,7 @@ as long as its overlay is in the list). `.env.example` has a `CHANGE_ME_*` place
 |---|---|---|
 | `POSTGRES_ADMIN_PASSWORD` | postgres | superuser `postgres` (init scripts, you) |
 | `POSTGRES_PASSWORD` | postgres | role `kyc` |
-| `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD` | postgres | roles `wallet`, `screening`, `payout`, `notification` |
+| `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD`, `ACCOUNTING_DB_PASSWORD` | postgres | roles `wallet`, `screening`, `payout`, `notification`, `accounting` |
 | `SCREENING_CDC_PASSWORD` | postgres, screening | replication role `screening_cdc` (Debezium; passed to Kafka Connect as an environment variable, never stored in the connector config) |
 | `MSSQL_SA_PASSWORD` | mssql | SQL Server `sa` |
 | `DISTCACHE_PASSWORD` | base | DistCache |
@@ -242,6 +245,7 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | Variable | Overlay | Default | Used for |
 |---|---|---|---|
 | `WALLET_API_PORT`, `SCREENING_API_PORT`, `PAYOUT_API_PORT` | wallet, screening, payout | 18081, 18082, 18083 | host ports of the three APIs |
+| `ACCOUNTING_API_PORT` | accounting | 18087 | host port of the Accounting API |
 | `MESSAGE_SANDBOX_HTTP_PORT`, `MESSAGE_SANDBOX_SMTP_PORT` | notification | 18099, 11025 | host ports of the sandbox's inbox/API and SMTP |
 | `MESSAGE_SANDBOX_SMTP_DELAY`, `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` | notification | `0s`, `0` | sandbox chaos: a delay per email and the share refused with a transient `451`, to watch Notification retry and dead-letter |
 | `WEB_PORT` | web | 13080 | host port of the web client |
@@ -280,6 +284,7 @@ Every service has its own database on the one PostgreSQL server; no service read
 | `screening` | `screening` | `SCREENING_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=screening;Username=screening` |
 | `payout` | `payout` | `PAYOUT_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=payout;Username=payout` |
 | `notification` | `notification` | `NOTIFICATION_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=notification;Username=notification` |
+| `accounting` | `accounting` | `ACCOUNTING_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=accounting;Username=accounting` |
 | `identity` (Chabi) | `identity` | `IDENTITY_DB_PASSWORD` | `postgres://identity:…@pgbouncer:6432/identity` |
 
 - `init/02-services.sh` creates the five service roles and databases (each role owns its database and its `public`
@@ -306,7 +311,7 @@ topics are recreated with each new `kafka` container.
 | Topic | Partitions | Retention | Status |
 |---|---|---|---|
 | `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` | 3 | 7 days | in use |
-| `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq`, `analytics.dlq` | 1 | 30 days | in use |
+| `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq`, `analytics.dlq`, `accounting.dlq` | 1 | 30 days | in use |
 
 The audit and analytics consumers read every domain topic (`AUDIT_KAFKA_TOPICS` in `compose/compose.audit.yml`,
 `ANALYTICS_KAFKA_TOPICS` in `compose/compose.analytics.yml`).
@@ -385,6 +390,11 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   email and SMS provider that keeps messages in memory. Notification emails `customer-{customerId}@wallet.example`;
   read them at <http://localhost:18099/?to=customer-<id>@wallet.example> or
   `GET http://localhost:18099/api/messages?to=…`.
+- Overlay `accounting`: `accounting-api` (:18087; applies the migrations, publishes nothing) and `accounting-worker`
+  (group `accounting`, dead letters `accounting.dlq`), the general ledger posted from `wallet.events`,
+  `screening.requests`, `payout.requests` and `payout.results`. It only reads events, so add it next to `wallet` and
+  `payout`; with `identity` it requires `accounting:read` / `accounting:adjust` (`compose.accounting.identity.yml`). See
+  [microservices/Accounting](../microservices/Accounting/README.md).
 - Overlay `web`: the Next.js client (`clients/web`) on <http://localhost:13080>, proxying `/backend/{kyc,wallet,sandbox}`
   to `api`, `wallet-api` and `message-sandbox` on the network. With `identity` it switches to Chabi sign-in
   (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).

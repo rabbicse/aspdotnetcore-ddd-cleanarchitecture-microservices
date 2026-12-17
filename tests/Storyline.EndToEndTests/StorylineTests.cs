@@ -260,4 +260,42 @@ public sealed class StorylineTests : IClassFixture<StorylineFixture>
         Assert.Equal([-amount, amount], legs.Select(entry => entry.Amount).Order());
         Assert.All(legs, entry => Assert.Equal("Transfer", entry.Kind));
     }
+
+    [StorylineFact]
+    public async Task Accounting_posts_balanced_entries_for_a_top_up_and_a_transfer()
+    {
+        const long amount = 7_000;
+        var topUp = await _api.TopUpAsync(_story.AliceWalletId, amount);
+        var transferId = await _api.StartTransferAsync(_story.AliceWalletId, _story.BobWalletId, amount);
+        Assert.Equal("Completed", (await _api.WaitForTransferAsync(transferId)).Status);
+
+        var topUpEntries = await _api.WaitForJournalEntriesAsync(topUp.TopUpId, "top-up");
+        var transferEntries = await _api.WaitForJournalEntriesAsync(transferId, "transfer-hold", "transfer-completed");
+
+        var topUpEntry = Assert.Single(topUpEntries);
+        Assert.Equal(amount, topUpEntry.Amount);
+        Assert.Contains(topUpEntry.Lines, line => line.AccountCode == "customer-wallets" && line.Side == "Credit"
+                                                  && line.WalletId == _story.AliceWalletId);
+        Assert.Equal(2, transferEntries.Count);
+        Assert.Contains(transferEntries.Single(entry => entry.Kind == "transfer-completed").Lines,
+            line => line.AccountCode == "customer-wallets" && line.Side == "Credit" && line.WalletId == _story.BobWalletId);
+        Assert.All(topUpEntries.Concat(transferEntries), entry =>
+            Assert.Equal(
+                entry.Lines.Where(line => line.Side == "Debit").Sum(line => line.Amount),
+                entry.Lines.Where(line => line.Side == "Credit").Sum(line => line.Amount)));
+
+        Assert.True((await _api.GetTrialBalanceAsync()).Balanced, "trial balance");
+
+        // Alice's sub-ledger matches the balance Wallet reported after her latest top-up (once Accounting has caught
+        // up with every event of hers that took effect before it).
+        var reconciliation = await StorylineApi.EventuallyAsync(
+            async () =>
+            {
+                var report = await _api.GetReconciliationAsync();
+                return report.Wallets.Mismatches.Any(mismatch => mismatch.WalletId == _story.AliceWalletId) ? null : report;
+            },
+            StorylineApi.SagaPatience,
+            "no reconciliation mismatch for Alice's wallet");
+        Assert.True(reconciliation.TrialBalance.Balanced);
+    }
 }

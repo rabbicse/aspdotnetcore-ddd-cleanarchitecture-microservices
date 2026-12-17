@@ -17,7 +17,7 @@ set -e
 
 # To add a service: append its name here, add <NAME>_DB_PASSWORD to compose.postgres.yml (postgres, postgres-init and
 # pgbouncer) and to devops/.env.example. See docs/wiki/How-to-add-a-service.md.
-SERVICE_DATABASES="wallet screening payout notification identity"
+SERVICE_DATABASES="wallet screening payout notification accounting identity"
 
 for service in $SERVICE_DATABASES; do
   var="$(printf '%s' "$service" | tr '[:lower:]' '[:upper:]')_DB_PASSWORD"

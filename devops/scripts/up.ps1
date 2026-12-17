@@ -6,7 +6,7 @@
   devops\scripts\up.ps1 [overlay ...] [-- <docker compose args>]
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
-  Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | notification | web
+  Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | notification | accounting | web
             | analytics | audit | observability | loadtest | all
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
@@ -17,8 +17,9 @@
     "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
     "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
     "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
+    "accounting" adds the general ledger: Accounting API (:18087) and worker.
     "web" adds the Next.js web client (http://localhost:13080).
-    "all"   = postgres search minio wallet screening payout notification web analytics audit observability
+    "all"   = postgres search minio wallet screening payout notification accounting web analytics audit observability
               (identity is opt-in: "all identity" turns auth on)
   Without "-- ...", the command is: up --build --detach --wait
 
@@ -40,7 +41,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; notification = $false; web = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; notification = $false; accounting = $false; web = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -50,7 +51,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         break
     }
     switch ($a) {
-        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.wallet = $true; $want.screening = $true; $want.payout = $true; $want.notification = $true; $want.web = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
+        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.wallet = $true; $want.screening = $true; $want.payout = $true; $want.notification = $true; $want.accounting = $true; $want.web = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
         { $_ -in '-h', '--help', '-?' } { Get-Help $PSCommandPath -Detailed; exit 0 }
         default {
             if (-not $want.ContainsKey($a)) {
@@ -81,8 +82,8 @@ if (-not (Test-Path $envFile)) {
 $files = @('-f', (Join-Path $composeDir 'compose.yml'))
 # ClickHouse serves both analytics and the audit trail; the audit services export traces when observability is on.
 # identity after the services: it switches their auth on.
-$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'notification', 'web', 'identity')
-foreach ($svc in 'wallet', 'screening', 'payout', 'web') {
+$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'notification', 'accounting', 'web', 'identity')
+foreach ($svc in 'wallet', 'screening', 'payout', 'accounting', 'web') {
     $overlays += "$svc.identity"
     $want["$svc.identity"] = $want[$svc] -and $want.identity
 }

@@ -23,6 +23,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
 - **Storyline E2E:** `tests/Storyline.EndToEndTests` runs all six cases against the compose stack (`storyline-e2e.yml`).
 - **Analytics** (Go, ClickHouse; branch `feature/analytics-service`) builds cross-service business analytics from the integration events (overlay `analytics`, API on :18085, Grafana dashboard *Wallet business*).
+- **Accounting** (C#; branch `feature/accounting-service`) keeps a general ledger posted from the integration events: chart of accounts, balanced append-only journal entries, trial balance and reconciliation (overlay `accounting`, API on :18087).
 - **Not built yet:** the YARP gateway.
 
 ## 0. Release the packages (blocks CI)
@@ -195,6 +196,17 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [ ] Archify diagrams: add Analytics to the system and events diagrams.
 - [ ] At scale: recompute only recent partitions in the refreshable views (they recompute everything every 30 s today).
 - [ ] An Analytics page for operators in the web client.
+
+## 11c. Accounting service: general ledger (branch `feature/accounting-service`)
+
+- [x] Chart of accounts (card clearing, bank settlement, customer wallets with a per-wallet sub-ledger, customer holds, payout clearing); posting rules for every money event of `wallet.events`, `screening.requests`, `payout.requests` and `payout.results`; group `accounting`, dead letters `accounting.dlq`.
+- [x] Balanced, append-only journal: a deferred constraint trigger checks debits = credits per entry, triggers refuse UPDATE/DELETE/TRUNCATE; corrections are reversals (`accounting:adjust`).
+- [x] Idempotency: inbox by event id plus one entry per `(kind, source id)` with a stable id; any arrival order posts the same ledger.
+- [x] Read API `/api/*` (accounts, balances as of, journal entries, trial balance, reconciliation) behind `accounting:read`; unit, API, worker and Testcontainers tests, `accounting-ci.yml`; a storyline check.
+- [ ] Run the Testcontainers tests and the storyline with `accounting` on 192.168.0.50 (written, not run yet).
+- [ ] Contract: an optional `amount` + `currency` on `payout.succeeded.v1` (additive) so a payout settles without waiting for Wallet's event; a card settlement event to clear `card-clearing`.
+- [ ] Daily close (lock a period, carry balances forward) and a runtime database role that cannot run DDL or disable the triggers.
+- [ ] Archify diagrams: add Accounting to the system and events diagrams.
 
 ## 12. Docs and polish
 

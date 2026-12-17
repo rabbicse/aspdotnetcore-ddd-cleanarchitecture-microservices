@@ -1,0 +1,88 @@
+name: Accounting CI
+
+on:
+  push:
+    branches: [master, "feature/**"]
+    paths:
+      - "microservices/Accounting/**"
+      - "docs/events.md"
+      - ".github/workflows/accounting-ci.yml"
+  pull_request:
+    paths:
+      - "microservices/Accounting/**"
+      - "docs/events.md"
+      - ".github/workflows/accounting-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accounting-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  SERVICE_DIR: microservices/Accounting
+
+jobs:
+  # Build, run the unit tests and the PostgreSQL integration tests (Testcontainers), then build the container images.
+  build-and-test:
+    name: Build, test and images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.SERVICE_DIR }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-accounting-${{ runner.os }}-${{ hashFiles('microservices/Accounting/Directory.Packages.props') }}
+          restore-keys: nuget-accounting-${{ runner.os }}-
+
+      - name: Restore
+        run: mkdir -p logs && dotnet restore Accounting.slnx 2>&1 | tee logs/restore.log
+
+      - name: Build
+        run: dotnet build Accounting.slnx --no-restore --configuration Release 2>&1 | tee logs/build.log
+
+      - name: Unit and host tests
+        run: >
+          dotnet test Accounting.slnx --no-build --configuration Release
+          --filter "Category!=Integration&Category!=E2E"
+          --logger "trx;LogFileName=unit.trx"
+          --results-directory TestResults/unit
+
+      # Testcontainers PostgreSQL (the runner has Docker): the migrations, the append-only and balance triggers,
+      # concurrent duplicate delivery through the inbox, concurrent reversals, the storyline's reconciliation.
+      - name: Integration tests
+        run: >
+          dotnet test tests/Accounting.Infrastructure.IntegrationTests --no-build --configuration Release
+          --logger "trx;LogFileName=integration.trx"
+          --results-directory TestResults/integration
+
+      - name: Report failed tests as annotations
+        if: failure()
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/report-failures.py" TestResults --log logs/restore.log logs/build.log
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: accounting-test-results
+          path: ${{ env.SERVICE_DIR }}/TestResults
+          if-no-files-found: warn
+
+      - name: Build images
+        run: |
+          docker build --target worker -t accounting-worker:ci .
+          docker build --target api -t accounting-api:ci .

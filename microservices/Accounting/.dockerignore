@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.vscode/
+**/TestResults/
+**/*.user
+**/node_modules/
+.git/
+.env
+docs/
+tests/
+Dockerfile
+README.md

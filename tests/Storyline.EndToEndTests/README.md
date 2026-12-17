@@ -16,6 +16,7 @@ management; .NET 10, xUnit).
 | `Withdrawals_are_paid_out_or_compensated` | 6 | `OK-` → paid; `FAIL-` → failed, hold released; `FLAKY-` → paid after 3 attempts; the Payout API agrees (masked reference); emails |
 | `Moving_more_than_the_available_balance_…` | rule | Transfer and withdrawal over the available balance → `409`, nothing held |
 | `Every_wallets_ledger_sums_to_its_balance` | ledger | Each wallet's signed entries sum to its balance; a transfer's two legs cancel out |
+| `Accounting_posts_balanced_entries_…` | ledger | Accounting posts a balanced `top-up` entry and `transfer-hold` + `transfer-completed`; trial balance balanced; no reconciliation mismatch for the wallet |
 
 A class fixture runs onboarding once per run (three new customers, names unique to the run); the other tests use the two
 wallets it opened. The tests of the class run one after another in no fixed order, so each money-moving test funds its
@@ -35,14 +36,15 @@ ports.
 | `STORYLINE_SCREENING_URL` | `http://localhost:18082` |
 | `STORYLINE_PAYOUT_URL` | `http://localhost:18083` |
 | `STORYLINE_SANDBOX_URL` | `http://localhost:18099` |
+| `STORYLINE_ACCOUNTING_URL` | `http://localhost:18087` |
 
 From the repository root:
 
 ```bash
 cp devops/.env.example devops/.env                                   # once
-devops/scripts/up.sh postgres wallet screening payout notification   # or: up.sh all
+devops/scripts/up.sh postgres wallet screening payout notification accounting   # or: up.sh all
 STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests
-devops/scripts/up.sh postgres wallet screening payout notification -- down --volumes
+devops/scripts/up.sh postgres wallet screening payout notification accounting -- down --volumes
 ```
 
 Run it on a stack without the `identity` overlay: with auth on, every API answers `401`.

@@ -1,0 +1,61 @@
+# Accounting (microservices/Accounting): the business's general ledger, built from the integration events.
+#   accounting-api     read API (chart, balances, journal, trial balance, reconciliation; reversing an entry) on
+#                      http://localhost:${ACCOUNTING_API_PORT:-18087}/api (applies the migrations at startup; publishes
+#                      nothing). The gateway routes /accounting/** to accounting-api:8080.
+#   accounting-worker  consumes wallet.events, screening.requests, payout.requests and payout.results (group
+#                      "accounting", dead letters accounting.dlq) and posts balanced, append-only journal entries
+#
+# Needs compose.postgres.yml (database "accounting" through PgBouncer, role "accounting", ACCOUNTING_DB_PASSWORD) and
+# the base compose.yml (Kafka, kafka-init). It only reads events, so it runs without the producing services too (the
+# ledger then stays empty); start it with wallet and payout to see the storyline posted.
+
+services:
+  accounting-api:
+    build:
+      context: ../../microservices/Accounting
+      dockerfile: Dockerfile
+      target: api
+    image: accounting-api:local
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${ACCOUNTING_API_PORT:-18087}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions.
+      ConnectionStrings__AccountingConnection: "Host=pgbouncer;Port=6432;Database=accounting;Username=accounting;Password=${ACCOUNTING_DB_PASSWORD:?Set ACCOUNTING_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Database__MigrateOnStartup: "true"
+      # Docker: no token needed (as KYC). The identity overlay (compose.accounting.identity.yml) turns auth on.
+      Auth__Enabled: "false"
+      Observability__Enabled: "false"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  accounting-worker:
+    build:
+      context: ../../microservices/Accounting
+      dockerfile: Dockerfile
+      target: worker
+    image: accounting-worker:local
+    networks: [kyc-net]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      ConnectionStrings__AccountingConnection: "Host=pgbouncer;Port=6432;Database=accounting;Username=accounting;Password=${ACCOUNTING_DB_PASSWORD:?Set ACCOUNTING_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Observability__Enabled: "false"
+    depends_on:
+      # The API applies the migrations (ledger, settlement and inbox tables, triggers) before the worker starts.
+      accounting-api:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      # The consumed topics and accounting.dlq must exist with their documented partitions first.
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped

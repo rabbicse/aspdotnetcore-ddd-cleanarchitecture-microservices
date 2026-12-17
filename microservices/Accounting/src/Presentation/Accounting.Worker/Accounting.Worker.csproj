@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Accounting.Worker: runs Accounting's Kafka consumer (through the idempotent inbox), which posts the general ledger.
+    A web host rather than a bare generic host, only so it can answer /health/live and /health/ready for the
+    container health check; it maps no other endpoints.
+  -->
+  <PropertyGroup>
+    <UserSecretsId>2c8e6b13-7f4a-4d92-9c1e-3b5a7d9f1e07</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\Accounting.Application\Accounting.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Accounting.Infrastructure\Accounting.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>
