@@ -168,6 +168,12 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   Customers reach only their own customer, documents and jobs (`403` otherwise); operators (`kyc:read` or `kyc:review`)
   reach everything. `GET /api/customers/me` returns the caller's customer; one customer per user (`409`). See "Ownership"
   in `docs/architecture.md`.
+- Idempotency (all services follow `docs/idempotency.md`): every creating POST takes an optional `Idempotency-Key`
+  (1–200 chars, per caller + operation), stored in `idempotency_keys` (write DB, both providers) with the change; replay
+  with `Idempotency-Replayed: true`, 422 on another body, 409 in flight; keys expire after 24 h (`IdempotencyKeyCleanup`
+  in the API, `Idempotency:*`). `/async` keeps the key and a payload hash on the job row; `CreateCustomerJob` registers
+  under `job:{jobId}`. Transitions are idempotent by state (verify on verified, reject with the same reason, delete on
+  deleted, unchanged update: 204, no event). See "Idempotency" in `docs/architecture.md`.
 - Read: queries never touch the write database. Cache-aside: cache → on miss MongoDB → populate the cache. The cache server is
   picked by `Cache:Provider` in `KYC.Hosting/CacheRegistration.cs`: DistCache (default,
   https://github.com/rabbicse/distcache) or Redis. Both speak the Redis protocol, so the shared `KYC.Cache.Infrastructure`
