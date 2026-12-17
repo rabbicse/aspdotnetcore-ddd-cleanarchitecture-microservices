@@ -66,7 +66,6 @@ happen would pay twice.
   for money; an alert on stuck payouts is on the [to-do list](development-todo.md).
 - Notification's crash window is at least once: the message sandbox does not deduplicate by `Message-ID`, so a crash
   between the SMTP send and the commit shows two emails there.
-- KYC's one-customer-per-user rule is a query, not a constraint: two registrations by one user with different keys can still race (KYC `docs/review-findings.md`, item 11).
 - Expired keys can be reused: after 24 h the same `Idempotency-Key` starts a new operation.
 
 ## Tests
