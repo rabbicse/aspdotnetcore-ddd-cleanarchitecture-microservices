@@ -512,7 +512,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT outcome, reason_code AS reason, currency, sum(transfers) AS transfers, sum(amount) / 100 AS amount, round(avgMerge(decision_avg), 2) AS `avg s to decision`, round(quantilesMerge(0.5, 0.95)(decision_q)[2], 2) AS `p95 s` FROM analytics_daily.daily_transfers WHERE day BETWEEN toDate($__fromTime) AND toDate($__toTime) GROUP BY outcome, reason_code, currency ORDER BY transfers DESC"
+          "rawSql": "SELECT outcome, reason_code AS reason, currency, sum(transfers) AS `count`, sum(amount) / 100 AS bdt, round(avgMerge(decision_avg), 2) AS `avg s to decision`, round(quantilesMerge(0.5, 0.95)(decision_q)[2], 2) AS `p95 s` FROM analytics_daily.daily_transfers WHERE day BETWEEN toDate($__fromTime) AND toDate($__toTime) GROUP BY outcome, reason_code, currency ORDER BY `count` DESC"
         }
       ],
       "fieldConfig": {
@@ -549,7 +549,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT subject, outcome, reason_code AS reason, sum(screenings) AS screenings FROM analytics_daily.daily_screenings WHERE day BETWEEN toDate($__fromTime) AND toDate($__toTime) GROUP BY subject, outcome, reason_code ORDER BY screenings DESC"
+          "rawSql": "SELECT subject, outcome, reason_code AS reason, sum(screenings) AS `count` FROM analytics_daily.daily_screenings WHERE day BETWEEN toDate($__fromTime) AND toDate($__toTime) GROUP BY subject, outcome, reason_code ORDER BY `count` DESC"
         }
       ],
       "fieldConfig": {
@@ -656,7 +656,7 @@
           "editorType": "sql",
           "format": 1,
           "queryType": "table",
-          "rawSql": "SELECT outcome, reason_code AS reason, currency, sum(payouts) AS payouts, sum(amount) / 100 AS amount, if(outcome = 'pending', NULL, round(sum(attempts) / sum(payouts), 2)) AS `avg attempts`, max(max_attempts) AS `max attempts`, round(quantilesMerge(0.5, 0.95)(latency_q)[1], 2) AS `p50 s`, round(quantilesMerge(0.5, 0.95)(latency_q)[2], 2) AS `p95 s` FROM analytics_daily.daily_payouts WHERE day BETWEEN toDate($__fromTime) AND toDate($__toTime) GROUP BY outcome, reason_code, currency ORDER BY payouts DESC"
+          "rawSql": "SELECT outcome, reason_code AS reason, currency, sum(payouts) AS `count`, sum(amount) / 100 AS bdt, if(outcome = 'pending', NULL, round(sum(attempts) / `count`, 2)) AS `avg attempts`, max(max_attempts) AS `max attempts`, round(quantilesMerge(0.5, 0.95)(latency_q)[1], 2) AS `p50 s`, round(quantilesMerge(0.5, 0.95)(latency_q)[2], 2) AS `p95 s` FROM analytics_daily.daily_payouts WHERE day BETWEEN toDate($__fromTime) AND toDate($__toTime) GROUP BY outcome, reason_code, currency ORDER BY `count` DESC"
         }
       ],
       "fieldConfig": {

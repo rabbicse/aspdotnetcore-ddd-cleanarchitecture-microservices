@@ -63,7 +63,7 @@ type Reader interface {
 
 // VolumeRow is one day's count and amount of one kind of operation in one currency.
 type VolumeRow struct {
-	Day       string `json:"day"`
+	Day       string `json:"day,omitempty"`
 	Operation string `json:"operation"`
 	Currency  string `json:"currency"`
 	Count     uint64 `json:"count"`
