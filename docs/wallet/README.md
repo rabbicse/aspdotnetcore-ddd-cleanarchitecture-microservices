@@ -22,7 +22,7 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 | Service | Status | Owns | Pattern it teaches |
 |---|---|---|---|
 | **KYC** | ✅ Done | `Customer` (Pending → Verified / Rejected) | Rich aggregate, CQRS, event store, transactional outbox, jobs, cache, search. Consumes screening results (group `kyc-screening`) |
-| **Screening** (AML) | ✅ Done ([README](../../microservices/Screening/README.md)) | `ScreeningCheck` | Choreography participant; request/reply over Kafka; a tiny rules engine over a fake sanctions list |
+| **Screening** (AML) | ✅ Done ([README](../../microservices/Screening/README.md)) | `ScreeningCheck`, `SanctionsEntry` | Choreography participant; request/reply over Kafka; a tiny rules engine; fuzzy matching on Elasticsearch fed by CDC (Debezium) |
 | **Wallet** | ✅ Done ([README](../../microservices/Wallet/README.md)), including ownership by token `sub` | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
 | **Payout** | ✅ Done ([README](../../microservices/Payout/README.md)) | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
 | **Notification** | ✅ Done ([README](../../microservices/Notification/README.md)) | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
@@ -67,7 +67,8 @@ No service is in charge. Each reacts to the event before it.
 [Customer lifecycle](diagrams/customer-lifecycle.html)
 
 1. `POST /api/customers` on KYC stores a `Pending` customer and publishes `kyc.customer-created.v1`.
-2. Screening matches the name against its seeded sanctions list and publishes `screening.customer-cleared.v1` or
+2. Screening matches the name against its sanctions list (a table seeded with fictional names, managed through an
+   admin API, searched fuzzily on Elasticsearch, which Debezium keeps in step with PostgreSQL) and publishes `screening.customer-cleared.v1` or
    `screening.customer-flagged.v1`. A flag carries a reason code (`sanctions-match`), never the matched personal data,
    because `Reject` needs a reason. Screening also re-screens on `kyc.customer-updated.v1`, since changing details
    sends a customer back to `Pending`.

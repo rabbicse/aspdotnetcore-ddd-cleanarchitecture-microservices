@@ -134,6 +134,10 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - `GET /api/transfers/{id}`.
 - [x] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
 - [ ] Screening: the 30-day name purge job and consuming `kyc.customer-deleted.v1`.
+- [x] Screening: sanctions list as a table (`sanctions_entries`, demo seed) with an admin API (`/api/sanctions`, `screening:admin`, idempotent `POST`); fuzzy matching on Elasticsearch (`ISanctionsMatcher`, deterministic `SanctionsMatchRule`: one typo in words of 6+ letters, score >= 0.9) with the matched entry and score on the check; `GET /api/screenings/search` and `/api/sanctions/search`.
+  - Debezium (Kafka Connect, overlay `screening`) streams the two tables to `screening.cdc.*`; Screening.Worker indexes them with the LSN as external version.
+  - Customer screening waits until the index has caught up with the table and retries while Elasticsearch is down (never a false "cleared"); Worker readiness reflects it.
+- [ ] Screening: a real sanctions list import (OFAC/UN/EU format) and phonetic/transliteration matching.
 
 ## 7. Payout, plus the withdrawal saga (case 6)
 
@@ -165,6 +169,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 10. Root compose
 
 - [x] Overlays `wallet`, `screening`, `payout`, `notification` (with the message sandbox) and `web`, all in `up.sh all`; `identity` turns their auth on.
+- [x] `screening` brings Kafka Connect + Debezium (`debezium-init`, REST on :18084) and implies `search`; PostgreSQL runs with `wal_level=logical`.
 - [x] `devops/README.md`: a port table for every service.
 - [ ] Add the gateway once it exists.
 - [ ] Extend the observability overlay to Wallet, Screening, Payout and Notification (they run with `Observability__Enabled=false`).

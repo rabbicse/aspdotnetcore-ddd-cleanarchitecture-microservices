@@ -36,6 +36,17 @@ Why these numbers:
   owning service's database and outbox remain the source of truth; Kafka is not an archive.
 - **Replication factor 1**: the compose broker is a single node. A real cluster would use 3 with `min.insync.replicas=2`.
 
+### Not events: change data capture topics
+
+`kafka-init` also creates topics that are **not part of this contract**: Screening's change data capture
+(`screening.cdc.sanctions_entries`, `screening.cdc.screening_checks`, written by Debezium from Screening's own tables),
+Debezium's heartbeat topic and Kafka Connect's state (`screening-connect.{configs,offsets,status}`). They carry row
+images (schema = table, no `event-*` headers, no versioning promise), are read only by Screening.Worker's indexer
+(group `screening-indexer`) to keep its Elasticsearch read model in step, and may change with any Screening migration.
+No other service may consume them, and the Audit and Analytics services do not: an audit trail of integration events
+records facts other services rely on, a CDC topic is a service's private replication stream. Integration events still
+leave through the outbox. See the Screening README, "Change data capture (CDC) and search".
+
 ## Headers
 
 Every message on every topic carries the same headers (UTF-8 strings), written by Mehedi.EventBus in .NET. A service
@@ -131,7 +142,8 @@ file stays in KYC's private bucket, and only KYC hands out (short-lived) downloa
 | `screening.transfer-cleared.v1` | a transfer passed both rules | `screeningId` uuid, `transferId` uuid |
 | `screening.transfer-flagged.v1` | a transfer broke a rule | `screeningId` uuid, `transferId` uuid, `reasonCode` string (`amount-over-limit`, `recipient-flagged` or `sender-flagged`) |
 
-A flag carries a reason code, never the matched list entry or name. Customer events are keyed by `customerId`, transfer
+A flag carries a reason code, never the matched list entry or name (Screening records the entry id and score on its
+own check). Customer events are keyed by `customerId`, transfer
 events by `transferId`.
 
 Source: `microservices/Screening/src/Application/Screening.Application/IntegrationEvents/ScreeningIntegrationEvents.cs`.
