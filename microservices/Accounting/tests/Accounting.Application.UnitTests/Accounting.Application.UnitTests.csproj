@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Posting rules, the record command (duplicates, out of order, contradictions) and the reports, on in-memory fakes. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Application\Accounting.Application\Accounting.Application.csproj" />
+  </ItemGroup>
+
+</Project>
