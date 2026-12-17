@@ -118,8 +118,9 @@ flutter build ios --debug --no-codesign        # macOS with Xcode only
 ```
 
 CI: [`.github/workflows/mobile-ci.yml`](../../.github/workflows/mobile-ci.yml) runs format check, analyze, tests and
-the Android debug build on Linux, and the unsigned iOS debug build (`flutter build ios --debug --no-codesign`) on
-`macos-latest`, both on Flutter 3.44.0.
+the Android debug build on Linux on every push, both on Flutter 3.44.0. The unsigned iOS debug build
+(`flutter build ios --debug --no-codesign` on `macos-latest`) runs only when the workflow is started by hand
+(Actions > Mobile CI > Run workflow), because hosted macOS runners are often unavailable.
 
 ## Known limits
 

@@ -24,7 +24,7 @@ env:
 
 jobs:
   # Analyze, run the unit and widget tests (no backend needed: HTTP is faked), then prove the Android build.
-  # The iOS build runs in its own job below, on macOS.
+  # The iOS build runs in its own job below, on macOS, and only when the workflow is started by hand.
   build-and-test:
     name: Analyze, test and Android build
     runs-on: ubuntu-latest
@@ -73,8 +73,11 @@ jobs:
   # Proves the iOS app compiles: a debug build for a device, unsigned (no certificates in CI). Same Flutter and the
   # same dart-defines as the APK (none: the defaults in lib/app/config.dart). Plugins come in through Swift Package
   # Manager (ios/Runner.xcodeproj references FlutterGeneratedPluginSwiftPackage); no Podfile.
+  # Manual only (Actions > Mobile CI > Run workflow): hosted macOS runners are often unavailable, and a job that
+  # never gets one would fail every push.
   ios:
     name: iOS build (debug, unsigned)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     defaults:
