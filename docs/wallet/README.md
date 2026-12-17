@@ -21,11 +21,11 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 
 | Service | Status | Owns | Pattern it teaches |
 |---|---|---|---|
-| **KYC** | ✅ Done | `Customer` (Pending → Verified / Rejected) | Rich aggregate, CQRS, event store, transactional outbox, jobs, cache, search. New: consumes screening results |
-| **Screening** (AML) | 🗺 Planned | `ScreeningCheck` | Choreography participant; request/reply over Kafka; a tiny rules engine over a fake sanctions list |
-| **Wallet** | 🗺 Planned | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
-| **Payout** | 🗺 Planned | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
-| **Notification** | 🗺 Planned | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
+| **KYC** | ✅ Done | `Customer` (Pending → Verified / Rejected) | Rich aggregate, CQRS, event store, transactional outbox, jobs, cache, search. Consumes screening results (group `kyc-screening`) |
+| **Screening** (AML) | ✅ Done ([README](../../microservices/Screening/README.md)) | `ScreeningCheck` | Choreography participant; request/reply over Kafka; a tiny rules engine over a fake sanctions list |
+| **Wallet** | ✅ Done ([README](../../microservices/Wallet/README.md)); ownership by token in progress | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
+| **Payout** | ✅ Done ([README](../../microservices/Payout/README.md)) | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
+| **Notification** | ✅ Done ([README](../../microservices/Notification/README.md)) | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
 | **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
 | **Identity + gateway** | 🔌 Identity: compose overlay; gateway later | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
 
@@ -42,7 +42,8 @@ Rules every service follows, the same as KYC:
 
 ## Core cases
 
-These are the only flows the showcase implements. Each one runs end to end through compose and has an E2E test.
+These are the only flows the showcase implements. All six run end to end through compose (`up.sh all`) and can be
+driven from the web or mobile client; the storyline E2E test that runs them all is still to do.
 
 | # | Case | Services | Transaction pattern |
 |---|---|---|---|
@@ -95,8 +96,10 @@ Wallet owns the process. The `Transfer` aggregate is the saga's state, so it sur
    balance drops, balance does not), creates the `Transfer` in `Screening` and adds
    `wallet.transfer-screening-requested.v1` to the outbox, then answers `202 Accepted` with the transfer id;
    `GET /api/transfers/{id}` shows where it stands. Not enough funds → `409`, nothing is stored.
-2. Screening applies two rules: the amount is above the single-transfer limit (50,000), or the recipient was flagged at
-   onboarding. It publishes `screening.transfer-cleared.v1` or `screening.transfer-flagged.v1`.
+2. Screening applies three rules: the amount is above the single-transfer limit (50,000 BDT), the recipient was
+   flagged at onboarding, or the sender was. It publishes `screening.transfer-cleared.v1` or
+   `screening.transfer-flagged.v1` (reason `amount-over-limit`, `recipient-flagged` or `sender-flagged`). A transfer is
+   screened once; a repeated request is ignored.
 3. **Cleared:** one transaction captures the hold, debits the sender, credits the recipient, writes two ledger entries
    (they sum to zero), marks the transfer `Completed` and publishes `wallet.transfer-completed.v1`.
 4. **Flagged (compensation):** one transaction releases the hold, marks the transfer `Rejected` and publishes
@@ -115,22 +118,27 @@ Both wallets live in the Wallet database, so posting a transfer is an ordinary A
    publishes `wallet.payout-requested.v1` to `payout.requests`. It answers `202 Accepted`; `GET /api/withdrawals/{id}`
    shows where it stands.
 2. Payout stores a `Payout` keyed by the withdrawal id (a duplicate request is ignored) and calls the fake bank. The bank
-   times out or fails about 1 call in 5. Transient failures are retried with exponential backoff, up to 3 attempts.
+   times out or fails about 1 call in 5. Transient failures are retried with exponential backoff and jitter, up to 5
+   attempts by default; a decline is not retried. The payouts table is the work queue (`SKIP LOCKED` claims with
+   leases), so a restart loses nothing.
 3. It publishes `payout.succeeded.v1` or, when attempts run out or the bank declines, `payout.failed.v1`.
 4. Wallet captures the hold (`Completed`) or **releases it** (`Failed`, the compensating action), and Notification tells
    the customer.
 
 ### Notifications
 
-Notification consumes the events customers care about and sends an email (to [Mailpit](https://mailpit.axllent.org) in
-compose, so you can see it) to a fake address derived from the `customerId`. It never receives personal data.
+Notification consumes the events customers care about and sends an email (to the
+[message sandbox](../../tools/message-sandbox/README.md) in compose, so you can read it at <http://localhost:18099>) to a
+fake address derived from the `customerId`, `customer-{customerId}@wallet.example`. It never receives personal data.
+(The Archify diagrams still draw Mailpit, which the message sandbox replaced.)
 
 ![Notification workflow](diagrams/notification-workflow.svg)
 
 [Open the interactive diagram](diagrams/notification-workflow.html)
 
 A message whose id is already in the inbox is skipped. A failed send is retried with backoff; after the last attempt the
-message goes to `notification.dlq` and the consumer moves on.
+message goes to `notification.dlq` and the consumer moves on. The notifications log commits outside the inbox
+transaction, so an email already sent is not sent again on a retry.
 
 ## Events and topics
 
@@ -144,14 +152,16 @@ The full contract (payload fields, headers, dead-letter topics, partitions, vers
 |---|---|---|---|---|
 | `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all) |
 | `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening |
-| `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (customer results), Wallet (transfer results) |
+| `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results) |
 | `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification |
 | `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout |
 | `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet |
 | `audit.dlq` | original key | Audit | a message the audit trail can never store (no event id, bad name), plus the error | (inspect by hand) |
-| `notification.dlq` | messageId | Notification | the original message plus the last error | (inspect by hand) |
+| `notification.dlq` | original key | Notification | the original message plus the last error | (inspect by hand) |
 
-Audit consumes every domain topic above (add each new topic to `AUDIT_KAFKA_TOPICS` in `devops/compose/compose.audit.yml`).
+Audit consumes every domain topic above (`AUDIT_KAFKA_TOPICS` in `devops/compose/compose.audit.yml`; add a new topic
+there). Every service has its own dead-letter topic (`kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, …); see
+the [event contract](../events.md#dead-letters).
 
 Every message carries the headers KYC already uses: `event-name`, `event-id`, `occurred-on` and the W3C trace context,
 so one trace follows a transfer through every service in Jaeger.
@@ -183,14 +193,19 @@ so one trace follows a transfer through every service in Jaeger.
 
 ## Build order
 
-1. `docs/events.md` contract (this page's table), and fix the `Mehedi.EventBus.Kafka` consumer to read the
+1. ✅ `docs/events.md` contract (this page's table), and fix the `Mehedi.EventBus.Kafka` consumer to read the
    `event-name` header and string keys that KYC publishes. Add an inbox to KYC.
-2. **Wallet**: wallet, top-up, the read model of verified customers (cases 1 and 3, using KYC's manual verify).
-3. **Notification**: inbox, retries, DLQ, Mailpit.
-4. **Screening**: onboarding screening (cases 1–2), then transfer screening; P2P transfer saga in Wallet (cases 4–5).
-5. **Payout** and the withdrawal saga (case 6).
+2. ✅ **Wallet**: wallet, top-up, the read model of verified customers (cases 1 and 3, using KYC's manual verify).
+3. ✅ **Notification**: inbox, retries, DLQ, the message sandbox.
+4. ✅ **Screening**: onboarding screening (cases 1–2), then transfer screening; P2P transfer saga in Wallet (cases 4–5).
+5. ✅ **Payout** and the withdrawal saga (case 6).
 6. A storyline E2E test through compose that runs all six cases, and a k6 scenario for transfers.
-7. Identity (Chabi: [done](../identity.md) for the skeleton APIs, KYC next) and the YARP gateway.
+7. Identity: Chabi is [done](../identity.md) for every API, and KYC limits a customer to their own record; Wallet
+   ownership is in progress. Then the YARP gateway.
+
+Still open besides 6 and 7: Screening's 30-day name purge job, an expiry job for Wallet's idempotency keys, the fake
+bank's memory of paid keys (in process only), and observability for the new services. See the
+[to-do list](../development-todo.md).
 
 The **Audit** trail is already built (it needs only the event envelope, so it was done first) and records every
 service's events as soon as its topic is added to the audit consumer.
@@ -199,7 +214,7 @@ service's events as soon as its topic is added to the audit consumer.
 
 | Diagram | Kind | Shows |
 |---|---|---|
-| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, Mailpit |
+| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, the mail sink (drawn as Mailpit; now the message sandbox) |
 | [Events and topics](diagrams/events-dataflow.html) | Data flow | Who produces and who consumes each topic |
 | [Onboarding](diagrams/onboarding-sequence.html) | Sequence | Cases 1–2: choreography from registration to wallet |
 | [P2P transfer](diagrams/transfer-sequence.html) | Sequence | Cases 4–5: hold, screening, posting or compensation |

@@ -4,9 +4,8 @@ The single contract between the services of the digital wallet ([design](wallet/
 and no database, so this page is the agreement: topics, keys, event names, payload fields, headers and dead letters.
 A service that follows it can be written in any language; the Go audit trail is the proof.
 
-Status: **in use** means the code publishes or consumes it today. **Planned** means it is the agreed shape for a service
-that is not built yet. The service that lands it may refine a planned event before its first release; after that the
-versioning rules below apply.
+Status: **in use** means the code publishes or consumes it today. Every topic and event on this page is in use, so a
+change follows the versioning rules below.
 
 Every topic here is created up front by `kafka-init` (list: [`devops/kafka/topics.txt`](../devops/kafka/topics.txt));
 see [devops/README.md](../devops/README.md#kafka-topics). Change this page and that file together.
@@ -15,12 +14,12 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 
 | Topic | Key | Partitions | Retention | Producer | Consumers | Status |
 |---|---|---|---|---|---|---|
-| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all) | in use (KYC, Audit); other consumers planned |
-| `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Audit | planned |
-| `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC (customer results), Wallet (transfer results), Audit | planned |
-| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Audit | planned |
-| `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Audit | planned |
-| `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Audit | planned |
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all) | in use |
+| `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Audit | in use |
+| `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit | in use |
+| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Audit | in use |
+| `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Audit | in use |
+| `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Audit | in use |
 
 Dead-letter topics are listed under [Dead letters](#dead-letters).
 
@@ -75,7 +74,8 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
   `firstName` and `lastName`, because Screening matches the name against the sanctions list. Never the date of birth,
   the address, documents or a rejection reason.
 - **Every other event carries ids, statuses, reason codes, amounts and times only.** A customer is referred to by
-  `customerId`. Notification derives a fake address from the id; it never receives a name or an email.
+  `customerId`. Notification derives a fake address from the id, `customer-{customerId}@wallet.example`
+  (`wallet.example` is reserved for examples, RFC 2606); it never receives a name or an email.
 - **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
   the two KYC events never reaches the audit trail.
 - A new event that needs personal data is a design change: discuss it, document it here, and keep it to the minimum
@@ -111,19 +111,35 @@ file stays in KYC's private bucket, and only KYC hands out (short-lived) downloa
 }
 ```
 
-### `screening.results` (Screening, planned)
+### `screening.results` (Screening, in use)
 
 | Event | When | Payload |
 |---|---|---|
 | `screening.customer-cleared.v1` | a customer's name matched nothing | `screeningId` uuid, `customerId` uuid |
 | `screening.customer-flagged.v1` | a customer's name matched the sanctions list | `screeningId` uuid, `customerId` uuid, `reasonCode` string (`sanctions-match`) |
 | `screening.transfer-cleared.v1` | a transfer passed both rules | `screeningId` uuid, `transferId` uuid |
-| `screening.transfer-flagged.v1` | a transfer broke a rule | `screeningId` uuid, `transferId` uuid, `reasonCode` string (`amount-over-limit` or `recipient-flagged`) |
+| `screening.transfer-flagged.v1` | a transfer broke a rule | `screeningId` uuid, `transferId` uuid, `reasonCode` string (`amount-over-limit`, `recipient-flagged` or `sender-flagged`) |
 
 A flag carries a reason code, never the matched list entry or name. Customer events are keyed by `customerId`, transfer
 events by `transferId`.
 
-### `screening.requests` (Wallet, planned)
+Source: `microservices/Screening/src/Application/Screening.Application/IntegrationEvents/ScreeningIntegrationEvents.cs`.
+KYC.Worker (group `kyc-screening`) reads the customer events and verifies or rejects the customer; it ignores a result
+whose `occurred-on` is before the customer's last details change (stale). Wallet reads the transfer events.
+
+Transfer reason codes, checked in this order (the first rule that matches names the reason):
+
+| `reasonCode` | Rule |
+|---|---|
+| `amount-over-limit` | `amount` above 5,000,000 minor units (50,000 BDT); exactly 50,000 BDT is cleared |
+| `recipient-flagged` | the recipient's latest customer check is flagged |
+| `sender-flagged` | the sender's latest customer check is flagged |
+
+A customer Screening has never screened counts as not flagged. **A transfer is screened once**: when
+`wallet.transfer-screening-requested.v1` arrives again for a transfer that already has a check (under a new event id),
+the request is ignored and nothing more is published; the first answer stands.
+
+### `screening.requests` (Wallet, in use)
 
 | Event | When | Payload |
 |---|---|---|
@@ -132,7 +148,7 @@ events by `transferId`.
 The event name keeps the producer's prefix (`wallet.`) although the topic is named after its consumer: the topic is
 Screening's inbox for requests.
 
-### `wallet.events` (Wallet, planned)
+### `wallet.events` (Wallet, in use)
 
 | Event | When | Payload |
 |---|---|---|
@@ -145,21 +161,31 @@ Screening's inbox for requests.
 
 Key: `walletId`; for the transfer events, `senderWalletId`.
 
-### `payout.requests` (Wallet, planned)
+Source: `microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/WalletIntegrationEvents.cs` (also
+the two request events). Notification emails the customer on each of the six events (sender and recipient on
+`wallet.transfer-completed.v1`).
+
+### `payout.requests` (Wallet, in use)
 
 | Event | When | Payload |
 |---|---|---|
 | `wallet.payout-requested.v1` | a withdrawal was accepted and the funds are on hold | `withdrawalId` uuid, `walletId` uuid, `amount` long, `currency` string, `beneficiaryRef` string |
 
 `beneficiaryRef` is an opaque reference to the destination the customer registered in Wallet, not an account number.
-Payout treats `withdrawalId` as its idempotency key (a duplicate request is ignored).
+It is at most **128 characters**: Payout refuses a longer one (the request fails and is dead-lettered to `payout.dlq`).
+Payout never logs it, and its read API shows only the last four characters. Payout treats `withdrawalId` as its
+idempotency key (a duplicate request is ignored).
 
-### `payout.results` (Payout, planned)
+### `payout.results` (Payout, in use)
 
 | Event | When | Payload |
 |---|---|---|
 | `payout.succeeded.v1` | the bank accepted the payout | `payoutId` uuid, `withdrawalId` uuid, `attempts` int, `bankReference` string |
 | `payout.failed.v1` | the bank declined, or every attempt failed | `payoutId` uuid, `withdrawalId` uuid, `attempts` int, `reasonCode` string (`bank-declined` or `attempts-exhausted`) |
+
+Source: `microservices/Payout/src/Application/Payout.Application/IntegrationEvents/PayoutIntegrationEvents.cs`. The
+bank's own decline code (for example `account-closed`) stays in Payout as the payout's `lastError`; the event carries
+only the reason code.
 
 ## Dead letters
 
@@ -174,11 +200,11 @@ is the one who must act, and `dlq-source-topic` says where the message came from
 | Topic | Written by | Partitions | Retention | Status |
 |---|---|---|---|---|
 | `kyc.customers.dlq` | KYC.Worker (group `kyc-projections`), the EventBus default `{topic}.dlq` | 1 | 30 days | in use |
-| `kyc.dlq` | KYC, once it consumes `screening.results` (then also for its own topic) | 1 | 30 days | planned |
-| `screening.dlq` | Screening | 1 | 30 days | planned |
-| `wallet.dlq` | Wallet | 1 | 30 days | planned |
-| `payout.dlq` | Payout | 1 | 30 days | planned |
-| `notification.dlq` | Notification | 1 | 30 days | planned |
+| `kyc.dlq` | KYC.Worker's screening-results consumer (group `kyc-screening`) | 1 | 30 days | in use |
+| `screening.dlq` | Screening.Worker (group `screening`) | 1 | 30 days | in use |
+| `wallet.dlq` | Wallet.Worker (group `wallet`) | 1 | 30 days | in use |
+| `payout.dlq` | Payout.Worker (group `payout`) | 1 | 30 days | in use |
+| `notification.dlq` | Notification.Worker (group `notification`) | 1 | 30 days | in use |
 | `audit.dlq` | Audit: only messages that can never be audited (no event id, unversioned name, bad time) | 1 | 30 days | in use |
 
 One partition because order no longer matters there and one partition is easiest to read; 30 days

@@ -43,13 +43,14 @@ Per service:
 
 | Service | Customer | Operator permission |
 |---|---|---|
-| KYC | registers and updates their own customer record, uploads documents | `kyc:read` (list, search, analytics, jobs, document downloads), `kyc:review` (verify, reject, delete) |
+| KYC | registers one customer record (owned by their `sub`; a second is `409`), reads it (`GET /api/customers/me`) and updates it, uploads and downloads its documents, reads their own jobs; anyone else's is `403` | `kyc:read` (list, search, analytics), `kyc:review` (verify, reject, delete); either one reaches every customer, document and job |
 | Wallet | their own wallet, top-ups, transfers, withdrawals | `wallet:read` |
-| Screening | — | `screening:read`, `screening:review` |
-| Payout | — (withdrawals go through Wallet) | `payout:read` |
+| Screening | — | `screening:read` (`GET /api/screenings`); `screening:review` is granted to `operator` but no endpoint uses it yet |
+| Payout | — (withdrawals go through Wallet) | `payout:read` (`GET /api/payouts`) |
 
-All four APIs verify tokens. KYC's permission table is in [its API reference](../microservices/KYC/docs/api.md#authentication);
-it does not yet limit a customer's token to their own record (matching `sub` is a follow-up).
+All four APIs verify tokens. KYC limits a customer's token to their own record: `Customer.OwnerId` is the `sub` of the
+token that registered it, and the use cases check access through `ICurrentCaller`. The permission and ownership tables
+are in [its API reference](../microservices/KYC/docs/api.md#authentication).
 
 An endpoint asks for a permission with
 `.RequireAuthorization(policy => policy.RequireClaim("permissions", "kyc:review"))`. Roles and permissions in a token
@@ -63,7 +64,7 @@ Wallet, Screening and Payout share the same wiring, `Infrastructure/Authenticati
 
 | Setting | Meaning | Compose value |
 |---|---|---|
-| `Auth:Enabled` | Require a token on every endpoint but `/health/*` (and `/openapi` outside Production) | `true`; `false` in `Development` and `Testing` (KYC: also `Docker`; the `identity` overlay sets `Auth__*` on its `api` service) |
+| `Auth:Enabled` | Require a token on every endpoint but `/health/*` (and `/openapi` outside Production) | `true`; `false` in `Development`, `Docker` and `Testing` (the `identity` overlay sets `Auth__*` on the APIs) |
 | `Auth:Authority` | Chabi's base URL as the service reaches it; JWKS = `{Authority}/.well-known/jwks.json` | `http://chabi:8080` |
 | `Auth:Issuer` | Expected `iss` (Chabi's `CHABI_ISSUER`); defaults to the authority | `http://localhost:18080` |
 | `Auth:Audiences` | Accepted `aud` values | `[ WALLET_APP_CLIENT_ID ]` (`Auth__Audiences__0`) |
@@ -110,8 +111,10 @@ Auth__Audiences__0=$CLIENT_ID Auth__RequireHttpsMetadata=false`.
 `devops/compose/compose.identity.yml` (overlay `identity`, opt-in: not part of `all`; use `up.sh all identity`): Chabi on `127.0.0.1:18080`, built from its
 repository at `CHABI_GIT_REF` because it publishes no image yet; database `identity` on the shared PostgreSQL through
 PgBouncer; signing keys in volume `kyc-chabi-data`; emails go to the log. `identity-init` runs on every start. It also
-switches the KYC API's auth on (`Auth__*` on service `api`, audience `WALLET_APP_CLIENT_ID`), so a stack with this
-overlay needs tokens for KYC; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
+switches the KYC API's auth on (`Auth__*` on service `api`, audience `WALLET_APP_CLIENT_ID`), and the helper scripts
+add `compose.<svc>.identity.yml` for each of the `wallet`, `screening`, `payout` and `web` overlays that is on: the
+three APIs then require tokens too, and the web client signs users in through Chabi. A stack with this overlay needs
+tokens; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
 [devops/README.md](../devops/README.md#chabi-identity-provider).
 
 ## Known gaps (Chabi)

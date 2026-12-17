@@ -1,6 +1,6 @@
 # Development to-do
 
-Working list for the digital wallet showcase. The design is in [wallet/README.md](wallet/README.md). Updated 2026-12-16.
+Working list for the digital wallet showcase. The design is in [wallet/README.md](wallet/README.md). Updated 2026-12-17.
 
 Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, keys, decisions).
 
@@ -17,9 +17,11 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - `docs/events.md` is the event contract.
 - **Identity** is [Chabi](identity.md), run by the compose overlay `identity`; the template scaffold is gone. KYC, Wallet, Screening and Payout verify its tokens.
 - **Audit** (Go, ClickHouse) is built and merged; it is in the system and events diagrams.
-- **Wallet, Notification, Screening and Payout are skeletons:** layout, health endpoints, tests and CI, plus EF Core on PostgreSQL, the outbox, the inbox and Kafka consumers with placeholder handlers; no business logic.
+- **Wallet, Notification, Screening and Payout implement their core cases** (cases 1–6 of the [wallet design](wallet/README.md)), with unit, API/worker and Testcontainers tests and CI. KYC.Worker consumes Screening's customer results (group `kyc-screening`), and KYC limits a customer's token to their own record.
+- **Clients:** the Next.js web client (`clients/web`, overlay `web` on :13080) and the Flutter app (`clients/mobile`; Android built in CI, iOS never built).
+- **Compose runs everything:** overlays `wallet`, `screening`, `payout`, `notification` (with the Go message sandbox) and `web` are in `all`; `identity` stays opt-in and turns auth on for every API and Chabi sign-in for the web client.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
-- **Not built yet:** the services' business logic, the gateway, the root compose and both clients.
+- **Not built yet:** Wallet ownership by token `sub` (in progress on its own branch), the storyline E2E suite and the YARP gateway.
 
 ## 0. Release the packages (blocks CI)
 
@@ -40,7 +42,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - #3: page `GET /api/customers` (skip/take, `pageSize` 1..100, default 20).
   - #6: Mongo namespace rename (already consistent; marked resolved).
   - #7: the unused collection helper (removed; only the built-in `_id` index is needed).
-- [x] KYC finding #1 (auth): verify Chabi tokens in KYC (see [identity.md](identity.md)). Follow-up: limit a customer's token to their own record (`sub`).
+- [x] KYC finding #1 (auth): verify Chabi tokens in KYC (see [identity.md](identity.md)), and limit a customer's token to their own record (`Customer.OwnerId` = `sub`, `GET /api/customers/me`, one customer per user).
 
 ## 2. Shared groundwork for new services
 
@@ -60,7 +62,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - [x] Scope settled: the service is written in **Go** and stores to **ClickHouse**.
   - It keeps the envelope only (event id, name, subject, times, position, trace id), never the payload.
-  - It consumes every domain topic (`AUDIT_KAFKA_TOPICS`, `kyc.customers` today).
+  - It consumes every domain topic (`AUDIT_KAFKA_TOPICS`: all six).
 - [x] Domain `audit.Entry` (standard library only). Use cases: `Recorder` and `Queries` (cursor paging).
 - [x] ClickHouse store:
   - `ReplacingMergeTree` plus `FINAL`, so the table itself is idempotent by event id.
@@ -89,54 +91,59 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - Metrics (Prometheus or OTLP: entries/s, lag, DLQ count).
   - A Grafana panel.
   - Optional retention TTL.
-  - Add the wallet topics as those services land.
+- [x] Add the wallet topics to `AUDIT_KAFKA_TOPICS` (audit reads every domain topic).
 
 ## 4. Wallet: cases 1 and 3
 
-- [ ] Domain:
+- [x] Domain:
   - `Wallet` with `Money` (BDT, minor units), `Hold` and `LedgerEntry`.
   - Methods: `Credit`, `PlaceHold`, `CaptureHold`, `ReleaseHold`.
   - Invariant: available balance ≥ 0.
-- [ ] Consume `kyc.customer-verified.v1` → keep a local verified-customer row → open the wallet → `wallet.opened.v1`.
-- [ ] `POST /api/wallets/{id}/top-ups` with an `Idempotency-Key` table, plus a fake card gateway.
-- [ ] Optimistic concurrency on `wallets.version`.
-- [ ] Outbox publishes to `wallet.events`.
-- [ ] Unit, integration and E2E tests: verify a customer through KYC's manual endpoint, the wallet opens, top up, and a replayed key changes nothing.
+- [x] Consume `kyc.customer-verified.v1` → keep a local verified-customer row → open the wallet → `wallet.opened.v1`.
+- [x] `POST /api/wallets/{id}/top-ups` with an `Idempotency-Key` table (keys scoped per operation and wallet), plus a fake card gateway.
+- [x] Optimistic concurrency on `wallets.version`.
+- [x] Outbox publishes to `wallet.events`.
+- [x] Unit, API, worker and Testcontainers integration tests. The E2E through compose is part of the storyline suite (section 8).
+- [ ] Wallet ownership: match the token's `sub` to the wallet's customer (`TODO(wallet): ownership`; in progress on its own branch).
+- [ ] An expiry job for `idempotency_keys`.
 
 ## 5. Notification
 
-- [ ] Consume `wallet.events` and `kyc.customer-rejected.v1`.
-- [ ] Inbox, send through SMTP to Mailpit, retry with backoff, and dead-letter to `notification.dlq`.
-- [ ] Templates: welcome, rejected, topped-up, transfer completed/rejected, withdrawal completed/failed.
-- [ ] Tests, including a forced SMTP failure that ends in the DLQ.
+- [x] Consume `wallet.events` and `kyc.customer-rejected.v1`.
+- [x] Inbox, send through SMTP (MailKit) to the message sandbox, retry with backoff, and dead-letter to `notification.dlq`. The notifications log commits outside the inbox transaction, so a sent email is never re-sent.
+- [x] Templates: welcome, rejected, topped-up, transfer sent/received/rejected, withdrawal completed/failed.
+- [x] Tests, including a forced SMTP failure that ends in the DLQ.
+- [x] Message sandbox (`tools/message-sandbox`, Go): fake SMTP + SMS provider with an inbox page and a JSON API; replaces Mailpit in compose.
 
 ## 6. Screening, plus the transfer saga (cases 2, 4, 5)
 
-- [ ] Screening:
+- [x] Screening:
   - Seeded fake sanctions list and a name matcher.
   - Consumes `kyc.customer-created/updated.v1`.
   - Publishes `screening.customer-cleared/flagged.v1` (reason code only).
-- [ ] KYC: a new consumer for `screening.results` that calls `Verify`/`Reject`. Keep the manual endpoints.
-- [ ] Screening: transfer rules (amount over 50,000, or the recipient was flagged).
+- [x] KYC: a new consumer for `screening.results` (group `kyc-screening`, dead letters `kyc.dlq`) that calls `Verify`/`Reject`; stale results are ignored. The manual endpoints stay.
+- [x] Screening: transfer rules (amount over 50,000 BDT, the recipient was flagged, or the sender was flagged). A transfer is screened once.
   - Consumes `screening.requests`.
   - Publishes `screening.transfer-cleared/flagged.v1`.
-- [ ] Wallet: the `Transfer` aggregate as the saga state.
+- [x] Wallet: the `Transfer` aggregate as the saga state.
   - `POST /api/transfers` places a hold and answers `202`.
   - Cleared: post both wallets and the ledger in one transaction.
   - Flagged: release the hold.
   - `GET /api/transfers/{id}`.
-- [ ] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check.
+- [ ] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
+- [ ] Screening: the 30-day name purge job and consuming `kyc.customer-deleted.v1`.
 
 ## 7. Payout, plus the withdrawal saga (case 6)
 
-- [ ] Payout:
+- [x] Payout:
   - A `Payout` keyed by withdrawal id (a duplicate is ignored).
-  - A fake bank that fails or times out about 1 in 5 calls.
-  - Up to 3 attempts with exponential backoff.
+  - A fake bank that fails or times out about 1 in 5 calls (`FAIL-`, `FLAKY-`, `OK-` beneficiary prefixes for demos).
+  - 5 attempts by default, exponential backoff with jitter.
   - Publishes `payout.succeeded/failed.v1`.
-- [ ] Wallet: the `Withdrawal` saga. `POST /api/withdrawals` places a hold; then capture, or release as compensation. `GET /api/withdrawals/{id}`.
-- [ ] Background retries use the Postgres job store pattern from KYC, never Hangfire.
-- [ ] E2E: one success, plus a forced failure that releases the hold.
+- [x] Wallet: the `Withdrawal` saga. `POST /api/withdrawals` places a hold; then capture, or release as compensation. `GET /api/withdrawals/{id}`.
+- [x] Background retries: the payouts table is the work queue (`SKIP LOCKED` claims with leases, no `LISTEN`, so it works through PgBouncer), never Hangfire.
+- [ ] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
+- [ ] The fake bank remembers paid and declined keys in process memory only; a restarted worker forgets them.
 
 ## 8. Storyline tests
 
@@ -147,28 +154,30 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 9. Identity and gateway
 
 - [x] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens: overlay `identity`, JWT validation in Wallet, Screening and Payout ([identity.md](identity.md)).
-- [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics, jobs, document downloads; `kyc:review` on verify, reject, delete).
+- [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics; `kyc:review` on verify, reject, delete; a customer reaches only their own customer, documents and jobs).
 - [ ] YARP gateway: route KYC and Wallet, check JWTs.
-- [ ] Clients switch to the gateway.
+- [ ] Clients switch to the gateway (today they call KYC and Wallet directly).
 
 ## 10. Root compose
 
-- [ ] A `devops/compose` profile that builds and runs every service, its worker, the gateway, Mailpit and the web client, with one command.
-- [ ] `devops/README.md`: a port table for every service.
+- [x] Overlays `wallet`, `screening`, `payout`, `notification` (with the message sandbox) and `web`, all in `up.sh all`; `identity` turns their auth on.
+- [x] `devops/README.md`: a port table for every service.
+- [ ] Add the gateway once it exists.
+- [ ] Extend the observability overlay to Wallet, Screening, Payout and Notification (they run with `Observability__Enabled=false`).
 
 ## 11. Clients
 
-- [ ] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history.
-- [ ] Flutter app (Android and iOS) with the same flows.
+- [x] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history, notifications (`web-ci.yml`).
+- [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS never built, no Mac).
 - [ ] Both call the gateway only.
 
 ## 12. Docs and polish
 
-- [ ] Root README: the storyline, a status table and the "run everything" command.
+- [x] Root README: the storyline, a status table and the "run everything" command.
 - [ ] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service.
 - [x] Archify diagrams: add Audit.
-- [ ] Archify diagrams: update the system and event diagrams as services land.
-- [ ] CLAUDE.md: generalize from "KYC is the only service".
+- [ ] Archify diagrams: update the system and event diagrams as services land (they still draw Mailpit instead of the message sandbox).
+- [x] CLAUDE.md: generalize from "KYC is the only service".
 
 ## Mehedi.\* package change list (for you)
 

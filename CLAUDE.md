@@ -11,18 +11,41 @@ observability configs, helper scripts) lives in the root `devops/` folder; see `
 commands below run from `microservices/KYC`. Identity is not a service in this repo: [Chabi](https://github.com/rabbicse/chabi) (Go) is the
 identity provider, run by the compose overlay `identity`; the APIs only verify its RS512 JWTs (`docs/identity.md`). `microservices/Audit` is the audit trail, written in **Go** (its own `go.mod`, README and
 `audit-ci.yml`): it consumes every integration event's envelope (never the payload) into ClickHouse database `audit`;
-run `go test ./...` and `go test -tags integration ./internal/...` from there. The planned services (Screening, Wallet, Payout, Notification) form a small digital wallet around KYC. Each exists as a
-**skeleton** with KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests,
-`<s>-ci.yml`; Notification has no API) and no business logic yet; their APIs verify Chabi tokens
-(`Infrastructure/Authentication`, `Auth:*` settings, off in `Testing`); build and test it with `dotnet test <S>.slnx` from
-`microservices/<S>`. Unlike KYC, the skeletons build on the shared kernels: the Domain's only dependency is
-`Mehedi.Core.SharedKernel` (a thin local SeedWork keeps `AggregateRoot` and `DomainException`), and the Application uses
-`Mehedi.Application.SharedKernel`'s `LoggingBehavior` (`ValidationBehavior` stays local). Messaging is wired like KYC's, on
-Mehedi.EventBus.Abstractions/Kafka 3.2.0 and Mehedi.EventBus.Outbox 1.0.0: a `<S>DbContext` on the service's PostgreSQL
-database with the outbox and inbox tables (Notification: inbox only) and an EF migration (`dotnet ef ... --output-dir
-Persistence/Migrations`), a unit of work that stages mapped domain events through `IOutbox`, the relay in the API, and
-the Worker consuming its topics behind the inbox (dead letters to `<s>.dlq`) with log-only placeholder handlers (TODO).
-`Testing` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`) and the test factories use SQLite.
+run `go test ./...` and `go test -tags integration ./internal/...` from there.
+
+Screening, Wallet, Payout and Notification form a small digital wallet around KYC; each is implemented for its core
+cases (`docs/wallet/README.md`) and documented in its own README:
+
+- **Wallet** (cases 1, 3, 4–5, 6): opens a wallet on `kyc.customer-verified.v1`; top-ups with a fake card gateway;
+  transfer saga (hold → Screening) and withdrawal saga (hold → Payout) with compensation; double-entry ledger,
+  `wallets.version` concurrency, idempotency keys per operation and wallet. HTTP contract `microservices/Wallet/docs/api.md`.
+  Wallet ownership by token `sub` is in progress (`TODO(wallet): ownership`).
+- **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
+  `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
+  `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO.
+- **Payout**: `Payout` aggregate, fake bank (`FAIL-`/`FLAKY-`/`OK-` beneficiary prefixes, else `FailureRate`), retries
+  with exponential backoff and jitter, `SKIP LOCKED` claims with leases (no `LISTEN`, so it works through PgBouncer);
+  results on `payout.results`; read API `GET /api/payouts` (`payout:read`).
+- **Notification**: worker only; emails `customer-{customerId}@wallet.example` over SMTP (MailKit) on `wallet.events` and
+  `kyc.customer-rejected.v1`. Its notifications log commits outside the inbox transaction so a sent email is never re-sent.
+
+They share KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests, `<s>-ci.yml`;
+Notification has no API); build and test with `dotnet test <S>.slnx` from `microservices/<S>`. Their APIs verify Chabi
+tokens (`Infrastructure/Authentication`, `Auth:*`, off in `Development`, `Docker` and `Testing`). Unlike KYC, they build
+on the shared kernels: the Domain's only dependency is `Mehedi.Core.SharedKernel` (a thin local SeedWork keeps
+`AggregateRoot` and `DomainException`), and the Application uses `Mehedi.Application.SharedKernel`'s `LoggingBehavior`
+(`ValidationBehavior` stays local). Messaging is wired like KYC's, on Mehedi.EventBus.Abstractions/Kafka 3.2.0 and
+Mehedi.EventBus.Outbox 1.0.0: a `<S>DbContext` on the service's PostgreSQL database with the outbox and inbox tables
+(Notification: inbox only), EF migrations (`dotnet ef ... --output-dir Persistence/Migrations`), a unit of work that
+stages mapped domain events through `IOutbox`, the relay in the API, and the Worker consuming its topics behind the
+inbox (dead letters to `<s>.dlq`). `Testing` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`)
+and the test factories use SQLite.
+
+Clients and tools: `clients/web` is a Next.js app (proxy `/backend/{kyc,wallet,sandbox}`, `AUTH_MODE` `none|chabi`;
+`npm run lint` / `typecheck` / `test` / `build`; `web-ci.yml`). `clients/mobile` is a Flutter app (Riverpod,
+`package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
+`flutter build apk --debug`; base URLs and `AUTH_MODE`/`CLIENT_ID` via `--dart-define`; `mobile-ci.yml`; iOS never
+built). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
 `screening`, `payout`, `notification`, and `identity` for Chabi; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction
@@ -70,8 +93,12 @@ dotnet ef migrations add <Name> \
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
   `analytics`, `audit` (Go audit trail; it and `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
-  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`), `loadtest`.
-  One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`) run on every start and are
+  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`),
+  `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082), `payout` (:18083), `notification`
+  (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `web` (Next.js on :13080; Grafana keeps :13000),
+  `loadtest`. `all` = postgres search minio wallet screening payout notification web analytics audit observability;
+  `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout and
+  switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`) run on every start and are
   idempotent. Pass the same overlay list to every compose command; host ports are non-default.
 
 ## Architecture (KYC)
@@ -121,6 +148,14 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   (`inbox_messages` in the write DB, same transaction). `CustomerProjectionHandler` (Application) reloads the customer's
   current state (`ICustomerSnapshotReader`) and runs every `ICustomerProjection` (Mongo, Elasticsearch, ClickHouse), then
   invalidates the cache. Projections must be idempotent and must throw on failure (retry, then `kyc.customers.dlq`).
+- Screening results: KYC.Worker also consumes `screening.results` (group `kyc-screening`, `Messaging:ScreeningConsumer`,
+  dead letters `kyc.dlq`): cleared → `Verify`, flagged → `Reject`. The unit of work joins the inbox transaction (customer,
+  outbox and inbox mark commit together). Results with `occurred-on` before `Customer.DetailsChangedAt` are stale and
+  ignored. See "Screening results" in `docs/architecture.md`.
+- Ownership: `Customer.OwnerId` is the registering token's `sub`; use cases decide access through `ICurrentCaller`.
+  Customers reach only their own customer, documents and jobs (`403` otherwise); operators (`kyc:read` or `kyc:review`)
+  reach everything. `GET /api/customers/me` returns the caller's customer; one customer per user (`409`). See "Ownership"
+  in `docs/architecture.md`.
 - Read: queries never touch the write database. Cache-aside: cache → on miss MongoDB → populate the cache. The cache server is
   picked by `Cache:Provider` in `KYC.Hosting/CacheRegistration.cs`: DistCache (default,
   https://github.com/rabbicse/distcache) or Redis. Both speak the Redis protocol, so the shared `KYC.Cache.Infrastructure`
