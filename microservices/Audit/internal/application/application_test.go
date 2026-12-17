@@ -123,6 +123,20 @@ func TestRecordSkipsADuplicateWithinTheBatch(t *testing.T) {
 	}
 }
 
+func TestRecordTreatsEventIDsCaseInsensitively(t *testing.T) {
+	store := newFakeStore()
+	recorder := application.NewRecorder(store, func() time.Time { return now })
+
+	lower := message("abcdef00-1111-4111-8111-111111111111", 1)
+	upper := message(" ABCDEF00-1111-4111-8111-111111111111 ", 2)
+	if _, err := recorder.Record(context.Background(), []application.Message{lower, upper}); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.entries) != 1 || store.entries["abcdef00-1111-4111-8111-111111111111"].Position().Offset != 1 {
+		t.Errorf("entries = %v, want the first delivery only", store.entries)
+	}
+}
+
 func TestRecordingTheSameEventTwiceKeepsOneEntry(t *testing.T) {
 	store := newFakeStore()
 	recorder := application.NewRecorder(store, func() time.Time { return now })

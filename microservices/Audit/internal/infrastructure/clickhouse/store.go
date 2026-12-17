@@ -19,7 +19,23 @@ import (
 //go:embed schema.sql
 var schema string
 
-const table = "audit_events"
+// The table the store reads and writes (schema.sql). Version 1, audit_events, kept the LAST delivery of an event;
+// version 2 keeps the first. ClickHouse cannot change a ReplacingMergeTree's version column in place, and the
+// services may not ALTER or DROP anything, so version 2 is a new table and Migrate copies version 1 into it once.
+const (
+	table       = "audit_events_v2"
+	legacyTable = "audit_events"
+
+	// migrationsTable records one-off data migrations, so they run once per database.
+	migrationsTable = "audit_schema_migrations"
+	copyLegacyRows  = "0002-copy-audit_events-into-audit_events_v2"
+
+	columns = "event_id, event_name, source, subject_id, occurred_on, recorded_on, topic, kafka_partition, " +
+		"kafka_offset, trace_id"
+)
+
+const createMigrationsTable = "CREATE TABLE IF NOT EXISTS " + migrationsTable +
+	" (name String, applied_on DateTime64(3, 'UTC')) ENGINE = MergeTree ORDER BY name"
 
 // Options locate the database. The database itself must exist; Migrate creates the table.
 type Options struct {
@@ -60,12 +76,51 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 // Close closes the connection pool.
 func (s *Store) Close() error { return s.conn.Close() }
 
-// Migrate creates the table if it does not exist. Only the consumer calls it; the API's user cannot create tables.
+// Migrate creates the table if it does not exist and, the first time it runs on a database that still has the
+// version 1 table, copies its rows across. Only the consumer calls it; the API's user cannot create tables.
+//
+// The copy is safe to repeat: it inserts the same rows, which the table collapses (the first recording wins, and a
+// copied row keeps its recorded_on). So a crash between the copy and its record just copies again on the next start.
+// Stop the version 1 consumer before starting this one (compose recreates the container, which does): a row it
+// wrote to audit_events after the copy would not reach audit_events_v2.
 func (s *Store) Migrate(ctx context.Context) error {
 	if err := s.conn.Exec(ctx, schema); err != nil {
 		return fmt.Errorf("create %s: %w", table, err)
 	}
+	if err := s.conn.Exec(ctx, createMigrationsTable); err != nil {
+		return fmt.Errorf("create %s: %w", migrationsTable, err)
+	}
+
+	legacy, err := s.tableExists(ctx, legacyTable)
+	if err != nil || !legacy {
+		return err
+	}
+
+	var applied uint64
+	if err := s.conn.QueryRow(ctx, "SELECT count() FROM "+migrationsTable+" WHERE name = ?", copyLegacyRows).
+		Scan(&applied); err != nil {
+		return fmt.Errorf("read %s: %w", migrationsTable, err)
+	}
+	if applied > 0 {
+		return nil
+	}
+
+	if err := s.conn.Exec(ctx, "INSERT INTO "+table+" ("+columns+") SELECT "+columns+" FROM "+legacyTable); err != nil {
+		return fmt.Errorf("copy %s into %s: %w", legacyTable, table, err)
+	}
+	if err := s.conn.Exec(ctx, "INSERT INTO "+migrationsTable+" (name, applied_on) VALUES (?, now64(3))",
+		copyLegacyRows); err != nil {
+		return fmt.Errorf("record migration %s: %w", copyLegacyRows, err)
+	}
 	return nil
+}
+
+func (s *Store) tableExists(ctx context.Context, name string) (bool, error) {
+	var exists uint8
+	if err := s.conn.QueryRow(ctx, "EXISTS TABLE "+name).Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists == 1, nil
 }
 
 // Ready reports whether ClickHouse answers and the table exists.
@@ -74,20 +129,20 @@ func (s *Store) Ready(ctx context.Context) error {
 		return err
 	}
 
-	var exists uint8
-	if err := s.conn.QueryRow(ctx, "EXISTS TABLE "+table).Scan(&exists); err != nil {
+	exists, err := s.tableExists(ctx, table)
+	if err != nil {
 		return err
 	}
-	if exists != 1 {
+	if !exists {
 		return fmt.Errorf("table %s does not exist yet", table)
 	}
 	return nil
 }
 
-// Append inserts entries in one batch. A duplicate event id collapses into one row (ReplacingMergeTree + FINAL).
+// Append inserts entries in one batch. A redelivered event collapses into one row, the first recording
+// (ReplacingMergeTree with first_recorded_rank as the version, and FINAL on every read).
 func (s *Store) Append(ctx context.Context, entries []audit.Entry) error {
-	batch, err := s.conn.PrepareBatch(ctx, "INSERT INTO "+table+
-		" (event_id, event_name, source, subject_id, occurred_on, recorded_on, topic, kafka_partition, kafka_offset, trace_id)")
+	batch, err := s.conn.PrepareBatch(ctx, "INSERT INTO "+table+" ("+columns+")")
 	if err != nil {
 		return err
 	}
@@ -152,7 +207,10 @@ func (s *Store) Get(ctx context.Context, eventID string) (audit.Entry, bool, err
 		return audit.Entry{}, false, nil
 	}
 
-	entries, err := s.query(ctx, selectColumns+" WHERE event_id = toUUID(?) LIMIT 1", eventID)
+	// The sorting key also holds source and occurred_on, so a publisher that reused an event id for a different
+	// event would leave two rows. Answer the first one recorded, so Get is deterministic even then.
+	entries, err := s.query(ctx, selectColumns+" WHERE event_id = toUUID(?) ORDER BY recorded_on, occurred_on LIMIT 1",
+		eventID)
 	if err != nil || len(entries) == 0 {
 		return audit.Entry{}, false, err
 	}
