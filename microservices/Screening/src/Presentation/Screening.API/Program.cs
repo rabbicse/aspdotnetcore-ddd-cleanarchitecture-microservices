@@ -4,9 +4,11 @@ using Screening.Infrastructure;
 using Screening.Infrastructure.Authentication;
 using Screening.Infrastructure.Observability;
 using Screening.Infrastructure.Persistence;
+using Screening.Search.Elasticsearch.Infrastructure;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Screening.API: the HTTP composition root. A small read API over the screening checks, and the outbox relay.
+// Screening.API: the HTTP composition root. The checks read and search API, the sanctions list's admin API, and the
+// outbox relay.
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- HTTP ------------------------------------------------------------------------------------
@@ -18,6 +20,8 @@ builder.Services.AddOpenApi();
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
 builder.Services.AddScreeningInfrastructureServices(builder.Configuration); // write store, outbox + relay to Kafka
+builder.Services.AddScreeningSearch(builder.Configuration);                 // Elasticsearch: sanctions lookup, checks search
+builder.Services.AddIdempotencyKeyCleanup(builder.Configuration);           // deletes expired Idempotency-Keys
 
 // ---- Authentication (Chabi bearer tokens; off in Testing) ------------------------------------
 builder.AddAuth();
@@ -52,6 +56,7 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapMe();
 app.MapScreenings();
+app.MapSanctions();
 
 // Liveness: the process is up. Readiness: its dependencies answer.
 // Both stay anonymous: probes carry no token.

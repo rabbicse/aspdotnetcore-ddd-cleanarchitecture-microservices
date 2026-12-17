@@ -118,6 +118,24 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
         }
     }
 
+    [Fact]
+    public async Task Keeping_the_sanctions_list_needs_the_screening_admin_permission()
+    {
+        var path = new Uri("/api/sanctions", UriKind.Relative);
+
+        using (var client = ClientWith(factory.Token(Audience)))
+        using (var response = await client.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode); // screening:read is not enough
+        }
+
+        using (var client = ClientWith(factory.Token(Audience, permissions: ["screening:admin"])))
+        using (var response = await client.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+    }
+
     [Theory]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]

@@ -12,7 +12,7 @@ public class ScreeningCheckTests
     private static ScreeningCheck Customer(string firstName, string lastName, Guid? customerId = null) =>
         ScreeningCheck.ScreenCustomer(
             Guid.CreateVersion7(), customerId ?? Guid.NewGuid(), ScreenedName.From(firstName, lastName),
-            SanctionsList.Fictional, Guid.NewGuid(), Requested, Now);
+            DemoSanctions.Candidates, Guid.NewGuid(), Requested, Now);
 
     private static ScreeningCheck Transfer(long amount, bool senderFlagged = false, bool recipientFlagged = false, string currency = "BDT") =>
         ScreeningCheck.ScreenTransfer(
@@ -61,11 +61,11 @@ public class ScreeningCheckTests
         var name = ScreenedName.From("Rahim", "Uddin");
 
         Assert.Throws<DomainException>(() => ScreeningCheck.ScreenCustomer(
-            Guid.NewGuid(), Guid.Empty, name, SanctionsList.Fictional, Guid.NewGuid(), Requested, Now));
+            Guid.NewGuid(), Guid.Empty, name, DemoSanctions.Candidates, Guid.NewGuid(), Requested, Now));
         Assert.Throws<DomainException>(() => ScreeningCheck.ScreenCustomer(
-            Guid.NewGuid(), Guid.NewGuid(), name, SanctionsList.Fictional, Guid.Empty, Requested, Now));
+            Guid.NewGuid(), Guid.NewGuid(), name, DemoSanctions.Candidates, Guid.Empty, Requested, Now));
         Assert.Throws<DomainException>(() => ScreeningCheck.ScreenCustomer(
-            Guid.Empty, Guid.NewGuid(), name, SanctionsList.Fictional, Guid.NewGuid(), Requested, Now));
+            Guid.Empty, Guid.NewGuid(), name, DemoSanctions.Candidates, Guid.NewGuid(), Requested, Now));
     }
 
     [Theory]
@@ -214,7 +214,7 @@ public class ScreeningCheckTests
         var precise = Requested.AddTicks(1_234_567); // 0.1234567 s
 
         var check = ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), Guid.NewGuid(), ScreenedName.From("Rahim", "Uddin"), SanctionsList.Fictional,
+            Guid.CreateVersion7(), Guid.NewGuid(), ScreenedName.From("Rahim", "Uddin"), DemoSanctions.Candidates,
             Guid.NewGuid(), precise, Now);
 
         Assert.Equal(Requested.AddTicks(1_234_560), check.RequestedOnUtc);

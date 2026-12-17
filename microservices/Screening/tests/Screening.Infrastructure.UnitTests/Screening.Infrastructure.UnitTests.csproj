@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The write store, unit of work, outbox staging and consumer settings. SQLite in memory: no Docker needed. -->
+  <!-- The write store, unit of work, outbox staging, consumer settings, the sanctions list and idempotency keys (SQLite in
+       memory), and the CDC indexer's parsing and versioning (an in-memory index). No Docker needed. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="NSubstitute" />
@@ -8,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructures\Screening.Infrastructure\Screening.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Infrastructures\Screening.Search.Elasticsearch.Infrastructure\Screening.Search.Elasticsearch.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

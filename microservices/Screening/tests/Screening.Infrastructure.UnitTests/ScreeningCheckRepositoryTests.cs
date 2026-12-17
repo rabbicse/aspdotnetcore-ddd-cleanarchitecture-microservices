@@ -15,7 +15,7 @@ public class ScreeningCheckRepositoryTests
 
     private static ScreeningCheck Customer(Guid customerId, string firstName, string lastName, DateTime at, Guid? eventId = null) =>
         ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), SanctionsList.Fictional,
+            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), DemoSanctions.Candidates,
             eventId ?? Guid.NewGuid(), at, at);
 
     private static async Task SaveAsync(TestWriteStore store, params ScreeningCheck[] checks)
@@ -118,10 +118,10 @@ public class ScreeningCheckRepositoryTests
         var customerId = Guid.NewGuid();
         // Screened in the wrong order (before the version rule): the newer version first.
         var newer = ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), customerId, ScreenedName.From("Ivan", "Rahman"), SanctionsList.Fictional,
+            Guid.CreateVersion7(), customerId, ScreenedName.From("Ivan", "Rahman"), DemoSanctions.Candidates,
             Guid.NewGuid(), At.AddMinutes(1), At.AddMinutes(2));
         var older = ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), customerId, ScreenedName.From("Ivan", "Sanctioned"), SanctionsList.Fictional,
+            Guid.CreateVersion7(), customerId, ScreenedName.From("Ivan", "Sanctioned"), DemoSanctions.Candidates,
             Guid.NewGuid(), At, At.AddMinutes(3));
         await SaveAsync(store, newer, older);
 

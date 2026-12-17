@@ -22,7 +22,7 @@ public class ScreenTransferCommandHandlerTests
     private void ScreenedAtOnboarding(Guid customerId, string firstName, string lastName)
     {
         var check = ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), SanctionsList.Fictional,
+            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), DemoSanctions.Candidates,
             Guid.NewGuid(), FixedTimeProvider.Default.UtcDateTime, FixedTimeProvider.Default.UtcDateTime);
         _checks.FindLatestForCustomerAsync(customerId, Arg.Any<CancellationToken>()).Returns(check);
     }
