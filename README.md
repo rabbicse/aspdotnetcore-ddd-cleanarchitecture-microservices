@@ -189,6 +189,7 @@ sign-in. Want less? `up.sh` alone starts KYC and its core; see [devops/README.md
 | KYC API · OpenAPI | <http://localhost:8080> · <http://localhost:8080/openapi/v1.json> |
 | Wallet · Screening · Payout APIs | <http://localhost:18081> · <http://localhost:18082> · <http://localhost:18083> |
 | Analytics API · Audit API | <http://localhost:18085/api/analytics/overview> · <http://localhost:8090> |
+| Realtime (live updates, WebSocket) | `ws://localhost:18086/ws` |
 | Message sandbox (the customers' emails) | <http://localhost:18099> (SMTP on 11025) |
 | Chabi identity (with `identity`) · Kafka Connect (Debezium) | <http://localhost:18080> · <http://127.0.0.1:18084> |
 | Grafana · Jaeger · Prometheus | <http://localhost:13000> · <http://localhost:16686> · <http://localhost:19090> |
@@ -307,6 +308,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 | [**Notification**](microservices/Notification) | C# | ✅ Core cases, in CI | Emails customers about their onboarding and money (to the message sandbox); inbox, retries, dead letters |
 | [**Audit**](microservices/Audit) | Go | ✅ Complete, in CI | Append-only trail of every event's envelope (never the payload) in ClickHouse, with a read API |
 | [**Analytics**](microservices/Analytics) | Go | ✅ Complete, in CI | Business analytics from the integration events (not CDC): facts and daily aggregates in ClickHouse, an API and the Grafana dashboard *Wallet business* |
+| [**Realtime**](microservices/Realtime) | Go | ✅ In CI | Live updates over WebSocket: pushes each user ids and statuses of their own KYC and wallet events; the clients re-read instead of polling |
 | [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | Go | 🔌 Compose overlay `identity` | Users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
 | [**Message sandbox**](tools/message-sandbox) | Go | 🧪 Dev tool, in CI | A fake SMTP and SMS provider with an inbox page and a JSON API |
 | [**Web client**](clients/web) | TypeScript | ✅ In CI | Next.js (App Router, Tailwind) through a server-side proxy; demo customers or Chabi sign-in |
@@ -314,7 +316,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 
 ## ⚙️ Tech stack
 
-- **Platform:** .NET 10, ASP.NET Core 10, C# 14, central package management, `.slnx` solutions; Go for Audit, Analytics, the message sandbox and Chabi
+- **Platform:** .NET 10, ASP.NET Core 10, C# 14, central package management, `.slnx` solutions; Go for Audit, Analytics, Realtime, the message sandbox and Chabi
 - **Application:** Mehedi.Mediator pipeline, FluentValidation, `Result<T>`, RFC 9457 problem details, `TimeProvider`
 - **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server, MongoDB, DistCache or Redis, EventStoreDB, MinIO
 - **Search and analytics:** Elasticsearch, ClickHouse (refreshable materialized views)
@@ -371,12 +373,12 @@ Done:
 - [x] Screening's sanctions matching on Elasticsearch, kept in sync by Debezium CDC
 - [x] Chabi identity: JWT validation in every API, customers limited to their own data
 - [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
+- [x] Live updates for the clients over WebSocket (Realtime, Go)
 - [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 11 CI workflows
 
 Next:
 
 - [ ] An API gateway (YARP) in front of the APIs (planned)
-- [ ] Live updates for the clients over WebSocket (planned)
 - [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge
 
 The full list is in [docs/development-todo.md](docs/development-todo.md).

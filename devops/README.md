@@ -22,7 +22,9 @@ devops/
 │   ├── compose.payout.yml       payout-api (:18083) + payout-worker (fake bank)
 │   ├── compose.notification.yml notification-worker + message-sandbox (UI/API :18099, SMTP :11025)
 │   ├── compose.web.yml          the Next.js web client (:13080)
-│   ├── compose.<svc>.identity.yml  wallet, screening, payout, web: auth on / Chabi sign-in (added with identity)
+│   ├── compose.realtime.yml     Realtime: live updates over WebSocket (Go; ws://localhost:18086/ws)
+│   ├── compose.realtime.observability.yml  traces from Realtime (added with realtime + observability)
+│   ├── compose.<svc>.identity.yml  wallet, screening, payout, web, realtime: auth on / Chabi sign-in (added with identity)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
 │   ├── compose.analytics.yml    KYC analytics (database "kyc") + the Analytics service: analytics-init, -consumer, -api (Go; :18085)
 │   ├── compose.analytics.observability.yml  analytics traces, Grafana ClickHouse plugin (added with analytics + observability)
@@ -73,7 +75,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification web analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
+| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification web realtime analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
 | Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout notification`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
@@ -163,6 +165,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Wallet, Screening, Payout, Notification workers | none | | (no ports: consume Kafka) |
 | Message sandbox UI and API / SMTP (notification overlay) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
 | Web client (web overlay) | 13080 | `WEB_PORT` | `web:3000` |
+| Realtime WebSocket (realtime overlay) | 18086 | `REALTIME_PORT` | `realtime:8080` (`/ws`) |
 | Audit consumer | none | | health on `audit-consumer:8081` |
 | Analytics consumer | none | | health on `analytics-consumer:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
@@ -245,6 +248,10 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `MESSAGE_SANDBOX_HTTP_PORT`, `MESSAGE_SANDBOX_SMTP_PORT` | notification | 18099, 11025 | host ports of the sandbox's inbox/API and SMTP |
 | `MESSAGE_SANDBOX_SMTP_DELAY`, `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` | notification | `0s`, `0` | sandbox chaos: a delay per email and the share refused with a transient `451`, to watch Notification retry and dead-letter |
 | `WEB_PORT` | web | 13080 | host port of the web client |
+| `REALTIME_PORT` | realtime | 18086 | host port of Realtime's WebSocket (`ws://localhost:18086/ws`) |
+| `WEB_REALTIME_URL` | web | `ws://localhost:18086/ws` | where the browser opens the live-updates socket (absolute, or a gateway path such as `/realtime/ws`; empty: polling only) |
+| `REALTIME_ALLOWED_ORIGINS` | realtime | `localhost:13080,127.0.0.1:13080,localhost:3000` | browser origins Realtime accepts besides its own host |
+| `REALTIME_MAX_CONNECTIONS_PER_USER` | realtime | `10` | WebSocket connections per signed-in user |
 | `WEB_AUTH_MODE` | web | `none` (`chabi` with the identity overlay) | `none`: demo customers, no sign-in; `chabi`: sign in through Chabi |
 | `PAYOUT_FAKE_BANK_FAILURE_RATE` | payout | `0.2` | share of fake-bank calls that fail (`Payout__FakeBank__FailureRate`) |
 | `PAYOUT_MAX_ATTEMPTS` | payout | `5` | attempts before a payout fails with `attempts-exhausted` (`Payout__Processor__MaxAttempts`) |
@@ -307,6 +314,7 @@ topics are recreated with each new `kafka` container.
 |---|---|---|---|
 | `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` | 3 | 7 days | in use |
 | `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq`, `analytics.dlq` | 1 | 30 days | in use |
+| `realtime.owners` (Realtime's private customer → owner index, compacted; not an event topic) | 3 | forever | in use |
 
 The audit and analytics consumers read every domain topic (`AUDIT_KAFKA_TOPICS` in `compose/compose.audit.yml`,
 `ANALYTICS_KAFKA_TOPICS` in `compose/compose.analytics.yml`).
@@ -388,6 +396,12 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 - Overlay `web`: the Next.js client (`clients/web`) on <http://localhost:13080>, proxying `/backend/{kyc,wallet,sandbox}`
   to `api`, `wallet-api` and `message-sandbox` on the network. With `identity` it switches to Chabi sign-in
   (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).
+- Overlay `realtime` (in `all`): `realtime` (`microservices/Realtime`, Go) on `ws://localhost:18086/ws`. It reads
+  `kyc.customers` and `wallet.events` and pushes each user the ids and statuses of their own events; the web and
+  mobile wallet screens re-read on a push. Auth is off unless `identity` is added (`compose.realtime.identity.yml`:
+  Chabi tokens; `realtime:read` sees everything). Its customer → owner index lives in the compacted topic
+  `realtime.owners`, so it needs no database. With `observability`, `compose.realtime.observability.yml` exports traces.
+  See [microservices/Realtime](../microservices/Realtime/README.md).
 - The observability overlay does not cover these services yet (`Observability__Enabled=false`).
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
   the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on

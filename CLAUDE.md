@@ -20,6 +20,16 @@ per business id in `analytics_daily` (so nothing double counts); read API `/api/
 `analytics:read`), Grafana dashboard *Wallet business*; dead letters `analytics.dlq`; users from
 `devops/clickhouse/analytics-init.sh`. KYC's own `/api/analytics/*` (database `kyc`) is a separate, internal projection.
 
+`microservices/Realtime` (**Go**, own `go.mod`, README, `realtime-ci.yml`; same test commands) pushes live updates over
+WebSocket (`GET /ws`, :18086; the gateway's `/realtime/ws`): ids and statuses of a user's own KYC and wallet events,
+never names or amounts; clients re-read through the API (best effort, nothing replayed; re-read on reconnect). It maps
+events to the Chabi `sub` through a customer → owner index kept in the compacted topic `realtime.owners` (group
+`realtime` writes it from `kyc.customer-verified.v1`, every replica reads it on start; no database); the dispatcher
+reads `kyc.customers` and `wallet.events` from the end without a group. Auth (RS512, token as `Authorization`,
+subprotocol `access_token.<jwt>` or `?access_token=`) is off by default, on with `identity`; `realtime:read` sees
+everything. Clients: web `lib/client/use-realtime.ts` (URL from `/api/realtime`, `REALTIME_PUBLIC_URL`), mobile
+`lib/features/realtime` (`REALTIME_URL` dart-define).
+
 Screening, Wallet, Payout and Notification form a small digital wallet around KYC; each is implemented for its core
 cases (`docs/wallet/README.md`) and documented in its own README:
 
@@ -122,8 +132,8 @@ dotnet ef migrations add <Name> \
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `notification`
   (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `web` (Next.js on :13080; Grafana keeps :13000),
-  `loadtest`. `all` = postgres search minio wallet screening payout notification web analytics audit observability;
-  `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout and
+  `realtime` (WebSocket push, :18086), `loadtest`. `all` = postgres search minio wallet screening payout notification web realtime analytics audit observability;
+  `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout/realtime and
   switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`) run on every start and are
   idempotent. Pass the same overlay list to every compose command; host ports are non-default.
 
