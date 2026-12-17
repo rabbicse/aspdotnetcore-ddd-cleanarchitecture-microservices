@@ -1090,20 +1090,20 @@ opened. The complete license is preserved in
         <text x="419.1" y="368" class="t-muted" font-size="7"><tspan x="419.1" dy="0">Payout keyed by</tspan><tspan x="419.1" dy="11">withdrawalId; duplicate</tspan><tspan x="419.1" dy="11">ignored</tspan></text>
         </g>
 
-        <g data-edge-from="payout" data-edge-to="bank" data-edge-label="pay out (attempt 1..3)" data-edge-key="4" data-edge-id="bank-call">
+        <g data-edge-from="payout" data-edge-to="bank" data-edge-label="pay out, key = payoutId" data-edge-key="4" data-edge-id="bank-call">
           <path data-composition-edge-from="payout" data-composition-edge-to="bank" data-composition-edge-id="bank-call" data-composition-points="548.9000000000001,416;676.7,416" d="M 548.9000000000001 416 L 676.7 416" class="a-emphasis" data-animate="edge" style="--step: 4;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
-          <rect x="534.2" y="396" width="157.2" height="18" rx="3" class="c-mask"/>
-          <text x="612.8000000000001" y="406" class="t-edge-emphasis" font-size="11" text-anchor="middle">pay out (attempt 1..3)</text>
+          <rect x="530.9000000000001" y="396" width="163.79999999999998" height="18" rx="3" class="c-mask"/>
+          <text x="612.8000000000001" y="406" class="t-edge-emphasis" font-size="11" text-anchor="middle">pay out, key = payoutId</text>
         </g>
-        <text x="560.9000000000001" y="434" class="t-muted" font-size="7"><tspan x="560.9000000000001" dy="0">timeout; exponential</tspan><tspan x="560.9000000000001" dy="11">backoff between attempts</tspan></text>
+        <text x="560.9000000000001" y="434" class="t-muted" font-size="7"><tspan x="560.9000000000001" dy="0">5 attempts, backoff;</tspan><tspan x="560.9000000000001" dy="11">timeout: ask again</tspan></text>
         </g>
 
-        <g data-edge-from="bank" data-edge-to="payout" data-edge-label="ok | timeout | declined" data-edge-key="5" data-edge-id="bank-reply">
+        <g data-edge-from="bank" data-edge-to="payout" data-edge-label="accepted | 503 | declined | timeout" data-edge-key="5" data-edge-id="bank-reply">
           <path data-composition-edge-from="bank" data-composition-edge-to="payout" data-composition-edge-id="bank-reply" data-composition-points="676.7,482;548.9000000000001,482" d="M 676.7 482 L 548.9000000000001 482" class="a-default" data-animate="edge" style="--step: 5;" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#arrowhead)"/>
         <g>
-          <rect x="530.9000000000001" y="462" width="163.79999999999998" height="18" rx="3" class="c-mask"/>
-          <text x="612.8000000000001" y="472" class="t-muted" font-size="11" text-anchor="middle">ok | timeout | declined</text>
+          <rect x="491.30000000000007" y="462" width="243" height="18" rx="3" class="c-mask"/>
+          <text x="612.8000000000001" y="472" class="t-muted" font-size="11" text-anchor="middle">accepted | 503 | declined | timeout</text>
         </g>
         </g>
 
@@ -1250,15 +1250,15 @@ opened. The complete license is preserved in
           <text x="683.7" y="115" class="t-muted" font-size="7" text-anchor="middle">fails ~1 in 5</text>
         </g>
 
-        <g id="node-notification" data-node-id="notification" data-node-label="Notification" tabindex="0" role="button" aria-label="Focus Notification, email to Mailpit, Sequence participant" aria-pressed="false" data-node-kind="backend" data-node-sublabel="email to Mailpit" data-node-context="Sequence participant">
-          <title>Notification · email to Mailpit · Sequence participant</title>
+        <g id="node-notification" data-node-id="notification" data-node-label="Notification" tabindex="0" role="button" aria-label="Focus Notification, email to the message sandbox, Sequence participant" aria-pressed="false" data-node-kind="backend" data-node-sublabel="email to the message sandbox" data-node-context="Sequence participant">
+          <title>Notification · email to the message sandbox · Sequence participant</title>
           <rect x="771" y="72" width="109" height="60" rx="6" class="c-mask"/>
           <rect x="771" y="72" width="109" height="60" rx="6" class="c-backend" data-animate="node" style="--step: 5; --flow-node-name: archify-relay-node-5;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(777 78) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" x="825.5" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Notification</text>
-          <text x="825.5" y="115" class="t-muted" font-size="7" text-anchor="middle">email to Mailpit</text>
+          <text x="825.5" y="115" class="t-muted" font-size="6" text-anchor="middle">email to the message sandbox</text>
         </g>
 
         <!-- Legend -->

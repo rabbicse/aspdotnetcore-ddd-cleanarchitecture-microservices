@@ -141,7 +141,7 @@
       "id": "payout",
       "type": "backend",
       "label": "Payout",
-      "sublabel": "timeout, retry x3, backoff",
+      "sublabel": "retry x5, backoff, same key",
       "pos": [
         1050,
         300
@@ -208,10 +208,10 @@
       ]
     },
     {
-      "id": "mailpit",
+      "id": "sandbox",
       "type": "external",
-      "label": "Mailpit",
-      "sublabel": "fake inbox for email",
+      "label": "Message sandbox (Go)",
+      "sublabel": "fake SMTP + inbox page",
       "pos": [
         780,
         580
@@ -367,9 +367,9 @@
       "label": "HTTP payout"
     },
     {
-      "id": "notification-mailpit",
+      "id": "notification-sandbox",
       "from": "notification",
-      "to": "mailpit",
+      "to": "sandbox",
       "label": "SMTP"
     },
     {

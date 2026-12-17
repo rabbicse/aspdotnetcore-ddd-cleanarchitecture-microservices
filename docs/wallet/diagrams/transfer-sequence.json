@@ -36,7 +36,7 @@
       "id": "notification",
       "type": "backend",
       "label": "Notification",
-      "sublabel": "email to Mailpit"
+      "sublabel": "email to the message sandbox"
     }
   ],
   "segments": [

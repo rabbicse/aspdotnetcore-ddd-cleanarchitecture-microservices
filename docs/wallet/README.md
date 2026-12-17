@@ -135,7 +135,6 @@ Both wallets live in the Wallet database, so posting a transfer is an ordinary A
 Notification consumes the events customers care about and sends an email (to the
 [message sandbox](../../tools/message-sandbox/README.md) in compose, so you can read it at <http://localhost:18099>) to a
 fake address derived from the `customerId`, `customer-{customerId}@wallet.example`. It never receives personal data.
-(The Archify diagrams still draw Mailpit, which the message sandbox replaced.)
 
 ![Notification workflow](diagrams/notification-workflow.svg)
 
@@ -221,7 +220,7 @@ service's events as soon as its topic is added to the audit consumer.
 
 | Diagram | Kind | Shows |
 |---|---|---|
-| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, the mail sink (drawn as Mailpit; now the message sandbox) |
+| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, the message sandbox |
 | [Events and topics](diagrams/events-dataflow.html) | Data flow | Who produces and who consumes each topic |
 | [Onboarding](diagrams/onboarding-sequence.html) | Sequence | Cases 1–2: choreography from registration to wallet |
 | [P2P transfer](diagrams/transfer-sequence.html) | Sequence | Cases 4–5: hold, screening, posting or compensation |
