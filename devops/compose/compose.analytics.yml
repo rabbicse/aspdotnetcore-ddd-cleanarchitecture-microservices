@@ -1,5 +1,16 @@
-# KYC analytics on ClickHouse (database "kyc", user "kyc"). The server itself is in compose.clickhouse.yml, which the
-# helper scripts add whenever this overlay or the audit overlay is selected.
+# Analytics on ClickHouse. The server itself is in compose.clickhouse.yml, which the helper scripts add whenever this
+# overlay or the audit overlay is selected. Two things live here:
+#
+# 1. KYC's own analytics (database "kyc", user "kyc"): KYC.Worker projects its customers into a fact table and the
+#    KYC API answers /api/analytics/* from it. An internal projection of one service's own state.
+# 2. The Analytics service (Go, microservices/Analytics): business analytics across the whole wallet system, built
+#    from the integration events on Kafka (the public contract), never from another service's database.
+#      analytics-init      one-shot: databases "analytics" (facts) and "analytics_daily" (aggregates), users
+#                          analytics_writer / analytics_reader (devops/clickhouse/analytics-init.sh)
+#      analytics-consumer  reads every domain topic (group "analytics", dead letters to analytics.dlq)
+#      analytics-api       read-only HTTP API on http://localhost:${ANALYTICS_API_PORT:-18085}/api/analytics/overview
+# With the observability overlay the scripts also add compose.analytics.observability.yml (traces, and the Grafana
+# ClickHouse datasource and "Wallet business" dashboard); with identity, compose.analytics.identity.yml (tokens).
 
 services:
   api:
@@ -17,3 +28,65 @@ services:
     depends_on:
       clickhouse:
         condition: service_healthy
+
+  analytics-init:
+    image: clickhouse/clickhouse-server:25.8
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/analytics-init.sh"]
+    volumes:
+      - ../clickhouse/analytics-init.sh:/analytics-init.sh:ro
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_ADMIN_USER: kyc
+      CLICKHOUSE_ADMIN_PASSWORD: "${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in devops/.env}"
+      ANALYTICS_CLICKHOUSE_WRITER_PASSWORD: "${ANALYTICS_CLICKHOUSE_WRITER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+      ANALYTICS_CLICKHOUSE_READER_PASSWORD: "${ANALYTICS_CLICKHOUSE_READER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_READER_PASSWORD in devops/.env}"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    restart: "no"
+
+  analytics-consumer:
+    build:
+      context: ../../microservices/Analytics
+      target: consumer
+    image: analytics-consumer:local
+    networks: [kyc-net]
+    environment:
+      ANALYTICS_KAFKA_BROKERS: "kafka:9092"
+      ANALYTICS_KAFKA_TOPICS: "kyc.customers,screening.requests,screening.results,wallet.events,payout.requests,payout.results"
+      ANALYTICS_KAFKA_GROUP_ID: "analytics"
+      ANALYTICS_KAFKA_DEAD_LETTER_TOPIC: "analytics.dlq"
+      ANALYTICS_CLICKHOUSE_ADDR: "clickhouse:9000"
+      ANALYTICS_CLICKHOUSE_DATABASE: "analytics"
+      ANALYTICS_CLICKHOUSE_DAILY_DATABASE: "analytics_daily"
+      ANALYTICS_REFRESH_INTERVAL: "${ANALYTICS_REFRESH_INTERVAL:-30s}"
+      ANALYTICS_CLICKHOUSE_WRITER_PASSWORD: "${ANALYTICS_CLICKHOUSE_WRITER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+    depends_on:
+      analytics-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_started
+      # Topics (and analytics.dlq) are created up front by kafka-init in compose.yml.
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  analytics-api:
+    build:
+      context: ../../microservices/Analytics
+      target: api
+    image: analytics-api:local
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${ANALYTICS_API_PORT:-18085}:8080"
+    environment:
+      ANALYTICS_CLICKHOUSE_ADDR: "clickhouse:9000"
+      ANALYTICS_CLICKHOUSE_DATABASE: "analytics"
+      ANALYTICS_CLICKHOUSE_DAILY_DATABASE: "analytics_daily"
+      ANALYTICS_CLICKHOUSE_READER_PASSWORD: "${ANALYTICS_CLICKHOUSE_READER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_READER_PASSWORD in devops/.env}"
+    depends_on:
+      # The consumer creates the tables and views; the API's user may only read.
+      analytics-consumer:
+        condition: service_healthy
+    restart: unless-stopped

@@ -58,6 +58,7 @@ happen would pay twice.
 | **Payout** | Read only | One payout per withdrawal (unique withdrawal id) | The bank is called with the payout id as its key; the fake bank keeps its answers in `fake_bank.payments`; `outcome_unknown` is saved before each call, and a timeout or crash is asked again with the same key, even past `MaxAttempts` |
 | **Notification** | No API | Emails are deduplicated by a business key (template + wallet, top-up, transfer or withdrawal id), not only the event id | `Sending` is committed before SMTP and each email has a stable `Message-ID`; a crash between the send and the commit re-sends (at least once, by decision) |
 | **Audit** | Read only | `audit_events_v2` is a `ReplacingMergeTree` keyed by event id whose version is the first recording, read with `FINAL`; a message without a valid `event-id` goes to `audit.dlq` | none |
+| **Analytics** | Read only | Facts are `ReplacingMergeTree` keyed by event id, read with `FINAL`; the daily aggregates are recomputed from them by refreshable views that count business ids (transfer, withdrawal, customer, screening, top-up), so a redelivery or the same fact under a new event id never double counts; a message that breaks the contract goes to `analytics.dlq` | none |
 
 ## Known limits
 

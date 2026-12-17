@@ -12,6 +12,7 @@
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
     "minio" adds MinIO object storage (bucket kyc-documents).
     "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
+    "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
     "audit" adds the audit trail (Go consumer + API on ClickHouse).
     "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
     "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
@@ -85,9 +86,14 @@ foreach ($svc in 'wallet', 'screening', 'payout', 'web') {
 if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
 $overlays += 'analytics', 'audit', 'observability'
 if ($want.audit -and $want.observability) { $overlays += 'audit.observability' }
+if ($want.analytics -and $want.observability) { $overlays += 'analytics.observability' }
+# After compose.analytics.yml, which defines analytics-api.
+if ($want.analytics -and $want.identity) { $overlays += 'analytics.identity' }
 $overlays += 'loadtest'
 $want['clickhouse'] = $want.analytics -or $want.audit
 $want['audit.observability'] = $want.audit -and $want.observability
+$want['analytics.observability'] = $want.analytics -and $want.observability
+$want['analytics.identity'] = $want.analytics -and $want.identity
 foreach ($name in $overlays) {
     if ($want[$name]) { $files += @('-f', (Join-Path $composeDir "compose.$name.yml")) }
 }
