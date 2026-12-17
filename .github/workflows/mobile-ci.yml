@@ -41,9 +41,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Pinned to the SDK the app is built with (.metadata). Flutter 3.47 deprecated package:flutter/material.dart
+      # in favour of package:material_ui, and flutter analyze fails on those infos; move with the migration.
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.44.0
           cache: true
 
       - name: Restore packages
