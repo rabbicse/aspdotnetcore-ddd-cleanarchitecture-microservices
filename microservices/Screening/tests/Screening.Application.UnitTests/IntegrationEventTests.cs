@@ -31,6 +31,7 @@ public class IntegrationEventMapperTests
         Assert.Equal(screeningId, cleared.ScreeningId);
         Assert.Equal(customerId, cleared.CustomerId);
         Assert.Equal(Now, cleared.OccurredOnUtc);
+        Assert.Equal(screeningId, cleared.EventId); // stable: a re-sent result has the same event id
     }
 
     [Fact]
@@ -59,13 +60,16 @@ public class IntegrationEventMapperTests
     public void A_screened_transfer_is_published_keyed_by_transfer(ScreeningStatus status, string? reasonCode, Type expected)
     {
         var transferId = Guid.NewGuid();
+        var screeningId = Guid.CreateVersion7();
 
-        var outgoing = _mapper.Map(new TransferScreenedDomainEvent(Guid.NewGuid(), transferId, status, reasonCode, Now));
+        var outgoing = _mapper.Map(new TransferScreenedDomainEvent(screeningId, transferId, status, reasonCode, Now));
 
         Assert.NotNull(outgoing);
         Assert.Equal(ScreeningTopics.Results, outgoing.Topic);
         Assert.Equal(transferId.ToString(), outgoing.Key);
         Assert.IsType(expected, outgoing.Event);
+        Assert.Equal(screeningId, outgoing.Event.EventId);
+        Assert.Equal(Now, outgoing.Event.OccurredOnUtc);
         if (outgoing.Event is TransferFlaggedIntegrationEvent flagged)
         {
             Assert.Equal(reasonCode, flagged.ReasonCode);

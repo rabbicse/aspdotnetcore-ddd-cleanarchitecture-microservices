@@ -7,7 +7,7 @@ records every message it sends. It never receives personal data.
 Pattern it teaches: **consumer only: fan-out, idempotent inbox, retries with backoff, dead-letter topic.**
 
 Owns: the `Notification` aggregate (class `CustomerNotification`, table `notifications`): one per message, keyed by
-the source event, the customer and the template.
+a business key (the template and the fact it tells about), not by the Kafka event id. See [Idempotency](#idempotency).
 
 ## Core cases
 
@@ -50,9 +50,9 @@ wallet.events ─┐                        ┌─ inbox: already handled? ─�
 kyc.customers ─┴─▶ consumer "notification" ─┤
                                         └─ no ─▶ NotificationFanOut ──▶ SendNotificationCommand (1, or 2 for a transfer)
                                                     │
-                                                    ├─ already Sent in the notifications log? ──▶ skip that one
-                                                    ├─ record Pending ─▶ SMTP send ─▶ record Sent  (each commits at once)
-                                                    └─ send failed ─▶ record Failed, attempts+1 ─▶ throw
+                                                    ├─ key already Sent in the notifications log? ──▶ skip that one
+                                                    ├─ record Sending (attempts+1) ─▶ SMTP send ─▶ record Sent  (each commits at once)
+                                                    └─ send failed ─▶ record Failed ─▶ throw
                                                                          │
                        consumer retries with backoff (2 s, 4 s, 8 s, ...), 5 attempts, then ──▶ notification.dlq
 ```
@@ -62,9 +62,10 @@ kyc.customers ─┴─▶ consumer "notification" ─┤
    and the handled mark commits in the same transaction as the handler's work.
 2. `NotificationFanOut` maps the event to the messages it causes and sends each with `SendNotificationCommand`
    (Mehedi.Mediator; logging and validation behaviors).
-3. `SendNotificationCommandHandler` renders the template, looks the message up in the **notifications log**, skips it if
-   it is already `Sent`, otherwise records it, sends it with MailKit and records `Sent`, or records the failure
-   (`Failed`, attempts, last error) and rethrows.
+3. `SendNotificationCommandHandler` renders the template, looks the message up in the **notifications log** by its
+   deduplication key, skips it if it is already `Sent`, otherwise records the attempt (`Sending`, attempts + 1) before
+   the SMTP call, sends it with MailKit under the notification's stable `Message-ID`, and records `Sent`, or records
+   the failure (`Failed`, last error) and rethrows.
 4. A failed send fails the message. The Kafka consumer retries it in place with exponential backoff (per-key order is
    kept); after the last attempt it publishes it to **`notification.dlq`** with the `dlq-*` headers of
    [docs/events.md](../../docs/events.md#dead-letters) and moves on. The notification stays `Failed` in the log, with
@@ -75,13 +76,49 @@ kyc.customers ─┴─▶ consumer "notification" ─┤
 The inbox makes the *event* idempotent, but an email cannot be rolled back. If the notifications log were written in
 the inbox's transaction, a transfer whose recipient email fails would roll back the sender's "sent" record too, and the
 retry would email the sender again. So `NotificationRepository` writes through a `NotificationDbContext` of its own
-(its own connection and short transaction, still through PgBouncer in transaction mode): `Sent` survives the rollback,
-and the retry sends only what is missing. The unique index on `(SourceEventId, CustomerId, Template)` stops two
-racing consumers from recording the same message twice.
+(its own connection and short transaction, still through PgBouncer in transaction mode): `Sending` and `Sent` survive
+the rollback, and the retry sends only what is missing.
 
-What is still possible is the classic at-least-once gap: the mail server accepts a message and the process dies before
-`Sent` is committed. The retry then sends that one email again. Only an SMTP server with idempotency keys could close
-it; for notifications, a rare duplicate is the accepted trade.
+## Idempotency
+
+Kafka delivers at least once, and the inbox only drops a redelivered *event id*. **A sent email is never re-sent**
+because the notifications log is keyed by the **business fact**, not the event id:
+
+| Template | `DeduplicationKey` |
+|---|---|
+| `Welcome` | `Welcome:{walletId}` |
+| `KycRejected` | `KycRejected:{customerId}:{occurred-on ticks}` (the event carries only the customer; a later rejection after new details is a new message) |
+| `ToppedUp` | `ToppedUp:{topUpId}` |
+| `TransferSent`, `TransferReceived` | `TransferSent:{transferId}`, `TransferReceived:{transferId}` |
+| `TransferRejected` | `TransferRejected:{transferId}` |
+| `WithdrawalCompleted`, `WithdrawalFailed` | `WithdrawalCompleted:{withdrawalId}`, `WithdrawalFailed:{withdrawalId}` |
+
+The key is unique in `notifications` (`IX_notifications_DeduplicationKey`), so:
+
+- **Same event id again:** skipped by the inbox.
+- **Same fact under a new event id** (Wallet staging it twice, a replay): it passes the inbox, finds its key `Sent`
+  and is acknowledged without an email.
+- **Half-done fan-out** (the sender's email went out, the recipient's failed): the retry skips the sender's key.
+- **Two consumers racing on one fact:** one inserts the key, the other hits the unique index and fails; its retry
+  finds the row.
+
+Out-of-order delivery does not matter here: each fact is its own message, and nothing depends on the order of two.
+
+**The crash window, by decision at least once.** Every attempt is committed as `Sending` *before* the SMTP call and as
+`Sent` (or `Failed`) after it. If the mail server accepted the message and the process died before `Sent` was
+committed, the retry finds the notification still `Sending`: the outcome is unknown. It sends again (logged as a
+warning), because missing "your withdrawal failed" is worse than reading it twice. The duplicate is made harmless where
+possible: every attempt of one notification carries the same **`Message-ID`** (`notification-{notificationId}@wallet.example`),
+so a mail server or client that deduplicates by `Message-ID` keeps one copy (the integration tests run Mailpit with
+`MP_IGNORE_DUPLICATE_IDS` and see one). The message sandbox does not deduplicate. Only SMTP with idempotency keys could
+close the window completely.
+
+Migration `DeduplicateNotificationsByBusinessKey` adds the column and the unique index, keeps `SourceEventId` as a
+plain index (tracing), and gives rows written before it the old identity (`{Template}:event:{SourceEventId}:{CustomerId}`):
+their facts' ids were never stored, so a fact from before the migration that arrives again under a new event id would
+be sent once more.
+
+Notification has no HTTP API, so there is no `Idempotency-Key` to handle.
 
 ## Topics
 
@@ -183,7 +220,8 @@ docker build -t notification-worker --target worker .
 ```
 
 The integration tests run the real migrations on PostgreSQL, send through Mailpit (a real SMTP server with an HTTP API)
-and check what arrived, prove that a failed attempt survives the inbox's rollback and that the retry sends once, and run
+and check what arrived, prove that a failed attempt survives the inbox's rollback and that the retry sends once, that
+the same fact under a new event id is emailed once, that a crash after the send resends with the same `Message-ID`, and run
 the real Kafka consumer with the mail server down until the message lands in `notification.dlq` with its `dlq-*`
 headers. Images can be overridden with `NOTIFICATION_TEST_POSTGRES_IMAGE`, `NOTIFICATION_TEST_MAILPIT_IMAGE` and
 `NOTIFICATION_TEST_KAFKA_IMAGE`.

@@ -49,7 +49,7 @@ public sealed class MessageSandboxTests
         var content = NotificationTemplates.Render(
             NotificationTemplate.TransferRejected, new TemplateData(900000, "BDT", ReasonCode: "amount-over-limit", Reference: Guid.NewGuid()));
 
-        await sender.SendAsync(new EmailMessage(to, content.Subject, content.Text, content.Html), CancellationToken.None);
+        await sender.SendAsync(new EmailMessage(to, content.Subject, content.Text, content.Html, $"notification-{Guid.NewGuid():N}@wallet.example"), CancellationToken.None);
 
         using var http = new HttpClient { BaseAddress = new Uri(Environment.GetEnvironmentVariable(SandboxFactAttribute.UrlVariable)!) };
         var page = await http.GetFromJsonAsync<SandboxPage>($"/api/messages?to={Uri.EscapeDataString(to)}&channel=email");

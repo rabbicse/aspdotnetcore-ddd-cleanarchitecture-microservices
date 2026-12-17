@@ -92,6 +92,37 @@ public class NotificationFlowTests(NotificationWorkerFactory factory) : IClassFi
     }
 
     [Fact]
+    public async Task The_same_fact_published_again_under_a_new_event_id_is_not_sent_twice()
+    {
+        var sender = Guid.NewGuid();
+        var recipient = Guid.NewGuid();
+        var @event = new TransferCompletedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), sender, Guid.NewGuid(), recipient, 25000, "BDT");
+        var duplicate = @event with { EventId = Guid.CreateVersion7() };
+
+        await DispatchAsync("wallet.transfer-completed.v1", @event);
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("wallet.transfer-completed.v1", duplicate)); // passes the inbox
+
+        Assert.Single(factory.Email.SentTo(AddressOf(sender)));
+        Assert.Single(factory.Email.SentTo(AddressOf(recipient)));
+        Assert.Single(await InboxRowsAsync(duplicate.EventId)); // handled (acknowledged), not re-sent
+        Assert.Equal(2, factory.Notifications.All.Count(n => n.DeduplicationKey.EndsWith(@event.TransferId.ToString("D"), StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Every_attempt_of_a_message_carries_the_same_message_id()
+    {
+        var customerId = Guid.NewGuid();
+        factory.Email.FailFor(AddressOf(customerId));
+        var @event = new WalletOpenedIntegrationEvent(Guid.NewGuid(), customerId, "BDT");
+
+        await Assert.ThrowsAsync<IOException>(() => DispatchAsync("wallet.opened.v1", @event));
+        await DispatchAsync("wallet.opened.v1", @event);
+
+        var notification = Assert.Single(factory.Notifications.All, n => n.CustomerId == customerId);
+        Assert.Equal(notification.MessageId, Assert.Single(factory.Email.SentTo(AddressOf(customerId))).MessageId);
+    }
+
+    [Fact]
     public async Task A_failed_send_fails_the_message_so_the_consumer_retries_it()
     {
         var customerId = Guid.NewGuid();

@@ -44,9 +44,11 @@ public sealed class ScreeningCheckRepository(ScreeningDbContext dbContext) : ISc
         return [.. checks.Select(ScreeningCheckDto.From)];
     }
 
-    // Newest first; the id (UUID v7, time-ordered) breaks a tie between checks of the same instant.
+    // Newest version of the details first (RequestedOnUtc, unique per customer); then the screening time and the id
+    // (UUID v7, time-ordered) for rows from before that rule.
     private IQueryable<ScreeningCheck> CustomerChecks(Guid customerId) =>
         Checks.Where(check => check.Kind == ScreeningKind.Customer && check.CustomerId == customerId)
-            .OrderByDescending(check => check.ScreenedOnUtc)
+            .OrderByDescending(check => check.RequestedOnUtc)
+            .ThenByDescending(check => check.ScreenedOnUtc)
             .ThenByDescending(check => check.Id);
 }

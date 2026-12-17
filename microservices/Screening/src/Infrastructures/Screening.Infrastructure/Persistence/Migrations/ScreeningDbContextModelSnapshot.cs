@@ -192,8 +192,10 @@ namespace Screening.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_screening_checks_transfer_id")
                         .HasFilter("transfer_id IS NOT NULL");
 
-                    b.HasIndex("CustomerId", "ScreenedOnUtc")
-                        .HasDatabaseName("ix_screening_checks_customer_id_screened_on_utc");
+                    b.HasIndex("CustomerId", "RequestedOnUtc")
+                        .IsUnique()
+                        .HasDatabaseName("ux_screening_checks_customer_id_requested_on_utc")
+                        .HasFilter("customer_id IS NOT NULL");
 
                     b.ToTable("screening_checks", (string)null);
                 });

@@ -62,6 +62,7 @@ public sealed class TestWriteStore : IAsyncDisposable
             .AddEventsFromAssembly(typeof(ScreeningTopics).Assembly)
             .AddOutbox<ScreeningDbContext>());
         services.AddSingleton(mapper);
+        services.AddSingleton(TimeProvider.System);
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 

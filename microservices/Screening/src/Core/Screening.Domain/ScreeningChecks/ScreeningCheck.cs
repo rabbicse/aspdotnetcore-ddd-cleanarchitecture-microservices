@@ -10,7 +10,17 @@ namespace Screening.Domain.ScreeningChecks;
 /// the service as <c>screening.customer-*</c> or <c>screening.transfer-*</c>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// It remembers the event that asked for it (<see cref="SourceEventId"/>), so a redelivered request is recognised.
+/// A customer check also remembers which version of the customer's details it screened: <see cref="RequestedOnUtc"/>,
+/// the <c>occurred-on</c> of KYC's created/updated event, which is the moment KYC changed the details. One check per
+/// customer and version (a unique index), and never a check of a version older than the newest one screened.
+/// </para>
+/// <para>
+/// Its result leaves the service under a stable event id: the check's own <see cref="Id"/>. <see cref="ResendResult"/>
+/// raises the same result again (same id, outcome and time), so a requester that lost the first answer gets it again
+/// and one that did not drops it as a duplicate.
+/// </para>
 /// Personal data: only <see cref="ScreenedName"/> (customer checks), which <see cref="ForgetName"/> erases.
 /// </remarks>
 public sealed class ScreeningCheck : AggregateRoot<Guid>
@@ -33,7 +43,7 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
 
         Kind = kind;
         SourceEventId = sourceEventId;
-        RequestedOnUtc = AsUtc(requestedOnUtc);
+        RequestedOnUtc = DetailsVersion(requestedOnUtc);
         ScreenedOnUtc = AsUtc(screenedOnUtc);
     }
 
@@ -65,7 +75,10 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
     /// <summary>The <c>event-id</c> of the message that asked for this check.</summary>
     public Guid SourceEventId { get; private set; }
 
-    /// <summary>When the requesting fact happened (its <c>occurred-on</c>).</summary>
+    /// <summary>
+    /// When the requesting fact happened (its <c>occurred-on</c>), to the microsecond. For a customer check this is the
+    /// version of the customer's details it screened.
+    /// </summary>
     public DateTime RequestedOnUtc { get; private set; }
 
     /// <summary>When Screening decided.</summary>
@@ -148,6 +161,36 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
         check.Decide(TransferRules.Evaluate(amount, senderFlagged, recipientFlagged));
         check.AddDomainEvent(new TransferScreenedDomainEvent(check.Id, transferId, check.Status, check.ReasonCode, now));
         return check;
+    }
+
+    /// <summary>
+    /// Raises this check's result again, unchanged: same screening id (the event id it is published under), outcome,
+    /// reason code and time. For a requester asking again about something already screened (a transfer is screened
+    /// once). Changes no state.
+    /// </summary>
+    public void ResendResult()
+    {
+        AddDomainEvent(Kind == ScreeningKind.Transfer
+            ? new TransferScreenedDomainEvent(Id, TransferId!.Value, Status, ReasonCode, ScreenedOnUtc)
+            : new CustomerScreenedDomainEvent(Id, CustomerId!.Value, Status, ReasonCode, ScreenedOnUtc));
+    }
+
+    /// <summary>
+    /// Whether this customer check screened the same or a newer version of the customer's details than the one KYC
+    /// changed at <paramref name="requestedOnUtc"/>: if so, screening that version would duplicate this check or
+    /// contradict it with an older name.
+    /// </summary>
+    public bool CoversDetailsOf(DateTime requestedOnUtc) =>
+        Kind == ScreeningKind.Customer && RequestedOnUtc >= DetailsVersion(requestedOnUtc);
+
+    /// <summary>
+    /// A requesting event's time as stored: UTC, cut to the microsecond (PostgreSQL's precision), so a version read
+    /// back from the database compares equal to the same version arriving in an event.
+    /// </summary>
+    public static DateTime DetailsVersion(DateTime requestedOnUtc)
+    {
+        var utc = AsUtc(requestedOnUtc);
+        return new DateTime(utc.Ticks - (utc.Ticks % 10), DateTimeKind.Utc);
     }
 
     /// <summary>
