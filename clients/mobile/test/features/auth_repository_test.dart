@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:wallet_mobile/core/http/api_client.dart';
+import 'package:wallet_mobile/core/http/api_exception.dart';
 import 'package:wallet_mobile/core/storage/key_value_store.dart';
 import 'package:wallet_mobile/features/auth/data/auth_repository.dart';
 import 'package:wallet_mobile/features/auth/data/chabi_auth_api.dart';
@@ -88,6 +89,8 @@ void main() {
     expect(tokens, ['a2', 'a2']);
     final refreshes = requests.where((r) => r.url.path.endsWith('/refresh')).toList();
     expect(refreshes, hasLength(1));
+    expect(refreshes.single.url.path, '/api/v1/auth/refresh');
+    expect(refreshes.single.headers['content-type'], startsWith('application/json'));
     expect(jsonDecode(refreshes.single.body), {'client_id': 'app_1', 'refresh_token': 'r1'});
   });
 
@@ -108,6 +111,46 @@ void main() {
     expect(signedOut, isTrue);
     expect(repo.session, isNull);
     expect(store.values, isEmpty);
+  });
+
+  test('keeps the rotated refresh token for the next refresh', () async {
+    var issued = 1;
+    final repo = repository((request) async {
+      if (!request.url.path.endsWith('/refresh')) return _tokens('a1', 'r1');
+      issued++;
+      return _tokens('a$issued', 'r$issued');
+    });
+    await repo.signIn('ada@example.com', 'dev-password-1');
+
+    expect(await repo.refresh(), isTrue);
+    expect(await repo.refresh(), isTrue);
+
+    final sent = requests
+        .where((r) => r.url.path == '/api/v1/auth/refresh')
+        .map((r) => jsonDecode(r.body)['refresh_token']);
+    expect(sent, ['r1', 'r2']);
+    expect(repo.session!.refreshToken, 'r3');
+    expect(jsonDecode((await store.read(StoreKeys.session))!)['refreshToken'], 'r3');
+  });
+
+  test('a failing Chabi (5xx, 429) keeps the session', () async {
+    for (final status in [503, 429]) {
+      final repo = repository(
+        (request) async => request.url.path.endsWith('/refresh')
+            ? http.Response('{"error":{"code":"unavailable","message":"down"}}', status)
+            : _tokens('a1', 'r1'),
+      );
+      await repo.signIn('ada@example.com', 'dev-password-1');
+      var signedOut = false;
+      repo.signedOut.listen((_) => signedOut = true);
+
+      await expectLater(repo.refresh(), throwsA(isA<ApiException>()));
+      await Future<void>.delayed(Duration.zero);
+
+      expect(signedOut, isFalse);
+      expect(repo.session?.refreshToken, 'r1');
+      expect(await store.read(StoreKeys.session), isNotNull);
+    }
   });
 
   test('sign-out revokes the refresh token and clears the store', () async {

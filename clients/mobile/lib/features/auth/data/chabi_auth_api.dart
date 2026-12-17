@@ -31,7 +31,8 @@ class ChabiAuthApi {
     return response.json['data'] as Map<String, dynamic>;
   }
 
-  /// Exchanges a refresh token (single use, rotated) for new tokens.
+  /// Exchanges a refresh token for new tokens: `POST /api/v1/auth/refresh` (JSON). The refresh token is single use and
+  /// rotated: the answer carries the next one, and presenting a used one revokes the whole session.
   Future<Map<String, dynamic>> refresh(String refreshToken) async {
     final response = await _client.post(
       '/api/v1/auth/refresh',
