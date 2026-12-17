@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1010" width="1120" height="1010" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="t">Digital Wallet System architecture overview</title>
+<desc id="d">Web (Next.js) and mobile (Flutter) clients reach the YARP API gateway, sign in with Chabi and receive WebSocket pushes from Realtime. Eight microservices each own their data: KYC, Screening, Wallet, Payout, Accounting and Notification on .NET 10; Audit and Analytics in Go on ClickHouse. They publish and consume through Apache Kafka with a transactional outbox and inbox. Every service exports OpenTelemetry to Jaeger, Prometheus and Loki, shown in Grafana.</desc>
+<defs><marker id="ah-03fb950" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker><marker id="ah-0ff6b8a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b8a"/></marker><marker id="ah-00a8db5" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0a8db5"/></marker><marker id="ah-08b949e" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker><marker id="ah-058a6ff" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker></defs>
+<rect x="1" y="1" width="1118" height="1008" rx="18" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+<text x="32" y="50" font-size="27" font-weight="800" fill="#e6edf3" text-anchor="start">Digital Wallet System</text>
+<text x="32" y="77" font-size="15.5" font-weight="400" fill="#a3adb8" text-anchor="start">DDD · Clean Architecture · CQRS · event-driven microservices on .NET 10 and Go</text>
+<text x="1088" y="50" font-size="15" font-weight="600" fill="#a3adb8" text-anchor="end">Each service owns its database.</text>
+<text x="1088" y="72" font-size="15" font-weight="600" fill="#a3adb8" text-anchor="end">Kafka is the only link between services.</text>
+<text x="24" y="126" font-size="14.5" font-weight="700" fill="#8b949e" text-anchor="start" letter-spacing="1.2">CLIENT APPS</text>
+<text x="224" y="126" font-size="14.5" font-weight="700" fill="#8b949e" text-anchor="start" letter-spacing="1.2">EDGE</text>
+<rect x="24" y="142" width="152" height="84" rx="10" fill="#0f2342" stroke="#58a6ff" stroke-width="1.6"/>
+<g fill="none" stroke="#58a6ff" stroke-width="1.8"><rect x="38" y="158" width="22" height="18" rx="3"/><path d="M38,164 H60"/></g><circle cx="41.5" cy="161" r="1.1" fill="#58a6ff"/><circle cx="45" cy="161" r="1.1" fill="#58a6ff"/>
+<text x="68" y="173" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">Web app</text>
+<text x="38" y="198" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Next.js · :13080</text>
+<rect x="24" y="242" width="152" height="84" rx="10" fill="#0f2342" stroke="#58a6ff" stroke-width="1.6"/>
+<g fill="none" stroke="#58a6ff" stroke-width="1.8"><rect x="43" y="256" width="13" height="22" rx="3"/><path d="M47.5,274 H52.5"/></g>
+<text x="68" y="273" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">Mobile app</text>
+<text x="38" y="298" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Flutter (Android)</text>
+<rect x="224" y="142" width="180" height="100" rx="10" fill="#3a1320" stroke="#ff6b8a" stroke-width="1.6"/>
+<g fill="none" stroke="#ff6b8a" stroke-width="1.8" stroke-linecap="round"><circle cx="244" cy="167" r="5"/><path d="M249,167 H260 M256,167 V172 M260,167 V171"/></g>
+<text x="268" y="173" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">Chabi identity</text>
+<text x="238" y="198" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Go · RS512 JWT</text>
+<text x="238" y="217" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">APIs verify tokens</text>
+<rect x="224" y="258" width="180" height="116" rx="10" fill="#3a1320" stroke="#ff6b8a" stroke-width="1.6"/>
+<g fill="none" stroke="#ff6b8a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M238,283 H247 M247,283 L258,275 M247,283 H258 M247,283 L258,291"/><path d="M254,274 L259,275 L257,279"/><path d="M255,280 L259,283 L255,286"/><path d="M257,287 L259,291 L254,292"/></g>
+<text x="268" y="289" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">API gateway</text>
+<text x="238" y="314" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">YARP · .NET 10</text>
+<text x="238" y="333" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:18090 · routes by</text>
+<text x="238" y="352" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">path, rate limits</text>
+<rect x="224" y="560" width="180" height="100" rx="10" fill="#0d1117" stroke="#0a8db5" stroke-width="1.6"/>
+<path d="M250,574 L241,586 H248 L246,596 L256,583 H249 Z" fill="none" stroke="#0a8db5" stroke-width="1.8" stroke-linejoin="round"/>
+<text x="268" y="591" font-size="17" font-weight="700" fill="#e6edf3" text-anchor="start">Realtime</text>
+<text x="238" y="616" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Go · WebSocket push</text>
+<text x="238" y="635" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:18086</text>
+<path d="M176,184 L200,184" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round"/>
+<path d="M176,284 L200,284" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round"/>
+<path d="M200,184 L200,610" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round"/>
+<path d="M200,184 L222,184" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-08b949e)"/>
+<path d="M200,316 L222,316" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-08b949e)"/>
+<path d="M200,610 L222,610" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-08b949e)"/>
+<circle cx="200" cy="184" r="3" fill="#8b949e"/><circle cx="200" cy="284" r="3" fill="#8b949e"/><circle cx="200" cy="316" r="3" fill="#8b949e"/>
+<rect x="436" y="100" width="660" height="629" rx="14" fill="#151b23" stroke="#2b323c" stroke-width="1.3"/>
+<text x="450" y="126" font-size="14.5" font-weight="700" fill="#8b949e" text-anchor="start" letter-spacing="1.2">MICROSERVICES</text>
+<text x="1082" y="126" font-size="14.5" font-weight="500" fill="#8b949e" text-anchor="end">own database each · outbox + inbox · dead letters</text>
+<rect x="450" y="142" width="416" height="213" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M450,176 V152 Q450,142 460,142 H856 Q866,142 866,152 V176 Z" fill="#7356f0"/>
+<text x="462" y="165" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">KYC</text>
+<rect x="794" y="149" width="64" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="826.0" y="164" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">.NET 10</text>
+<text x="462" y="197" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Customer onboarding · CQRS · event sourcing · :8080</text>
+<rect x="462.0" y="211" width="192.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="477.5" cy="220" rx="6.5" ry="3"/><path d="M471.0,220 V230 A6.5,3 0 0 0 484.0,230 V220"/><path d="M471.0,225.0 A6.5,3 0 0 0 484.0,225.0"/></g>
+<text x="492.0" y="230" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">PostgreSQL · write</text>
+<rect x="662.0" y="211" width="192.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="677.5" cy="220" rx="6.5" ry="3"/><path d="M671.0,220 V230 A6.5,3 0 0 0 684.0,230 V220"/><path d="M671.0,225.0 A6.5,3 0 0 0 684.0,225.0"/></g>
+<text x="692.0" y="230" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">EventStoreDB</text>
+<rect x="462.0" y="245" width="192.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="477.5" cy="254" rx="6.5" ry="3"/><path d="M471.0,254 V264 A6.5,3 0 0 0 484.0,264 V254"/><path d="M471.0,259.0 A6.5,3 0 0 0 484.0,259.0"/></g>
+<text x="492.0" y="264" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">MongoDB · read</text>
+<rect x="662.0" y="245" width="192.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="677.5" cy="254" rx="6.5" ry="3"/><path d="M671.0,254 V264 A6.5,3 0 0 0 684.0,264 V254"/><path d="M671.0,259.0 A6.5,3 0 0 0 684.0,259.0"/></g>
+<text x="692.0" y="264" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">Elasticsearch</text>
+<rect x="462.0" y="279" width="192.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="477.5" cy="288" rx="6.5" ry="3"/><path d="M471.0,288 V298 A6.5,3 0 0 0 484.0,298 V288"/><path d="M471.0,293.0 A6.5,3 0 0 0 484.0,293.0"/></g>
+<text x="492.0" y="298" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">DistCache / Redis</text>
+<rect x="662.0" y="279" width="192.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="677.5" cy="288" rx="6.5" ry="3"/><path d="M671.0,288 V298 A6.5,3 0 0 0 684.0,298 V288"/><path d="M671.0,293.0 A6.5,3 0 0 0 684.0,293.0"/></g>
+<text x="692.0" y="298" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">MinIO · documents</text>
+<rect x="462.0" y="313" width="192.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="477.5" cy="322" rx="6.5" ry="3"/><path d="M471.0,322 V332 A6.5,3 0 0 0 484.0,332 V322"/><path d="M471.0,327.0 A6.5,3 0 0 0 484.0,327.0"/></g>
+<text x="492.0" y="332" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">ClickHouse</text>
+<rect x="882" y="142" width="200" height="213" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M882,176 V152 Q882,142 892,142 H1072 Q1082,142 1082,152 V176 Z" fill="#7356f0"/>
+<text x="894" y="165" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">Screening</text>
+<rect x="1010" y="149" width="64" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="1042.0" y="164" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">.NET 10</text>
+<text x="894" y="197" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Sanctions / AML</text>
+<text x="894" y="216" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:18082</text>
+<rect x="894.0" y="230" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="909.5" cy="239" rx="6.5" ry="3"/><path d="M903.0,239 V249 A6.5,3 0 0 0 916.0,249 V239"/><path d="M903.0,244.0 A6.5,3 0 0 0 916.0,244.0"/></g>
+<text x="924.0" y="249" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">PostgreSQL</text>
+<rect x="894.0" y="264" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="909.5" cy="273" rx="6.5" ry="3"/><path d="M903.0,273 V283 A6.5,3 0 0 0 916.0,283 V273"/><path d="M903.0,278.0 A6.5,3 0 0 0 916.0,278.0"/></g>
+<text x="924.0" y="283" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">Elasticsearch</text>
+<rect x="894.0" y="298" width="176.0" height="28" rx="7" fill="#161b22" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4 3"/>
+<g fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M903.0,309 H916.0 M912.0,305 L916.0,309 L912.0,313"/><path d="M916.0,316 H903.0 M907.0,312 L903.0,316 L907.0,320"/></g>
+<text x="924.0" y="317" font-size="14.5" font-weight="500" fill="#a3adb8" text-anchor="start">Debezium CDC</text>
+<rect x="450" y="371" width="200" height="164" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M450,405 V381 Q450,371 460,371 H640 Q650,371 650,381 V405 Z" fill="#7356f0"/>
+<text x="462" y="394" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">Wallet</text>
+<rect x="578" y="378" width="64" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="610.0" y="393" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">.NET 10</text>
+<text x="462" y="426" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Ledger · sagas</text>
+<text x="462" y="445" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:18081</text>
+<rect x="462.0" y="459" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="477.5" cy="468" rx="6.5" ry="3"/><path d="M471.0,468 V478 A6.5,3 0 0 0 484.0,478 V468"/><path d="M471.0,473.0 A6.5,3 0 0 0 484.0,473.0"/></g>
+<text x="492.0" y="478" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">PostgreSQL</text>
+<rect x="462.0" y="493" width="176.0" height="28" rx="7" fill="#161b22" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4 3"/>
+<g fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M471.0,504 H484.0 M480.0,500 L484.0,504 L480.0,508"/><path d="M484.0,511 H471.0 M475.0,507 L471.0,511 L475.0,515"/></g>
+<text x="492.0" y="512" font-size="14.5" font-weight="500" fill="#a3adb8" text-anchor="start">Fake card gateway</text>
+<rect x="666" y="371" width="200" height="164" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M666,405 V381 Q666,371 676,371 H856 Q866,371 866,381 V405 Z" fill="#7356f0"/>
+<text x="678" y="394" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">Payout</text>
+<rect x="794" y="378" width="64" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="826.0" y="393" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">.NET 10</text>
+<text x="678" y="426" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Withdrawals · retries</text>
+<text x="678" y="445" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:18083</text>
+<rect x="678.0" y="459" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="693.5" cy="468" rx="6.5" ry="3"/><path d="M687.0,468 V478 A6.5,3 0 0 0 700.0,478 V468"/><path d="M687.0,473.0 A6.5,3 0 0 0 700.0,473.0"/></g>
+<text x="708.0" y="478" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">PostgreSQL</text>
+<rect x="678.0" y="493" width="176.0" height="28" rx="7" fill="#161b22" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4 3"/>
+<g fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M687.0,504 H700.0 M696.0,500 L700.0,504 L696.0,508"/><path d="M700.0,511 H687.0 M691.0,507 L687.0,511 L691.0,515"/></g>
+<text x="708.0" y="512" font-size="14.5" font-weight="500" fill="#a3adb8" text-anchor="start">Fake bank</text>
+<rect x="882" y="371" width="200" height="164" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M882,405 V381 Q882,371 892,371 H1072 Q1082,371 1082,381 V405 Z" fill="#7356f0"/>
+<text x="894" y="394" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">Accounting</text>
+<rect x="1010" y="378" width="64" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="1042.0" y="393" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">.NET 10</text>
+<text x="894" y="426" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">General ledger</text>
+<text x="894" y="445" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:18087</text>
+<rect x="894.0" y="459" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="909.5" cy="468" rx="6.5" ry="3"/><path d="M903.0,468 V478 A6.5,3 0 0 0 916.0,478 V468"/><path d="M903.0,473.0 A6.5,3 0 0 0 916.0,473.0"/></g>
+<text x="924.0" y="478" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">PostgreSQL</text>
+<rect x="450" y="551" width="200" height="164" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M450,585 V561 Q450,551 460,551 H640 Q650,551 650,561 V585 Z" fill="#7356f0"/>
+<text x="462" y="574" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">Notification</text>
+<rect x="578" y="558" width="64" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="610.0" y="573" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">.NET 10</text>
+<text x="462" y="606" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Emails · worker only</text>
+<rect x="462.0" y="620" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="477.5" cy="629" rx="6.5" ry="3"/><path d="M471.0,629 V639 A6.5,3 0 0 0 484.0,639 V629"/><path d="M471.0,634.0 A6.5,3 0 0 0 484.0,634.0"/></g>
+<text x="492.0" y="639" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">PostgreSQL · inbox</text>
+<rect x="462.0" y="654" width="176.0" height="28" rx="7" fill="#161b22" stroke="#8b949e" stroke-width="1.2" stroke-dasharray="4 3"/>
+<g fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M471.0,665 H484.0 M480.0,661 L484.0,665 L480.0,669"/><path d="M484.0,672 H471.0 M475.0,668 L471.0,672 L475.0,676"/></g>
+<text x="492.0" y="673" font-size="14.5" font-weight="500" fill="#a3adb8" text-anchor="start">SMTP sandbox</text>
+<rect x="666" y="551" width="200" height="164" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M666,585 V561 Q666,551 676,551 H856 Q866,551 866,561 V585 Z" fill="#0a8db5"/>
+<text x="678" y="574" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">Audit</text>
+<rect x="824" y="558" width="34" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="841.0" y="573" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">Go</text>
+<text x="678" y="606" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Event envelope trail</text>
+<text x="678" y="625" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:8090</text>
+<rect x="678.0" y="639" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="693.5" cy="648" rx="6.5" ry="3"/><path d="M687.0,648 V658 A6.5,3 0 0 0 700.0,658 V648"/><path d="M687.0,653.0 A6.5,3 0 0 0 700.0,653.0"/></g>
+<text x="708.0" y="658" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">ClickHouse</text>
+<rect x="882" y="551" width="200" height="164" rx="10" fill="#0d1117" stroke="#3a424d" stroke-width="1.3"/>
+<path d="M882,585 V561 Q882,551 892,551 H1072 Q1082,551 1082,561 V585 Z" fill="#0a8db5"/>
+<text x="894" y="574" font-size="17" font-weight="700" fill="#ffffff" text-anchor="start">Analytics</text>
+<rect x="1040" y="558" width="34" height="20" rx="10" fill="#ffffff" fill-opacity="0.2"/>
+<text x="1057.0" y="573" font-size="14.5" font-weight="700" fill="#ffffff" text-anchor="middle">Go</text>
+<text x="894" y="606" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">Business analytics</text>
+<text x="894" y="625" font-size="15" font-weight="400" fill="#a3adb8" text-anchor="start">:18085</text>
+<rect x="894.0" y="639" width="176.0" height="28" rx="7" fill="#2a1c0e" stroke="#7c4a17" stroke-width="1.2"/>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="909.5" cy="648" rx="6.5" ry="3"/><path d="M903.0,648 V658 A6.5,3 0 0 0 916.0,658 V648"/><path d="M903.0,653.0 A6.5,3 0 0 0 916.0,653.0"/></g>
+<text x="924.0" y="658" font-size="14.5" font-weight="600" fill="#ffd3a6" text-anchor="start">ClickHouse</text>
+<path d="M404,316 L434,316" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-08b949e)"/>
+<path d="M404,192 L434,192" fill="none" stroke="#ff6b8a" stroke-width="2" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#ah-0ff6b8a)"/>
+<rect x="24" y="765" width="1072" height="90" rx="12" fill="#1f2630"/>
+<g fill="none" stroke="#ffffff" stroke-width="1.8"><circle cx="56" cy="789" r="4"/><circle cx="56" cy="811" r="5.5"/><circle cx="56" cy="833" r="4"/><circle cx="72" cy="800" r="4"/><circle cx="72" cy="822" r="4"/><path d="M56,793 V805.5 M56,816.5 V829 M61,808.5 L68.5,802 M61,813.5 L68.5,820"/></g>
+<text x="88" y="803" font-size="19" font-weight="700" fill="#ffffff" text-anchor="start">Apache Kafka</text>
+<text x="88" y="826" font-size="14.5" font-weight="400" fill="#b8c2cf" text-anchor="start">event backbone</text>
+<rect x="268" y="779" width="124.7" height="26" rx="13" fill="#2d3540" stroke="#46505e" stroke-width="1"/>
+<text x="330.35" y="797" font-size="14" font-weight="500" fill="#e6edf3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace">kyc.customers</text>
+<rect x="402.7" y="779" width="164.20000000000002" height="26" rx="13" fill="#2d3540" stroke="#46505e" stroke-width="1"/>
+<text x="484.8" y="797" font-size="14" font-weight="500" fill="#e6edf3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace">screening.requests</text>
+<rect x="576.9" y="779" width="156.3" height="26" rx="13" fill="#2d3540" stroke="#46505e" stroke-width="1"/>
+<text x="655.05" y="797" font-size="14" font-weight="500" fill="#e6edf3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace">screening.results</text>
+<rect x="743.2" y="779" width="124.7" height="26" rx="13" fill="#2d3540" stroke="#46505e" stroke-width="1"/>
+<text x="805.5500000000001" y="797" font-size="14" font-weight="500" fill="#e6edf3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace">wallet.events</text>
+<rect x="268" y="813" width="140.5" height="26" rx="13" fill="#2d3540" stroke="#46505e" stroke-width="1"/>
+<text x="338.25" y="831" font-size="14" font-weight="500" fill="#e6edf3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace">payout.requests</text>
+<rect x="418.5" y="813" width="132.60000000000002" height="26" rx="13" fill="#2d3540" stroke="#46505e" stroke-width="1"/>
+<text x="484.8" y="831" font-size="14" font-weight="500" fill="#e6edf3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace">payout.results</text>
+<rect x="561.1" y="813" width="124.7" height="26" rx="13" fill="#2d3540" stroke="#46505e" stroke-width="1"/>
+<text x="623.45" y="831" font-size="14" font-weight="500" fill="#e6edf3" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace">&lt;service&gt;.dlq</text>
+<text x="1080" y="803" font-size="14.5" font-weight="400" fill="#b8c2cf" text-anchor="end">keyed by aggregate id</text>
+<text x="1080" y="826" font-size="14.5" font-weight="400" fill="#b8c2cf" text-anchor="end">at-least-once delivery</text>
+<path d="M550,731 L550,763" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-08b949e)" marker-start="url(#ah-08b949e)"/>
+<text x="560" y="752" font-size="14.5" font-weight="500" fill="#8b949e" text-anchor="start">outbox → publish</text>
+<path d="M766,731 L766,763" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-08b949e)" marker-start="url(#ah-08b949e)"/>
+<text x="776" y="752" font-size="14.5" font-weight="500" fill="#8b949e" text-anchor="start">consume → inbox</text>
+<path d="M982,731 L982,763" fill="none" stroke="#8b949e" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-08b949e)" marker-start="url(#ah-08b949e)"/>
+<text x="992" y="752" font-size="14.5" font-weight="500" fill="#8b949e" text-anchor="start">retries → DLQ</text>
+<path d="M314,763 L314,662" fill="none" stroke="#0a8db5" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-00a8db5)"/>
+<text x="324" y="703" font-size="14.5" font-weight="500" fill="#8b949e" text-anchor="start">kyc.customers</text>
+<text x="324" y="722" font-size="14.5" font-weight="500" fill="#8b949e" text-anchor="start">wallet.events</text>
+<text x="224" y="412" font-size="14.5" font-weight="400" fill="#8b949e" text-anchor="start">The clients call KYC and</text>
+<text x="224" y="432" font-size="14.5" font-weight="400" fill="#8b949e" text-anchor="start">Wallet directly today; the</text>
+<text x="224" y="452" font-size="14.5" font-weight="400" fill="#8b949e" text-anchor="start">gateway is the stack's</text>
+<text x="224" y="472" font-size="14.5" font-weight="400" fill="#8b949e" text-anchor="start">single public entry point.</text>
+<rect x="24" y="885" width="1072" height="92" rx="12" fill="#0f2418" stroke="#3fb950" stroke-width="1.4"/>
+<text x="44" y="917" font-size="14.5" font-weight="700" fill="#aff5b4" text-anchor="start" letter-spacing="1.2">OBSERVABILITY</text>
+<text x="44" y="940" font-size="14.5" font-weight="400" fill="#a3adb8" text-anchor="start">every service exports</text>
+<text x="44" y="959" font-size="14.5" font-weight="400" fill="#a3adb8" text-anchor="start">OTLP traces, metrics, logs</text>
+<rect x="262" y="903" width="170" height="56" rx="9" fill="#0d1117" stroke="#3fb950" stroke-width="1.3"/>
+<text x="347.0" y="927" font-size="15.5" font-weight="700" fill="#e6edf3" text-anchor="middle">OpenTelemetry</text>
+<text x="347.0" y="947" font-size="14.5" font-weight="400" fill="#a3adb8" text-anchor="middle">Collector</text>
+<rect x="466" y="897" width="482" height="68" rx="10" fill="none" stroke="#3fb950" stroke-width="1.1" stroke-dasharray="4 3"/>
+<rect x="476" y="903" width="104" height="56" rx="9" fill="#0d1117" stroke="#3fb950" stroke-width="1.3"/>
+<text x="528.0" y="927" font-size="15.5" font-weight="700" fill="#e6edf3" text-anchor="middle">Jaeger</text>
+<text x="528.0" y="947" font-size="14.5" font-weight="400" fill="#a3adb8" text-anchor="middle">traces</text>
+<rect x="590" y="903" width="238" height="56" rx="9" fill="#0d1117" stroke="#3fb950" stroke-width="1.3"/>
+<text x="709.0" y="927" font-size="15.5" font-weight="700" fill="#e6edf3" text-anchor="middle">Prometheus</text>
+<text x="709.0" y="947" font-size="14.5" font-weight="400" fill="#a3adb8" text-anchor="middle">metrics · stuck-payout alert</text>
+<rect x="838" y="903" width="100" height="56" rx="9" fill="#0d1117" stroke="#3fb950" stroke-width="1.3"/>
+<text x="888.0" y="927" font-size="15.5" font-weight="700" fill="#e6edf3" text-anchor="middle">Loki</text>
+<text x="888.0" y="947" font-size="14.5" font-weight="400" fill="#a3adb8" text-anchor="middle">logs</text>
+<rect x="984" y="903" width="104" height="56" rx="9" fill="#0d1117" stroke="#3fb950" stroke-width="1.3"/>
+<text x="1036.0" y="927" font-size="15.5" font-weight="700" fill="#e6edf3" text-anchor="middle">Grafana</text>
+<text x="1036.0" y="947" font-size="14.5" font-weight="400" fill="#a3adb8" text-anchor="middle">dashboards</text>
+<path d="M432,931.0 L464,931.0" fill="none" stroke="#3fb950" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-03fb950)"/>
+<path d="M948,931.0 L982,931.0" fill="none" stroke="#3fb950" stroke-width="2" stroke-linejoin="round" marker-end="url(#ah-03fb950)"/>
+<text x="24" y="372" font-size="14.5" font-weight="700" fill="#8b949e" text-anchor="start" letter-spacing="1.2">LEGEND</text>
+<rect x="24" y="390" width="16" height="16" rx="4" fill="#0f2342" stroke="#58a6ff" stroke-width="1.6"/>
+<text x="50" y="403" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">Client app</text>
+<rect x="24" y="417" width="16" height="16" rx="4" fill="#3a1320" stroke="#ff6b8a" stroke-width="1.6"/>
+<text x="50" y="430" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">Edge / identity</text>
+<rect x="24" y="444" width="16" height="16" rx="4" fill="#7356f0"/>
+<text x="50" y="457" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">.NET 10 service</text>
+<rect x="24" y="471" width="16" height="16" rx="4" fill="#0a8db5"/>
+<text x="50" y="484" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">Go service</text>
+<g fill="none" stroke="#ff9b3d" stroke-width="1.6"><ellipse cx="32.0" cy="501" rx="6.5" ry="3"/><path d="M25.5,501 V511 A6.5,3 0 0 0 38.5,511 V501"/><path d="M25.5,506.0 A6.5,3 0 0 0 38.5,506.0"/></g>
+<text x="50" y="511" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">Data store</text>
+<g fill="none" stroke="#8b949e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M25,530 H38 M34,526 L38,530 L34,534"/><path d="M38,537 H25 M29,533 L25,537 L29,541"/></g>
+<text x="50" y="538" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">Partner / tool</text>
+<rect x="24" y="552" width="16" height="16" rx="4" fill="#1f2630" stroke="#46505e" stroke-width="1"/>
+<text x="50" y="565" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">Kafka</text>
+<rect x="24" y="579" width="16" height="16" rx="4" fill="#0f2418" stroke="#3fb950" stroke-width="1.6"/>
+<text x="50" y="592" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">Observability</text>
+<path d="M24,622 L42,622" fill="none" stroke="#ff6b8a" stroke-width="2" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<text x="50" y="627" font-size="14.5" font-weight="500" fill="#e6edf3" text-anchor="start">token check</text>
+</svg>
