@@ -189,13 +189,39 @@ public class CustomerTests
     }
 
     [Fact]
-    public void A_verified_customer_cannot_be_verified_again()
+    public void Verifying_a_verified_customer_again_changes_nothing_and_raises_no_event()
     {
         var customer = Verified();
 
-        var error = Assert.Throws<DomainException>(() => customer.Verify(_clock));
+        customer.Verify(_clock);
+
+        Assert.Equal(KYCStatus.Verified, customer.Status);
+        Assert.Empty(customer.DomainEvents);
+    }
+
+    [Fact]
+    public void A_verified_customer_cannot_be_rejected()
+    {
+        var customer = Verified();
+
+        var error = Assert.Throws<DomainException>(() => customer.Reject("No match", _clock));
 
         Assert.Contains("pending", error.Message);
+        Assert.Equal(KYCStatus.Verified, customer.Status);
+        Assert.Empty(customer.DomainEvents);
+    }
+
+    [Fact]
+    public void Rejecting_a_rejected_customer_for_the_same_reason_changes_nothing_and_raises_no_event()
+    {
+        var customer = Registered();
+        customer.Reject("No match", _clock);
+        customer.ClearDomainEvents();
+
+        customer.Reject("  No match ", _clock);
+
+        Assert.Equal(KYCStatus.Rejected, customer.Status);
+        Assert.Equal("No match", customer.RejectionReason);
         Assert.Empty(customer.DomainEvents);
     }
 
@@ -237,7 +263,7 @@ public class CustomerTests
     }
 
     [Fact]
-    public void A_rejected_customer_cannot_be_verified_or_rejected_again()
+    public void A_rejected_customer_cannot_be_verified_or_rejected_for_another_reason()
     {
         var customer = Registered();
         customer.Reject("No match", _clock);
@@ -303,13 +329,25 @@ public class CustomerTests
     }
 
     [Fact]
+    public void Deleting_a_deleted_customer_again_changes_nothing_and_raises_no_event()
+    {
+        var customer = Registered();
+        customer.Delete(_clock);
+        customer.ClearDomainEvents();
+
+        customer.Delete(_clock);
+
+        Assert.True(customer.IsDeleted);
+        Assert.Empty(customer.DomainEvents);
+    }
+
+    [Fact]
     public void A_deleted_customer_accepts_no_further_changes()
     {
         var customer = Registered();
         customer.Delete(_clock);
         customer.ClearDomainEvents();
 
-        Assert.Throws<DomainException>(() => customer.Delete(_clock));
         Assert.Throws<DomainException>(() => customer.Verify(_clock));
         Assert.Throws<DomainException>(() => customer.Reject("No", _clock));
         Assert.Throws<DomainException>(() => customer.UpdateDetails(Ada, Dob(), null, _clock));

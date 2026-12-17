@@ -25,6 +25,10 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `BackgroundJobs:InitialBackoff` / `MaxBackoff` | Retry delay base (doubles per attempt, with jitter) and cap | `00:00:02` / `00:05:00` |
 | `BackgroundJobs:MaintenanceInterval` | How often expired leases are recovered and old jobs purged | `00:00:30` |
 | `BackgroundJobs:RetentionPeriod` | How long finished jobs stay readable at `GET /api/jobs/{id}` | `7.00:00:00` |
+| `BackgroundJobs:IdempotencyKeyLifetime` | How long a job's `Idempotency-Key` returns that job; then the maintenance loop clears it (the job stays readable) | `1.00:00:00` |
+| `Idempotency:KeyLifetime` | How long a stored `Idempotency-Key` answer (`idempotency_keys`, write database) replays | `1.00:00:00` |
+| `Idempotency:CleanupInterval` | How often the API deletes keys past their lifetime | `01:00:00` |
+| `Idempotency:CleanupEnabled` | Run that cleanup in this process (the API) | `true`; `false` in `Testing` |
 | `ConnectionStrings:Elasticsearch` | Elasticsearch node URL for customer search (**required**). With security on, put credentials in the user-info (`https://user:password@host:9200`) and supply it from secrets/env vars only | `http://localhost:9200` (Development), `http://elasticsearch:9200` (Docker) |
 | `Search:IndexAlias` | Alias that search reads and writes through (lowercase) | `kyc-customers` |
 | `Search:IndexVersion` | Version of the concrete index behind the alias (`{alias}-v{version}`); bump when the mapping changes | `1` |

@@ -104,9 +104,9 @@ public class CustomerLifecycleHandlerTests
     }
 
     [Fact]
-    public async Task Verifying_a_customer_that_is_not_pending_is_a_conflict_with_the_domain_message()
+    public async Task Verifying_a_rejected_customer_is_a_conflict_with_the_domain_message()
     {
-        _customer.Verify(_clock);
+        _customer.Reject("No match", _clock);
         var handler = new VerifyCustomerCommandHandler(_repository, _unitOfWork, _clock);
 
         var result = await handler.Handle(new VerifyCustomerCommand(_customer.Id), CancellationToken.None);
@@ -114,6 +114,51 @@ public class CustomerLifecycleHandlerTests
         Assert.Equal(ResultStatus.Conflict, result.Status);
         Assert.Contains(result.Errors, error => error.Contains("pending"));
         await _unitOfWork.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
+    }
+
+    [Fact]
+    public async Task A_repeated_verify_succeeds_again_without_a_new_event()
+    {
+        var handler = new VerifyCustomerCommandHandler(_repository, _unitOfWork, _clock);
+        await handler.Handle(new VerifyCustomerCommand(_customer.Id), CancellationToken.None);
+        _customer.ClearDomainEvents();
+
+        var again = await handler.Handle(new VerifyCustomerCommand(_customer.Id), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, again.Status);
+        Assert.Equal(KYCStatus.Verified, _customer.Status);
+        Assert.Empty(_customer.DomainEvents);
+    }
+
+    [Fact]
+    public async Task A_repeated_reject_with_the_same_reason_succeeds_again_and_another_reason_is_a_conflict()
+    {
+        var handler = new RejectCustomerCommandHandler(_repository, _unitOfWork, _clock);
+        await handler.Handle(new RejectCustomerCommand(_customer.Id, "No match"), CancellationToken.None);
+        _customer.ClearDomainEvents();
+
+        var again = await handler.Handle(new RejectCustomerCommand(_customer.Id, "No match"), CancellationToken.None);
+        var other = await handler.Handle(new RejectCustomerCommand(_customer.Id, "Expired document"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, again.Status);
+        Assert.Equal(ResultStatus.Conflict, other.Status);
+        Assert.Equal("No match", _customer.RejectionReason);
+        Assert.Empty(_customer.DomainEvents);
+    }
+
+    [Fact]
+    public async Task A_repeated_update_with_the_same_details_does_not_reset_a_verified_customer_or_raise_an_event()
+    {
+        var update = new UpdateCustomerCommandHandler(_repository, _unitOfWork, _clock, SystemCaller.Instance);
+        await update.Handle(ValidUpdate(_customer.Id), CancellationToken.None);
+        _customer.Verify(_clock);
+        _customer.ClearDomainEvents();
+
+        var again = await update.Handle(ValidUpdate(_customer.Id), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, again.Status);
+        Assert.Equal(KYCStatus.Verified, _customer.Status);
+        Assert.Empty(_customer.DomainEvents);
     }
 
     [Fact]
@@ -165,6 +210,7 @@ public class CustomerLifecycleHandlerTests
     [Fact]
     public async Task A_customer_is_deleted_and_saved()
     {
+        _repository.GetByIdIncludingDeletedAsync(_customer.Id, Arg.Any<CancellationToken>()).Returns(_customer);
         var handler = new DeleteCustomerCommandHandler(_repository, _unitOfWork, _clock);
 
         var result = await handler.Handle(new DeleteCustomerCommand(_customer.Id), CancellationToken.None);
@@ -182,6 +228,21 @@ public class CustomerLifecycleHandlerTests
         var result = await handler.Handle(new DeleteCustomerCommand(Guid.NewGuid()), CancellationToken.None);
 
         Assert.Equal(ResultStatus.NotFound, result.Status);
+    }
+
+    [Fact]
+    public async Task A_repeated_delete_succeeds_again_without_a_new_event()
+    {
+        _repository.GetByIdIncludingDeletedAsync(_customer.Id, Arg.Any<CancellationToken>()).Returns(_customer);
+        var handler = new DeleteCustomerCommandHandler(_repository, _unitOfWork, _clock);
+        await handler.Handle(new DeleteCustomerCommand(_customer.Id), CancellationToken.None);
+        _customer.ClearDomainEvents();
+
+        var again = await handler.Handle(new DeleteCustomerCommand(_customer.Id), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, again.Status);
+        Assert.True(_customer.IsDeleted);
+        Assert.Empty(_customer.DomainEvents);
     }
     #endregion
 }

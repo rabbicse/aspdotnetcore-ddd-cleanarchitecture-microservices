@@ -39,6 +39,7 @@ public sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : DbC
             job.Property(j => j.LockedBy).HasColumnName("locked_by").HasMaxLength(200);
             job.Property(j => j.LockedUntil).HasColumnName("locked_until");
             job.Property(j => j.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(JobLimits.IdempotencyKeyMaxLength);
+            job.Property(j => j.RequestHash).HasColumnName("request_hash").HasMaxLength(JobLimits.RequestHashLength);
             // Not null ('' = no owner) so that it can take part in the unique key below: NULLs never conflict.
             job.Property(j => j.Owner).HasColumnName("owner").HasMaxLength(JobLimits.OwnerMaxLength).IsRequired()
                 .HasDefaultValue(string.Empty);
@@ -65,6 +66,11 @@ public sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : DbC
                 .HasFilter("status = 'Running'")
                 .HasDatabaseName("ix_jobs_leases");
 
+            // Idempotency-key expiry: keyed jobs by age.
+            job.HasIndex(j => j.CreatedAt)
+                .HasFilter("idempotency_key IS NOT NULL")
+                .HasDatabaseName("ix_jobs_idempotency_keys");
+
             // Retention purge of finished jobs.
             job.HasIndex(j => j.FinishedAt)
                 .HasFilter("finished_at IS NOT NULL")
@@ -77,6 +83,9 @@ public sealed class JobsDbContext(DbContextOptions<JobsDbContext> options) : DbC
 public static class JobLimits
 {
     public const int IdempotencyKeyMaxLength = 200;
+
+    /// <summary>SHA-256 in lowercase hex.</summary>
+    public const int RequestHashLength = 64;
     public const int ErrorMaxLength = 2000;
     public const int OwnerMaxLength = 200;
 }

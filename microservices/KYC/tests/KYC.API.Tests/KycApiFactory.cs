@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using KYC.Application.Abstractions.Documents;
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UseCases.Analytics.Repositories;
 using KYC.Application.UseCases.Customers.DTOs;
@@ -51,6 +52,9 @@ public class KycApiFactory : WebApplicationFactory<Program>
     /// <summary>Stands in for S3 / MinIO (customer documents).</summary>
     public FakeDocumentStorage Documents { get; } = new();
 
+    /// <summary>Stands in for the <c>idempotency_keys</c> table; committed by the fake unit of work.</summary>
+    public InMemoryIdempotencyStore Idempotency { get; } = new();
+
     private static readonly CustomerIntegrationEventMapper Mapper = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -69,6 +73,8 @@ public class KycApiFactory : WebApplicationFactory<Program>
             });
             repository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Aggregates.GetValueOrDefault(call.Arg<Guid>()) is { IsDeleted: false } customer ? customer : null));
+            repository.GetByIdIncludingDeletedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
+                Task.FromResult(Aggregates.GetValueOrDefault(call.Arg<Guid>())));
             repository.ExistsForOwnerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Aggregates.Values.Any(customer => !customer.IsDeleted && customer.OwnerId == call.Arg<string>())));
 
@@ -91,6 +97,9 @@ public class KycApiFactory : WebApplicationFactory<Program>
             var unitOfWork = Substitute.For<IUnitOfWork>();
             unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             {
+                // Like the real unit of work: the idempotency keys commit with the change, or nothing does.
+                Idempotency.Commit();
+
                 foreach (var customer in Aggregates.Values.Where(customer => customer.DomainEvents.Count > 0))
                 {
                     // Like the real unit of work: stage the integration events.
@@ -113,6 +122,8 @@ public class KycApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<ICustomerRepository>();
             services.RemoveAll<ICustomerQueryRepository>();
             services.RemoveAll<IUnitOfWork>();
+            services.RemoveAll<IIdempotencyStore>();
+            services.AddSingleton<IIdempotencyStore>(Idempotency);
             services.RemoveAll<ICacheService>();
             services.RemoveAll<IKycAnalytics>();
 

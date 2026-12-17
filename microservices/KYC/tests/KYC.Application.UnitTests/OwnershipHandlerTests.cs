@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.Abstractions.Identity;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UnitTests.Support;
@@ -40,7 +41,7 @@ public class OwnershipHandlerTests
     private static CreateCustomerCommand NewCustomer() => new() { FirstName = "Ada", LastName = "Lovelace", Dob = new DateTime(1990, 5, 17) };
 
     private CreateCustomerCommandHandler CreateHandler(ICurrentCaller caller) =>
-        new(_repository, _unitOfWork, NullLogger<CreateCustomerCommandHandler>.Instance, _clock, caller);
+        new(_repository, _unitOfWork, new InMemoryIdempotencyStore(), NullLogger<CreateCustomerCommandHandler>.Instance, _clock, caller);
 
     [Fact]
     public void Can_access_follows_the_ownership_rule()
@@ -174,7 +175,7 @@ public class OwnershipHandlerTests
         var sender = Substitute.For<ISender>();
         CreateCustomerCommand? sent = null;
         sender.Send(Arg.Do<CreateCustomerCommand>(c => sent = c), Arg.Any<CancellationToken>())
-            .Returns(Result<CreatedCustomerResponse>.Success(new CreatedCustomerResponse(Guid.NewGuid())));
+            .Returns(Result<IdempotentResponse<CreatedCustomerResponse>>.Success(IdempotentResponse.Created(new CreatedCustomerResponse(Guid.NewGuid()))));
 
         await new CreateCustomerJobHandler(sender).HandleAsync(
             new CreateCustomerJob(NewCustomer(), "u1"), new JobContext(new JobId(Guid.CreateVersion7()), 1, 5), CancellationToken.None);

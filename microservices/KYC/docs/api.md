@@ -32,7 +32,9 @@ them and may act on every customer.
   A customer registered while auth was off has no owner and is for operators only.
 - `GET /api/customers/me` returns the caller's own customer, `404` while they have none (or before the registration has
   reached the read model, a moment after `201`).
-- `GET /api/jobs/{id}`: the user who queued the job, or an operator; anyone else `403`. `Idempotency-Key`s are per user.
+- `GET /api/jobs/{id}`: the user who queued the job, or an operator; anyone else `403`.
+- `Idempotency-Key`s are per user (see [idempotency](#idempotency)): two users who pick the same key never see each
+  other's answer, and ownership is checked before anything is replayed.
 - The owner id leaves KYC in one event only, `kyc.customer-verified.v1` (`ownerId`), so Wallet can give the wallet the
   same owner.
 
@@ -43,18 +45,18 @@ the `identity` overlay, which sets `Auth__*` on the `api` service. The examples 
 
 | Method | Path | Success | Errors |
 |---|---|---|---|
-| `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }` | `400`, `409` (auth on: the caller already has one), `415`, `500` |
-| `POST` | `/api/customers/async` | `202` + `Location: /api/jobs/{id}`, body `{ "jobId": "<guid>" }`; optional `Idempotency-Key` header | `400` |
+| `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }`; optional `Idempotency-Key` | `400`, `409` (auth on: the caller already has one; or the key is in flight), `415`, `422` (key reused), `500` |
+| `POST` | `/api/customers/async` | `202` + `Location: /api/jobs/{id}`, body `{ "jobId": "<guid>" }`; optional `Idempotency-Key` | `400`, `422` (key reused) |
 | `GET` | `/api/jobs/{id}` | `200` job state (status, attempts, timestamps, result, error) | `403`, `404` |
 | `GET` | `/api/customers/jobs/{id}` | `308` redirect to `/api/jobs/{id}` (old address, kept for existing clients) | — |
 | `GET` | `/api/customers/me` | `200` the caller's own customer (see [ownership](#ownership)) | `404` |
 | `GET` | `/api/customers/{id}` | `200` customer (with `status`, `ownerId`) | `403`, `404` |
-| `PUT` | `/api/customers/{id}` | `204`; a verified or rejected customer goes back to `Pending` | `400`, `403`, `404`, `409` |
-| `POST` | `/api/customers/{id}/verify` | `204` | `404`, `409` |
-| `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
-| `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
-| `POST` | `/api/customers/{id}/documents` | `201` presigned upload: `documentId`, `uploadUrl`, `headers`, `expiresAt` (see [documents](#documents)) | `400`, `403`, `404`, `409`, `503` |
-| `POST` | `/api/customers/{id}/documents/{documentId}/complete` | `204` | `403`, `404`, `409`, `503` |
+| `PUT` | `/api/customers/{id}` | `204`; a verified or rejected customer goes back to `Pending` (the same details again: no change) | `400`, `403`, `404`, `409` |
+| `POST` | `/api/customers/{id}/verify` | `204` (again on a verified customer: `204`, no change) | `404`, `409` |
+| `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` (again with the same reason: `204`, no change) | `400`, `404`, `409` |
+| `DELETE` | `/api/customers/{id}` | `204` (soft delete; again: `204`, no change) | `404` |
+| `POST` | `/api/customers/{id}/documents` | `201` presigned upload: `documentId`, `uploadUrl`, `headers`, `expiresAt` (see [documents](#documents)); optional `Idempotency-Key` | `400`, `403`, `404`, `409`, `422`, `503` |
+| `POST` | `/api/customers/{id}/documents/{documentId}/complete` | `204` (again: `204`, announced once); optional `Idempotency-Key` | `400`, `403`, `404`, `409`, `422`, `503` |
 | `GET` | `/api/customers/{id}/documents/{documentId}/download-url` | `200` presigned download: `url`, `expiresAt` | `403`, `404`, `503` |
 | `GET` | `/api/customers?page=&pageSize=` | `200` one page of customers (see [list](#list)) | `400` |
 | `GET` | `/api/customers/search?q=&status=&page=&pageSize=` | `200` one page of search hits | `400`, `503` |
@@ -65,6 +67,45 @@ the `identity` overlay, which sets `Auth__*` on the `api` service. The examples 
 | `GET` | `/api/analytics/by-age-band` | `200` funnel per age band | `400`, `503` |
 | `GET` | `/health/live` | `200` | — |
 | `GET` | `/health/ready` | `200` | `503` |
+
+## Idempotency
+
+Any request can be retried safely. A client that times out, loses the connection or gets a `5xx` may send the same
+request again: it never registers a customer, queues a job, records a document or publishes an event twice.
+
+**Every `POST` that creates something** takes an optional `Idempotency-Key` header (1 to 200 characters; a new one for
+every new request, for example a UUID): `POST /api/customers`, `POST /api/customers/async`,
+`POST /api/customers/{id}/documents` and `POST /api/customers/{id}/documents/{documentId}/complete`.
+
+| Retry | Answer |
+|---|---|
+| Same key, same body | The first answer again (status and body), with header `Idempotency-Replayed: true`; nothing changes, nothing is published |
+| Same key, another body | `422` problem details; nothing changes. Use a new key |
+| Same key while the first request is still running | `409` problem details (one of the two wins, the other changes nothing); retry to get the replay |
+| No key | Handled as a new request (but see the state rules below) |
+| Blank or longer than 200 characters | `400` (`errors["Idempotency-Key"]`) |
+
+- **Scope.** A key belongs to the caller (the token's `sub`; one shared scope with auth off) and the operation, so two
+  users who pick the same key never meet. Ownership and permissions are checked **before** a replay: a key never
+  returns someone else's answer.
+- **"Same body"** means the same meaningful fields (the details for a registration; kind, type and size for an
+  upload; the customer and document for a completion), compared by a SHA-256 hash salted with the key.
+- **Storage.** The answer is stored with the change, in the same transaction, in `idempotency_keys` of the write
+  database (key and request as SHA-256 hashes, the status and the ids-only body; no personal data). Only successful
+  answers are stored: a `4xx`/`5xx` is not, so a retry after one runs again.
+- **Expiry.** Keys answer for at least 24 hours (`Idempotency:KeyLifetime`); the API deletes older ones hourly
+  (`Idempotency:CleanupInterval`). After that the key is new again.
+- **`/async`.** The key is stored with the job in the job store (one statement), so the replay returns the same `jobId`
+  and `Location`; two enqueues at the same moment get the same job (no `409`). It expires after 24 hours
+  (`BackgroundJobs:IdempotencyKeyLifetime`), even if the job is still readable.
+- **Document upload.** The replay returns the same `documentId` with a freshly signed `uploadUrl` while the document is
+  pending (the first URL may have expired). Once the document has been uploaded the key answers `409`: a new URL would
+  let the checked file be overwritten. The URL itself is never stored.
+
+**State changes are idempotent by state**, so they need no key: `PUT` with the details already on file, `verify` on a
+verified customer, `reject` with the reason already recorded, `DELETE` on a deleted customer, and `complete` on an
+uploaded document answer `204` and change nothing (no event). A *different* request is still refused: `reject` with
+another reason or `verify` on a rejected customer is `409`; `PUT` with new details is a real change.
 
 ## Create a customer
 
@@ -111,9 +152,11 @@ Content-Type: application/json
 ```
 
 - **`Idempotency-Key`** (optional, 1 to 200 characters): sending the same request again with the same key returns the
-  job queued the first time (same `jobId`) and registers nobody twice. Use it when a client may retry after a timeout.
-  Keys are unique per job kind and user (with auth on, two users' keys never collide) and are forgotten when the job is
-  purged (7 days after it finished, by default).
+  job queued the first time (same `jobId`, `Idempotency-Replayed: true`) and registers nobody twice; the same key with
+  another body is a `422`. Keys are unique per job kind and user (with auth on, two users' keys never collide) and
+  expire 24 hours after the job was queued (see [idempotency](#idempotency)).
+- The job itself runs at least once. A job that runs again (its worker died after registering the customer) finds its
+  first run's answer, stored under the key `job:{jobId}`, and succeeds with the same `customerId`.
 - With auth on, the job belongs to the caller: only they (and operators) may read it, and the customer it registers is
   theirs.
 - A `400` means nothing was queued: the body is validated before the job is stored.
@@ -152,7 +195,11 @@ Unknown ids (and jobs purged after their retention period) return `404` problem 
 ## Verification lifecycle
 
 A customer is registered as `Pending` and is then either verified or rejected. Only a pending customer can be
-verified or rejected; asking for any other transition is a `409` whose `detail` is the domain's explanation.
+verified or rejected; asking for any other transition is a `409` whose `detail` is the domain's explanation (asking
+for the state the customer is already in is not a transition: see below).
+
+Repeating a decision is harmless: `verify` on a verified customer and `reject` with the reason already recorded answer
+`204` and publish nothing; `reject` with another reason, or the other decision, is a `409`.
 
 Normally **Screening decides**: it screens the name of every new or updated customer against the sanctions list, and
 KYC.Worker applies its answer (`screening.customer-cleared.v1` verifies, `screening.customer-flagged.v1` rejects with
@@ -172,7 +219,8 @@ curl -X DELETE http://localhost:8080/api/customers/$ID                          
 
 `PUT` replaces all details (omitting `customerAddress` clears it). Sending the current details changes nothing.
 Changing the details of a verified or rejected customer resets it to `Pending`, because what was checked is no longer what
-is on file. A deleted customer is kept in the database but is invisible to every query and accepts no changes (`404`).
+is on file. A deleted customer is kept in the database but is invisible to every query and accepts no changes (`404`);
+deleting it again answers `204` and changes nothing.
 
 ## Documents
 
@@ -201,6 +249,8 @@ curl -s http://localhost:8080/api/customers/$ID/documents/$DOC/download-url     
 - `409` on complete: nothing was uploaded yet, or the file differs from what was declared. A mismatched file is
   deleted and the document stays pending; declare a new upload.
 - Completing twice is harmless (`204`, announced once). A pending document has no download URL (`404`).
+- Both `POST`s take an `Idempotency-Key`: a retried upload request returns the same `documentId` instead of a second
+  pending document (see [idempotency](#idempotency)).
 - `503`: document storage is not configured (`Documents:S3:ServiceUrl` unset, i.e. no `minio` overlay); nothing changes.
 
 ## Read
@@ -338,6 +388,7 @@ Validation failure (`400`):
 ```
 
 Not found (`404`): `{ "title": "Not Found", "status": 404, ... }`.
+Idempotency-key reused for another request (`422`): `{ "title": "The idempotency key does not match the request.", "status": 422, ... }`.
 Unauthenticated (`401`, empty body, `WWW-Authenticate: Bearer`) and forbidden (`403`): see [authentication](#authentication).
 Unexpected failure (`500`): a generic problem document with a `traceId`; details are only in the server log, never in the response.
 

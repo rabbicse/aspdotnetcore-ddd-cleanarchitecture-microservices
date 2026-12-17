@@ -1,5 +1,6 @@
 using FluentValidation;
 using KYC.Application.Abstractions.Documents;
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.Abstractions.Identity;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.Enums;
@@ -14,8 +15,20 @@ namespace KYC.Application.UseCases.Customers.Documents;
 /// <param name="Kind"><c>IdentityDocument</c>, <c>Selfie</c> or <c>ProofOfAddress</c> (case-insensitive).</param>
 /// <param name="ContentType"><c>image/jpeg</c>, <c>image/png</c> or <c>application/pdf</c>.</param>
 /// <param name="Size">The file size in bytes; the stored file must have exactly this size.</param>
-public sealed record RequestDocumentUploadCommand(Guid CustomerId, string Kind, string ContentType, long Size)
-    : IRequest<Result<DocumentUploadResponse>>;
+/// <param name="IdempotencyKey">
+/// The <c>Idempotency-Key</c> header, or null. A retry with the same key and request gets the same document id (with
+/// a freshly signed URL while the document is still pending) instead of a second pending document.
+/// </param>
+public sealed record RequestDocumentUploadCommand(
+    Guid CustomerId, string Kind, string ContentType, long Size, string? IdempotencyKey = null)
+    : IRequest<Result<IdempotentResponse<DocumentUploadResponse>>>
+{
+    /// <summary>The scope of an upload request's idempotency key.</summary>
+    public const string Operation = "documents.request-upload";
+}
+
+/// <summary>What an upload request stores with its idempotency key: the document id only, never a signed URL.</summary>
+public sealed record StoredDocumentUpload(Guid DocumentId);
 
 /// <summary>Where and how to upload a requested document.</summary>
 /// <param name="DocumentId">The new document's id; confirm the upload with it.</param>
@@ -37,34 +50,57 @@ public sealed class RequestDocumentUploadCommandValidator : AbstractValidator<Re
             .Must(type => type is not null && Customer.DocumentContentTypes.Contains(type.Trim().ToLowerInvariant()))
             .WithMessage($"ContentType must be one of: {string.Join(", ", Customer.DocumentContentTypes.Order(StringComparer.Ordinal))}.");
         RuleFor(command => command.Size).InclusiveBetween(1, Customer.MaxDocumentSize);
+        RuleFor(command => command.IdempotencyKey)
+            .Must(IdempotencyKeys.IsValid)
+            .When(command => command.IdempotencyKey is not null)
+            .OverridePropertyName("Idempotency-Key")
+            .WithMessage($"The idempotency key must be 1 to {IdempotencyKeys.MaxLength} characters.");
     }
 }
 
+/// <remarks>
+/// With an idempotency key (scoped by the caller) the document id is stored with the document, in the same
+/// transaction. A retry gets the same document back: 201 with a freshly signed upload URL while it is still pending
+/// (the first URL may have expired), or 409 once it has been uploaded (a new URL would let the checked file be
+/// overwritten). Ownership is checked before any replay.
+/// </remarks>
 public sealed class RequestDocumentUploadCommandHandler(
     ICustomerRepository repository,
     IUnitOfWork unitOfWork,
+    IIdempotencyStore idempotency,
     IDocumentStorage storage,
     TimeProvider timeProvider,
     ICurrentCaller caller)
-    : IRequestHandler<RequestDocumentUploadCommand, Result<DocumentUploadResponse>>
+    : IRequestHandler<RequestDocumentUploadCommand, Result<IdempotentResponse<DocumentUploadResponse>>>
 {
-    public async Task<Result<DocumentUploadResponse>> Handle(
+    public async Task<Result<IdempotentResponse<DocumentUploadResponse>>> Handle(
         RequestDocumentUploadCommand request, CancellationToken cancellationToken)
     {
         if (!storage.IsAvailable)
         {
-            return Result<DocumentUploadResponse>.Unavailable(DocumentStorageMessages.Unavailable);
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Unavailable(DocumentStorageMessages.Unavailable);
         }
 
         var customer = await repository.GetByIdAsync(request.CustomerId, cancellationToken);
         if (customer is null)
         {
-            return Result<DocumentUploadResponse>.NotFound($"No customer found by Id: {request.CustomerId}");
+            return Result<IdempotentResponse<DocumentUploadResponse>>.NotFound($"No customer found by Id: {request.CustomerId}");
         }
 
         if (!caller.CanAccess(customer.OwnerId))
         {
-            return Result<DocumentUploadResponse>.Forbidden();
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Forbidden();
+        }
+
+        var key = IdempotencyKeys.For(
+            RequestDocumentUploadCommand.Operation,
+            caller.UserId,
+            request.IdempotencyKey,
+            new { request.CustomerId, request.Kind, request.ContentType, request.Size });
+        var earlier = await IdempotencyKeys.FindAsync<StoredDocumentUpload>(idempotency, key, cancellationToken);
+        if (earlier is not null)
+        {
+            return Replay(customer, earlier);
         }
 
         CustomerDocument document;
@@ -75,19 +111,54 @@ public sealed class RequestDocumentUploadCommandHandler(
         }
         catch (DomainException rejected)
         {
-            return Result<DocumentUploadResponse>.Conflict(rejected.Message);
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Conflict(rejected.Message);
         }
 
-        if (!await unitOfWork.SaveChangesAsync(cancellationToken))
+        IdempotencyKeys.Remember(
+            idempotency, key, 201, new StoredDocumentUpload(document.Id), timeProvider.GetUtcNow().UtcDateTime);
+
+        bool saved;
+        try
         {
-            return Result<DocumentUploadResponse>.Error("The document could not be saved.");
+            saved = await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (IdempotencyKeyInUseException)
+        {
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Conflict(IdempotencyMessages.InUse);
+        }
+
+        if (!saved)
+        {
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Error("The document could not be saved.");
         }
 
         // Signed only after the document is recorded: a URL never exists for a document the service does not know.
-        var upload = storage.CreateUploadUrl(DocumentObjectKeys.For(customer.Id, document.Id), document.ContentType);
+        return Result<IdempotentResponse<DocumentUploadResponse>>.Success(IdempotentResponse.Created(Sign(customer, document)));
+    }
 
-        return Result<DocumentUploadResponse>.Success(
-            new DocumentUploadResponse(document.Id, upload.Url, upload.Headers, upload.ExpiresAt));
+    private Result<IdempotentResponse<DocumentUploadResponse>> Replay(
+        Customer customer, IdempotentResponse<StoredDocumentUpload> earlier)
+    {
+        if (earlier.Outcome == IdempotentOutcome.KeyReused)
+        {
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Success(
+                IdempotentResponse.KeyReused<DocumentUploadResponse>());
+        }
+
+        var document = customer.Documents.FirstOrDefault(d => d.Id == earlier.Body!.DocumentId);
+        if (document is null || document.Status != DocumentStatus.Pending)
+        {
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Conflict(
+                "The document requested with this Idempotency-Key has already been uploaded; request a new upload with a new key.");
+        }
+
+        return Result<IdempotentResponse<DocumentUploadResponse>>.Success(IdempotentResponse.Replayed(Sign(customer, document)));
+    }
+
+    private DocumentUploadResponse Sign(Customer customer, CustomerDocument document)
+    {
+        var upload = storage.CreateUploadUrl(DocumentObjectKeys.For(customer.Id, document.Id), document.ContentType);
+        return new DocumentUploadResponse(document.Id, upload.Url, upload.Headers, upload.ExpiresAt);
     }
 }
 

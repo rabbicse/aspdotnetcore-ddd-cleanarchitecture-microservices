@@ -13,6 +13,7 @@ using KYC.Identity.Infrastructure;
 using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.Search.Elasticsearch.Infrastructure;
+using KYC.Write.Infrastructure;
 using KYC.Write.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -36,6 +37,7 @@ builder.Services.AddApplications();
 // Integration events: staged in the write transaction (outbox), relayed to Kafka. Projections run in KYC.Worker.
 builder.Services.AddEventDrivenInfrastructureServices(builder.Configuration);
 builder.Services.AddWriteInfrastructureServices(builder.Configuration); // Database:Provider = Postgres | SqlServer
+builder.Services.AddIdempotencyKeyCleanup(builder.Configuration); // deletes Idempotency-Key records after 24 h
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
 builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration); // Cache:Provider = DistCache | Redis
