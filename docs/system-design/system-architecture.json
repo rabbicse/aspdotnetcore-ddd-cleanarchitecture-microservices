@@ -351,7 +351,7 @@
       "id": "analytics",
       "type": "backend",
       "label": "Analytics (Go)",
-      "sublabel": "business metrics",
+      "sublabel": "business API :18085",
       "pos": [
         940,
         590
@@ -359,8 +359,7 @@
       "size": [
         150,
         56
-      ],
-      "tag": "in progress"
+      ]
     },
     {
       "id": "debezium",
@@ -733,6 +732,12 @@
       "from": "otel",
       "to": "grafana",
       "label": "export"
+    },
+    {
+      "id": "grafana-ch",
+      "from": "grafana",
+      "to": "clickhouse",
+      "label": "dashboards"
     }
   ],
   "cards": [
@@ -765,7 +770,7 @@
       "title": "Not built yet",
       "items": [
         "planned: YARP gateway, WebSocket live updates",
-        "in progress: Screening matching on Elasticsearch fed by Debezium; the Go Analytics service"
+        "in progress: Screening matching on Elasticsearch fed by Debezium CDC"
       ]
     }
   ]

@@ -82,7 +82,7 @@
       "id": "analytics",
       "type": "backend",
       "label": "Analytics (Go)",
-      "sublabel": "in progress",
+      "sublabel": "business facts",
       "stage": 3,
       "row": 2
     },
@@ -202,7 +202,7 @@
       "dot": "rose",
       "title": "Dead letters",
       "items": [
-        "Retries with backoff, then the message goes to kyc.dlq, wallet.dlq, screening.dlq, payout.dlq, notification.dlq or audit.dlq; the partition moves on"
+        "Retries with backoff, then the message goes to kyc.dlq, wallet.dlq, screening.dlq, payout.dlq, notification.dlq, audit.dlq or analytics.dlq; the partition moves on"
       ]
     },
     {

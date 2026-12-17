@@ -6338,15 +6338,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="745" y="279" class="t-muted" font-size="7" text-anchor="middle">envelope only</text>
         </g>
 
-        <g id="node-analytics" data-node-id="analytics" data-node-label="Analytics (Go)" tabindex="0" role="button" aria-label="Focus Analytics (Go), in progress, 04 / Consume" aria-pressed="false" data-node-kind="backend" data-node-sublabel="in progress" data-node-context="04 / Consume">
-          <title>Analytics (Go) · in progress · 04 / Consume</title>
+        <g id="node-analytics" data-node-id="analytics" data-node-label="Analytics (Go)" tabindex="0" role="button" aria-label="Focus Analytics (Go), business facts, 04 / Consume" aria-pressed="false" data-node-kind="backend" data-node-sublabel="business facts" data-node-context="04 / Consume">
+          <title>Analytics (Go) · business facts · 04 / Consume</title>
           <rect x="689" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="689" y="356" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(695 362) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="750" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Analytics (Go)</text>
-          <text data-detail="context" x="745" y="393" class="t-muted" font-size="7" text-anchor="middle">in progress</text>
+          <text data-detail="context" x="745" y="393" class="t-muted" font-size="7" text-anchor="middle">business facts</text>
         </g>
 
         <g id="node-dlq" data-node-id="dlq" data-node-label="&lt;service&gt;.dlq" tabindex="0" role="button" aria-label="Focus &lt;service&gt;.dlq, + dlq-* headers, 03 / Kafka" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="+ dlq-* headers" data-node-context="03 / Kafka">
@@ -6700,7 +6700,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Dead letters</h3>
         </div>
         <ul>
-          <li>Retries with backoff, then the message goes to kyc.dlq, wallet.dlq, screening.dlq, payout.dlq, notification.dlq or audit.dlq; the partition moves on</li>
+          <li>Retries with backoff, then the message goes to kyc.dlq, wallet.dlq, screening.dlq, payout.dlq, notification.dlq, audit.dlq or analytics.dlq; the partition moves on</li>
         </ul>
       </div>
 
@@ -6711,7 +6711,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>Integration events between services: outbox, a versioned contract (docs/events.md)</li>
-          <li>CDC (Debezium) only replicates Screening&#39;s own tables into its search index, so no service couples to another&#39;s schema</li>
+          <li>CDC (Debezium, in progress) only replicates Screening&#39;s own tables into its search index, so no service couples to another&#39;s schema</li>
         </ul>
       </div>
     </div>
