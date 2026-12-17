@@ -7,49 +7,289 @@
     "quality_profile": "showcase",
     "locale": "en"
   },
-  "layout": { "mode": "auto" },
+  "layout": {
+    "mode": "auto"
+  },
   "components": [
-    { "id": "clients", "type": "frontend", "label": "Web and mobile clients", "sublabel": "REST, idempotency keys" },
-    { "id": "kyc-api", "type": "backend", "label": "KYC.API", "sublabel": "commands, queries, outbox relay", "tag": "done", "emphasis": true },
-    { "id": "write-db", "type": "database", "label": "PostgreSQL", "sublabel": "state + outbox + inbox + jobs" },
-    { "id": "esdb", "type": "database", "label": "EventStoreDB", "sublabel": "event history" },
-    { "id": "minio", "type": "cloud", "label": "MinIO", "sublabel": "documents, photos" },
-    { "id": "cache", "type": "database", "label": "DistCache / Redis", "sublabel": "cache-aside" },
-    { "id": "mongo", "type": "database", "label": "MongoDB", "sublabel": "read model" },
-    { "id": "es", "type": "database", "label": "Elasticsearch", "sublabel": "search" },
-    { "id": "kafka", "type": "messagebus", "label": "Kafka", "sublabel": "topic per producer, keyed, DLQs", "emphasis": true },
-    { "id": "kyc-worker", "type": "backend", "label": "KYC.Worker", "sublabel": "projections behind the inbox", "tag": "done" },
-    { "id": "wallet", "type": "backend", "label": "Wallet", "sublabel": "ledger, transfer saga", "tag": "done" },
-    { "id": "screening", "type": "backend", "label": "Screening", "sublabel": "AML rules", "tag": "done" },
-    { "id": "payout", "type": "backend", "label": "Payout", "sublabel": "fake bank, retries, same key", "tag": "done" },
-    { "id": "notification", "type": "backend", "label": "Notification", "sublabel": "email to the message sandbox", "tag": "done" },
-    { "id": "audit", "type": "backend", "label": "Audit (Go)", "sublabel": "event envelopes", "tag": "done" },
-    { "id": "clickhouse", "type": "database", "label": "ClickHouse", "sublabel": "analytics, audit trail" }
+    {
+      "id": "clients",
+      "type": "frontend",
+      "label": "Web and mobile clients",
+      "sublabel": "REST, idempotency keys"
+    },
+    {
+      "id": "kyc-api",
+      "type": "backend",
+      "label": "KYC.API",
+      "sublabel": "commands, queries, outbox relay",
+      "tag": "done",
+      "emphasis": true
+    },
+    {
+      "id": "write-db",
+      "type": "database",
+      "label": "PostgreSQL",
+      "sublabel": "state + outbox + inbox + jobs"
+    },
+    {
+      "id": "esdb",
+      "type": "database",
+      "label": "EventStoreDB",
+      "sublabel": "event history"
+    },
+    {
+      "id": "minio",
+      "type": "cloud",
+      "label": "MinIO",
+      "sublabel": "documents, photos"
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "DistCache / Redis",
+      "sublabel": "cache-aside"
+    },
+    {
+      "id": "mongo",
+      "type": "database",
+      "label": "MongoDB",
+      "sublabel": "read model"
+    },
+    {
+      "id": "es",
+      "type": "database",
+      "label": "Elasticsearch",
+      "sublabel": "search"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topic per producer, keyed, DLQs",
+      "emphasis": true
+    },
+    {
+      "id": "kyc-worker",
+      "type": "backend",
+      "label": "KYC.Worker",
+      "sublabel": "projections behind the inbox",
+      "tag": "done"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "ledger, transfer saga",
+      "tag": "done"
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "AML rules",
+      "tag": "done"
+    },
+    {
+      "id": "payout",
+      "type": "backend",
+      "label": "Payout",
+      "sublabel": "fake bank, retries, same key",
+      "tag": "done"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "email to the message sandbox",
+      "tag": "done"
+    },
+    {
+      "id": "audit",
+      "type": "backend",
+      "label": "Audit (Go)",
+      "sublabel": "event envelopes",
+      "tag": "done"
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "Analytics (Go)",
+      "sublabel": "business facts",
+      "tag": "done"
+    },
+    {
+      "id": "clickhouse",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "analytics, audit trail"
+    }
   ],
   "connections": [
-    { "id": "clients-kyc", "from": "clients", "to": "kyc-api", "label": "REST", "variant": "emphasis" },
-    { "id": "clients-wallet", "from": "clients", "to": "wallet", "label": "REST" },
-    { "id": "kyc-write", "from": "kyc-api", "to": "write-db", "label": "one tx", "variant": "emphasis" },
-    { "id": "kyc-esdb", "from": "kyc-api", "to": "esdb", "label": "append", "variant": "dashed" },
-    { "id": "kyc-minio", "from": "kyc-api", "to": "minio", "label": "presigned URLs", "variant": "dashed" },
-    { "id": "kyc-cache", "from": "kyc-api", "to": "cache", "label": "read" },
-    { "id": "cache-mongo", "from": "cache", "to": "mongo", "label": "miss" },
-    { "id": "relay", "from": "write-db", "to": "kafka", "label": "outbox relay", "variant": "emphasis" },
-    { "id": "kafka-worker", "from": "kafka", "to": "kyc-worker", "label": "inbox", "variant": "dashed" },
-    { "id": "worker-mongo", "from": "kyc-worker", "to": "mongo", "label": "project" },
-    { "id": "worker-es", "from": "kyc-worker", "to": "es", "label": "index" },
-    { "id": "worker-ch", "from": "kyc-worker", "to": "clickhouse", "label": "analytics" },
-    { "id": "wallet-kafka", "from": "wallet", "to": "kafka", "label": "outbox → topics", "variant": "dashed" },
-    { "id": "kafka-screening", "from": "kafka", "to": "screening", "label": "kyc events", "variant": "dashed" },
-    { "id": "kafka-payout", "from": "kafka", "to": "payout", "label": "payout requests", "variant": "dashed" },
-    { "id": "kafka-notification", "from": "kafka", "to": "notification", "label": "user events", "variant": "dashed" },
-    { "id": "kafka-audit", "from": "kafka", "to": "audit", "label": "every topic", "variant": "dashed" },
-    { "id": "audit-ch", "from": "audit", "to": "clickhouse", "label": "batch insert" }
+    {
+      "id": "clients-kyc",
+      "from": "clients",
+      "to": "kyc-api",
+      "label": "REST",
+      "variant": "emphasis"
+    },
+    {
+      "id": "clients-wallet",
+      "from": "clients",
+      "to": "wallet",
+      "label": "REST"
+    },
+    {
+      "id": "kyc-write",
+      "from": "kyc-api",
+      "to": "write-db",
+      "label": "one tx",
+      "variant": "emphasis"
+    },
+    {
+      "id": "kyc-esdb",
+      "from": "kyc-api",
+      "to": "esdb",
+      "label": "append",
+      "variant": "dashed"
+    },
+    {
+      "id": "kyc-minio",
+      "from": "kyc-api",
+      "to": "minio",
+      "label": "presigned URLs",
+      "variant": "dashed"
+    },
+    {
+      "id": "kyc-cache",
+      "from": "kyc-api",
+      "to": "cache",
+      "label": "read"
+    },
+    {
+      "id": "cache-mongo",
+      "from": "cache",
+      "to": "mongo",
+      "label": "miss"
+    },
+    {
+      "id": "relay",
+      "from": "write-db",
+      "to": "kafka",
+      "label": "outbox relay",
+      "variant": "emphasis"
+    },
+    {
+      "id": "kafka-worker",
+      "from": "kafka",
+      "to": "kyc-worker",
+      "label": "inbox",
+      "variant": "dashed"
+    },
+    {
+      "id": "worker-mongo",
+      "from": "kyc-worker",
+      "to": "mongo",
+      "label": "project"
+    },
+    {
+      "id": "worker-es",
+      "from": "kyc-worker",
+      "to": "es",
+      "label": "index"
+    },
+    {
+      "id": "worker-ch",
+      "from": "kyc-worker",
+      "to": "clickhouse",
+      "label": "analytics"
+    },
+    {
+      "id": "wallet-kafka",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "outbox → topics",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-screening",
+      "from": "kafka",
+      "to": "screening",
+      "label": "kyc events",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-payout",
+      "from": "kafka",
+      "to": "payout",
+      "label": "payout requests",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-notification",
+      "from": "kafka",
+      "to": "notification",
+      "label": "user events",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-audit",
+      "from": "kafka",
+      "to": "audit",
+      "label": "every topic",
+      "variant": "dashed"
+    },
+    {
+      "id": "audit-ch",
+      "from": "audit",
+      "to": "clickhouse",
+      "label": "batch insert"
+    },
+    {
+      "id": "kafka-analytics",
+      "from": "kafka",
+      "to": "analytics",
+      "label": "events",
+      "variant": "dashed"
+    },
+    {
+      "id": "analytics-ch",
+      "from": "analytics",
+      "to": "clickhouse",
+      "label": "facts"
+    }
   ],
   "cards": [
-    { "dot": "emerald", "title": "Write side", "items": ["A command changes one aggregate and stages its events in the outbox, in one transaction", "The relay publishes to Kafka, keyed by aggregate id, so order holds per aggregate"] },
-    { "dot": "cyan", "title": "Read side", "items": ["Queries never touch the write database: cache first, then the MongoDB read model", "Workers rebuild read models from events; reads are eventually consistent"] },
-    { "dot": "amber", "title": "Between services", "items": ["Kafka is the only link; every service has its own database, outbox and inbox", "Consumers retry with backoff, then park the message on <service>.dlq"] },
-    { "dot": "violet", "title": "Also", "items": ["Async jobs: PostgreSQL queue with SKIP LOCKED and LISTEN/NOTIFY", "OpenTelemetry traces cross Kafka in W3C headers"] }
+    {
+      "dot": "emerald",
+      "title": "Write side",
+      "items": [
+        "A command changes one aggregate and stages its events in the outbox, in one transaction",
+        "The relay publishes to Kafka, keyed by aggregate id, so order holds per aggregate"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Read side",
+      "items": [
+        "Queries never touch the write database: cache first, then the MongoDB read model",
+        "Workers rebuild read models from events; reads are eventually consistent"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Between services",
+      "items": [
+        "Kafka is the only link; every service has its own database, outbox and inbox",
+        "Consumers retry with backoff, then park the message on <service>.dlq"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Also",
+      "items": [
+        "Async jobs: PostgreSQL queue with SKIP LOCKED and LISTEN/NOTIFY",
+        "OpenTelemetry traces cross Kafka in W3C headers"
+      ]
+    }
   ]
 }

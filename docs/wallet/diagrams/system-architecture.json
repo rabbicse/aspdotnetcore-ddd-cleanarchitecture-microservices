@@ -239,8 +239,8 @@
     {
       "id": "audit-db",
       "type": "database",
-      "label": "audit DB",
-      "sublabel": "ClickHouse, append only",
+      "label": "ClickHouse",
+      "sublabel": "audit + analytics DBs",
       "pos": [
         1050,
         700
@@ -263,6 +263,20 @@
       "size": [
         700,
         64
+      ]
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "Analytics (Go)",
+      "sublabel": "facts, daily views, API",
+      "pos": [
+        780,
+        700
+      ],
+      "size": [
+        190,
+        60
       ]
     }
   ],
@@ -391,6 +405,19 @@
       "from": "audit",
       "to": "audit-db",
       "label": "batch insert"
+    },
+    {
+      "id": "kafka-analytics",
+      "from": "kafka",
+      "to": "analytics",
+      "label": "events",
+      "variant": "dashed"
+    },
+    {
+      "id": "analytics-ch",
+      "from": "analytics",
+      "to": "audit-db",
+      "label": "facts"
     }
   ],
   "cards": [
