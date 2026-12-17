@@ -5,6 +5,7 @@ using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
 using Wallet.Domain.Customers;
+using Wallet.Domain.SeedWork;
 using Wallet.Domain.Wallets;
 
 namespace Wallet.Application.UseCases.Wallets.Commands;
@@ -12,13 +13,18 @@ namespace Wallet.Application.UseCases.Wallets.Commands;
 /// <summary>
 /// Case 1: KYC verified a customer (<c>kyc.customer-verified.v1</c>). Records the local verified-customer copy and opens
 /// the customer's wallet with a zero balance, which publishes <c>wallet.opened.v1</c>. Idempotent: a customer who is
-/// already known, or already has a wallet, is left as is. Returns the wallet's id.
+/// already known, or already has a wallet, is left as is. Returns the wallet's id. The wallet belongs to
+/// <see cref="OwnerId"/> (the event's <c>ownerId</c>): only that user and operators may use it.
 /// </summary>
-public sealed record OpenWalletCommand(Guid CustomerId, DateTime VerifiedOn) : IRequest<Result<Guid>>;
+public sealed record OpenWalletCommand(Guid CustomerId, DateTime VerifiedOn, string? OwnerId = null) : IRequest<Result<Guid>>;
 
 public sealed class OpenWalletCommandValidator : AbstractValidator<OpenWalletCommand>
 {
-    public OpenWalletCommandValidator() => RuleFor(command => command.CustomerId).NotEmpty();
+    public OpenWalletCommandValidator()
+    {
+        RuleFor(command => command.CustomerId).NotEmpty();
+        RuleFor(command => command.OwnerId).NotEmpty().MaximumLength(Owner.MaxLength).When(command => command.OwnerId is not null);
+    }
 }
 
 public sealed partial class OpenWalletCommandHandler(
@@ -34,7 +40,7 @@ public sealed partial class OpenWalletCommandHandler(
 
         if (await customers.FindAsync(request.CustomerId, cancellationToken).ConfigureAwait(false) is null)
         {
-            customers.Add(VerifiedCustomer.Record(request.CustomerId, request.VerifiedOn));
+            customers.Add(VerifiedCustomer.Record(request.CustomerId, request.VerifiedOn, request.OwnerId));
         }
 
         var existing = await wallets.GetByCustomerIdAsync(request.CustomerId, cancellationToken).ConfigureAwait(false);
@@ -44,7 +50,7 @@ public sealed partial class OpenWalletCommandHandler(
             return Result<Guid>.Success(existing.Id);
         }
 
-        var wallet = WalletAccount.Open(Guid.CreateVersion7(clock.GetUtcNow()), request.CustomerId, clock);
+        var wallet = WalletAccount.Open(Guid.CreateVersion7(clock.GetUtcNow()), request.CustomerId, clock, request.OwnerId);
         wallets.Add(wallet);
 
         try

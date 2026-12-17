@@ -21,7 +21,7 @@ public sealed class CustomerVerifiedConsumer(IMediator mediator) : IIntegrationE
         CustomerVerifiedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(@event);
-        var result = await mediator.Send(new OpenWalletCommand(@event.CustomerId, @event.OccurredOnUtc), cancellationToken)
+        var result = await mediator.Send(new OpenWalletCommand(@event.CustomerId, @event.OccurredOnUtc, @event.OwnerId), cancellationToken)
             .ConfigureAwait(false);
         ConsumerResult.EnsureSucceeded(result, context);
     }

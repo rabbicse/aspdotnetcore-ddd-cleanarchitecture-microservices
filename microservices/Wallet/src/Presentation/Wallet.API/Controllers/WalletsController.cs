@@ -14,18 +14,21 @@ namespace Wallet.API.Controllers;
 /// (case 1); there is no endpoint to open one. Amounts are long minor units (poisha) of BDT.
 /// </summary>
 /// <remarks>
-/// With auth on, every endpoint needs a Chabi access token (docs/identity.md). TODO(wallet): ownership. The token's
-/// <c>sub</c> is not yet matched to the wallet's customer, so any authenticated caller can read or top up any wallet
-/// (the same known gap as KYC; see microservices/Wallet/docs/api.md).
+/// With auth on, every endpoint needs a Chabi access token (docs/identity.md), and a wallet is for its owner (the
+/// token's <c>sub</c> that registered the customer in KYC) and operators only: <c>wallet:read</c> to read any wallet,
+/// <c>wallet:operate</c> to also top one up. Anyone else gets 403 (microservices/Wallet/docs/api.md, "Auth").
 /// </remarks>
 [ApiController]
 [Route("api/wallets")]
 public sealed class WalletsController(IMediator mediator) : ControllerBase
 {
-    /// <summary>The wallet of a customer.</summary>
+    /// <summary>
+    /// The wallet of a customer. Its owner and operators get the whole wallet (WalletResponse); any other signed-in
+    /// caller gets only <c>{ walletId, customerId, currency }</c>, enough to send the customer a transfer.
+    /// </summary>
     /// <param name="customerId">The customer's id in KYC.</param>
     /// <param name="cancellationToken">Aborted when the client disconnects.</param>
-    /// <response code="200">The customer's wallet.</response>
+    /// <response code="200">The customer's wallet (whole, or the summary).</response>
     /// <response code="400">customerId is missing or empty.</response>
     /// <response code="404">The customer has no wallet (not verified yet, or unknown).</response>
     [HttpGet]
@@ -35,14 +38,31 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> GetByCustomer([FromQuery, Required] Guid? customerId, CancellationToken cancellationToken)
     {
         var result = await mediator.Send(new GetWalletByCustomerQuery(customerId ?? Guid.Empty), cancellationToken);
+        return result.ToActionResult(this, lookup => lookup.Wallet is { } wallet ? Ok(wallet) : Ok(lookup.Summary));
+    }
+
+    /// <summary>
+    /// The caller's own wallet: the one whose owner is the token's <c>sub</c>. It opens when KYC verifies the customer
+    /// the caller registered; until then (and with auth off, where there is no user) the answer is 404.
+    /// </summary>
+    /// <response code="200">The caller's wallet.</response>
+    /// <response code="404">The caller has no wallet (yet).</response>
+    [HttpGet("me")]
+    [ProducesResponseType<WalletResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMine(CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new GetMyWalletQuery(), cancellationToken);
         return result.ToActionResult(this);
     }
 
     /// <summary>A wallet: balance, available balance (balance minus open holds) and version.</summary>
     /// <response code="200">The wallet.</response>
+    /// <response code="403">The wallet is not the caller's, and the caller is not an operator.</response>
     /// <response code="404">No wallet has this id.</response>
     [HttpGet("{walletId:guid}")]
     [ProducesResponseType<WalletResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById(Guid walletId, CancellationToken cancellationToken)
     {
@@ -56,10 +76,12 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
     /// <param name="cancellationToken">Aborted when the client disconnects.</param>
     /// <response code="200">The lines (possibly none).</response>
     /// <response code="400">limit is out of range.</response>
+    /// <response code="403">The wallet is not the caller's, and the caller is not an operator.</response>
     /// <response code="404">No wallet has this id.</response>
     [HttpGet("{walletId:guid}/ledger")]
     [ProducesResponseType<IReadOnlyList<LedgerEntryResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLedger(
         Guid walletId, [FromQuery] int limit = GetLedgerQuery.DefaultLimit, CancellationToken cancellationToken = default)
@@ -79,6 +101,7 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
     /// <param name="cancellationToken">Aborted when the client disconnects.</param>
     /// <response code="201">Credited (or replayed).</response>
     /// <response code="400">The amount or the Idempotency-Key is missing or out of range.</response>
+    /// <response code="403">The wallet is not the caller's, and the caller has no <c>wallet:operate</c>.</response>
     /// <response code="404">No wallet has this id.</response>
     /// <response code="409">Another request changed the wallet at the same moment, or is using the same key. Retry.</response>
     /// <response code="422">The Idempotency-Key was used before for a different request.</response>
@@ -86,6 +109,7 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<TopUpResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]

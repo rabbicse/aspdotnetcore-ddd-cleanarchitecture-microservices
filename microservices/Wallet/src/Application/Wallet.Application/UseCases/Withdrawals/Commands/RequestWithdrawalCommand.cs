@@ -4,6 +4,7 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
 using Wallet.Application.UseCases.Withdrawals.DTOs;
 using Wallet.Domain.SeedWork;
@@ -16,7 +17,7 @@ namespace Wallet.Application.UseCases.Withdrawals.Commands;
 /// Case 6, step 1: starts a withdrawal. One transaction places a hold on the wallet, stores the
 /// <see cref="Withdrawal"/> in <c>PayoutPending</c>, stores the idempotency record and adds
 /// <c>wallet.payout-requested.v1</c> (topic <c>payout.requests</c>) to the outbox. Not enough available balance is a
-/// conflict and nothing is stored.
+/// conflict and nothing is stored. Only the wallet's owner (or a <c>wallet:operate</c> operator) may withdraw (403).
 /// </summary>
 /// <param name="WalletId">The wallet to pay out from.</param>
 /// <param name="Amount">Minor units (poisha), more than zero.</param>
@@ -46,6 +47,7 @@ public sealed partial class RequestWithdrawalCommandHandler(
     IIdempotencyStore idempotency,
     IUnitOfWork unitOfWork,
     TimeProvider clock,
+    ICurrentCaller caller,
     ILogger<RequestWithdrawalCommandHandler> logger)
     : IRequestHandler<RequestWithdrawalCommand, Result<IdempotentResponse<WithdrawalAcceptedResponse>>>
 {
@@ -54,6 +56,18 @@ public sealed partial class RequestWithdrawalCommandHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        // Ownership first, so a replay never shows another user's earlier answer.
+        var wallet = await wallets.GetAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
+        if (wallet is null)
+        {
+            return Result<IdempotentResponse<WithdrawalAcceptedResponse>>.NotFound($"No wallet found by Id: {request.WalletId}");
+        }
+
+        if (!caller.CanOperate(wallet.OwnerId))
+        {
+            return Result<IdempotentResponse<WithdrawalAcceptedResponse>>.Forbidden();
+        }
+
         var key = IdempotencyKeys.Scope(RequestWithdrawalCommand.Operation, request.WalletId, request.IdempotencyKey);
         var hash = IdempotencyKeys.Hash(new { request.WalletId, request.Amount, request.BankAccountRef });
         var earlier = await IdempotencyKeys.FindAsync<WithdrawalAcceptedResponse>(idempotency, key, hash, cancellationToken)
@@ -61,12 +75,6 @@ public sealed partial class RequestWithdrawalCommandHandler(
         if (earlier is not null)
         {
             return Result<IdempotentResponse<WithdrawalAcceptedResponse>>.Success(earlier);
-        }
-
-        var wallet = await wallets.GetAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
-        if (wallet is null)
-        {
-            return Result<IdempotentResponse<WithdrawalAcceptedResponse>>.NotFound($"No wallet found by Id: {request.WalletId}");
         }
 
         Withdrawal withdrawal;

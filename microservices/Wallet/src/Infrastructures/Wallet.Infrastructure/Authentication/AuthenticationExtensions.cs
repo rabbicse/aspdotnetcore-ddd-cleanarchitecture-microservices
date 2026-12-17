@@ -1,11 +1,14 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
+using Wallet.Application.Abstractions.Identity;
 
 namespace Wallet.Infrastructure.Authentication;
 
@@ -22,17 +25,41 @@ public static class AuthenticationExtensions
 
     public const string JwksHttpClientName = "chabi-jwks";
 
-    /// <summary>Registers authentication and authorization. With <c>Auth:Enabled=false</c> every endpoint is anonymous.</summary>
+    /// <summary>Operator permission: read every wallet, its ledger, transfers and withdrawals.</summary>
+    public const string ReadPermission = "wallet:read";
+
+    /// <summary>Operator permission: everything <see cref="ReadPermission"/> allows, and top up, transfer from and withdraw from every wallet.</summary>
+    public const string OperatePermission = "wallet:operate";
+
+    /// <summary>The permissions that are also authorization policies of the same name (the token's <c>permissions</c> claim).</summary>
+    public static readonly IReadOnlyList<string> Permissions = [ReadPermission, OperatePermission];
+
+    /// <summary>
+    /// Registers authentication and authorization, and <see cref="ICurrentCaller"/> as the request's caller (for the
+    /// application's ownership checks). With <c>Auth:Enabled=false</c> every endpoint is anonymous and every caller has
+    /// full access.
+    /// </summary>
     public static TBuilder AddAuth<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
         ArgumentNullException.ThrowIfNull(builder);
 
         var options = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
 
+        builder.Services.AddHttpContextAccessor();
+        var authEnabled = options.Enabled;
+        builder.Services.Replace(ServiceDescriptor.Scoped<ICurrentCaller>(
+            provider => new HttpCurrentCaller(provider.GetRequiredService<IHttpContextAccessor>(), authEnabled)));
+
         // Always registered, so the pipeline's UseAuthentication/UseAuthorization work in both modes.
         var authorization = builder.Services.AddAuthorizationBuilder();
         if (!options.Enabled)
         {
+            // The permission policies exist (an endpoint may name them) but allow everyone.
+            foreach (var permission in Permissions)
+            {
+                authorization.AddPolicy(permission, policy => policy.RequireAssertion(_ => true));
+            }
+
             builder.Services.AddAuthentication();
             return builder;
         }
@@ -95,6 +122,12 @@ public static class AuthenticationExtensions
             });
 
         authorization.SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        foreach (var permission in Permissions)
+        {
+            authorization.AddPolicy(
+                permission, policy => policy.RequireAuthenticatedUser().RequireClaim("permissions", permission));
+        }
+
         return builder;
     }
 

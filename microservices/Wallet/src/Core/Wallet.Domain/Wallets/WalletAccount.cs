@@ -23,14 +23,21 @@ public sealed class WalletAccount : AggregateRoot<Guid>
     /// <summary>For EF Core.</summary>
     private WalletAccount() { }
 
-    private WalletAccount(Guid id, Guid customerId, DateTime openedOn) : base(id)
+    private WalletAccount(Guid id, Guid customerId, string? ownerId, DateTime openedOn) : base(id)
     {
         CustomerId = customerId;
+        OwnerId = ownerId;
         Balance = Money.Zero;
         OpenedOn = openedOn;
     }
 
     public Guid CustomerId { get; private set; }
+
+    /// <summary>
+    /// The user who may use the wallet: the Chabi subject (<c>sub</c>) that registered the customer in KYC, or null
+    /// when the customer has no owner (registered with auth off). An unowned wallet is for operators only.
+    /// </summary>
+    public string? OwnerId { get; private set; }
 
     public Money Balance { get; private set; } = Money.Zero;
 
@@ -47,8 +54,16 @@ public sealed class WalletAccount : AggregateRoot<Guid>
     /// <summary>Optimistic-concurrency token; +1 on every change.</summary>
     public int Version { get; private set; }
 
+    /// <summary>Whether <paramref name="userId"/> (a token's <c>sub</c>) owns this wallet. Never true for a null id or an unowned wallet.</summary>
+    public bool IsOwnedBy(string? userId) => Owner.Matches(OwnerId, userId);
+
     /// <summary>Opens a wallet with a zero balance for a verified customer. Raises <see cref="WalletOpenedDomainEvent"/>.</summary>
-    public static WalletAccount Open(Guid walletId, Guid customerId, TimeProvider clock)
+    /// <param name="walletId">The new wallet's id.</param>
+    /// <param name="customerId">The verified customer.</param>
+    /// <param name="clock">Stamps the opening.</param>
+    /// <param name="ownerId">The customer's owner (a token's <c>sub</c>), or null; at most <see cref="Owner.MaxLength"/> characters.</param>
+    /// <exception cref="DomainException">An id is empty, or the owner id is blank or too long.</exception>
+    public static WalletAccount Open(Guid walletId, Guid customerId, TimeProvider clock, string? ownerId = null)
     {
         ArgumentNullException.ThrowIfNull(clock);
         if (walletId == Guid.Empty || customerId == Guid.Empty)
@@ -57,7 +72,7 @@ public sealed class WalletAccount : AggregateRoot<Guid>
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
-        var wallet = new WalletAccount(walletId, customerId, now);
+        var wallet = new WalletAccount(walletId, customerId, Owner.Validate(ownerId), now);
         wallet.AddDomainEvent(new WalletOpenedDomainEvent(walletId, customerId, wallet.Currency, now));
         return wallet;
     }
@@ -159,6 +174,9 @@ public interface IWalletRepository
     Task<WalletAccount?> GetAsync(Guid walletId, CancellationToken cancellationToken);
 
     Task<WalletAccount?> GetByCustomerIdAsync(Guid customerId, CancellationToken cancellationToken);
+
+    /// <summary>The wallet owned by <paramref name="ownerId"/> (the oldest, should a user own more than one), or null.</summary>
+    Task<WalletAccount?> GetByOwnerAsync(string ownerId, CancellationToken cancellationToken);
 
     void Add(WalletAccount wallet);
 }

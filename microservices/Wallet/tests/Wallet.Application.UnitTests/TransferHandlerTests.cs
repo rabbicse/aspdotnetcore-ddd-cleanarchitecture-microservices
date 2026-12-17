@@ -14,7 +14,7 @@ public class TransferHandlerTests
 
     private RequestTransferCommandHandler RequestHandler() => new(
         _ports.Wallets, _ports.Transfers, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
-        Ports.Log<RequestTransferCommandHandler>());
+        _ports.Caller, Ports.Log<RequestTransferCommandHandler>());
 
     private TransferScreeningResultHandlers ResultHandlers() => new(
         _ports.Transfers, _ports.Wallets, _ports.Ledger, _ports.UnitOfWork, _ports.Clock,

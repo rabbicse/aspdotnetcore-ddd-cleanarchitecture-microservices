@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Wallet.Application.Abstractions;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.SeedWork;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
@@ -27,13 +28,14 @@ internal sealed class VerifiedCustomerConfiguration : IEntityTypeConfiguration<V
         builder.HasKey(customer => customer.Id);
         builder.Property(customer => customer.Id).HasColumnName("customer_id").ValueGeneratedNever();
         builder.Property(customer => customer.VerifiedOn).HasColumnName("verified_on");
+        builder.Property(customer => customer.OwnerId).HasColumnName("owner_id").HasMaxLength(Owner.MaxLength);
         builder.Ignore(customer => customer.CustomerId);
         builder.Ignore(customer => customer.DomainEvents);
     }
 }
 
 /// <summary>
-/// <c>wallets</c> (one per verified customer: unique <c>customer_id</c>) and its <c>holds</c>. <c>version</c> is the
+/// <c>wallets</c> (one per verified customer: unique <c>customer_id</c>; <c>owner_id</c> indexed) and its <c>holds</c>. <c>version</c> is the
 /// optimistic-concurrency token: every update checks the version it read and the domain bumps it, so two requests that
 /// change one wallet cannot both commit.
 /// </summary>
@@ -46,6 +48,10 @@ internal sealed class WalletAccountConfiguration : IEntityTypeConfiguration<Wall
         builder.Property(wallet => wallet.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(wallet => wallet.CustomerId).HasColumnName("customer_id");
         builder.HasIndex(wallet => wallet.CustomerId).IsUnique();
+
+        // The Chabi subject that may use the wallet (null: operators only); GET /api/wallets/me looks it up.
+        builder.Property(wallet => wallet.OwnerId).HasColumnName("owner_id").HasMaxLength(Owner.MaxLength);
+        builder.HasIndex(wallet => wallet.OwnerId);
         builder.HasOne<VerifiedCustomer>().WithMany().HasForeignKey(wallet => wallet.CustomerId).OnDelete(DeleteBehavior.Restrict);
 
         builder.ComplexProperty(wallet => wallet.Balance, balance =>

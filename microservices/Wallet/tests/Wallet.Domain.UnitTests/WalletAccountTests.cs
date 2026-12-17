@@ -34,6 +34,31 @@ public class WalletAccountTests
     }
 
     [Fact]
+    public void A_wallet_belongs_to_the_owner_kyc_recorded()
+    {
+        var owned = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), _clock, "user-1");
+        var unowned = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), _clock);
+
+        Assert.Equal("user-1", owned.OwnerId);
+        Assert.True(owned.IsOwnedBy("user-1"));
+        Assert.False(owned.IsOwnedBy("USER-1"));
+        Assert.False(owned.IsOwnedBy(null));
+        Assert.Null(unowned.OwnerId);
+        Assert.False(unowned.IsOwnedBy("user-1"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void A_blank_or_too_long_owner_is_refused(string ownerId)
+    {
+        Assert.Throws<DomainException>(() => WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), _clock, ownerId));
+        Assert.Throws<DomainException>(() =>
+            WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), _clock, new string('x', Owner.MaxLength + 1)));
+        Assert.Throws<DomainException>(() => Customers.VerifiedCustomer.Record(Guid.NewGuid(), DateTime.UtcNow, ownerId));
+    }
+
+    [Fact]
     public void A_top_up_credits_the_wallet_and_books_a_balanced_posting()
     {
         var wallet = Wallets.WithBalance(0, _clock);
