@@ -11,6 +11,7 @@ using Payout.Application;
 using Payout.Application.Abstractions.Bank;
 using Payout.Application.UseCases.Payouts.Commands;
 using Payout.Application.UseCases.Payouts.Processing;
+using Payout.Infrastructure.Bank;
 using Payout.Infrastructure.Persistence;
 using Payout.Infrastructure.Processing;
 using PayoutAggregate = Payout.Domain.Payouts.Payout;
@@ -100,6 +101,14 @@ public sealed class PostgresHarness : IAsyncDisposable
         return _services.GetRequiredService<IMessageDispatcher>().DispatchAsync(message, "payout", CancellationToken.None);
     }
 
+    /// <summary>A new <see cref="FakeBank"/> over the container's database, as a restarted worker gets one.</summary>
+    public FakeBank NewFakeBank(FakeBankOptions options, Random? random = null) => new(
+        Options.Create(options),
+        _services.GetRequiredService<FakeBankLedger>(),
+        Clock,
+        _services.GetRequiredService<ILogger<FakeBank>>(),
+        random);
+
     public ValueTask DisposeAsync() => _services.DisposeAsync();
 }
 
@@ -120,4 +129,13 @@ public sealed class HookedBank(Func<BankPayoutRequest, Task>? onCall = null) : I
 
         return BankPayoutResponse.Accepted("FB-" + request.IdempotencyKey.ToString("N")[..8]);
     }
+}
+
+/// <summary>A bank whose behaviour the test sets at run time (to wrap the real FakeBank, which needs the harness).</summary>
+public sealed class DelegatingBank : IBankClient
+{
+    public Func<BankPayoutRequest, CancellationToken, Task<BankPayoutResponse>>? Handler { get; set; }
+
+    public Task<BankPayoutResponse> PayAsync(BankPayoutRequest request, CancellationToken cancellationToken) =>
+        (Handler ?? throw new InvalidOperationException("No bank behaviour set."))(request, cancellationToken);
 }

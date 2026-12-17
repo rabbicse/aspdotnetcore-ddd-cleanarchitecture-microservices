@@ -13,6 +13,7 @@ using Payout.Application;
 using Payout.Application.Abstractions.Bank;
 using Payout.Application.UseCases.Payouts.Commands;
 using Payout.Application.UseCases.Payouts.Processing;
+using Payout.Infrastructure.Bank;
 using Payout.Infrastructure.Persistence;
 using Payout.Infrastructure.Processing;
 using PayoutAggregate = Payout.Domain.Payouts.Payout;
@@ -31,7 +32,9 @@ public sealed class ProcessorHarness : IAsyncDisposable
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly ServiceProvider _services;
 
-    public ProcessorHarness(IBankClient? bank = null)
+    /// <param name="bank">The bank; none means the real <see cref="FakeBank"/>.</param>
+    /// <param name="settings">Overrides of the settings below (e.g. <c>Payout:Processor:MaxAttempts</c>).</param>
+    public ProcessorHarness(IBankClient? bank = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
         _connection.Open();
         Bank = bank;
@@ -50,7 +53,7 @@ public sealed class ProcessorHarness : IAsyncDisposable
             ["Payout:Processor:BatchSize"] = "10",
             // The FakeBank waits on the (fake) clock: no latency, or a call would wait for the test to advance it.
             ["Payout:FakeBank:Latency"] = "00:00:00",
-        }).Build();
+        }).AddInMemoryCollection(settings ?? new Dictionary<string, string?>()).Build();
 
         var services = new ServiceCollection();
         services.AddLogging();
@@ -86,6 +89,24 @@ public sealed class ProcessorHarness : IAsyncDisposable
         Clock,
         _services.GetRequiredService<ILogger<PayoutProcessor>>(),
         processorId);
+
+    /// <summary>
+    /// A new <see cref="FakeBank"/> over the harness's database, as a restarted worker gets one: it shares the durable
+    /// memory (<c>fake_bank.payments</c>) and nothing else.
+    /// </summary>
+    public FakeBank NewFakeBank(FakeBankOptions? options = null) => new(
+        Options.Create(options ?? new FakeBankOptions { FailureRate = 0, Latency = TimeSpan.Zero }),
+        _services.GetRequiredService<FakeBankLedger>(),
+        Clock,
+        _services.GetRequiredService<ILogger<FakeBank>>());
+
+    /// <summary>The fake bank's record of a key.</summary>
+    public async Task<FakeBankPayment?> BankPaymentAsync(Guid idempotencyKey)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<PayoutDbContext>().Set<FakeBankPayment>().AsNoTracking()
+            .SingleOrDefaultAsync(payment => payment.IdempotencyKey == idempotencyKey);
+    }
 
     /// <summary>Records a payout as the consumer does.</summary>
     public async Task<RequestPayoutResult> RequestAsync(string beneficiaryRef = "OK-0001", Guid? withdrawalId = null)

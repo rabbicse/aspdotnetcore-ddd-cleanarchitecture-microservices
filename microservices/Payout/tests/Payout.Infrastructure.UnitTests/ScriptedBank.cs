@@ -45,3 +45,12 @@ public sealed class ScriptedBank : IBankClient
             : Task.FromResult(BankPayoutResponse.Accepted("FB-" + request.IdempotencyKey.ToString("N")[..8]));
     }
 }
+
+/// <summary>A bank whose behaviour the test sets, and may change, at run time (to wrap the real FakeBank).</summary>
+public sealed class DelegatingBank : IBankClient
+{
+    public Func<BankPayoutRequest, CancellationToken, Task<BankPayoutResponse>>? Handler { get; set; }
+
+    public Task<BankPayoutResponse> PayAsync(BankPayoutRequest request, CancellationToken cancellationToken) =>
+        (Handler ?? throw new InvalidOperationException("No bank behaviour set."))(request, cancellationToken);
+}
