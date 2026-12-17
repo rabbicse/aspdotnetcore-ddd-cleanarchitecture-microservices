@@ -11,7 +11,14 @@ observability configs, helper scripts) lives in the root `devops/` folder; see `
 commands below run from `microservices/KYC`. Identity is not a service in this repo: [Chabi](https://github.com/rabbicse/chabi) (Go) is the
 identity provider, run by the compose overlay `identity`; the APIs only verify its RS512 JWTs (`docs/identity.md`). `microservices/Audit` is the audit trail, written in **Go** (its own `go.mod`, README and
 `audit-ci.yml`): it consumes every integration event's envelope (never the payload) into ClickHouse database `audit`;
-run `go test ./...` and `go test -tags integration ./internal/...` from there.
+run `go test ./...` and `go test -tags integration ./internal/...` from there. `microservices/Analytics` is the business-analytics
+service, also **Go** on ClickHouse (own `go.mod`, README, `analytics-ci.yml`; same layout and test commands as Audit):
+group `analytics` reads every domain topic's payloads (from the event contract, never another service's database),
+drops the name, `ownerId`, `beneficiaryRef` and `bankReference` (never decoded), stores facts in database `analytics`
+(`ReplacingMergeTree` by event id, append only) and lets refreshable materialized views recompute daily aggregates
+per business id in `analytics_daily` (so nothing double counts); read API `/api/analytics/*` on :18085 (optional
+`analytics:read`), Grafana dashboard *Wallet business*; dead letters `analytics.dlq`; users from
+`devops/clickhouse/analytics-init.sh`. KYC's own `/api/analytics/*` (database `kyc`) is a separate, internal projection.
 
 Screening, Wallet, Payout and Notification form a small digital wallet around KYC; each is implemented for its core
 cases (`docs/wallet/README.md`) and documented in its own README:
@@ -101,7 +108,8 @@ dotnet ef migrations add <Name> \
 - CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against the
   `devops/compose` stack (postgres + search + analytics overlays).
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
-  `analytics`, `audit` (Go audit trail; it and `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
+  `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
+  `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082), `payout` (:18083), `notification`
