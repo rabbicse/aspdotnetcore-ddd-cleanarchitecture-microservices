@@ -7,7 +7,8 @@ namespace Notification.Infrastructure.IntegrationTests.Fixtures;
 
 /// <summary>
 /// Mailpit (https://mailpit.axllent.org): a real SMTP server that keeps what it receives and serves it over HTTP.
-/// It checks the MIME Notification writes independently of the message sandbox in tools/message-sandbox.
+/// It checks the MIME Notification writes independently of the message sandbox in tools/message-sandbox. It runs with
+/// <c>MP_IGNORE_DUPLICATE_IDS</c>, like a mail system that drops a second message with a <c>Message-ID</c> it has.
 /// </summary>
 public sealed class MailpitFixture : IAsyncLifetime
 {
@@ -18,6 +19,7 @@ public sealed class MailpitFixture : IAsyncLifetime
         new ContainerBuilder(Environment.GetEnvironmentVariable("NOTIFICATION_TEST_MAILPIT_IMAGE") ?? "axllent/mailpit:v1.35")
             .WithPortBinding(SmtpPort, assignRandomHostPort: true)
             .WithPortBinding(HttpPort, assignRandomHostPort: true)
+            .WithEnvironment("MP_IGNORE_DUPLICATE_IDS", "true")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request =>
                 request.ForPort(HttpPort).ForPath("/api/v1/info")))
             .Build();
@@ -62,5 +64,6 @@ public sealed class MailpitFixture : IAsyncLifetime
         IReadOnlyList<MailpitAddress> To,
         string Subject,
         string Text,
-        [property: JsonPropertyName("HTML")] string Html);
+        [property: JsonPropertyName("HTML")] string Html,
+        [property: JsonPropertyName("MessageID")] string MessageId);
 }

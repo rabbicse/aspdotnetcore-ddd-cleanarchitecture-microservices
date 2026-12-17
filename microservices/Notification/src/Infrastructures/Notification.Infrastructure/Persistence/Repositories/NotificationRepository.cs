@@ -15,13 +15,9 @@ public sealed class NotificationRepository(DbContextOptions<NotificationDbContex
 {
     private readonly NotificationDbContext _context = new(options);
 
-    public Task<CustomerNotification?> FindAsync(
-        Guid sourceEventId, Guid customerId, NotificationTemplate notificationTemplate, CancellationToken cancellationToken) =>
+    public Task<CustomerNotification?> FindAsync(string deduplicationKey, CancellationToken cancellationToken) =>
         _context.Set<CustomerNotification>().SingleOrDefaultAsync(
-            notification => notification.SourceEventId == sourceEventId
-                && notification.CustomerId == customerId
-                && notification.Template == notificationTemplate,
-            cancellationToken);
+            notification => notification.DeduplicationKey == deduplicationKey, cancellationToken);
 
     public async Task AddAsync(CustomerNotification notification, CancellationToken cancellationToken)
     {

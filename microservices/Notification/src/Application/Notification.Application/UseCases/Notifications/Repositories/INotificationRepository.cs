@@ -13,11 +13,10 @@ namespace Notification.Application.UseCases.Notifications.Repositories;
 /// </remarks>
 public interface INotificationRepository
 {
-    /// <summary>The notification of this event, customer and template, or null.</summary>
-    Task<CustomerNotification?> FindAsync(
-        Guid sourceEventId, Guid customerId, NotificationTemplate notificationTemplate, CancellationToken cancellationToken);
+    /// <summary>The notification with this deduplication key (template and business fact), or null.</summary>
+    Task<CustomerNotification?> FindAsync(string deduplicationKey, CancellationToken cancellationToken);
 
-    /// <summary>Stores a new notification and commits.</summary>
+    /// <summary>Stores a new notification and commits. A second one with the same key is refused (unique index).</summary>
     Task AddAsync(CustomerNotification notification, CancellationToken cancellationToken);
 
     /// <summary>Commits the changes to a notification returned by <see cref="FindAsync"/> or added with <see cref="AddAsync"/>.</summary>

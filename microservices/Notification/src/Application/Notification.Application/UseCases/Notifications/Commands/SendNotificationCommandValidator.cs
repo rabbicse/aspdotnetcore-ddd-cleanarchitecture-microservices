@@ -7,6 +7,7 @@ public sealed class SendNotificationCommandValidator : AbstractValidator<SendNot
 {
     public SendNotificationCommandValidator()
     {
+        RuleFor(command => command.DeduplicationKey).NotEmpty().MaximumLength(CustomerNotification.MaxDeduplicationKeyLength);
         RuleFor(command => command.SourceEventId).NotEmpty();
         RuleFor(command => command.SourceEventName).NotEmpty().MaximumLength(CustomerNotification.MaxEventNameLength);
         RuleFor(command => command.CustomerId).NotEmpty();

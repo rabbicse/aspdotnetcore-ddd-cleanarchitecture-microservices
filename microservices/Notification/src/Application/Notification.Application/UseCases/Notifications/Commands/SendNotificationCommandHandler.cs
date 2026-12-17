@@ -13,12 +13,21 @@ namespace Notification.Application.UseCases.Notifications.Commands;
 /// <remarks>
 /// <list type="number">
 /// <item>Render first: a template that cannot be rendered fails before anything is recorded.</item>
-/// <item>A notification already <see cref="NotificationStatus.Sent"/> is not sent again.</item>
-/// <item>Otherwise record it (<c>Pending</c>), send, and record <c>Sent</c> or the failure. Each record commits on its
-/// own (<see cref="INotificationRepository"/>), so a failure later in the event's handling does not erase it.</item>
+/// <item>Look the message up by its deduplication key (template and business fact, not the event id). Already
+/// <see cref="NotificationStatus.Sent"/>: not sent again, even if the fact came under a new event id.</item>
+/// <item>Otherwise start an attempt and record it <c>Sending</c> (commit) <b>before</b> the SMTP call, send with the
+/// notification's stable <c>Message-ID</c>, then record <c>Sent</c> or the failure. Each record commits on its own
+/// (<see cref="INotificationRepository"/>), so a failure later in the event's handling does not erase it.</item>
 /// <item>A failed send is rethrown: the Kafka consumer retries the event with backoff and, after its last attempt,
 /// dead-letters it to <c>notification.dlq</c>.</item>
 /// </list>
+/// <para>
+/// The crash window: the mail server accepted the message and the process died before <c>Sent</c> was committed.
+/// The retry finds the notification still <c>Sending</c> and cannot know whether the email went out. It sends it
+/// again: <b>at least once</b>, by decision (a customer missing "your withdrawal failed" is worse than seeing it
+/// twice), with the same <c>Message-ID</c> so a deduplicating server or mail client shows it once. It is logged as a
+/// warning.
+/// </para>
 /// Only ids are logged, never the address or the content.
 /// </remarks>
 public sealed partial class SendNotificationCommandHandler(
@@ -35,7 +44,7 @@ public sealed partial class SendNotificationCommandHandler(
         var content = NotificationTemplates.Render(request.Template, request.Data);
 
         var notification = await notifications
-            .FindAsync(request.SourceEventId, request.CustomerId, request.Template, cancellationToken)
+            .FindAsync(request.DeduplicationKey, cancellationToken)
             .ConfigureAwait(false);
 
         if (notification is { Status: NotificationStatus.Sent })
@@ -47,14 +56,27 @@ public sealed partial class SendNotificationCommandHandler(
         if (notification is null)
         {
             notification = CustomerNotification.Create(
-                request.SourceEventId, request.SourceEventName, request.CustomerId, request.Template, timeProvider.GetUtcNow());
+                request.DeduplicationKey, request.SourceEventId, request.SourceEventName, request.CustomerId,
+                request.Template, timeProvider.GetUtcNow());
+            notification.BeginAttempt(timeProvider.GetUtcNow());
             await notifications.AddAsync(notification, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            if (notification.BeginAttempt(timeProvider.GetUtcNow()))
+            {
+                LogResendingUncertain(logger, request.Template, request.SourceEventId, notification.Id, notification.Attempts);
+            }
+
+            await notifications.UpdateAsync(notification, cancellationToken).ConfigureAwait(false);
         }
 
         try
         {
             await emailSender
-                .SendAsync(new EmailMessage(notification.Recipient, content.Subject, content.Text, content.Html), cancellationToken)
+                .SendAsync(
+                    new EmailMessage(notification.Recipient, content.Subject, content.Text, content.Html, notification.MessageId),
+                    cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -78,6 +100,9 @@ public sealed partial class SendNotificationCommandHandler(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Skipped {Template} for event {EventId}: notification {NotificationId} was already sent")]
     private static partial void LogAlreadySent(ILogger logger, NotificationTemplate template, Guid eventId, Guid notificationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Resending {Template} for event {EventId}: the previous attempt of notification {NotificationId} never finished, its outcome is unknown (attempt {Attempts}, same Message-ID)")]
+    private static partial void LogResendingUncertain(ILogger logger, NotificationTemplate template, Guid eventId, Guid notificationId, int attempts);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sending {Template} for event {EventId} failed (notification {NotificationId}, attempt {Attempts})")]
     private static partial void LogSendFailed(ILogger logger, NotificationTemplate template, Guid eventId, Guid notificationId, int attempts);

@@ -7,7 +7,7 @@ namespace Notification.Application.UnitTests;
 public class SendNotificationCommandValidatorTests
 {
     private static readonly SendNotificationCommand Valid = new(
-        Guid.NewGuid(), "wallet.opened.v1", Guid.NewGuid(), NotificationTemplate.Welcome, new TemplateData(Currency: "BDT"));
+        "Welcome:wallet-1", Guid.NewGuid(), "wallet.opened.v1", Guid.NewGuid(), NotificationTemplate.Welcome, new TemplateData(Currency: "BDT"));
 
     private readonly SendNotificationCommandValidator _validator = new();
 
@@ -15,10 +15,11 @@ public class SendNotificationCommandValidatorTests
     public void A_complete_command_is_valid() => Assert.True(_validator.Validate(Valid).IsValid);
 
     [Fact]
-    public void Ids_event_name_and_template_are_required()
+    public void Key_ids_event_name_and_template_are_required()
     {
         var result = _validator.Validate(Valid with
         {
+            DeduplicationKey = "",
             SourceEventId = Guid.Empty,
             SourceEventName = "",
             CustomerId = Guid.Empty,
@@ -26,9 +27,13 @@ public class SendNotificationCommandValidatorTests
         });
 
         Assert.Equal(
-            ["CustomerId", "SourceEventId", "SourceEventName", "Template"],
+            ["CustomerId", "DeduplicationKey", "SourceEventId", "SourceEventName", "Template"],
             result.Errors.Select(e => e.PropertyName).Distinct().Order(StringComparer.Ordinal));
     }
+
+    [Fact]
+    public void A_key_longer_than_200_characters_is_invalid() =>
+        Assert.False(_validator.Validate(Valid with { DeduplicationKey = new string('k', 201) }).IsValid);
 
     [Fact]
     public void A_negative_amount_is_invalid() =>

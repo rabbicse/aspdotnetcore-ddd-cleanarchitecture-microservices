@@ -140,4 +140,67 @@ public class NotificationFanOutTests
                 Assert.Equal("bank-declined", f.Data.ReasonCode);
             });
     }
+
+    [Fact]
+    public async Task Every_message_is_keyed_by_its_business_fact_not_the_event_id()
+    {
+        var opened = new WalletOpenedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), "BDT");
+        var toppedUp = new WalletToppedUpIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 50000, "BDT", 75000);
+        var transfer = new TransferCompletedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "BDT");
+        var rejectedTransfer = new TransferRejectedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "BDT", "x");
+        var completed = new WithdrawalCompletedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "BDT");
+        var failed = new WithdrawalFailedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "BDT", "x");
+
+        await FanOut().HandleAsync(opened, Context(opened, "wallet.opened.v1"), CancellationToken.None);
+        await FanOut().HandleAsync(toppedUp, Context(toppedUp, "wallet.topped-up.v1"), CancellationToken.None);
+        await FanOut().HandleAsync(transfer, Context(transfer, "wallet.transfer-completed.v1"), CancellationToken.None);
+        await FanOut().HandleAsync(rejectedTransfer, Context(rejectedTransfer, "wallet.transfer-rejected.v1"), CancellationToken.None);
+        await FanOut().HandleAsync(completed, Context(completed, "wallet.withdrawal-completed.v1"), CancellationToken.None);
+        await FanOut().HandleAsync(failed, Context(failed, "wallet.withdrawal-failed.v1"), CancellationToken.None);
+
+        Assert.Equal(
+            [
+                $"Welcome:{opened.WalletId:D}",
+                $"ToppedUp:{toppedUp.TopUpId:D}",
+                $"TransferSent:{transfer.TransferId:D}",
+                $"TransferReceived:{transfer.TransferId:D}",
+                $"TransferRejected:{rejectedTransfer.TransferId:D}",
+                $"WithdrawalCompleted:{completed.WithdrawalId:D}",
+                $"WithdrawalFailed:{failed.WithdrawalId:D}",
+            ],
+            _sent.Select(command => command.DeduplicationKey));
+    }
+
+    [Fact]
+    public async Task The_same_fact_under_two_event_ids_gets_the_same_key()
+    {
+        var first = new TransferCompletedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "BDT");
+        var again = first with { EventId = Guid.CreateVersion7() };
+
+        await FanOut().HandleAsync(first, Context(first, "wallet.transfer-completed.v1"), CancellationToken.None);
+        await FanOut().HandleAsync(again, Context(again, "wallet.transfer-completed.v1"), CancellationToken.None);
+
+        Assert.Equal(_sent[0].DeduplicationKey, _sent[2].DeduplicationKey);
+        Assert.Equal(_sent[1].DeduplicationKey, _sent[3].DeduplicationKey);
+        Assert.NotEqual(_sent[0].SourceEventId, _sent[2].SourceEventId);
+    }
+
+    [Fact]
+    public async Task A_kyc_rejection_is_keyed_by_the_customer_and_when_it_happened()
+    {
+        var customerId = Guid.NewGuid();
+        var at = new DateTime(2026, 12, 16, 9, 30, 0, DateTimeKind.Utc);
+        var rejected = new CustomerRejectedIntegrationEvent(customerId) { OccurredOnUtc = at };
+        var duplicate = rejected with { EventId = Guid.CreateVersion7() };
+        var rejectedAgain = new CustomerRejectedIntegrationEvent(customerId) { OccurredOnUtc = at.AddDays(1) };
+
+        foreach (var @event in new[] { rejected, duplicate, rejectedAgain })
+        {
+            await FanOut().HandleAsync(@event, Context(@event, "kyc.customer-rejected.v1"), CancellationToken.None);
+        }
+
+        Assert.Equal($"KycRejected:{customerId:D}:{at.Ticks}", _sent[0].DeduplicationKey);
+        Assert.Equal(_sent[0].DeduplicationKey, _sent[1].DeduplicationKey); // the same rejection, published twice
+        Assert.NotEqual(_sent[0].DeduplicationKey, _sent[2].DeduplicationKey); // rejected again later: a new message
+    }
 }

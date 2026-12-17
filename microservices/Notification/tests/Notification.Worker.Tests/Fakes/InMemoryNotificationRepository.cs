@@ -10,18 +10,17 @@ namespace Notification.Worker.Tests.Fakes;
 /// </summary>
 public sealed class InMemoryNotificationRepository : INotificationRepository
 {
-    private readonly ConcurrentDictionary<(Guid, Guid, NotificationTemplate), CustomerNotification> _rows = new();
+    private readonly ConcurrentDictionary<string, CustomerNotification> _rows = new(StringComparer.Ordinal);
 
     public IReadOnlyCollection<CustomerNotification> All => [.. _rows.Values];
 
-    public Task<CustomerNotification?> FindAsync(
-        Guid sourceEventId, Guid customerId, NotificationTemplate notificationTemplate, CancellationToken cancellationToken) =>
-        Task.FromResult(_rows.GetValueOrDefault((sourceEventId, customerId, notificationTemplate)));
+    public Task<CustomerNotification?> FindAsync(string deduplicationKey, CancellationToken cancellationToken) =>
+        Task.FromResult(_rows.GetValueOrDefault(deduplicationKey));
 
     public Task AddAsync(CustomerNotification notification, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(notification);
-        if (!_rows.TryAdd((notification.SourceEventId, notification.CustomerId, notification.Template), notification))
+        if (!_rows.TryAdd(notification.DeduplicationKey, notification))
         {
             throw new InvalidOperationException("Duplicate notification (unique index).");
         }
