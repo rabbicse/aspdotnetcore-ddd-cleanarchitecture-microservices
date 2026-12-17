@@ -251,9 +251,18 @@ access through `ICurrentCaller` (`KYC.Application/Abstractions/Identity`):
 - **Reads** compare with the read model: `CustomerQueryModel.OwnerId` is projected from the write model (and cached with
   it). `GET /api/customers/me` looks the caller's customer up by owner in MongoDB (sparse index `ownerId_1`, created on
   first use); like every read it is eventually consistent.
-- **One customer per user:** registering while the user already owns a customer that is not deleted is a `409`. The
-  check is a query (`ExistsForOwnerAsync`) before the insert; two concurrent registrations could both pass (see
-  [review findings](review-findings.md#open)).
+- **One customer per user:** registering while the user already owns a customer that is not deleted is a `409`. A
+  query (`ExistsForOwnerAsync`) gives the usual answer before the insert; the database guarantees it: the unique
+  filtered index `UX_Customer_OwnerId_Live` on `OwnerId` covers the customers that have an owner and are not deleted
+  (PostgreSQL partial index `WHERE "OwnerId" IS NOT NULL AND NOT "IsDeleted"`, SQL Server filtered index
+  `WHERE [OwnerId] IS NOT NULL AND [IsDeleted] = 0`). Two registrations of one user that both pass the query (different
+  `Idempotency-Key`s, no key, or the sync and `/async` paths at once) cannot both commit: the unit of work recognises
+  the loser's violation through the provider's `IUniqueViolationDetector` (PostgreSQL SQLSTATE `23505` with the
+  constraint name, SQL Server error `2601`/`2627` naming the index), rolls it back and throws
+  `OwnerAlreadyHasCustomerException`; `POST /api/customers` answers the same `409`, and a `CreateCustomerJob` fails for
+  good (status `Failed`, no retries). A deleted customer keeps its owner but leaves the index, so the user may register
+  again. The migration (`OneCustomerPerOwner`) stops with an error and changes nothing if an owner already has two live
+  customers; soft delete all but one of each, then migrate again.
 - **Jobs** store their owner (`jobs.jobs.owner`, `''` for none) and `GET /api/jobs/{id}` lets the owner and operators
   read them. Idempotency keys are unique per kind **and owner**, so one user's key never returns or blocks another's job.
 - **Only in verification.** The owner id is in `kyc.customer-verified.v1` (and its domain event in EventStoreDB) so the

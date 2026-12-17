@@ -70,7 +70,6 @@ happen would pay twice.
   review state yet, and without an Alertmanager the alert is only shown, not sent.
 - Notification's crash window is at least once: the message sandbox does not deduplicate by `Message-ID`, so a crash
   between the SMTP send and the commit shows two emails there.
-- KYC's one-customer-per-user rule is a query, not a constraint: two registrations by one user with different keys can still race (KYC `docs/review-findings.md`, item 11).
 - Expired keys can be reused: after 24 h the same `Idempotency-Key` starts a new operation.
 
 ## Tests

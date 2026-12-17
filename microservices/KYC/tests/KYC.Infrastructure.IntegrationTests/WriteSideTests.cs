@@ -314,6 +314,112 @@ public abstract class WriteSideTests(IWriteStoreFixture sql)
         await using var verify = sql.CreateContext();
         Assert.Null((await verify.Customers.AsNoTracking().SingleAsync(c => c.Id == id)).OwnerId);
     }
+
+    private static Customer OwnedCustomer(string owner) => Customer.Register(PersonName.Create("Ada", "Owned"),
+        DateOfBirth.Create(new DateOnly(1990, 5, 17), TimeProvider.System), null, TimeProvider.System, owner);
+
+    private async Task<int> LiveCustomersOfAsync(string owner)
+    {
+        await using var verify = sql.CreateContext();
+        return await verify.Customers.AsNoTracking().CountAsync(c => c.OwnerId == owner);
+    }
+
+    [Fact]
+    public async Task Two_registrations_that_both_passed_the_owner_check_leave_one_customer_and_the_other_is_refused()
+    {
+        using var provider = BuildProvider();
+        var owner = $"user-{Guid.NewGuid():N}";
+        await using var first = provider.CreateAsyncScope();
+        await using var second = provider.CreateAsyncScope();
+
+        // Both ask first, before either has saved: neither sees a customer.
+        foreach (var scope in new[] { first, second })
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<ICustomerRepository>();
+            Assert.False(await repository.ExistsForOwnerAsync(owner));
+            await repository.AddAsync(OwnedCustomer(owner));
+        }
+
+        Assert.True(await first.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync());
+        var refused = await Assert.ThrowsAsync<OwnerAlreadyHasCustomerException>(
+            () => second.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync());
+
+        Assert.IsAssignableFrom<DbUpdateException>(refused.InnerException);
+        Assert.Equal(1, await LiveCustomersOfAsync(owner));
+    }
+
+    [Fact]
+    public async Task Concurrent_registrations_of_one_owner_with_different_keys_register_exactly_one_customer()
+    {
+        using var provider = BuildProvider();
+        var owner = $"user-{Guid.NewGuid():N}";
+        const int requests = 8;
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var running = Enumerable.Range(0, requests).Select(async i =>
+        {
+            // One scope per request, like the API: its own context, connection and transaction.
+            await using var scope = provider.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var handler = new KYC.Application.UseCases.Customers.Commands.CreateCustomerCommandHandler(
+                services.GetRequiredService<ICustomerRepository>(),
+                services.GetRequiredService<IUnitOfWork>(),
+                services.GetRequiredService<IIdempotencyStore>(),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<KYC.Application.UseCases.Customers.Commands.CreateCustomerCommandHandler>.Instance,
+                TimeProvider.System,
+                KYC.Application.Abstractions.Identity.SystemCaller.Instance);
+            var command = new KYC.Application.UseCases.Customers.Commands.CreateCustomerCommand
+            {
+                FirstName = "Ada",
+                LastName = "Racer",
+                Dob = new DateTime(1990, 5, 17),
+                OwnerId = owner,
+                IdempotencyKey = $"signup-{i}",
+            };
+
+            await start.Task;
+            return await handler.Handle(command, CancellationToken.None);
+        }).ToList();
+        start.SetResult();
+        var results = await Task.WhenAll(running);
+
+        Assert.Single(results, result => result.IsSuccess);
+        Assert.All(results.Where(result => !result.IsSuccess),
+            result => Assert.Equal(Mehedi.Application.SharedKernel.Enums.ResultStatus.Conflict, result.Status));
+        Assert.Equal(1, await LiveCustomersOfAsync(owner));
+    }
+
+    [Fact]
+    public async Task The_owner_index_migration_stops_on_an_owner_with_two_live_customers_and_changes_nothing()
+    {
+        var database = $"kyc_guard_{Guid.NewGuid():N}"[..30];
+        var owner = $"user-{Guid.NewGuid():N}";
+        string before;
+        await using (var context = sql.CreateContext(database))
+        {
+            var migrations = context.Database.GetMigrations().ToList();
+            var index = migrations.FindIndex(m => m.EndsWith("_OneCustomerPerOwner", StringComparison.Ordinal));
+            Assert.True(index > 0);
+            before = migrations[index - 1];
+            await context.Database.MigrateAsync(before);
+
+            // What two racing registrations could leave behind before the index existed.
+            context.Customers.AddRange(OwnedCustomer(owner), OwnedCustomer(owner));
+            await context.SaveChangesAsync();
+        }
+
+        await using (var context = sql.CreateContext(database))
+        {
+            var error = await Assert.ThrowsAnyAsync<Exception>(() => context.Database.MigrateAsync());
+            Assert.Contains("OneCustomerPerOwner: 1 owner(s)", error.ToString(), StringComparison.Ordinal);
+        }
+
+        await using (var verify = sql.CreateContext(database))
+        {
+            Assert.Equal(before, (await verify.Database.GetAppliedMigrationsAsync()).Last());
+            Assert.Equal(2, await verify.Customers.AsNoTracking().CountAsync(c => c.OwnerId == owner));
+        }
+    }
     #endregion
 
     #region Transactional outbox

@@ -2,7 +2,9 @@ using System.Data;
 using System.Text.Json;
 using KYC.Application.Abstractions;
 using KYC.Application.Abstractions.Idempotency;
+using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
+using KYC.Write.Infrastructure.EfConfigurations;
 using Mehedi.Application.SharedKernel.Services;
 using Mehedi.EventBus.Outbox;
 using Mehedi.Mediator;
@@ -30,6 +32,10 @@ namespace KYC.Write.Infrastructure.Persistence;
 /// <para>When the use case staged an idempotency key (<see cref="IIdempotencyStore"/>) and another request stored the
 /// same key first, the save is rolled back and <see cref="IdempotencyKeyInUseException"/> is thrown (the API answers
 /// 409); a retry then finds the stored response.</para>
+/// <para>When a new customer has an owner that another request gave a customer first (the unique owner index,
+/// <see cref="CustomerConfiguration.OwnerIndexName"/>), the save is rolled back and
+/// <see cref="OwnerAlreadyHasCustomerException"/> is thrown (the API answers 409). The provider's
+/// <see cref="IUniqueViolationDetector"/> recognises the violation.</para>
 /// </remarks>
 public sealed partial class UnitOfWork(
     ApplicationDbContext dbContext,
@@ -37,6 +43,7 @@ public sealed partial class UnitOfWork(
     IIntegrationEventMapper integrationEvents,
     IOutbox outbox,
     ILogger<UnitOfWork> logger,
+    IUniqueViolationDetector uniqueViolations,
     IEventStoreRepository? eventStore = null) : IUnitOfWork
 {
     /// <inheritdoc />
@@ -81,25 +88,35 @@ public sealed partial class UnitOfWork(
             .Select(entry => entry.Entity.Key)
             .ToList();
 
+        // New customers with an owner: the unique owner index may refuse one of them.
+        var registersOwnedCustomer = dbContext.ChangeTracker.Entries<Customer>()
+            .Any(entry => entry.State == EntityState.Added && entry.Entity.OwnerId is not null);
+
         var strategy = dbContext.Database.CreateExecutionStrategy();
         try
         {
             await CommitAsync(strategy, cancellationToken);
         }
-        catch (DbUpdateException exception) when (stagedKeys.Count > 0)
+        catch (DbUpdateException exception) when (stagedKeys.Count > 0 || registersOwnedCustomer)
         {
             // Rolled back. The other request's row is committed by now (a unique-key insert waits for it), so it is
-            // visible to a new query; if it is not there, the failure was something else and is rethrown as it is.
-            var taken = await dbContext.IdempotencyKeys.AsNoTracking()
-                .AnyAsync(record => stagedKeys.Contains(record.Key), CancellationToken.None);
-            if (!taken)
+            // visible to a new query. The key is checked first: a retry with the same key then finds the stored response.
+            if (stagedKeys.Count > 0 && await dbContext.IdempotencyKeys.AsNoTracking()
+                    .AnyAsync(record => stagedKeys.Contains(record.Key), CancellationToken.None))
             {
-                throw;
+                LogKeyInUse(logger);
+                throw new IdempotencyKeyInUseException(
+                    "Another request with the same idempotency key was stored first; nothing was saved.", exception);
             }
 
-            LogKeyInUse(logger);
-            throw new IdempotencyKeyInUseException(
-                "Another request with the same idempotency key was stored first; nothing was saved.", exception);
+            if (registersOwnedCustomer && uniqueViolations.IsUniqueViolation(exception, CustomerConfiguration.OwnerIndexName))
+            {
+                LogOwnerTaken(logger);
+                throw new OwnerAlreadyHasCustomerException(exception);
+            }
+
+            // Something else: rethrown as it is.
+            throw;
         }
 
         // The data is committed from here on: dispatching problems must not look like a failed save.
@@ -159,6 +176,10 @@ public sealed partial class UnitOfWork(
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Rolled back: another request stored the same idempotency key first")]
     private static partial void LogKeyInUse(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Rolled back: another request registered a customer for the same owner first")]
+    private static partial void LogOwnerTaken(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Dispatching {Count} domain events after the commit failed")]
     private static partial void LogDispatchFailed(ILogger logger, Exception exception, int count);

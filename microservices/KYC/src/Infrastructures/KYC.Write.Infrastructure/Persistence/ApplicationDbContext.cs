@@ -81,6 +81,19 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         return await Database.SqlQueryRaw<T>($"SELECT * FROM {functionName}({placeholders})", values!).ToListAsync();
     }
 
+    /// <summary>
+    /// The filter of the unique owner index (<see cref="EfConfigurations.CustomerConfiguration.OwnerIndexName"/>) for
+    /// the database provider <paramref name="providerName"/>: rows with an owner that are not deleted.
+    /// </summary>
+    public static string LiveOwnerFilter(string? providerName) => providerName switch
+    {
+        "Microsoft.EntityFrameworkCore.SqlServer" => "[OwnerId] IS NOT NULL AND [IsDeleted] = 0",
+        "Npgsql.EntityFrameworkCore.PostgreSQL" => "\"OwnerId\" IS NOT NULL AND NOT \"IsDeleted\"",
+
+        // SQLite (tests) and other databases that store booleans as integers.
+        _ => "\"OwnerId\" IS NOT NULL AND \"IsDeleted\" = 0",
+    };
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -88,6 +101,12 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
         // Entity configurations (EfConfigurations folder).
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+
+        // One customer per user: the owner index only covers customers that have an owner and are not deleted. The
+        // filter is SQL, so it is written per provider (each provider's migrations carry its own).
+        modelBuilder.Entity<Customer>()
+            .HasIndex(customer => customer.OwnerId)
+            .HasFilter(LiveOwnerFilter(Database.ProviderName));
 
         // Domain events live on the aggregates in memory only.
         modelBuilder.Ignore<DomainEvent>();
