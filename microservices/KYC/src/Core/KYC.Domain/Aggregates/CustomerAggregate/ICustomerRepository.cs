@@ -4,7 +4,8 @@ namespace KYC.Domain.Aggregates.CustomerAggregate;
 
 /// <summary>
 /// Persistence port of the <see cref="Customer"/> aggregate. Changes are only stored when the
-/// <see cref="IUnitOfWork"/> is saved.
+/// <see cref="IUnitOfWork"/> is saved. A user (owner) has at most one customer that is not deleted: saving a second one
+/// throws <see cref="OwnerAlreadyHasCustomerException"/>.
 /// </summary>
 public interface ICustomerRepository
 {
@@ -21,6 +22,10 @@ public interface ICustomerRepository
     Task<Customer?> GetByIdIncludingDeletedAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Whether <paramref name="ownerId"/> already owns a customer that is not deleted.</summary>
+    /// <remarks>
+    /// A fast, friendly check only: the store also guarantees it (at most one customer that is not deleted per owner),
+    /// so a registration that raced past this check fails its save with <see cref="OwnerAlreadyHasCustomerException"/>.
+    /// </remarks>
     Task<bool> ExistsForOwnerAsync(string ownerId, CancellationToken cancellationToken = default);
 
     /// <summary>Marks a customer for removal.</summary>

@@ -10,6 +10,9 @@ public interface IWriteStoreFixture
     /// <summary>A new context on the container's database, outside dependency injection.</summary>
     ApplicationDbContext CreateContext();
 
+    /// <summary>A new context on another, unmigrated database <paramref name="database"/> in the same container.</summary>
+    ApplicationDbContext CreateContext(string database);
+
     /// <summary>Registers the write side the way the API does for this provider.</summary>
     IServiceCollection AddWriteInfrastructure(IServiceCollection services, IConfiguration configuration);
 

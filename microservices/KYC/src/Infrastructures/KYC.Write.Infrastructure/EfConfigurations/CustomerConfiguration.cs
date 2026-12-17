@@ -17,6 +17,9 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
     public const int DocumentKindMaxLength = 30;
     public const int ContentTypeMaxLength = 100;
 
+    /// <summary>The unique index on the owner of the customers that are not deleted (one customer per user).</summary>
+    public const string OwnerIndexName = "UX_Customer_OwnerId_Live";
+
     public void Configure(EntityTypeBuilder<Customer> builder)
     {
         builder.ToTable(nameof(Customer));
@@ -43,10 +46,12 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 
         builder.Property(customer => customer.RejectionReason).HasMaxLength(Customer.MaxRejectionReasonLength);
 
-        // The token sub of the user who registered the customer (null without auth). Looked up by GET /api/customers/me
-        // and when a user registers again; not unique, because deleted customers keep theirs.
+        // The token sub of the user who registered the customer (null without auth). Looked up when a user registers
+        // again. Unique among the customers that are not deleted (one customer per user; deleted customers keep their
+        // owner, and the user may register again): the index is filtered, with provider-specific SQL that
+        // ApplicationDbContext adds (LiveOwnerFilter). It decides two registrations of one user at the same moment.
         builder.Property(customer => customer.OwnerId).HasMaxLength(Customer.MaxOwnerIdLength);
-        builder.HasIndex(customer => customer.OwnerId);
+        builder.HasIndex(customer => customer.OwnerId).IsUnique().HasDatabaseName(OwnerIndexName);
 
         // When the current details were submitted; screening results about older details are stale.
         builder.Property(customer => customer.DetailsChangedAt);

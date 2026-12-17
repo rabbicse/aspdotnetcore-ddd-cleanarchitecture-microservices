@@ -34,6 +34,14 @@ public sealed class InMemoryIdempotencyStore : IIdempotencyStore
 
     public void Add(IdempotencyRecord record) => _staged.Enqueue(record);
 
+    /// <summary>Drops what was staged (the save was refused for another reason).</summary>
+    public void Discard()
+    {
+        while (_staged.TryDequeue(out _))
+        {
+        }
+    }
+
     /// <summary>Saves what was staged; throws, saving none of it, when a key is already stored.</summary>
     public void Commit()
     {

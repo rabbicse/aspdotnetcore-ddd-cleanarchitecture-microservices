@@ -8,6 +8,8 @@ using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Application.UseCases.Customers.Projections;
 using KYC.Domain.SeedWork;
+using KYC.Domain.Aggregates.CustomerAggregate.Events;
+using KYC.Domain.ValueObjects;
 using KYC.Read.Mongo.Infrastructure.Projections;
 using KYC.Search.Elasticsearch.Infrastructure.Index;
 using Mehedi.Application.SharedKernel.Services;
@@ -57,6 +59,15 @@ public class KycApiFactory : WebApplicationFactory<Program>
 
     private static readonly CustomerIntegrationEventMapper Mapper = new();
 
+    private int _concurrentRegistrations;
+
+    /// <summary>
+    /// Makes the next "does this owner have a customer?" check see nothing while another registration of the same owner
+    /// commits right after it: the request in hand then loses the race at its save, on the store's unique owner index,
+    /// as when one user's two registrations (different keys, or sync and <c>/async</c>) arrive together.
+    /// </summary>
+    public void SimulateConcurrentRegistrationOnNextOwnerCheck() => Interlocked.Exchange(ref _concurrentRegistrations, 1);
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         // Loads appsettings.Testing.json (placeholder connection strings, BackgroundJobs:Enabled=false).
@@ -76,7 +87,20 @@ public class KycApiFactory : WebApplicationFactory<Program>
             repository.GetByIdIncludingDeletedAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
                 Task.FromResult(Aggregates.GetValueOrDefault(call.Arg<Guid>())));
             repository.ExistsForOwnerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
-                Task.FromResult(Aggregates.Values.Any(customer => !customer.IsDeleted && customer.OwnerId == call.Arg<string>())));
+            {
+                var owner = call.Arg<string>();
+                if (Interlocked.Exchange(ref _concurrentRegistrations, 0) == 1)
+                {
+                    // Another registration of this owner commits right after this check saw nothing.
+                    var other = Customer.Register(PersonName.Create("Other", "Request"),
+                        DateOfBirth.Create(new DateOnly(1990, 1, 1), TimeProvider.System), null, TimeProvider.System, owner);
+                    other.ClearDomainEvents();
+                    Aggregates[other.Id] = other;
+                    return Task.FromResult(false);
+                }
+
+                return Task.FromResult(Aggregates.Values.Any(customer => !customer.IsDeleted && customer.OwnerId == owner));
+            });
 
             var queryRepository = Substitute.For<ICustomerQueryRepository>();
             queryRepository.GetByIdAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(call =>
@@ -97,6 +121,22 @@ public class KycApiFactory : WebApplicationFactory<Program>
             var unitOfWork = Substitute.For<IUnitOfWork>();
             unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             {
+                // Like the write store's unique owner index: a new customer whose owner already has a live customer is
+                // refused, and nothing of the save is kept.
+                var refused = Aggregates.Values
+                    .Where(customer => customer.DomainEvents.OfType<CustomerCreatedDomainEvent>().Any()
+                                       && customer is { IsDeleted: false, OwnerId: not null }
+                                       && Aggregates.Values.Any(other => other.Id != customer.Id && !other.IsDeleted
+                                                                         && other.OwnerId == customer.OwnerId
+                                                                         && !other.DomainEvents.OfType<CustomerCreatedDomainEvent>().Any()))
+                    .ToList();
+                if (refused.Count > 0)
+                {
+                    refused.ForEach(customer => Aggregates.TryRemove(customer.Id, out Customer? _));
+                    Idempotency.Discard();
+                    throw new OwnerAlreadyHasCustomerException();
+                }
+
                 // Like the real unit of work: the idempotency keys commit with the change, or nothing does.
                 Idempotency.Commit();
 

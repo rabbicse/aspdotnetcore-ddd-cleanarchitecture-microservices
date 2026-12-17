@@ -35,6 +35,14 @@ public sealed class SqlServerFixture : IAsyncLifetime, IWriteStoreFixture
     public IServiceCollection AddWriteInfrastructure(IServiceCollection services, IConfiguration configuration) =>
         services.AddSqlServerWriteInfrastructureServices(configuration);
 
+    public ApplicationDbContext CreateContext(string database)
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>();
+        options.UseKycSqlServer(
+            new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(ConnectionString) { InitialCatalog = database }.ConnectionString);
+        return new ApplicationDbContext(options.Options);
+    }
+
     public ApplicationDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>();

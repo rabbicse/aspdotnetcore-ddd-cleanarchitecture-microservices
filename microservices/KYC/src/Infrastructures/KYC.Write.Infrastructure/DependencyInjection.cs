@@ -38,6 +38,9 @@ public static class DependencyInjection
         // IOutbox stages integration events in ApplicationDbContext; the relay publishes them through the transport.
         services.AddEventBus(bus => bus.AddOutbox<ApplicationDbContext>());
 
+        // The provider projects replace it with one that knows their error codes.
+        services.TryAddSingleton<IUniqueViolationDetector, NoUniqueViolationDetector>();
+
         return services
             .AddDbContext<ApplicationDbContext>(options =>
             {

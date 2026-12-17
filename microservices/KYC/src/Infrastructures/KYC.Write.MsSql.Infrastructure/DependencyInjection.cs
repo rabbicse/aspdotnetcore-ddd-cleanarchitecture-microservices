@@ -1,7 +1,9 @@
 using KYC.Write.Infrastructure;
+using KYC.Write.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KYC.Write.MsSql.Infrastructure;
 
@@ -22,7 +24,9 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException(
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
 
-        return services.AddWriteStore(options => options.UseKycSqlServer(connectionString));
+        // Recognises the unique owner index's violation (one customer per user) by this provider's error codes.
+        return services.AddWriteStore(options => options.UseKycSqlServer(connectionString))
+            .Replace(ServiceDescriptor.Singleton<IUniqueViolationDetector, SqlServerUniqueViolationDetector>());
     }
 
     /// <summary>
