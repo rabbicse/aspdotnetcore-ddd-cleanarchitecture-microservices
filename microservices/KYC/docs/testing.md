@@ -12,11 +12,11 @@
 
 | Project | Needs Docker | Runs in CI | What it proves |
 |---|---|---|---|
-| `KYC.Domain.UnitTests` | no | yes | Aggregate invariants, address equality, domain events |
-| `KYC.Application.UnitTests` | no | yes | Validators (incl. analytics windows), handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline, screening results (idempotency, stale results), ownership rules |
-| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projections (Mongo, search), event bus wiring, analytics row mapping / age bands / batching writer, DI wiring is valid, EF model matches the migrations of each write provider |
-| `KYC.API.Tests` | no | yes | Status codes, problem-details, content negotiation, OpenAPI document, liveness, auth and ownership (`AuthTests`, `OwnershipTests`: owner vs another customer vs operator for every protected endpoint) |
-| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | The write side (mapping, owner column, unit of work, outbox) against real PostgreSQL and SQL Server (`WriteSideTests`, run once per provider), screening results through the real inbox, unit of work and outbox in one transaction (`ScreeningResultsTests`, per provider), job owners and per-owner idempotency keys, Mongo queries, DistCache cache behavior, Elasticsearch search, ClickHouse schema, de-duplication and analytics queries |
+| `KYC.Domain.UnitTests` | no | yes | Aggregate invariants, address equality, domain events, transitions idempotent by state |
+| `KYC.Application.UnitTests` | no | yes | Validators (incl. analytics windows), handler behavior (incl. save failure, broker outage), cache-aside queries, validation pipeline, screening results (idempotency, stale results), ownership rules, idempotency keys (replay, reused key, in flight, per-owner scope), a re-run registration job, late redelivered projection events |
+| `KYC.Infrastructure.UnitTests` | no | yes | Read-model projections (Mongo, search), event bus wiring, analytics row mapping / age bands / batching writer, DI wiring is valid, EF model matches the migrations of each write provider, `idempotency_keys` and the key-in-use rollback on SQLite (`IdempotencyKeyStoreTests`) |
+| `KYC.API.Tests` | no | yes | Status codes, problem-details, content negotiation, OpenAPI document, liveness, auth and ownership (`AuthTests`, `OwnershipTests`: owner vs another customer vs operator for every protected endpoint), `Idempotency-Key` replay / `422` / `409` and repeated transitions (`IdempotencyApiTests`) |
+| `KYC.Infrastructure.IntegrationTests` | **yes** | yes | The write side (mapping, owner column, unit of work, outbox) against real PostgreSQL and SQL Server (`WriteSideTests`, run once per provider, incl. two concurrent requests with one idempotency key), screening results through the real inbox, unit of work and outbox in one transaction (`ScreeningResultsTests`, per provider), job owners and per-owner idempotency keys (reused key with another payload, key expiry), Mongo queries, DistCache cache behavior, Elasticsearch search, ClickHouse schema, de-duplication and analytics queries |
 | `KYC.EndToEndTests` | **yes** (stack) | yes | Create → read through the real running containers |
 | `tests/load/k6` | stack | smoke only | Latency and error-rate thresholds |
 
