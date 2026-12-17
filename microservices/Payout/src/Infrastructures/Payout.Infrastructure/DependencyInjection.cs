@@ -99,7 +99,8 @@ public static class DependencyInjection
                 "Payout:FakeBank:FailureRate and DeclineShare must be between 0 and 1.")
             .ValidateOnStart();
 
-        // The bank keeps its idempotency memory for the life of the process: one instance.
+        // The fake bank keeps its idempotency memory in the database (fake_bank.payments), written in scopes of its own.
+        services.TryAddSingleton<FakeBankLedger>();
         services.TryAddSingleton<IBankClient, FakeBank>();
 
         // One attempt of one claimed payout, run per payout in a scope of its own.

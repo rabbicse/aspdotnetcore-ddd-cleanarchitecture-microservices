@@ -37,6 +37,7 @@ internal sealed class PayoutConfiguration : IEntityTypeConfiguration<PayoutAggre
         builder.Property(payout => payout.BankReference).HasColumnName("bank_reference").HasMaxLength(PayoutAggregate.MaxCodeLength);
         builder.Property(payout => payout.FailureReason).HasColumnName("failure_reason").HasMaxLength(PayoutAggregate.MaxCodeLength);
         builder.Property(payout => payout.LastError).HasColumnName("last_error").HasMaxLength(PayoutAggregate.MaxCodeLength);
+        builder.Property(payout => payout.OutcomeUnknown).HasColumnName("outcome_unknown");
         builder.Property(payout => payout.CreatedAt).HasColumnName("created_at");
         builder.Property(payout => payout.UpdatedAt).HasColumnName("updated_at");
         builder.Property(payout => payout.CompletedAt).HasColumnName("completed_at");

@@ -29,13 +29,18 @@ public enum PayoutAttemptOutcome
 }
 
 /// <summary>
-/// Makes one attempt of one claimed payout: counts the attempt (saved before the bank is called), calls the bank with
-/// the payout id as idempotency key and a timeout, then records the outcome. The status change and its integration
-/// event (<c>payout.succeeded.v1</c> / <c>payout.failed.v1</c>) are saved together, through the outbox.
+/// Makes one attempt of one claimed payout: counts the attempt and marks its outcome unknown (saved before the bank is
+/// called), calls the bank with the payout id as idempotency key and a timeout, then records the outcome. The status
+/// change and its integration event (<c>payout.succeeded.v1</c> / <c>payout.failed.v1</c>) are saved together,
+/// through the outbox.
 /// </summary>
 /// <remarks>
-/// Run it in a scope of its own per payout. A save that finds the lease taken by another processor throws (the
-/// database's concurrency check); the other processor repeats the call, which the bank's idempotency makes safe.
+/// <para>Run it in a scope of its own per payout. A save that finds the lease taken by another processor throws (the
+/// database's concurrency check); the other processor repeats the call, which the bank's idempotency makes safe.</para>
+/// <para>Three kinds of answer: definitive (accepted, declined, or a 503 "not processed"), recorded as such; and
+/// unknown (a timeout, an unexpected exception), after which the bank may have paid. An unknown outcome never fails the
+/// payout: it is retried with the same key until the bank answers definitively (<c>Payout.RecordUnknownOutcome</c>).
+/// A crash between the call and the save leaves the outcome unknown in the row, so the next attempt asks again too.</para>
 /// </remarks>
 public sealed partial class PayoutAttemptRunner(
     IPayoutClaimStore claims,
@@ -68,24 +73,35 @@ public sealed partial class PayoutAttemptRunner(
             return PayoutAttemptOutcome.NotDue;
         }
 
+        if (payout.OutcomeUnknown && payout.Attempts >= policy.MaxAttempts)
+        {
+            LogResolving(logger, payout.Id, payout.Attempts, payout.LastError);
+        }
+
         if (!payout.BeginAttempt(now, policy))
         {
-            // An earlier attempt used the last one up and never reported back (its processor died).
+            // Out of attempts, and every earlier answer was definitive (Payout:Processor:MaxAttempts was lowered).
             claims.Release(payout);
             await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             LogFailed(logger, payout.Id, payout.WithdrawalId, payout.Attempts, payout.FailureReason, payout.LastError);
             return PayoutAttemptOutcome.Failed;
         }
 
-        // Counted before the call: an attempt cut short by a crash still counts.
+        // Counted, and its outcome marked unknown, before the call: an attempt cut short by a crash still counts, and
+        // the next attempt asks the bank again instead of giving up on money that may have left.
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        var response = await CallBankAsync(payout, cancellationToken).ConfigureAwait(false);
+        var (response, unknown) = await CallBankAsync(payout, cancellationToken).ConfigureAwait(false);
         now = Now();
 
         PayoutAttemptOutcome outcome;
-        switch (response.Outcome)
+        switch (response?.Outcome)
         {
+            case null:
+                // No answer: the bank may have paid. Ask again with the same key; never fail on this.
+                payout.RecordUnknownOutcome(unknown!, now, policy, jitter.NextSample());
+                outcome = PayoutAttemptOutcome.RetryScheduled;
+                break;
             case BankOutcome.Accepted:
                 payout.Succeed(response.BankReference!, now);
                 outcome = PayoutAttemptOutcome.Succeeded;
@@ -121,8 +137,12 @@ public sealed partial class PayoutAttemptRunner(
         return outcome;
     }
 
-    /// <summary>The bank's answer; a timeout or an exception becomes a transient <see cref="BankOutcome.Unavailable"/>.</summary>
-    private async Task<BankPayoutResponse> CallBankAsync(PayoutAggregate payout, CancellationToken cancellationToken)
+    /// <summary>
+    /// The bank's answer, or none (<see langword="null"/>) with the reason the outcome is unknown: <c>timeout</c> (no
+    /// answer within <c>BankTimeout</c>) or <c>error</c> (an unexpected exception). Stopping the host propagates.
+    /// </summary>
+    private async Task<(BankPayoutResponse? Response, string? Unknown)> CallBankAsync(
+        PayoutAggregate payout, CancellationToken cancellationToken)
     {
         using var timeout = new CancellationTokenSource(_options.BankTimeout, timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -130,22 +150,22 @@ public sealed partial class PayoutAttemptRunner(
 
         try
         {
-            return await bank.PayAsync(request, linked.Token).ConfigureAwait(false);
+            return (await bank.PayAsync(request, linked.Token).ConfigureAwait(false), null);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return BankPayoutResponse.Unavailable(BankErrorCodes.Timeout);
+            return (null, BankErrorCodes.Timeout);
         }
         catch (TimeoutException)
         {
-            return BankPayoutResponse.Unavailable(BankErrorCodes.Timeout);
+            return (null, BankErrorCodes.Timeout);
         }
-#pragma warning disable CA1031 // Any failure of the partner call is a transient failure of the attempt.
+#pragma warning disable CA1031 // Any failure of the partner call leaves the attempt's outcome unknown.
         catch (Exception exception) when (exception is not OperationCanceledException)
 #pragma warning restore CA1031
         {
             LogBankError(logger, exception, payout.Id);
-            return BankPayoutResponse.Unavailable(BankErrorCodes.Error);
+            return (null, BankErrorCodes.Error);
         }
     }
 
@@ -162,6 +182,9 @@ public sealed partial class PayoutAttemptRunner(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Payout {PayoutId}: attempt {Attempts} failed ({Error}); next attempt at {NextAttemptAt:O}")]
     private static partial void LogRetry(ILogger logger, Guid payoutId, int attempts, string? error, DateTime? nextAttemptAt);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Payout {PayoutId}: attempts used up ({Attempts}) but the last outcome is unknown ({LastError}); asking the bank again with the same key")]
+    private static partial void LogResolving(ILogger logger, Guid payoutId, int attempts, string? lastError);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Payout {PayoutId}: the bank call failed unexpectedly")]
     private static partial void LogBankError(ILogger logger, Exception exception, Guid payoutId);

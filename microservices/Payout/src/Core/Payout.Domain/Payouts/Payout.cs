@@ -15,6 +15,11 @@ namespace Payout.Domain.Payouts;
 /// <item>An attempt is counted when it starts (<see cref="BeginAttempt"/>), so an attempt cut short by a crash counts
 /// too, and a payout that keeps crashing its worker still runs out of attempts.</item>
 /// <item>A permanent decline is never retried; transient failures are retried by <see cref="PayoutRetryPolicy"/>.</item>
+/// <item>An attempt whose outcome is unknown (a timeout, an unexpected error, a crash mid-call) may have paid. Such a
+/// payout never fails: it is retried with the same idempotency key, past <see cref="PayoutRetryPolicy.MaxAttempts"/>
+/// if need be, until the bank gives a definitive answer (<see cref="OutcomeUnknown"/>). Only a definitive "not
+/// processed" (503) on the last attempt fails it with <see cref="PayoutFailureReasons.AttemptsExhausted"/>; failing on
+/// a timeout would release Wallet's hold for money the bank may have paid out.</item>
 /// </list>
 /// </remarks>
 public sealed partial class Payout : AggregateRoot<Guid>
@@ -85,6 +90,13 @@ public sealed partial class Payout : AggregateRoot<Guid>
     /// <summary>When the payout reached its final status.</summary>
     public DateTime? CompletedAt { get; private set; }
 
+    /// <summary>
+    /// <see langword="true"/> while the last attempt has no definitive answer from the bank: it started and then timed
+    /// out, broke off with an unexpected error, or its processor died mid-call. The bank may have paid, so the payout
+    /// is not failed but asked again with the same idempotency key.
+    /// </summary>
+    public bool OutcomeUnknown { get; private set; }
+
     public bool IsFinal => Status is PayoutStatus.Succeeded or PayoutStatus.Failed;
 
     /// <summary>Records a payout request. It is due at once.</summary>
@@ -121,8 +133,10 @@ public sealed partial class Payout : AggregateRoot<Guid>
     public bool IsDue(DateTime now) => Status == PayoutStatus.Pending && NextAttemptAt <= now;
 
     /// <summary>
-    /// Starts an attempt against the bank (counted now). If the attempts are used up already (an earlier attempt was
-    /// cut short by a crash), the payout fails with <see cref="PayoutFailureReasons.AttemptsExhausted"/> instead.
+    /// Starts an attempt against the bank (counted now, and its outcome unknown until the bank answers). Past the
+    /// policy's attempts an attempt starts only to resolve an unknown outcome (an earlier attempt timed out or was cut
+    /// short by a crash, and the bank may have paid); with every earlier answer definitive the payout fails with
+    /// <see cref="PayoutFailureReasons.AttemptsExhausted"/> instead.
     /// </summary>
     /// <returns><see langword="true"/> to call the bank; <see langword="false"/> if the payout just failed.</returns>
     /// <exception cref="DomainException">The payout is final already.</exception>
@@ -131,13 +145,14 @@ public sealed partial class Payout : AggregateRoot<Guid>
         ArgumentNullException.ThrowIfNull(policy);
         EnsurePending();
 
-        if (Attempts >= policy.MaxAttempts)
+        if (Attempts >= policy.MaxAttempts && !OutcomeUnknown)
         {
             Fail(PayoutFailureReasons.AttemptsExhausted, now);
             return false;
         }
 
         Attempts++;
+        OutcomeUnknown = true;
         UpdatedAt = now;
         return true;
     }
@@ -152,6 +167,7 @@ public sealed partial class Payout : AggregateRoot<Guid>
         }
 
         Status = PayoutStatus.Succeeded;
+        OutcomeUnknown = false;
         BankReference = bankReference;
         NextAttemptAt = null;
         UpdatedAt = now;
@@ -164,13 +180,14 @@ public sealed partial class Payout : AggregateRoot<Guid>
     {
         EnsureAttemptStarted();
         LastError = Code(bankCode);
+        OutcomeUnknown = false;
         Fail(PayoutFailureReasons.BankDeclined, now);
     }
 
     /// <summary>
-    /// The attempt failed with a transient error (<paramref name="errorCode"/>: <c>timeout</c>, <c>unavailable</c>):
-    /// the payout is due again after the policy's backoff, or fails with
-    /// <see cref="PayoutFailureReasons.AttemptsExhausted"/> if this was the last attempt.
+    /// The bank answered that it did not process the payout and to try later (<paramref name="errorCode"/>, e.g.
+    /// <c>unavailable</c>, a 503): a definitive "not paid". The payout is due again after the policy's backoff, or fails
+    /// with <see cref="PayoutFailureReasons.AttemptsExhausted"/> if this was the last attempt.
     /// </summary>
     /// <param name="randomSample">A uniform random number in <c>[0, 1)</c> for the jitter.</param>
     public void FailTransiently(string errorCode, DateTime now, PayoutRetryPolicy policy, double randomSample)
@@ -178,6 +195,7 @@ public sealed partial class Payout : AggregateRoot<Guid>
         ArgumentNullException.ThrowIfNull(policy);
         EnsureAttemptStarted();
         LastError = Code(errorCode);
+        OutcomeUnknown = false;
 
         if (Attempts >= policy.MaxAttempts)
         {
@@ -185,13 +203,34 @@ public sealed partial class Payout : AggregateRoot<Guid>
             return;
         }
 
-        var next = now + policy.DelayAfter(Attempts, randomSample);
-        NextAttemptAt = next;
-        UpdatedAt = now;
-        AddDomainEvent(new PayoutAttemptFailedDomainEvent(Id, WithdrawalId, Attempts, LastError, next, now));
+        ScheduleRetry(now, policy, randomSample);
+    }
+
+    /// <summary>
+    /// The attempt ended without a definitive answer (<paramref name="errorCode"/>: <c>timeout</c>, <c>error</c>): the
+    /// bank may or may not have paid. The payout stays pending and is asked again with the same idempotency key after
+    /// the policy's backoff (capped at its <see cref="PayoutRetryPolicy.MaxDelay"/>), even past
+    /// <see cref="PayoutRetryPolicy.MaxAttempts"/>: it never fails on an unknown outcome.
+    /// </summary>
+    /// <param name="randomSample">A uniform random number in <c>[0, 1)</c> for the jitter.</param>
+    public void RecordUnknownOutcome(string errorCode, DateTime now, PayoutRetryPolicy policy, double randomSample)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        EnsureAttemptStarted();
+        LastError = Code(errorCode);
+        OutcomeUnknown = true;
+        ScheduleRetry(now, policy, randomSample);
     }
 
     protected override Guid GenerateNewId() => Guid.CreateVersion7();
+
+    private void ScheduleRetry(DateTime now, PayoutRetryPolicy policy, double randomSample)
+    {
+        var next = now + policy.DelayAfter(Attempts, randomSample);
+        NextAttemptAt = next;
+        UpdatedAt = now;
+        AddDomainEvent(new PayoutAttemptFailedDomainEvent(Id, WithdrawalId, Attempts, LastError!, next, now));
+    }
 
     private void Fail(string reason, DateTime now)
     {

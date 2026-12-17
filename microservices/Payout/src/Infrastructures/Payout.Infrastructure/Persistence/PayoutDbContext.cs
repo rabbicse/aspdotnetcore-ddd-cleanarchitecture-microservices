@@ -6,7 +6,8 @@ namespace Payout.Infrastructure.Persistence;
 
 /// <summary>
 /// Payout's write model on PostgreSQL (database <c>payout</c>): table <c>payouts</c> (the aggregate, which doubles as
-/// the processor's work queue). Holds the transactional outbox (integration events
+/// the processor's work queue), and the in-process fake bank's own memory, <c>fake_bank.payments</c> (written only by
+/// <c>FakeBankLedger</c>, in transactions of its own; it goes away with a real bank). Holds the transactional outbox (integration events
 /// waiting for the relay) and the idempotent inbox (events Payout.Worker has handled), both from Mehedi.EventBus.Outbox.
 /// </summary>
 /// <remarks>
