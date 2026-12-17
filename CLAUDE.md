@@ -47,6 +47,7 @@ Clients and tools: `clients/web` is a Next.js app (proxy `/backend/{kyc,wallet,s
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
 `flutter build apk --debug`; base URLs and `AUTH_MODE`/`CLIENT_ID` via `--dart-define`; `mobile-ci.yml`; iOS never
 built). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
+`tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres wallet screening payout notification`).
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
 `screening`, `payout`, `notification`, and `identity` for Chabi; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction

@@ -1,0 +1,265 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Storyline.EndToEndTests;
+
+/// <summary>
+/// HTTP access to every service of the storyline, plus helpers for its eventually consistent parts. Services talk to
+/// each other only through Kafka, so every outcome that crosses a service is awaited by polling, never by a fixed sleep.
+/// </summary>
+public sealed class StorylineApi : IDisposable
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Onboarding: KYC → Screening → KYC → Wallet (three Kafka hops and two outbox relays).</summary>
+    public static readonly TimeSpan OnboardingPatience = TimeSpan.FromSeconds(120);
+
+    /// <summary>A transfer saga: Wallet → Screening → Wallet.</summary>
+    public static readonly TimeSpan SagaPatience = TimeSpan.FromSeconds(60);
+
+    /// <summary>A withdrawal saga: Wallet → Payout (retries with backoff for FLAKY- references) → Wallet.</summary>
+    public static readonly TimeSpan PayoutPatience = TimeSpan.FromSeconds(180);
+
+    /// <summary>An email: the service's outbox → Kafka → Notification → SMTP → message sandbox.</summary>
+    public static readonly TimeSpan EmailPatience = TimeSpan.FromSeconds(90);
+
+    public StorylineApi()
+    {
+        Kyc = Client(StorylineEnvironment.Kyc);
+        Wallet = Client(StorylineEnvironment.Wallet);
+        Screening = Client(StorylineEnvironment.Screening);
+        Payout = Client(StorylineEnvironment.Payout);
+        Sandbox = Client(StorylineEnvironment.Sandbox);
+    }
+
+    public HttpClient Kyc { get; }
+
+    public HttpClient Wallet { get; }
+
+    public HttpClient Screening { get; }
+
+    public HttpClient Payout { get; }
+
+    public HttpClient Sandbox { get; }
+
+    public void Dispose()
+    {
+        Kyc.Dispose();
+        Wallet.Dispose();
+        Screening.Dispose();
+        Payout.Dispose();
+        Sandbox.Dispose();
+    }
+
+    private static HttpClient Client(Uri baseAddress) => new() { BaseAddress = baseAddress, Timeout = TimeSpan.FromSeconds(30) };
+
+    // ---- KYC ----
+
+    public async Task<Guid> RegisterAsync(string firstName, string lastName)
+    {
+        var response = await Kyc.PostAsJsonAsync("/api/customers", new
+        {
+            firstName,
+            lastName,
+            dob = "1990-05-17",
+            customerAddress = new { street = "1 Road", city = "Dhaka", country = "Bangladesh", zipCode = "1207" },
+        });
+        await ExpectStatusAsync(response, HttpStatusCode.Created, $"register {firstName} {lastName}");
+
+        using var created = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return created.RootElement.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Waits until KYC has decided the customer (Screening's result turned Pending into Verified or Rejected).</summary>
+    public Task<CustomerDto> WaitForDecisionAsync(Guid customerId) =>
+        EventuallyAsync(
+            async () =>
+            {
+                var customer = await GetOrNullAsync<CustomerDto>(Kyc, $"/api/customers/{customerId}");
+                return customer?.Status is "Verified" or "Rejected" ? customer : null;
+            },
+            OnboardingPatience,
+            $"KYC to verify or reject customer {customerId}");
+
+    // ---- Wallet ----
+
+    public Task<WalletDto> WaitForWalletAsync(Guid customerId) =>
+        EventuallyAsync(
+            () => GetOrNullAsync<WalletDto>(Wallet, $"/api/wallets?customerId={customerId}"),
+            OnboardingPatience,
+            $"a wallet to be opened for customer {customerId}");
+
+    public async Task<HttpStatusCode> WalletLookupStatusAsync(Guid customerId)
+    {
+        using var response = await Wallet.GetAsync($"/api/wallets?customerId={customerId}");
+        return response.StatusCode;
+    }
+
+    public async Task<WalletDto> GetWalletAsync(Guid walletId) =>
+        await GetAsync<WalletDto>(Wallet, $"/api/wallets/{walletId}");
+
+    public async Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid walletId) =>
+        await GetAsync<List<LedgerEntryDto>>(Wallet, $"/api/wallets/{walletId}/ledger?limit=500");
+
+    /// <summary>A money-moving POST with an <c>Idempotency-Key</c> (a new one unless <paramref name="key"/> is given).</summary>
+    public async Task<HttpResponseMessage> PostWithKeyAsync(string path, object body, string? key = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString());
+        return await Wallet.SendAsync(request);
+    }
+
+    public async Task<TopUpDto> TopUpAsync(Guid walletId, long amount)
+    {
+        using var response = await PostWithKeyAsync($"/api/wallets/{walletId}/top-ups", new { amount });
+        await ExpectStatusAsync(response, HttpStatusCode.Created, $"top up wallet {walletId}");
+        return await ReadAsync<TopUpDto>(response);
+    }
+
+    /// <summary>Starts a transfer and checks the <c>202 Screening</c> answer; the outcome comes later.</summary>
+    public async Task<Guid> StartTransferAsync(Guid fromWalletId, Guid toWalletId, long amount)
+    {
+        using var response = await PostWithKeyAsync("/api/transfers", new { fromWalletId, toWalletId, amount });
+        await ExpectStatusAsync(response, HttpStatusCode.Accepted, $"transfer {amount} from {fromWalletId}");
+        var accepted = await ReadAsync<TransferDto>(response);
+        Assert.Equal("Screening", accepted.Status);
+        return accepted.TransferId;
+    }
+
+    public async Task<TransferDto> GetTransferAsync(Guid transferId) =>
+        await GetAsync<TransferDto>(Wallet, $"/api/transfers/{transferId}");
+
+    public Task<TransferDto> WaitForTransferAsync(Guid transferId) =>
+        EventuallyAsync(
+            async () =>
+            {
+                var transfer = await GetTransferAsync(transferId);
+                return transfer.Status == "Screening" ? null : transfer;
+            },
+            SagaPatience,
+            $"transfer {transferId} to be completed or rejected");
+
+    /// <summary>Starts a withdrawal and checks the <c>202 PayoutPending</c> answer; the outcome comes later.</summary>
+    public async Task<Guid> StartWithdrawalAsync(Guid walletId, long amount, string bankAccountRef)
+    {
+        using var response = await PostWithKeyAsync("/api/withdrawals", new { walletId, amount, bankAccountRef });
+        await ExpectStatusAsync(response, HttpStatusCode.Accepted, $"withdraw {amount} from {walletId}");
+        var accepted = await ReadAsync<WithdrawalDto>(response);
+        Assert.Equal("PayoutPending", accepted.Status);
+        return accepted.WithdrawalId;
+    }
+
+    public Task<WithdrawalDto> WaitForWithdrawalAsync(Guid withdrawalId) =>
+        EventuallyAsync(
+            async () =>
+            {
+                var withdrawal = await GetAsync<WithdrawalDto>(Wallet, $"/api/withdrawals/{withdrawalId}");
+                return withdrawal.Status == "PayoutPending" ? null : withdrawal;
+            },
+            PayoutPatience,
+            $"withdrawal {withdrawalId} to be paid out or to fail");
+
+    // ---- Screening and Payout (read APIs) ----
+
+    public Task<ScreeningCheckDto> WaitForScreeningAsync(string query, Func<ScreeningCheckDto, bool> match, string description) =>
+        EventuallyAsync(
+            async () => (await GetOrNullAsync<List<ScreeningCheckDto>>(Screening, $"/api/screenings?{query}"))?.FirstOrDefault(match),
+            SagaPatience,
+            description);
+
+    public async Task<PayoutDto> GetPayoutAsync(Guid withdrawalId) =>
+        await GetAsync<PayoutDto>(Payout, $"/api/payouts?withdrawalId={withdrawalId}");
+
+    // ---- Message sandbox (the customers' inboxes) ----
+
+    public static string EmailOf(Guid customerId) => $"customer-{customerId:D}@wallet.example";
+
+    /// <summary>Waits for an email to the customer that matches <paramref name="match"/>.</summary>
+    public Task<MessageDto> WaitForEmailAsync(Guid customerId, Func<MessageDto, bool> match, string description) =>
+        EventuallyAsync(
+            async () =>
+            {
+                var inbox = await GetOrNullAsync<MessageListDto>(
+                    Sandbox, $"/api/messages?to={Uri.EscapeDataString(EmailOf(customerId))}&channel=email");
+                return inbox?.Items.FirstOrDefault(match);
+            },
+            EmailPatience,
+            $"an email to {EmailOf(customerId)}: {description}");
+
+    /// <summary>Waits for the email that refers to one operation (its text carries "Reference: {id}").</summary>
+    public Task<MessageDto> WaitForEmailAboutAsync(Guid customerId, Guid reference, string subjectPart) =>
+        WaitForEmailAsync(
+            customerId,
+            message => message.Text.Contains($"Reference: {reference:D}", StringComparison.OrdinalIgnoreCase)
+                       && message.Subject.Contains(subjectPart, StringComparison.Ordinal),
+            $"\"{subjectPart}\" about {reference}");
+
+    // ---- Plumbing ----
+
+    private static async Task<T> GetAsync<T>(HttpClient client, string path)
+    {
+        using var response = await client.GetAsync(path);
+        await ExpectStatusAsync(response, HttpStatusCode.OK, $"GET {client.BaseAddress}{path.TrimStart('/')}");
+        return await ReadAsync<T>(response);
+    }
+
+    /// <summary>The body of a <c>200</c>, or null for any other status (not there yet).</summary>
+    private static async Task<T?> GetOrNullAsync<T>(HttpClient client, string path)
+        where T : class
+    {
+        using var response = await client.GetAsync(path);
+        return response.StatusCode == HttpStatusCode.OK ? await ReadAsync<T>(response) : null;
+    }
+
+    public static async Task<T> ReadAsync<T>(HttpResponseMessage response)
+    {
+        var value = await response.Content.ReadFromJsonAsync<T>(Json);
+        Assert.NotNull(value);
+        return value;
+    }
+
+    /// <summary>Asserts the status code, showing the body (problem details) when it is not the expected one.</summary>
+    public static async Task ExpectStatusAsync(HttpResponseMessage response, HttpStatusCode expected, string what)
+    {
+        if (response.StatusCode != expected)
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.Fail($"{what}: expected {(int)expected} {expected}, got {(int)response.StatusCode} {response.StatusCode}. Body: {body}");
+        }
+    }
+
+    /// <summary>Retries <paramref name="probe"/> until it returns a value or the timeout elapses.</summary>
+    public static async Task<T> EventuallyAsync<T>(Func<Task<T?>> probe, TimeSpan timeout, string description)
+        where T : class
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            var value = await probe();
+            if (value is not null)
+            {
+                return value;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new TimeoutException($"Timed out after {timeout.TotalSeconds:0}s waiting for: {description}");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+        }
+    }
+
+    /// <summary>Asserts that <paramref name="condition"/> holds on every check during <paramref name="window"/>.</summary>
+    public static async Task StaysTrueAsync(Func<Task<bool>> condition, TimeSpan window, string description)
+    {
+        var deadline = DateTime.UtcNow + window;
+        do
+        {
+            Assert.True(await condition(), $"Expected to stay true for {window.TotalSeconds:0}s: {description}");
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+        }
+        while (DateTime.UtcNow < deadline);
+    }
+}

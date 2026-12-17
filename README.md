@@ -118,6 +118,9 @@ KYC_E2E_BASE_URL=http://localhost:8080 dotnet test tests/KYC.EndToEndTests   # a
 ../../devops/scripts/up.sh all loadtest -- --profile loadtest run --rm k6    # k6 smoke (K6_SCENARIO=load|stress|spike)
 ```
 
+The [storyline E2E test](tests/Storyline.EndToEndTests/README.md) runs all six wallet cases against the running stack,
+from the repository root: `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`.
+
 ## 🧭 System design
 
 The whole system in one picture: what is built today and what the wallet adds. Each service owns its data, and
@@ -316,7 +319,7 @@ These are the ones this repository depends on:
 - [x] Identity via [Chabi](docs/identity.md): compose overlay, JWT validation in Wallet, Screening and Payout
 - [x] JWT validation in KYC, with each customer limited to their own record
 - [x] Web client (Next.js) and mobile client (Flutter)
-- [ ] A storyline E2E test of all six core cases
+- [x] A [storyline E2E test](tests/Storyline.EndToEndTests/README.md) of all six core cases
 - [ ] An API gateway (YARP)
 
 ## 🤝 Contributing
