@@ -70,6 +70,8 @@ public sealed class TestWriteStore : IAsyncDisposable
         scope.ServiceProvider.GetRequiredService<WalletDbContext>().Database.EnsureCreated();
     }
 
+    public IServiceProvider Services => _services;
+
     public AsyncServiceScope CreateScope() => _services.CreateAsyncScope();
 
     public async ValueTask DisposeAsync()

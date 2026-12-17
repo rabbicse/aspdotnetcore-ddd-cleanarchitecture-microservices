@@ -124,22 +124,40 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_on");
 
+                    b.Property<DateTime>("ExpiresOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_on");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_until");
+
                     b.Property<string>("RequestHash")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("request_hash");
 
+                    b.Property<Guid?>("ResourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resource_id");
+
                     b.Property<string>("ResponseBody")
-                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("response_body");
 
-                    b.Property<int>("StatusCode")
+                    b.Property<int?>("StatusCode")
                         .HasColumnType("integer")
                         .HasColumnName("response_status");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
                     b.HasKey("Key");
+
+                    b.HasIndex("ExpiresOn");
 
                     b.ToTable("idempotency_keys", (string)null);
                 });
@@ -207,7 +225,8 @@ namespace Wallet.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("PostingId");
+                    b.HasIndex("PostingId", "WalletId")
+                        .IsUnique();
 
                     b.HasIndex("WalletId", "CreatedOn");
 

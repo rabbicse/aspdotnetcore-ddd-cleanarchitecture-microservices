@@ -17,9 +17,10 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
 - 1 Onboarding, cleared: Wallet.Worker consumes `kyc.customer-verified.v1`, records a `verified_customers` row and opens
   a wallet with a zero balance, owned by the event's `ownerId` (the Chabi `sub` that registered the customer) (both idempotent: a redelivery or a second verification opens nothing), publishing
   `wallet.opened.v1`.
-- 3 Top-up: `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`. One local transaction: the fake card gateway
-  charge (always approves, idempotent by top-up id), the credit, the ledger posting (wallet +, card gateway -), the
-  idempotency record and `wallet.topped-up.v1` in the outbox.
+- 3 Top-up: `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`. The key is committed in flight with a new
+  top-up id, the fake card gateway is charged (always approves, idempotent by top-up id), then one local transaction
+  books the credit, the ledger posting (wallet +, card gateway -), the completed idempotency record and
+  `wallet.topped-up.v1` in the outbox. A retry resumes with the same top-up id: the card is charged once.
 - 4-5 P2P transfer saga (`Transfer`: Screening -> Completed | Rejected): `POST /api/transfers` places a hold on the
   sender, stores the transfer and stages `wallet.transfer-screening-requested.v1`, then answers `202`.
   `screening.transfer-cleared.v1` captures the hold, credits the recipient, posts the ledger (sender -, recipient +)
@@ -30,8 +31,22 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
   `wallet.withdrawal-completed.v1`; `payout.failed.v1` releases it, `wallet.withdrawal-failed.v1`.
   `GET /api/withdrawals/{id}`.
 
-The saga handlers are idempotent twice over: the inbox drops a redelivered message, and a finished transfer or
-withdrawal ignores a second result.
+## Idempotency
+
+Every path that changes money is idempotent, and the database backs each rule up:
+
+| Entry point | Guard |
+|---|---|
+| `POST /api/wallets/{id}/top-ups`, `POST /api/transfers`, `POST /api/withdrawals` | `Idempotency-Key` per operation and wallet: replay (`Idempotency-Replayed: true`), `422` for another body, `409` while in flight; ownership checked first; keys expire after 24 h and Wallet.API deletes them ([docs/api.md](docs/api.md#idempotency)) |
+| Card charge (top-up) | keyed by the top-up id, committed with the key before the charge; a retry resumes with the same id |
+| `kyc.customer-verified.v1` | inbox; a known customer or an existing wallet is left as is (no error); unique `wallets.customer_id` makes a racing second wallet a retried conflict, never a second wallet |
+| `screening.transfer-cleared/flagged.v1` | inbox; a finished transfer ignores any later result (a contradicting one is logged as a warning) |
+| `payout.succeeded/failed.v1` | inbox; a finished withdrawal ignores any later result (likewise) |
+| Hold capture or release | a hold closes once (`DomainException` otherwise); every change bumps `wallets.version`, so two results handled at once cannot both commit |
+| Ledger | unique `(posting_id, wallet_id)`: a top-up, transfer or withdrawal posts to a wallet once, whatever the code does |
+| Outgoing events | the outbox row's id is the event id (`event-id` header) on every relay attempt; `screening.requests` and `payout.requests` are keyed by, and carry, the transfer and withdrawal id for Screening and Payout to dedupe on |
+
+So a message redelivered after the inbox row is gone (`InboxRetention`) still changes nothing.
 
 ## Topics
 
@@ -73,7 +88,8 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 
 - **Write store**: `WalletDbContext` on PostgreSQL (`ConnectionStrings:WalletConnection`, database `wallet` through
   PgBouncer in transaction mode; no `EnableRetryOnFailure`). `Database:MigrateOnStartup=true` makes Wallet.API apply
-  the migrations at startup (`InitialCreate`: outbox and inbox; `WalletCore`: the tables below).
+  the migrations at startup (`InitialCreate`: outbox and inbox; `WalletCore`: the tables below; `WalletOwner`;
+  `IdempotencyExpiry`: key expiry and leases, unique ledger posting per wallet).
 
   | Table | Holds |
   |---|---|
@@ -82,10 +98,13 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   | `holds` | per wallet: amount, reason (`Transfer`/`Withdrawal`) and its id, `Open`/`Captured`/`Released` |
   | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`), each posting sums to zero |
   | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) |
-  | `idempotency_keys` | scoped key, request hash, stored status and body |
+  | `idempotency_keys` | scoped key, request hash, resource id, stored status and body (null while in flight), `expires_on` (indexed), `locked_until`, `version` |
 
+- **Idempotency keys**: `Idempotency:KeyLifetime` (24 h), `Idempotency:InFlightLease` (30 s) and
+  `Idempotency:Cleanup` (`Enabled`, `Interval` 15 min, `BatchSize` 1000). `IdempotencyKeyCleanupService`, a
+  `BackgroundService` in Wallet.API (`AddIdempotencyKeyCleanup`; off in Testing), deletes expired keys in batches.
 - **Concurrency**: every change bumps `wallets.version`; `UnitOfWork` turns `DbUpdateConcurrencyException` and unique
-  violations (a racing idempotency key or a second wallet for a customer) into `ConcurrencyConflictException`, which
+  violations (a racing idempotency key, a second wallet for a customer, or a second ledger posting to a wallet) into `ConcurrencyConflictException`, which
   the API answers with `409` and the consumers retry.
 - **Publishing**: `UnitOfWork` maps the changed aggregates' domain events through `IIntegrationEventMapper`
   (`WalletIntegrationEventMapper`; hold events stay internal) and stages them with `IOutbox` in the same `SaveChanges`.
@@ -126,7 +145,7 @@ Wallet/
     └── Wallet.Worker.Tests/                        # WebApplicationFactory: consumers through the dispatcher, inbox
 ```
 
-Not here yet: an expiry job for idempotency keys, a real card gateway.
+Not here yet: a real card gateway (and the reconciliation of top-ups left in flight longer than its key lifetime).
 
 ## Build and test
 

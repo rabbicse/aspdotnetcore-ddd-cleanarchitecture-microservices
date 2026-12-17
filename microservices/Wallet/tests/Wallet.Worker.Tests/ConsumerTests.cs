@@ -7,6 +7,7 @@ using Wallet.Application.IntegrationEvents.Consumed;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Application.UseCases.Withdrawals.Commands;
+using Wallet.Domain.Ledger;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
@@ -130,6 +131,113 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
         Assert.Equal("attempts-exhausted", compensated.FailureReason);
         Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m => m.EventName == "wallet.withdrawal-completed.v1" && m.Key == completed.WalletId.ToString()));
         Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m => m.EventName == "wallet.withdrawal-failed.v1" && m.Key == compensated.WalletId.ToString()));
+    }
+
+    [Fact]
+    public async Task A_second_verification_with_another_event_id_opens_nothing_and_publishes_nothing()
+    {
+        var customerId = Guid.NewGuid();
+
+        Assert.Equal(DispatchOutcome.Handled,
+            await DispatchAsync("kyc.customers", "kyc.customer-verified.v1", new CustomerVerifiedIntegrationEvent(customerId)));
+        Assert.Equal(DispatchOutcome.Handled,
+            await DispatchAsync("kyc.customers", "kyc.customer-verified.v1", new CustomerVerifiedIntegrationEvent(customerId)));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var wallet = await db.Set<WalletAccount>().SingleAsync(w => w.CustomerId == customerId);
+        Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m => m.EventName == "wallet.opened.v1" && m.Key == wallet.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task Cleared_twice_under_two_event_ids_posts_the_transfer_once()
+    {
+        var transferId = await RequestTransferAsync();
+
+        await DispatchAsync("screening.results", "screening.transfer-cleared.v1", new TransferClearedIntegrationEvent(Guid.NewGuid(), transferId));
+        var version = await SenderVersionAsync(transferId);
+        Assert.Equal(DispatchOutcome.Handled,
+            await DispatchAsync("screening.results", "screening.transfer-cleared.v1", new TransferClearedIntegrationEvent(Guid.NewGuid(), transferId)));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        Assert.Equal(2, await db.Set<LedgerEntry>().CountAsync(e => e.PostingId == transferId));
+        Assert.Equal(version, await SenderVersionAsync(transferId)); // wallets.version untouched: nothing changed
+        var transfer = await db.Set<Transfer>().SingleAsync(t => t.Id == transferId);
+        Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m =>
+            m.EventName == "wallet.transfer-completed.v1" && m.Key == transfer.FromWalletId.ToString()));
+    }
+
+    [Fact]
+    public async Task A_flagged_transfer_ignores_a_late_clearance_and_releases_the_hold_once()
+    {
+        var transferId = await RequestTransferAsync();
+
+        await DispatchAsync("screening.results", "screening.transfer-flagged.v1",
+            new TransferFlaggedIntegrationEvent(Guid.NewGuid(), transferId, "sender-flagged"));
+        await DispatchAsync("screening.results", "screening.transfer-flagged.v1",
+            new TransferFlaggedIntegrationEvent(Guid.NewGuid(), transferId, "sender-flagged"));
+        await DispatchAsync("screening.results", "screening.transfer-cleared.v1",
+            new TransferClearedIntegrationEvent(Guid.NewGuid(), transferId));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var transfer = await db.Set<Transfer>().SingleAsync(t => t.Id == transferId);
+        Assert.Equal(TransferStatus.Rejected, transfer.Status);
+        Assert.Equal(0, await db.Set<LedgerEntry>().CountAsync(e => e.PostingId == transferId));
+        var recipient = await db.Set<WalletAccount>().SingleAsync(w => w.Id == transfer.ToWalletId);
+        Assert.Equal(0, recipient.Balance.MinorUnits);
+        var sender = await scope.ServiceProvider.GetRequiredService<IWalletRepository>().GetAsync(transfer.FromWalletId, CancellationToken.None);
+        Assert.Equal(10_000, sender!.Balance.MinorUnits);
+        Assert.Equal(10_000, sender.AvailableBalance.MinorUnits);
+        Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m =>
+            m.EventName == "wallet.transfer-rejected.v1" && m.Key == transfer.FromWalletId.ToString()));
+    }
+
+    [Fact]
+    public async Task A_settled_withdrawal_ignores_repeated_and_contradicting_payout_results()
+    {
+        var withdrawalId = await RequestWithdrawalAsync();
+
+        await DispatchAsync("payout.results", "payout.succeeded.v1", new PayoutSucceededIntegrationEvent(Guid.NewGuid(), withdrawalId, 1, "bank-ref"));
+        await DispatchAsync("payout.results", "payout.succeeded.v1", new PayoutSucceededIntegrationEvent(Guid.NewGuid(), withdrawalId, 1, "bank-ref"));
+        await DispatchAsync("payout.results", "payout.failed.v1", new PayoutFailedIntegrationEvent(Guid.NewGuid(), withdrawalId, 2, "bank-error"));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var withdrawal = await db.Set<Withdrawal>().SingleAsync(w => w.Id == withdrawalId);
+        Assert.Equal(WithdrawalStatus.Completed, withdrawal.Status);
+        Assert.Null(withdrawal.FailureReason);
+        Assert.Equal(2, await db.Set<LedgerEntry>().CountAsync(e => e.PostingId == withdrawalId));
+        var wallet = await db.Set<WalletAccount>().SingleAsync(w => w.Id == withdrawal.WalletId);
+        Assert.Equal(6_000, wallet.Balance.MinorUnits);
+        Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m => m.EventName == "wallet.withdrawal-completed.v1" && m.Key == wallet.Id.ToString()));
+        Assert.Equal(0, await db.Set<OutboxMessage>().CountAsync(m => m.EventName == "wallet.withdrawal-failed.v1" && m.Key == wallet.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task Requests_to_Screening_and_Payout_are_keyed_and_identified_by_the_transfer_and_withdrawal_id()
+    {
+        var transferId = await RequestTransferAsync();
+        var withdrawalId = await RequestWithdrawalAsync();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var screening = await db.Set<OutboxMessage>().SingleAsync(m => m.Topic == "screening.requests" && m.Key == transferId.ToString());
+        var payout = await db.Set<OutboxMessage>().SingleAsync(m => m.Topic == "payout.requests" && m.Key == withdrawalId.ToString());
+        Assert.Contains($"\"transferId\":\"{transferId}\"", screening.Payload, StringComparison.Ordinal);
+        Assert.Contains($"\"withdrawalId\":\"{withdrawalId}\"", payout.Payload, StringComparison.Ordinal);
+        // The outbox row's id is the event id the relay publishes (header event-id) on every attempt.
+        Assert.NotEqual(Guid.Empty, screening.Id);
+        Assert.NotEqual(screening.Id, payout.Id);
+    }
+
+    private async Task<int> SenderVersionAsync(Guid transferId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var transfer = await db.Set<Transfer>().AsNoTracking().SingleAsync(t => t.Id == transferId);
+        return (await db.Set<WalletAccount>().AsNoTracking().SingleAsync(w => w.Id == transfer.FromWalletId)).Version;
     }
 
     [Fact]

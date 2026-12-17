@@ -45,8 +45,8 @@ public class ConcurrencyTests
         await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
         await using var first = store.CreateScope();
         await using var second = store.CreateScope();
-        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(new IdempotencyRecord("k", "a", 201, "{}", DateTime.UtcNow));
-        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(new IdempotencyRecord("k", "b", 201, "{}", DateTime.UtcNow));
+        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed("k", "a", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed("k", "b", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
 
         await UnitOfWork(first).SaveChangesAsync();
 

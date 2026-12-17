@@ -79,8 +79,29 @@ internal sealed class EfLedger(WalletDbContext dbContext) : ILedger
 /// <summary>The <c>idempotency_keys</c> table.</summary>
 internal sealed class EfIdempotencyStore(WalletDbContext dbContext) : IIdempotencyStore
 {
+    private DbSet<IdempotencyRecord> Records => dbContext.Set<IdempotencyRecord>();
+
     public Task<IdempotencyRecord?> FindAsync(string key, CancellationToken cancellationToken) =>
-        dbContext.Set<IdempotencyRecord>().AsNoTracking().SingleOrDefaultAsync(record => record.Key == key, cancellationToken);
+        Records.SingleOrDefaultAsync(record => record.Key == key, cancellationToken);
 
     public void Add(IdempotencyRecord record) => dbContext.Add(record);
+
+    public void Remove(IdempotencyRecord record) => dbContext.Remove(record);
+
+    public Task ReleaseAsync(string key, int version, DateTime now, CancellationToken cancellationToken) =>
+        Records
+            .Where(record => record.Key == key && record.Version == version && record.StatusCode == null)
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(record => record.LockedUntil, now).SetProperty(record => record.Version, record => record.Version + 1),
+                cancellationToken);
+
+    public Task<int> DeleteExpiredAsync(DateTime now, int batchSize, CancellationToken cancellationToken) =>
+        Records
+            .Where(record => Records
+                .Where(expired => expired.ExpiresOn <= now)
+                .OrderBy(expired => expired.ExpiresOn)
+                .Take(batchSize)
+                .Select(expired => expired.Key)
+                .Contains(record.Key))
+            .ExecuteDeleteAsync(cancellationToken);
 }
