@@ -1,8 +1,8 @@
 # devops: local and CI infrastructure
 
 Everything needed to run the digital wallet in Docker, for development and for CI: KYC and its dependencies, the
-Wallet, Screening, Payout and Notification services, the audit trail, business analytics, the message sandbox and the
-web client, on shared
+Wallet, Screening, Payout and Notification services, the audit trail, business analytics, the message sandbox, the
+web client and the API gateway, on shared
 groundwork: one PostgreSQL database per service, every Kafka topic created up front, and MinIO object storage.
 The stack is split into Compose files that you layer with `-f`; the helper scripts do the layering for you.
 
@@ -25,7 +25,9 @@ devops/
 │   ├── compose.web.yml          the Next.js web client (:13080)
 │   ├── compose.realtime.yml     Realtime: live updates over WebSocket (Go; ws://localhost:18086/ws)
 │   ├── compose.realtime.observability.yml  traces from Realtime (added with realtime + observability)
-│   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime: auth on / Chabi sign-in (added with identity)
+│   ├── compose.gateway.yml      the YARP API gateway (:18090): /kyc, /wallet, /screening, /payout, /analytics, /accounting, /realtime
+│   ├── compose.gateway.observability.yml  gateway traces, metrics and logs over OTLP (added with gateway + observability)
+│   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
 │   ├── compose.analytics.yml    KYC analytics (database "kyc") + the Analytics service: analytics-init, -consumer, -api (Go; :18085)
 │   ├── compose.analytics.observability.yml  analytics traces, Grafana ClickHouse plugin (added with analytics + observability)
@@ -76,11 +78,12 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification accounting web realtime analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
+| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
 | Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout notification`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | General ledger | `up.sh postgres wallet screening payout accounting` (Accounting API on <http://localhost:18087/api/trial-balance> and `/api/reconciliation`) |
 | Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
+| API gateway | `up.sh postgres wallet gateway` (<http://localhost:18090/wallet/api/wallets/me>; any overlay set works, a route whose service is not running answers 502) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
 | Audit trail | `up.sh postgres audit` (audit API on <http://localhost:8090>) |
@@ -169,6 +172,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Message sandbox UI and API / SMTP (notification overlay) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
 | Web client (web overlay) | 13080 | `WEB_PORT` | `web:3000` |
 | Realtime WebSocket (realtime overlay) | 18086 | `REALTIME_PORT` | `realtime:8080` (`/ws`) |
+| API gateway (gateway overlay) | 18090 | `GATEWAY_PORT` | `gateway:8080` |
 | Audit consumer | none | | health on `audit-consumer:8081` |
 | Analytics consumer | none | | health on `analytics-consumer:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
@@ -262,6 +266,9 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `SCREENING_CONNECT_PORT` | screening | 18084 | host port of Kafka Connect's REST API (loopback only) |
 | `SCREENING_CONNECT_HEAP_OPTS` | screening | `-Xms256m -Xmx512m` | Kafka Connect JVM heap |
 | `ANALYTICS_API_PORT` | analytics | 18085 | host port of the Analytics API |
+| `GATEWAY_PORT` | gateway | 18090 | host port of the API gateway |
+| `GATEWAY_RATE_LIMIT_BURST`, `GATEWAY_RATE_LIMIT_PER_SECOND` | gateway | 100, 50 | the gateway's token bucket per client (`RateLimiting__TokenLimit`, `__TokensPerPeriod`) |
+| `GATEWAY_MAX_BODY_BYTES` | gateway | 1048576 | largest request body the gateway forwards (`Limits__MaxRequestBodySize`) |
 | `ANALYTICS_REFRESH_INTERVAL` | analytics | `30s` | how often ClickHouse recomputes the daily aggregates from the facts |
 
 ### PostgreSQL and PgBouncer
@@ -412,6 +419,15 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   Chabi tokens; `realtime:read` sees everything). Its customer → owner index lives in the compacted topic
   `realtime.owners`, so it needs no database. With `observability`, `compose.realtime.observability.yml` exports traces.
   See [microservices/Realtime](../microservices/Realtime/README.md).
+- Overlay `gateway`: the YARP API gateway (`microservices/Gateway`) on <http://localhost:18090>, the single entry point:
+  `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, `/accounting` and `/realtime` (WebSockets) go to `api`,
+  `wallet-api`, `screening-api`, `payout-api`, `analytics-api`, `accounting-api` and `realtime` with the prefix stripped
+  (`/wallet/api/wallets/me` → `wallet-api:8080/api/wallets/me`). It has no `depends_on`: a route whose service is not
+  running answers 502. `/health/ready` lists each service's state from YARP's active health checks. With `identity`,
+  `compose.gateway.identity.yml` checks tokens at the edge too; with `observability`, `compose.gateway.observability.yml`
+  exports its telemetry. The web client still calls the APIs directly; set `WEB_KYC_API_URL=http://gateway:8080/kyc`
+  and `WEB_WALLET_API_URL=http://gateway:8080/wallet` to send it through the gateway. See
+  [microservices/Gateway/README.md](../microservices/Gateway/README.md).
 - The observability overlay does not cover these services yet (`Observability__Enabled=false`).
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
   the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on

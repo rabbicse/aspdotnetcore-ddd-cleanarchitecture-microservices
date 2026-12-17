@@ -30,7 +30,7 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 | **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
 | **Analytics** | ✅ Done ([README](../../microservices/Analytics/README.md)) | facts and daily aggregates (read model only) | Written in **Go**, stores to **ClickHouse**. Consumes every domain topic and keeps ids, statuses, amounts and times (never the name), then refreshable materialized views roll them up per day: volumes, transfer outcomes, KYC funnel, payout success and latency. Built from the event contract, not CDC; counts business ids, so a redelivery never double counts. Grafana dashboard *Wallet business* |
 | **Accounting** | ✅ Done ([README](../../microservices/Accounting/README.md)) | `JournalEntry` (append only), chart of accounts | General ledger from the integration events: balanced entries checked by the database, reversals instead of edits, stable entry ids per business id (any arrival order posts the same ledger), trial balance and reconciliation with Wallet and Payout |
-| **Identity + gateway** | 🔌 Identity: compose overlay; gateway later | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
+| **Identity + gateway** | 🔌 Identity: compose overlay; ✅ gateway: `microservices/Gateway` | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
 
 Rules every service follows, the same as KYC:
 

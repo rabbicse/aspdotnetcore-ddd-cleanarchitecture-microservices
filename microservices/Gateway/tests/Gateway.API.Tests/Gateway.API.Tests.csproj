@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Hosts the real gateway on Kestrel (WebApplicationFactory.UseKestrel, so WebSockets go through a real socket) in
+    front of fake services, also on Kestrel on loopback ports. No Docker needed.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gateway.API\Gateway.API.csproj" />
+  </ItemGroup>
+
+</Project>

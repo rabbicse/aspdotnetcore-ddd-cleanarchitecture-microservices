@@ -188,6 +188,7 @@ sign-in. Want less? `up.sh` alone starts KYC and its core; see [devops/README.md
 |---|---|
 | Web client | <http://localhost:13080> |
 | KYC API · OpenAPI | <http://localhost:8080> · <http://localhost:8080/openapi/v1.json> |
+| API gateway (YARP: `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, ...) | <http://localhost:18090> (e.g. <http://localhost:18090/wallet/api/wallets/me>) |
 | Wallet · Screening · Payout APIs | <http://localhost:18081> · <http://localhost:18082> · <http://localhost:18083> |
 | Analytics API · Audit API | <http://localhost:18085/api/analytics/overview> · <http://localhost:8090> |
 | Accounting API (trial balance, reconciliation) | <http://localhost:18087/api/trial-balance> · <http://localhost:18087/api/reconciliation> |
@@ -312,6 +313,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 | [**Audit**](microservices/Audit) | Go | ✅ Complete, in CI | Append-only trail of every event's envelope (never the payload) in ClickHouse, with a read API |
 | [**Analytics**](microservices/Analytics) | Go | ✅ Complete, in CI | Business analytics from the integration events (not CDC): facts and daily aggregates in ClickHouse, an API and the Grafana dashboard *Wallet business* |
 | [**Realtime**](microservices/Realtime) | Go | ✅ In CI | Live updates over WebSocket: pushes each user ids and statuses of their own KYC and wallet events; the clients re-read instead of polling |
+| [**Gateway**](microservices/Gateway) | C# | ✅ In CI | YARP reverse proxy, the single entry point: prefix routes to every API and the realtime WebSocket, correlation ids, per-client rate limits, CORS, active health checks, optional token check at the edge |
 | [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | Go | 🔌 Compose overlay `identity` | Users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
 | [**Message sandbox**](tools/message-sandbox) | Go | 🧪 Dev tool, in CI | A fake SMTP and SMS provider with an inbox page and a JSON API |
 | [**Web client**](clients/web) | TypeScript | ✅ In CI | Next.js (App Router, Tailwind) through a server-side proxy; demo customers or Chabi sign-in |
@@ -378,11 +380,12 @@ Done:
 - [x] Chabi identity: JWT validation in every API, customers limited to their own data
 - [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
 - [x] Live updates for the clients over WebSocket (Realtime, Go)
-- [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 13 CI workflows
+- [x] A YARP API gateway in front of the APIs (overlay `gateway`, :18090)
+- [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 14 CI workflows
 
 Next:
 
-- [ ] An API gateway (YARP) in front of the APIs (planned)
+- [ ] The web and mobile clients call the gateway only
 - [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge
 
 The full list is in [docs/development-todo.md](docs/development-todo.md).

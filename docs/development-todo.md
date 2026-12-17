@@ -24,7 +24,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Storyline E2E:** `tests/Storyline.EndToEndTests` runs all six cases against the compose stack (`storyline-e2e.yml`).
 - **Analytics** (Go, ClickHouse; branch `feature/analytics-service`) builds cross-service business analytics from the integration events (overlay `analytics`, API on :18085, Grafana dashboard *Wallet business*).
 - **Accounting** (C#; branch `feature/accounting-service`) keeps a general ledger posted from the integration events: chart of accounts, balanced append-only journal entries, trial balance and reconciliation (overlay `accounting`, API on :18087).
-- **Not built yet:** the YARP gateway.
+- **Gateway** (YARP, `microservices/Gateway`; branch `feature/api-gateway`): one entry point on :18090 (overlay `gateway`), routes `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, `/accounting`, `/realtime` (WebSockets).
 
 ## 0. Release the packages (blocks CI)
 
@@ -164,7 +164,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - [x] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens: overlay `identity`, JWT validation in Wallet, Screening and Payout ([identity.md](identity.md)).
 - [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics; `kyc:review` on verify, reject, delete; a customer reaches only their own customer, documents and jobs).
-- [ ] YARP gateway: route KYC and Wallet, check JWTs.
+- [x] YARP gateway: routes every API and the realtime WebSocket, prefix stripped; correlation id, per-client rate limits, body limit, CORS, active health checks, OpenTelemetry; JWT check at the edge with `identity` (`microservices/Gateway`).
 - [ ] Clients switch to the gateway (today they call KYC and Wallet directly).
 
 ## 10. Root compose
@@ -172,7 +172,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Overlays `wallet`, `screening`, `payout`, `notification` (with the message sandbox) and `web`, all in `up.sh all`; `identity` turns their auth on.
 - [x] `screening` brings Kafka Connect + Debezium (`debezium-init`, REST on :18084) and implies `search`; PostgreSQL runs with `wal_level=logical`.
 - [x] `devops/README.md`: a port table for every service.
-- [ ] Add the gateway once it exists.
+- [x] Add the gateway: overlay `gateway` (:18090) in `all`, with `compose.gateway.identity.yml` and `compose.gateway.observability.yml`.
 - [ ] Extend the observability overlay to Wallet, Screening, Payout and Notification (they run with `Observability__Enabled=false`).
 
 ## 11. Clients

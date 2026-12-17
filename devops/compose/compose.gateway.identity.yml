@@ -1,0 +1,15 @@
+# Turns on Chabi token checks at the gateway (defence in depth: the services check the same token again). The helper
+# scripts add this file when both the "gateway" and the "identity" overlays are on. /realtime stays anonymous at the
+# edge (a browser cannot send a header on a WebSocket; the push service checks its own handshake), and so do the
+# gateway's /health endpoints.
+services:
+  gateway:
+    environment:
+      Auth__Enabled: "true"
+      Auth__Authority: "http://chabi:8080"
+      Auth__Issuer: "${CHABI_ISSUER:-http://localhost:18080}"
+      Auth__Audiences__0: "${WALLET_APP_CLIENT_ID:?Set WALLET_APP_CLIENT_ID in devops/.env (docs/identity.md)}"
+      Auth__RequireHttpsMetadata: "false"
+    depends_on:
+      identity-init:
+        condition: service_completed_successfully

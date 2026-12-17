@@ -1,0 +1,43 @@
+# API gateway (microservices/Gateway): a YARP reverse proxy, the single public entry point of the stack.
+#   gateway  http://localhost:${GATEWAY_PORT:-18090} -> gateway:8080
+#
+# Routes (prefix stripped, so /wallet/api/wallets/me reaches wallet-api as /api/wallets/me):
+#   /kyc/**        -> api:8080             /analytics/**  -> analytics-api:8080
+#   /wallet/**     -> wallet-api:8080      /accounting/** -> accounting-api:8080
+#   /screening/**  -> screening-api:8080   /realtime/**   -> realtime:8080 (WebSockets: /realtime/ws -> /ws)
+#   /payout/**     -> payout-api:8080
+# They come from appsettings.json (section ReverseProxy). No depends_on: the gateway starts with any set of overlays,
+# and a route whose service is not running answers 502 with a problem body. YARP probes each service's /health/live
+# every 15 s; /health/ready lists them (200 while the gateway can serve, 503 only for Health__RequiredClusters__*).
+#
+# Edge concerns: X-Correlation-Id and W3C trace context, a token bucket per client (verified token sub, else client
+# address), 1 MiB request bodies, CORS for the web client, X-Forwarded-*. Auth stays off here, as on the APIs;
+# compose.gateway.identity.yml (added with the identity overlay) checks Chabi tokens at the edge too. The services
+# always verify the token again: the gateway forwards Authorization (and Idempotency-Key) unchanged.
+
+services:
+  gateway:
+    build:
+      context: ../../microservices/Gateway
+      dockerfile: Dockerfile
+    image: ${GATEWAY_IMAGE:-gateway:local}
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-18090}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      # The web client's origin (CORS). The Next.js client proxies server-side today and needs none.
+      Cors__AllowedOrigins__0: "http://localhost:${WEB_PORT:-13080}"
+      RateLimiting__TokenLimit: "${GATEWAY_RATE_LIMIT_BURST:-100}"
+      RateLimiting__TokensPerPeriod: "${GATEWAY_RATE_LIMIT_PER_SECOND:-50}"
+      Limits__MaxRequestBodySize: "${GATEWAY_MAX_BODY_BYTES:-1048576}"
+      # Switched on by compose.gateway.observability.yml.
+      Observability__Enabled: "false"
+    healthcheck:
+      # The runtime image has no curl; bash can speak HTTP over /dev/tcp.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
