@@ -88,6 +88,11 @@ foreach ($svc in 'wallet', 'screening', 'payout', 'web') {
 }
 if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
 $overlays += 'analytics', 'audit', 'observability'
+# Each service's OTLP export, after compose.observability.yml (the collector) and the service's own file.
+foreach ($svc in 'wallet', 'screening', 'payout', 'notification') {
+    $overlays += "$svc.observability"
+    $want["$svc.observability"] = $want[$svc] -and $want.observability
+}
 if ($want.audit -and $want.observability) { $overlays += 'audit.observability' }
 if ($want.analytics -and $want.observability) { $overlays += 'analytics.observability' }
 # After compose.analytics.yml, which defines analytics-api.

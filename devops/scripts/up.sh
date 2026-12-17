@@ -100,6 +100,12 @@ fi
 [[ $want_analytics -eq 1 ]]     && files+=(-f "$compose_dir/compose.analytics.yml")
 [[ $want_audit -eq 1 ]]         && files+=(-f "$compose_dir/compose.audit.yml")
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")
+# Each service's OTLP export, after compose.observability.yml (the collector) and the service's own file.
+if [[ $want_observability -eq 1 ]]; then
+  for svc in wallet screening payout notification; do
+    var="want_$svc"; [[ ${!var} -eq 1 ]] && files+=(-f "$compose_dir/compose.$svc.observability.yml")
+  done
+fi
 [[ $want_audit -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.audit.observability.yml")
 [[ $want_analytics -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.observability.yml")
 # After compose.analytics.yml, which defines analytics-api.

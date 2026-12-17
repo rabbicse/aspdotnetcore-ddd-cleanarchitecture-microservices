@@ -32,7 +32,7 @@ services:
       Smtp__Host: message-sandbox
       Smtp__Port: "1025"
       Smtp__Security: None
-      # Switched on by compose.observability.yml when it is extended to this service.
+      # Switched on by compose.notification.observability.yml (with the observability overlay).
       Observability__Enabled: "false"
     depends_on:
       postgres-init:
