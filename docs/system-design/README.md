@@ -28,7 +28,7 @@ in [`docs/diagrams`](../diagrams).
 - **Kafka is the only link between services.** No service calls another over HTTP, so every flow keeps working while
   one service is down; it catches up from its topic.
 - **Each service owns its data**: one PostgreSQL database per service (`kyc`, `wallet`, `screening`, `payout`,
-  `notification`, and `identity` for Chabi), all reached through PgBouncer in transaction mode. KYC adds EventStoreDB
+  `notification`, `accounting`, and `identity` for Chabi), all reached through PgBouncer in transaction mode. KYC adds EventStoreDB
   (event history), a MongoDB read model behind DistCache or Redis, ClickHouse (verification funnel) and MinIO
   (documents, by presigned URL).
 - **One shared Elasticsearch cluster**: KYC.Worker projects customers into `kyc-customers`; Screening.Worker's CDC
@@ -38,6 +38,10 @@ in [`docs/diagrams`](../diagrams).
 - **Two services are written in Go**: Audit records every event's envelope in ClickHouse; Analytics turns the
   integration events into business facts and daily aggregates in ClickHouse, with a read API (`:18085`) and a Grafana
   dashboard.
+- **Accounting** (C#, not drawn yet) keeps the general ledger: it consumes the money events of `wallet.events`,
+  `screening.requests`, `payout.requests` and `payout.results` into balanced, append-only journal entries in its own
+  database `accounting`, and reconciles them with the balances Wallet reports and the outcomes Payout reports (read
+  API on `127.0.0.1:18087`, [microservices/Accounting](../../microservices/Accounting/README.md)).
 - **Identity**: Chabi (Go) issues RS512 JWTs; each API verifies them locally against Chabi's JWKS.
 - **Observability**: OpenTelemetry to the Collector, then Jaeger, Prometheus and Loki, all in Grafana. KYC, Audit and
   Analytics export in compose; the wallet services carry the same instrumentation (wiring them in compose is on the

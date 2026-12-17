@@ -18,6 +18,7 @@
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml/badge.svg?branch=master" alt="Screening CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml/badge.svg?branch=master" alt="Payout CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml/badge.svg?branch=master" alt="Notification CI"></a>
+  <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/accounting-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/accounting-ci.yml/badge.svg?branch=master" alt="Accounting CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/audit-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/audit-ci.yml/badge.svg?branch=master" alt="Audit CI"></a>
   <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/analytics-ci.yml"><img src="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/analytics-ci.yml/badge.svg?branch=master" alt="Analytics CI"></a>
   <br>
@@ -189,6 +190,7 @@ sign-in. Want less? `up.sh` alone starts KYC and its core; see [devops/README.md
 | KYC API · OpenAPI | <http://localhost:8080> · <http://localhost:8080/openapi/v1.json> |
 | Wallet · Screening · Payout APIs | <http://localhost:18081> · <http://localhost:18082> · <http://localhost:18083> |
 | Analytics API · Audit API | <http://localhost:18085/api/analytics/overview> · <http://localhost:8090> |
+| Accounting API (trial balance, reconciliation) | <http://localhost:18087/api/trial-balance> · <http://localhost:18087/api/reconciliation> |
 | Message sandbox (the customers' emails) | <http://localhost:18099> (SMTP on 11025) |
 | Chabi identity (with `identity`) · Kafka Connect (Debezium) | <http://localhost:18080> · <http://127.0.0.1:18084> |
 | Grafana · Jaeger · Prometheus | <http://localhost:13000> · <http://localhost:16686> · <http://localhost:19090> |
@@ -231,7 +233,7 @@ Each service is self-contained (its own solution or Go module, CI workflow and R
 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and, for Audit and Analytics, Go.
 
 ```bash
-cd microservices/KYC                     # or Wallet, Screening, Payout, Notification
+cd microservices/KYC                     # or Wallet, Screening, Payout, Notification, Accounting
 dotnet test KYC.slnx --filter "Category!=Integration&Category!=E2E"   # fast: unit + in-memory API tests, no Docker
 dotnet test tests/KYC.Infrastructure.IntegrationTests                  # real databases via Testcontainers
 cd ../Audit && go test ./...             # Go services (integration: go test -tags integration ./internal/...)
@@ -305,6 +307,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 | [**Wallet**](microservices/Wallet) | C# | ✅ Core cases, in CI | Wallets for verified customers: top-up, transfer and withdrawal sagas over a double-entry ledger; each customer reaches only their own wallet |
 | [**Payout**](microservices/Payout) | C# | ✅ Core cases, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: work queue with leases, retries, idempotent partner calls |
 | [**Notification**](microservices/Notification) | C# | ✅ Core cases, in CI | Emails customers about their onboarding and money (to the message sandbox); inbox, retries, dead letters |
+| [**Accounting**](microservices/Accounting) | C# | ✅ Core cases, in CI | General ledger from the integration events: a chart of accounts, balanced append-only journal entries (reversals, never edits), trial balance and reconciliation against Wallet and Payout |
 | [**Audit**](microservices/Audit) | Go | ✅ Complete, in CI | Append-only trail of every event's envelope (never the payload) in ClickHouse, with a read API |
 | [**Analytics**](microservices/Analytics) | Go | ✅ Complete, in CI | Business analytics from the integration events (not CDC): facts and daily aggregates in ClickHouse, an API and the Grafana dashboard *Wallet business* |
 | [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | Go | 🔌 Compose overlay `identity` | Users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
@@ -368,10 +371,11 @@ Done:
 - [x] The digital wallet: Screening, Wallet, Payout and Notification with all six core cases, sagas and compensation
 - [x] Idempotency across every service (requests, messages, partner calls)
 - [x] Audit trail and business Analytics in Go on ClickHouse
+- [x] Accounting: a general ledger posted from the integration events, with trial balance and reconciliation
 - [x] Screening's sanctions matching on Elasticsearch, kept in sync by Debezium CDC
 - [x] Chabi identity: JWT validation in every API, customers limited to their own data
 - [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
-- [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 11 CI workflows
+- [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 12 CI workflows
 
 Next:
 

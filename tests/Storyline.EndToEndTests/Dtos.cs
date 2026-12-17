@@ -23,3 +23,21 @@ public sealed record PayoutDto(
 public sealed record MessageDto(string Id, string Channel, IReadOnlyList<string> To, string Subject, string Text);
 
 public sealed record MessageListDto(IReadOnlyList<MessageDto> Items);
+
+// ---- Accounting (only the fields the storyline checks) ----
+
+public sealed record JournalLineDto(int LineNumber, string AccountCode, string Side, long Amount, Guid? WalletId);
+
+public sealed record JournalEntryDto(Guid Id, Guid SourceId, string Kind, string Currency, long Amount, IReadOnlyList<JournalLineDto> Lines);
+
+public sealed record JournalEntryPageDto(IReadOnlyList<JournalEntryDto> Items, int Total);
+
+public sealed record CurrencyTotalsDto(string Currency, long Debits, long Credits, bool Balanced);
+
+public sealed record TrialBalanceDto(IReadOnlyList<CurrencyTotalsDto> Totals, bool Balanced);
+
+public sealed record WalletMismatchDto(Guid WalletId, long ReportedBalance, long LedgerBalance, long Difference);
+
+public sealed record WalletCheckDto(int WalletsChecked, IReadOnlyList<WalletMismatchDto> Mismatches);
+
+public sealed record ReconciliationDto(TrialBalanceDto TrialBalance, WalletCheckDto Wallets);
