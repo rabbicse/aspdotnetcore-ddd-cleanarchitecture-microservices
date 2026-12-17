@@ -1,0 +1,83 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  buildSocketUrl,
+  concerns,
+  parsePush,
+  reconnectDelayMs,
+  socketProtocols,
+  type RealtimeConfig,
+} from "@/lib/realtime";
+
+export interface Realtime {
+  /** True while the socket is open: the page can poll less often. */
+  live: boolean;
+  /** Counts the pushes that concern the target (and every (re)connect); re-read the page's data when it changes. */
+  pushes: number;
+}
+
+/**
+ * Live updates for one wallet or customer from the Realtime service. Asks /api/realtime where to connect (and, signed
+ * in through Chabi, for the access token), opens the WebSocket and reconnects with backoff when it drops: on a network
+ * error, a server restart, or when the token expires (the server closes the socket; the next attempt gets a fresh
+ * token). Polling stays as the fallback, so a page works the same without the service.
+ */
+export function useRealtime(target: { walletId?: string | null; customerId?: string | null }): Realtime {
+  const [live, setLive] = useState(false);
+  const [pushes, setPushes] = useState(0);
+  const walletId = target.walletId ?? null;
+  const customerId = target.customerId ?? null;
+
+  useEffect(() => {
+    if (!walletId && !customerId) return;
+    let stopped = false;
+    let socket: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+
+    const retry = () => {
+      if (stopped) return;
+      timer = setTimeout(connect, reconnectDelayMs(attempt++));
+    };
+
+    async function connect() {
+      let config: RealtimeConfig;
+      try {
+        const response = await fetch("/api/realtime", { cache: "no-store" });
+        if (!response.ok) return retry(); // signed out, or the server is busy
+        config = (await response.json()) as RealtimeConfig;
+      } catch {
+        return retry();
+      }
+      if (stopped || !config.url) return; // live updates are off: polling only
+
+      const url = buildSocketUrl(config.url, window.location.href, { walletId, customerId }, config.token !== null);
+      socket = new WebSocket(url, socketProtocols(config.token));
+      socket.onmessage = (message) => {
+        const push = parsePush(message.data);
+        if (!push || !concerns(push, { walletId, customerId })) return;
+        if (push.type === "hello") {
+          attempt = 0;
+          setLive(true);
+        }
+        setPushes((count) => count + 1);
+      };
+      socket.onclose = () => {
+        socket = null;
+        setLive(false);
+        retry();
+      };
+    }
+
+    void connect();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      socket?.close(1000);
+      setLive(false);
+    };
+  }, [walletId, customerId]);
+
+  return { live, pushes };
+}
