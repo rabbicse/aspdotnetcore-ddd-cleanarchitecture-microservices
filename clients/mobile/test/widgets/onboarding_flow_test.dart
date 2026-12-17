@@ -129,6 +129,33 @@ void main() {
     expect(jsonDecode(backend.where('POST', '/api/v1/auth/login').single.body)['client_id'], 'app_test');
   });
 
+  testWidgets('with Chabi, a verified user finds their own wallet through /me', (tester) async {
+    var walletReads = 0;
+    final backend = FakeBackend(
+      (request) async => switch ((request.method, request.url.path)) {
+        ('POST', '/api/v1/auth/login') => json({
+          'data': {'access_token': 'a1', 'refresh_token': 'r1', 'expires_in': 900, 'token_type': 'Bearer'},
+        }),
+        ('GET', '/api/customers/me') => json(customer('Verified')),
+        // The wallet opens a moment after verification.
+        ('GET', '/api/wallets/me') => ++walletReads == 1 ? notFound() : json(wallet),
+        ('GET', '/api/wallets/w1') => json(wallet),
+        ('GET', '/api/wallets/w1/ledger') => json(<Object>[]),
+        _ => notFound(),
+      },
+    );
+    await pumpTestApp(tester, backend, authMode: AuthMode.chabi);
+
+    await tester.enterText(find.byKey(const Key('email')), 'ada@example.com');
+    await tester.enterText(find.byKey(const Key('password')), 'dev-password-1');
+    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await pumpUntilFound(tester, find.byKey(const Key('availableBalance')));
+
+    expect(find.text('৳1,234.50'), findsWidgets);
+    expect(backend.where('GET', '/api/wallets/me').first.headers['Authorization'], 'Bearer a1');
+    expect(backend.where('GET', '/api/wallets'), isEmpty);
+  });
+
   testWidgets('a wrong password is explained', (tester) async {
     final backend = FakeBackend(
       (_) async => json({

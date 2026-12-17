@@ -11,7 +11,7 @@ optionally, to [Chabi](../../docs/identity.md) for login.
 |---|---|---|
 | Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`) | `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout` |
 | Open your wallet | Register as a KYC customer: name, date of birth, optional city and country | `POST /api/customers` |
-| Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold and the ledger | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=`, `GET /api/wallets/{id}`, `GET .../ledger?limit=50` |
+| Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold and the ledger | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=` (or `/api/wallets/me` signed in), `GET /api/wallets/{id}`, `GET .../ledger?limit=50` |
 | Top up | Case 3; shows when the server replayed an earlier request | `POST /api/wallets/{id}/top-ups` + `Idempotency-Key` |
 | Send money | Cases 4–5: recipient by customer id (looked up to a wallet) or wallet id; then follows the transfer through screening | `POST /api/transfers`, `GET /api/transfers/{id}` |
 | Withdraw | Case 6: to a bank reference (`FAIL-…` is declined, `FLAKY-…` succeeds after retries); follows the payout | `POST /api/withdrawals`, `GET /api/withdrawals/{id}` |
@@ -53,7 +53,7 @@ Each feature has `data` (API clients), `domain` (models), `application` (Riverpo
 
 | Name | Default | Meaning |
 |---|---|---|
-| `AUTH_MODE` | `none` | `none`: no login (the Docker stack runs with auth off), the customer id is kept on the device. `chabi`: sign in through Chabi and send `Authorization: Bearer` |
+| `AUTH_MODE` | `none` | `none`: no login (the Docker stack runs with auth off), the customer id is kept on the device. `chabi`: sign in through Chabi and send `Authorization: Bearer`; the customer and the wallet then come from `GET /api/customers/me` and `GET /api/wallets/me` (both `404` with auth off, hence the id kept on the device in `none`) |
 | `CLIENT_ID` | — | The `wallet-app` client id (`app_…`) that `identity-init` prints; required with `AUTH_MODE=chabi` |
 | `KYC_API_URL` | `http://10.0.2.2:8080` | KYC API |
 | `WALLET_API_URL` | `http://10.0.2.2:18081` | Wallet API |

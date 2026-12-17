@@ -10,10 +10,17 @@ class WalletApi {
 
   final ApiClient _client;
 
-  /// The customer's wallet, or `null` until Wallet has opened it (it does so after KYC verifies the customer).
-  Future<Wallet?> walletOfCustomer(String customerId) async {
+  /// `GET /api/wallets/me`: the signed-in user's own wallet (its owner is the token's `sub`), or `null` until Wallet
+  /// has opened it. With auth off there is no user and the answer is always `null`: use [walletOfCustomer] then.
+  Future<Wallet?> myWallet() => _findWallet('/api/wallets/me');
+
+  /// A customer's wallet, or `null` until Wallet has opened it (it does so after KYC verifies the customer). The
+  /// owner and operators get the whole wallet; anyone else only its id, customer and currency (enough for a transfer).
+  Future<Wallet?> walletOfCustomer(String customerId) => _findWallet('/api/wallets', query: {'customerId': customerId});
+
+  Future<Wallet?> _findWallet(String path, {Map<String, String>? query}) async {
     try {
-      return Wallet.fromJson((await _client.get('/api/wallets', query: {'customerId': customerId})).json);
+      return Wallet.fromJson((await _client.get(path, query: query)).json);
     } on ApiException catch (e) {
       if (e.isNotFound) return null;
       rethrow;

@@ -68,7 +68,19 @@ const idempotency = (key: string) => ({ "Idempotency-Key": key });
 
 export function walletApi(http: HttpClient) {
   return {
-    /** The customer's wallet, or null: it opens asynchronously after KYC verifies the customer. */
+    /**
+     * The signed-in user's own wallet (the one whose owner is the token's `sub`), or null: it opens asynchronously
+     * after KYC verifies the customer. With auth off there is no user, so Wallet always answers 404 here; use
+     * {@link findWalletByCustomer} then.
+     */
+    getMyWallet(): Promise<Wallet | null> {
+      return orNullOn404(http.request<Wallet>("wallet", "/api/wallets/me"));
+    },
+
+    /**
+     * A customer's wallet, or null: it opens asynchronously after KYC verifies the customer. The owner and operators
+     * get the whole wallet; anyone else only `{ walletId, customerId, currency }` (enough to address a transfer).
+     */
     findWalletByCustomer(customerId: string): Promise<Wallet | null> {
       return orNullOn404(http.request<Wallet>("wallet", `/api/wallets?customerId=${id(customerId)}`));
     },

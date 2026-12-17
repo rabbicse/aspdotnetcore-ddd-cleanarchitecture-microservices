@@ -57,8 +57,11 @@ The browser only calls its own origin, so the services need no CORS. The proxy f
   token and Chabi's rotating refresh token in **httpOnly cookies**; browser JavaScript never sees a token. The proxy
   adds `Authorization: Bearer …` to KYC and Wallet calls and refreshes the access token shortly before it expires
   (concurrent requests share one refresh, since refresh tokens are single use). The customer record comes from
-  `GET /api/customers/me`; until KYC has it, the id registered from this browser is remembered per user. The operator
+  `GET /api/customers/me`; until KYC has it, the id registered from this browser is remembered per user. The wallet
+  comes from `GET /api/wallets/me` (the wallet whose owner is the token's `sub`; `404` until it opens). The operator
   page needs a user with Chabi's `operator` role.
+- With `AUTH_MODE=none` there is no user, so both `/me` endpoints always answer `404`: the demo looks the wallet up
+  by the picked customer instead (`GET /api/wallets?customerId=`). Either way, `404` means "no wallet yet".
 
 ## Run it
 
