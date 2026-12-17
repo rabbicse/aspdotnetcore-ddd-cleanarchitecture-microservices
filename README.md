@@ -50,7 +50,12 @@
   <a href="#-roadmap">Roadmap</a>
 </p>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-overview-dark.svg"><img alt="Digital Wallet System architecture" src="docs/images/architecture-overview-light.svg" width="100%"></picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-overview-dark.svg">
+    <img src="docs/images/architecture-overview.svg" width="100%" alt="Digital Wallet System architecture: Next.js web and Flutter mobile clients; Chabi identity, the YARP API gateway and the Go Realtime WebSocket push at the edge; KYC, Screening, Wallet, Payout, Accounting and Notification on .NET 10 and Audit and Analytics in Go, each with its own data stores; Apache Kafka as the only link between services; OpenTelemetry to Jaeger, Prometheus, Loki and Grafana">
+  </picture>
+</p>
 
 > [!TIP]
 > **New here?** The [full manual](docs/manual/README.md) ([PDF](docs/manual/digital-wallet-manual.pdf)) walks through
