@@ -1,8 +1,8 @@
 # Screening service
 
-> **Status: implemented** (cases 1–2 and 4–5 of the [wallet design](../../docs/wallet/README.md#core-cases)). KYC does
-> not consume the customer results and Wallet does not request transfer screening yet, so in the full stack the loop
-> closes once those land; until then the results wait on `screening.results`. Open items are listed under
+> **Status: implemented** (cases 1–2 and 4–5 of the [wallet design](../../docs/wallet/README.md#core-cases)). KYC.Worker
+> consumes the customer results (verify or reject) and Wallet requests transfer screening, so the whole loop runs in
+> the compose stack (`up.sh all`). Open items are listed under
 > [Not done yet](#not-done-yet).
 
 The AML check. Screens new and changed customers against a seeded, **fictional** sanctions list (choreography
@@ -32,7 +32,7 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
 | Customer | Every word of a sanctions-list entry appears in the customer's name (any order, any case, accents and punctuation ignored) | `sanctions-match` |
 | Transfer | `amount` > 5,000,000 minor units (50,000 BDT); exactly 50,000 BDT is cleared | `amount-over-limit` |
 | Transfer | The recipient's latest customer check is flagged | `recipient-flagged` |
-| Transfer | The sender's latest customer check is flagged | `sender-flagged` (not in `docs/events.md` yet) |
+| Transfer | The sender's latest customer check is flagged | `sender-flagged` |
 
 The first rule that matches, in this order, names the reason. A customer Screening has never screened counts as not
 flagged. Only `BDT` and positive amounts are accepted; anything else fails validation and, after the consumer's
@@ -197,6 +197,5 @@ never MediatR; no Hangfire. CI: [`.github/workflows/screening-ci.yml`](../../.gi
 ## Not done yet
 
 - The name purge job and consuming `kyc.customer-deleted.v1` (see [retention](#personal-data-and-retention)).
-- `sender-flagged` is not in `docs/events.md` yet.
-- An E2E test through the compose stack (needs KYC to consume `screening.results`).
+- An automated E2E test through the compose stack.
 - `screening:review` (an operator overriding a flag) is out of scope.

@@ -19,8 +19,8 @@ public sealed record CustomerFlaggedIntegrationEvent(Guid ScreeningId, Guid Cust
 public sealed record TransferClearedIntegrationEvent(Guid ScreeningId, Guid TransferId) : IntegrationEvent;
 
 /// <summary>
-/// A transfer broke a rule (<c>amount-over-limit</c> or <c>recipient-flagged</c>; <c>sender-flagged</c> is not in the
-/// contract yet). Key transferId.
+/// A transfer broke a rule (<c>amount-over-limit</c>, <c>recipient-flagged</c> or <c>sender-flagged</c>).
+/// Key transferId.
 /// </summary>
 [EventName("screening.transfer-flagged.v1")]
 public sealed record TransferFlaggedIntegrationEvent(Guid ScreeningId, Guid TransferId, string ReasonCode) : IntegrationEvent;

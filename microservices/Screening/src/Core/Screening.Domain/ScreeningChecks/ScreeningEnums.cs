@@ -35,8 +35,7 @@ public static class ReasonCodes
     public const string RecipientFlagged = "recipient-flagged";
 
     /// <summary>
-    /// A transfer's sender was flagged at onboarding (their latest customer check). Not yet in docs/events.md, which
-    /// lists only <see cref="AmountOverLimit"/> and <see cref="RecipientFlagged"/> for transfers.
+    /// A transfer's sender was flagged at onboarding (their latest customer check).
     /// </summary>
     public const string SenderFlagged = "sender-flagged";
 }
