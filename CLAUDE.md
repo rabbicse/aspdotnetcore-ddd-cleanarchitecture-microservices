@@ -145,7 +145,7 @@ dotnet ef migrations add <Name> \
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
   `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
   `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability` (with it the scripts add
-  `compose.<svc>.observability.yml` for wallet/screening/payout/notification/audit/analytics),
+  `compose.<svc>.observability.yml` for wallet/screening/payout/notification/accounting/audit/analytics),
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `notification`

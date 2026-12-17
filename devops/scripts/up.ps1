@@ -92,7 +92,7 @@ foreach ($svc in 'wallet', 'screening', 'payout', 'accounting', 'web', 'realtime
 if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
 $overlays += 'analytics', 'audit', 'observability'
 # Each service's OTLP export, after compose.observability.yml (the collector) and the service's own file.
-foreach ($svc in 'wallet', 'screening', 'payout', 'notification') {
+foreach ($svc in 'wallet', 'screening', 'payout', 'notification', 'accounting') {
     $overlays += "$svc.observability"
     $want["$svc.observability"] = $want[$svc] -and $want.observability
 }

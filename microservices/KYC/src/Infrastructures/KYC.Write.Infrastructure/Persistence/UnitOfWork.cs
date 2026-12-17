@@ -139,6 +139,16 @@ public sealed partial class UnitOfWork(
                     "Transaction {TransactionId} committed, {RowsAffected} rows affected",
                     transaction.TransactionId, rowsAffected);
             }
+            catch (DbUpdateException exception)
+            {
+                // Not the exception itself: a unique violation's message can carry the duplicate value (SQL Server
+                // prints it), such as the owner id. The caller maps or rethrows it.
+                logger.LogWarning(
+                    "Rolling back transaction {TransactionId} after a failed save ({ExceptionType})",
+                    transaction.TransactionId, exception.InnerException?.GetType().Name ?? exception.GetType().Name);
+                await transaction.RollbackAsync(CancellationToken.None);
+                throw;
+            }
             catch (Exception exception)
             {
                 logger.LogError(

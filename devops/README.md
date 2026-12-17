@@ -35,7 +35,7 @@ devops/
 │   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
-│   ├── compose.<svc>.observability.yml  wallet, screening, payout, notification: OTLP export on (added with <svc> + observability)
+│   ├── compose.<svc>.observability.yml  wallet, screening, payout, notification, accounting: OTLP export on (added with <svc> + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)

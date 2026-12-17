@@ -111,7 +111,7 @@ fi
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")
 # Each service's OTLP export, after compose.observability.yml (the collector) and the service's own file.
 if [[ $want_observability -eq 1 ]]; then
-  for svc in wallet screening payout notification; do
+  for svc in wallet screening payout notification accounting; do
     var="want_$svc"; [[ ${!var} -eq 1 ]] && files+=(-f "$compose_dir/compose.$svc.observability.yml")
   done
 fi
