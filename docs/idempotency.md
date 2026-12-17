@@ -63,7 +63,10 @@ happen would pay twice.
 ## Known limits
 
 - A payout whose bank never answers definitively stays `Pending` and keeps Wallet's hold open. That is the safe side
-  for money; an alert on stuck payouts is on the [to-do list](development-todo.md).
+  for money, and it is watched: Payout.Worker reports `payout.pending.stuck.count` (pending longer than
+  `Payout:Monitoring:StuckAfter`, 15 minutes in Docker) and the Prometheus alert `PayoutsStuckPending` fires when it
+  stays above 0 for 2 minutes (Payout README, *Stuck payouts*). Resolving one is manual: nothing moves it to a
+  review state yet, and without an Alertmanager the alert is only shown, not sent.
 - Notification's crash window is at least once: the message sandbox does not deduplicate by `Message-ID`, so a crash
   between the SMTP send and the commit shows two emails there.
 - KYC's one-customer-per-user rule is a query, not a constraint: two registrations by one user with different keys can still race (KYC `docs/review-findings.md`, item 11).

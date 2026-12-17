@@ -150,7 +150,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Background retries: the payouts table is the work queue (`SKIP LOCKED` claims with leases, no `LISTEN`, so it works through PgBouncer), never Hangfire.
 - [x] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
 - [x] The fake bank keeps paid and declined keys in the database (`fake_bank.payments`); a timeout or crash mid-call is asked again with the same key and never fails the payout ([idempotency](idempotency.md)).
-- [ ] Alert on stuck payouts: a payout whose outcome stays unknown (bank timeouts past `MaxAttempts`) stays `Pending` and keeps Wallet's hold open. Raise an alert (metric + Grafana rule) on `outcome_unknown` payouts older than a threshold, or move them to a manual-review state.
+- [x] Alert on stuck payouts: Payout.Worker's `payout.pending.*` gauges (pending longer than `Payout:Monitoring:StuckAfter`, 15 min in Docker; oldest age; outcome unknown) and the Prometheus rule `PayoutsStuckPending` (`devops/observability/alerts`, promtool-tested), shown in Grafana's *Wallet services* dashboard. Still open: an Alertmanager to route it, and a manual-review state.
 - [ ] Retention for `fake_bank.payments` (kept forever today).
 
 ## 8. Storyline tests
@@ -172,7 +172,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] `screening` brings Kafka Connect + Debezium (`debezium-init`, REST on :18084) and implies `search`; PostgreSQL runs with `wal_level=logical`.
 - [x] `devops/README.md`: a port table for every service.
 - [ ] Add the gateway once it exists.
-- [ ] Extend the observability overlay to Wallet, Screening, Payout and Notification (they run with `Observability__Enabled=false`).
+- [x] Extend the observability overlay to Wallet, Screening, Payout and Notification: `compose.<svc>.observability.yml` (added by the scripts with `observability`); Npgsql, outbox, MailKit and Elasticsearch telemetry; Grafana dashboard *Wallet services*.
 
 ## 11. Clients
 
