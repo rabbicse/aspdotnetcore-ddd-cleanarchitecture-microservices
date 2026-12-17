@@ -45,7 +45,7 @@ Most DDD samples stop at a to-do list with a repository pattern. This one is a *
 customer signs up, passes KYC and sanctions screening, tops up, sends money to another customer and withdraws to a
 bank that fails one call in five. Seven services own their own data and talk only through Kafka; every money movement
 survives retries, crashes and redeliveries. It is a showcase, not a compliance product: each service is kept to its
-core cases, and everything below is built, tested and in CI unless it is marked *planned* or *in progress*.
+core cases, and everything below is built, tested and in CI unless it is marked *planned*.
 
 ## ✨ What's inside
 
@@ -106,9 +106,9 @@ daily aggregates, with an API and a Grafana dashboard.
 </td>
 <td valign="top">
 
-**🔍 Debezium CDC + Elasticsearch** <sub>(in progress)</sub><br>
-Screening's sanctions matching on Elasticsearch, kept in sync from its own PostgreSQL by Debezium. CDC inside a
-service; the outbox between services.
+**🔍 Debezium CDC + Elasticsearch**<br>
+Screening matches names on Elasticsearch, kept in sync from its own PostgreSQL by Debezium (logical replication, about
+1 s to searchable). CDC inside a service; the outbox between services.
 
 </td>
 <td valign="top">
@@ -147,7 +147,7 @@ the customer's inbox.
 ## 🧭 The architecture
 
 <p align="center">
-  <a href="docs/system-design/system-architecture.svg"><img src="docs/system-design/system-architecture.svg" alt="System architecture: web and mobile clients call KYC and Wallet over REST with Chabi tokens; KYC, Wallet, Payout and Screening each own a PostgreSQL database and publish through an outbox to Kafka; KYC.Worker, Notification, Audit, Analytics and Screening consume; KYC keeps EventStoreDB, MongoDB, a cache, Elasticsearch and MinIO; Audit and Analytics write ClickHouse; Debezium streams Screening's database into Kafka for its Elasticsearch index; OpenTelemetry feeds Grafana" width="100%"></a>
+  <a href="docs/system-design/system-architecture.svg"><img src="docs/system-design/system-architecture.svg" alt="System architecture: web and mobile clients call KYC and Wallet over REST with Chabi tokens; KYC, Wallet, Payout and Screening each own a PostgreSQL database and publish through an outbox to Kafka; KYC.Worker, Notification, Audit, Analytics and Screening consume; KYC keeps EventStoreDB, MongoDB, a cache and MinIO; Debezium streams Screening's database into internal Kafka topics that Screening indexes into the shared Elasticsearch, where KYC's customer search also lives; Audit and Analytics write ClickHouse; OpenTelemetry feeds Grafana" width="100%"></a>
 </p>
 
 **Kafka is the only link between services**: no service calls another over HTTP, and each owns its database. Topics,
@@ -190,7 +190,7 @@ sign-in. Want less? `up.sh` alone starts KYC and its core; see [devops/README.md
 | Wallet · Screening · Payout APIs | <http://localhost:18081> · <http://localhost:18082> · <http://localhost:18083> |
 | Analytics API · Audit API | <http://localhost:18085/api/analytics/overview> · <http://localhost:8090> |
 | Message sandbox (the customers' emails) | <http://localhost:18099> (SMTP on 11025) |
-| Chabi identity (with `identity`) | <http://localhost:18080> |
+| Chabi identity (with `identity`) · Kafka Connect (Debezium) | <http://localhost:18080> · <http://127.0.0.1:18084> |
 | Grafana · Jaeger · Prometheus | <http://localhost:13000> · <http://localhost:16686> · <http://localhost:19090> |
 | EventStoreDB UI · MinIO console | <http://localhost:12113> · <http://localhost:19901> |
 
@@ -301,7 +301,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 | Service | Language | Status | What it does |
 |---|---|---|---|
 | [**KYC**](microservices/KYC) | C# | ✅ Complete, in CI | Customer registration and verification: the reference for every pattern here (CQRS, event store, outbox, jobs, cache, search, documents) |
-| [**Screening**](microservices/Screening) (AML) | C# | ✅ Core cases, in CI | Screens customers and transfers against a fictional sanctions list; KYC verifies or rejects from the result. Elasticsearch matching with Debezium CDC: 🚧 in progress |
+| [**Screening**](microservices/Screening) (AML) | C# | ✅ Core cases, in CI | Screens customers against a fictional sanctions list (an admin API, Elasticsearch candidates kept in sync by Debezium CDC, a domain rule that decides) and transfers against three rules; KYC verifies or rejects from the result |
 | [**Wallet**](microservices/Wallet) | C# | ✅ Core cases, in CI | Wallets for verified customers: top-up, transfer and withdrawal sagas over a double-entry ledger; each customer reaches only their own wallet |
 | [**Payout**](microservices/Payout) | C# | ✅ Core cases, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: work queue with leases, retries, idempotent partner calls |
 | [**Notification**](microservices/Notification) | C# | ✅ Core cases, in CI | Emails customers about their onboarding and money (to the message sandbox); inbox, retries, dead letters |
@@ -318,7 +318,7 @@ the wallet's lifecycles, domain model and database are in the [wallet design](do
 - **Application:** Mehedi.Mediator pipeline, FluentValidation, `Result<T>`, RFC 9457 problem details, `TimeProvider`
 - **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server, MongoDB, DistCache or Redis, EventStoreDB, MinIO
 - **Search and analytics:** Elasticsearch, ClickHouse (refreshable materialized views)
-- **Messaging and jobs:** Apache Kafka with a transactional outbox and idempotent inbox, worker hosts, a PostgreSQL job queue; Debezium (in progress)
+- **Messaging and jobs:** Apache Kafka with a transactional outbox and idempotent inbox, worker hosts, a PostgreSQL job queue; Debezium on Kafka Connect (CDC)
 - **Clients:** Next.js (React, TypeScript, Tailwind) and Flutter (Riverpod)
 - **Observability:** OpenTelemetry, Jaeger, Prometheus, Loki, Grafana
 - **Quality:** xUnit, NSubstitute, Testcontainers, k6, GitHub Actions, Dependabot
@@ -368,13 +368,13 @@ Done:
 - [x] The digital wallet: Screening, Wallet, Payout and Notification with all six core cases, sagas and compensation
 - [x] Idempotency across every service (requests, messages, partner calls)
 - [x] Audit trail and business Analytics in Go on ClickHouse
+- [x] Screening's sanctions matching on Elasticsearch, kept in sync by Debezium CDC
 - [x] Chabi identity: JWT validation in every API, customers limited to their own data
 - [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
 - [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 11 CI workflows
 
 Next:
 
-- [ ] 🚧 Screening sanctions matching on Elasticsearch, synced by Debezium CDC (in progress)
 - [ ] An API gateway (YARP) in front of the APIs (planned)
 - [ ] Live updates for the clients over WebSocket (planned)
 - [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge

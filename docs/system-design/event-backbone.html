@@ -6363,8 +6363,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">+ dlq-* headers</text>
         </g>
 
-        <g id="node-screening-db" data-node-id="screening-db" data-node-label="screening DB" tabindex="0" role="button" aria-label="Focus screening DB, WAL (in progress), 01 / One transaction" aria-pressed="false" data-node-kind="database" data-node-sublabel="WAL (in progress)" data-node-context="01 / One transaction">
-          <title>screening DB · WAL (in progress) · 01 / One transaction</title>
+        <g id="node-screening-db" data-node-id="screening-db" data-node-label="screening DB" tabindex="0" role="button" aria-label="Focus screening DB, sanctions, checks, 01 / One transaction" aria-pressed="false" data-node-kind="database" data-node-sublabel="sanctions, checks" data-node-context="01 / One transaction">
+          <title>screening DB · sanctions, checks · 01 / One transaction</title>
           <rect x="44" y="470" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="44" y="470" width="112" height="58" rx="6" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(50 476) scale(0.6875)">
@@ -6372,22 +6372,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="100" y="491" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">screening DB</text>
-          <text data-detail="context" x="100" y="507" class="t-muted" font-size="7" text-anchor="middle">WAL (in progress)</text>
+          <text data-detail="context" x="100" y="507" class="t-muted" font-size="7" text-anchor="middle">sanctions, checks</text>
         </g>
 
-        <g id="node-debezium" data-node-id="debezium" data-node-label="Debezium" tabindex="0" role="button" aria-label="Focus Debezium, Kafka Connect, 02 / Publish" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Kafka Connect" data-node-context="02 / Publish">
-          <title>Debezium · Kafka Connect · 02 / Publish</title>
+        <g id="node-debezium" data-node-id="debezium" data-node-label="Debezium" tabindex="0" role="button" aria-label="Focus Debezium, pgoutput, :18084, 02 / Publish" aria-pressed="false" data-node-kind="backend" data-node-sublabel="pgoutput, :18084" data-node-context="02 / Publish">
+          <title>Debezium · pgoutput, :18084 · 02 / Publish</title>
           <rect x="259" y="470" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="259" y="470" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(265 476) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="315" y="491" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Debezium</text>
-          <text data-detail="context" x="315" y="507" class="t-muted" font-size="7" text-anchor="middle">Kafka Connect</text>
+          <text data-detail="context" x="315" y="507" class="t-muted" font-size="7" text-anchor="middle">pgoutput, :18084</text>
         </g>
 
-        <g id="node-cdc" data-node-id="cdc" data-node-label="CDC topics" tabindex="0" role="button" aria-label="Focus CDC topics, row changes, 03 / Kafka" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="row changes" data-node-context="03 / Kafka">
-          <title>CDC topics · row changes · 03 / Kafka</title>
+        <g id="node-cdc" data-node-id="cdc" data-node-label="screening.cdc.*" tabindex="0" role="button" aria-label="Focus screening.cdc.*, internal topics, 03 / Kafka" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="internal topics" data-node-context="03 / Kafka">
+          <title>screening.cdc.* · internal topics · 03 / Kafka</title>
           <rect x="474" y="470" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="474" y="470" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:8" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(480 476) scale(0.6875)">
@@ -6396,19 +6396,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="530" y="491" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">CDC topics</text>
-          <text data-detail="context" x="530" y="507" class="t-muted" font-size="7" text-anchor="middle">row changes</text>
+          <text data-node-label="" data-detail-anchor="" x="530" y="501" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">screening.cdc.*</text>
+          <text data-detail="context" x="530" y="514.4" class="t-muted" font-size="7" text-anchor="middle">internal topics</text>
         </g>
 
-        <g id="node-indexer" data-node-id="indexer" data-node-label="ES indexer" tabindex="0" role="button" aria-label="Focus ES indexer, Screening.Worker, 04 / Consume" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Screening.Worker" data-node-context="04 / Consume">
-          <title>ES indexer · Screening.Worker · 04 / Consume</title>
+        <g id="node-indexer" data-node-id="indexer" data-node-label="CDC indexer" tabindex="0" role="button" aria-label="Focus CDC indexer, to Elasticsearch, 04 / Consume" aria-pressed="false" data-node-kind="backend" data-node-sublabel="to Elasticsearch" data-node-context="04 / Consume">
+          <title>CDC indexer · to Elasticsearch · 04 / Consume</title>
           <rect x="689" y="470" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="689" y="470" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:9" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(695 476) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="745" y="491" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">ES indexer</text>
-          <text data-detail="context" x="745" y="507" class="t-muted" font-size="7" text-anchor="middle">Screening.Worker</text>
+          <text data-node-label="" data-detail-anchor="" x="745" y="491" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">CDC indexer</text>
+          <text data-detail="context" x="745" y="507" class="t-muted" font-size="7" text-anchor="middle">to Elasticsearch</text>
         </g>
 
         <!-- Flow labels -->
@@ -6711,7 +6711,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>Integration events between services: outbox, a versioned contract (docs/events.md)</li>
-          <li>CDC (Debezium, in progress) only replicates Screening&#39;s own tables into its search index, so no service couples to another&#39;s schema</li>
+          <li>CDC only inside Screening: Debezium streams its sanctions_entries and screening_checks tables (logical replication, direct to PostgreSQL) to screening.cdc.* topics; Screening.Worker indexes them into Elasticsearch about 1 s after the commit. Audit and Analytics never read them</li>
         </ul>
       </div>
     </div>

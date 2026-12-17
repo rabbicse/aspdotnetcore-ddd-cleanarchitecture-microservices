@@ -5,8 +5,7 @@ source (`<name>.json`) with an interactive page (`<name>.html`, open it locally 
 static SVG that follows GitHub's light or dark theme. To change one, edit the JSON and run Archify's `finalize`, then
 `bin/export-svg.mjs <name>.html <name>.svg auto` (Archify is installed as a project skill in `.claude/skills`).
 
-Items marked **planned** are not built. Items marked **in progress** are being built on their own branch: Screening's
-sanctions matching on Elasticsearch, kept in sync from Screening's PostgreSQL by Debezium.
+Items marked **planned** (the YARP gateway and WebSocket live updates) are not built; everything else is.
 
 | # | Diagram | Kind | Shows |
 |---|---|---|---|
@@ -30,8 +29,12 @@ in [`docs/diagrams`](../diagrams).
   one service is down; it catches up from its topic.
 - **Each service owns its data**: one PostgreSQL database per service (`kyc`, `wallet`, `screening`, `payout`,
   `notification`, and `identity` for Chabi), all reached through PgBouncer in transaction mode. KYC adds EventStoreDB
-  (event history), a MongoDB read model behind DistCache or Redis, Elasticsearch (customer search), ClickHouse
-  (verification funnel) and MinIO (documents, by presigned URL).
+  (event history), a MongoDB read model behind DistCache or Redis, ClickHouse (verification funnel) and MinIO
+  (documents, by presigned URL).
+- **One shared Elasticsearch cluster**: KYC.Worker projects customers into `kyc-customers`; Screening.Worker's CDC
+  indexer keeps `screening-sanctions` and `screening-checks` in sync with Screening's tables. Debezium (Kafka Connect,
+  REST on `127.0.0.1:18084`) reads them over logical replication (`pgoutput`, role and slot `screening_cdc`), connecting
+  to PostgreSQL directly, not through PgBouncer.
 - **Two services are written in Go**: Audit records every event's envelope in ClickHouse; Analytics turns the
   integration events into business facts and daily aggregates in ClickHouse, with a read API (`:18085`) and a Grafana
   dashboard.
@@ -53,9 +56,14 @@ in [`docs/diagrams`](../diagrams).
 | Cross-service flow | Eventually consistent; saga state lives in the orchestrator's database | Compensation (release the hold), never a distributed transaction |
 
 **Outbox vs CDC.** Integration events between services always leave through the outbox, as a versioned contract
-([docs/events.md](../events.md)). Change data capture is used inside one service only: Debezium streams Screening's own
-tables into its Elasticsearch index (in progress). Analytics deliberately consumes events, not CDC, so it never couples
-to another service's schema.
+([docs/events.md](../events.md)). Change data capture is used inside one service only: Debezium streams Screening's
+`sanctions_entries` and `screening_checks` to the internal topics `screening.cdc.sanctions_entries` (compacted) and
+`screening.cdc.screening_checks`, and Screening.Worker's `CdcIndexerService` (group `screening-indexer`) writes them to
+Elasticsearch: the document id is the row id and the LSN is the external version, so a stale write is refused. A row is
+searchable about 1 s after its commit. Before screening a customer the worker checks that the index has caught up with
+the table; if it is behind or Elasticsearch is down, the message is retried and then dead-lettered, never wrongly
+cleared. The CDC topics are not part of the event contract: Audit and Analytics never read them, and Analytics
+deliberately consumes events, not CDC, so it never couples to another service's schema.
 
 ## 3. P2P transfer saga (cases 4 and 5)
 
@@ -86,6 +94,11 @@ The rules and where each service applies them: [docs/idempotency.md](../idempote
 Choreography: no service is in charge. The customer belongs to the token's `sub`; `kyc.customer-verified.v1` carries it
 as `ownerId`, so Wallet opens the wallet for that user and no one else. Register as **Ivan Sanctioned** to see the
 flagged branch.
+
+Screening asks Elasticsearch for up to 25 candidates from the sanctions list (fuzzy, plus an edge-ngram prefix), and
+the domain's `SanctionsMatchRule` decides: every listed word must appear, words of six or more letters may have one
+typo, and the score must be at least 0.9. The list itself is a table, `sanctions_entries`, managed through the admin API
+`/api/sanctions` (`screening:admin`).
 
 ## 7. Inside a service: Clean Architecture and DDD
 

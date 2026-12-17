@@ -6727,8 +6727,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Where flags come from</h3>
         </div>
         <ul>
-          <li>A customer is flagged at onboarding when their name matches the fictional sanctions list (Ivan Sanctioned, Olga Embargo, ...)</li>
-          <li>In progress: that name matching moves to Elasticsearch, kept in sync from Screening&#39;s PostgreSQL by Debezium CDC</li>
+          <li>A customer is flagged at onboarding when Elasticsearch finds a sanctions-list candidate and the domain rule confirms it (every listed word, one typo for long words, score at least 0.9): Ivan Sanctioned, Olga Embargo, ...</li>
+          <li>Transfer rules read those stored flags from Screening&#39;s PostgreSQL</li>
         </ul>
       </div>
     </div>
