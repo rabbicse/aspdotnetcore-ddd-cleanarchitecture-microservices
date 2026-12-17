@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Withdrawal saga: Payout retries an unreliable bank safely",
+    "output": "docs/system-design/withdrawal-saga.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Customer",
+      "sublabel": "web or mobile"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "saga owner"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topics"
+    },
+    {
+      "id": "payout",
+      "type": "backend",
+      "label": "Payout.Worker",
+      "sublabel": "processor"
+    },
+    {
+      "id": "queue",
+      "type": "database",
+      "label": "payout DB",
+      "sublabel": "payouts = work queue"
+    },
+    {
+      "id": "bank",
+      "type": "external",
+      "label": "Fake bank",
+      "sublabel": "fails ~1 in 5"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "emails"
+    }
+  ],
+  "segments": [
+    {
+      "from": 152,
+      "to": 376,
+      "label": "1. Request and hold"
+    },
+    {
+      "from": 388,
+      "to": 1032,
+      "label": "2. Payout claims and calls the bank"
+    },
+    {
+      "from": 1044,
+      "to": 1308,
+      "label": "3a. Paid: capture the hold"
+    },
+    {
+      "from": 1320,
+      "to": 1570,
+      "label": "3b. Declined or out of attempts: compensate"
+    }
+  ],
+  "messages": [
+    {
+      "id": "request",
+      "from": "client",
+      "to": "wallet",
+      "label": "POST /api/withdrawals + Idempotency-Key",
+      "variant": "emphasis",
+      "note": "one tx: hold, Withdrawal = PayoutPending, outbox row",
+      "y": 170
+    },
+    {
+      "id": "accepted",
+      "from": "wallet",
+      "to": "client",
+      "label": "202 Accepted (withdrawalId)",
+      "variant": "return",
+      "y": 254
+    },
+    {
+      "id": "publish-request",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.payout-requested.v1",
+      "variant": "dashed",
+      "note": "topic payout.requests",
+      "y": 298
+    },
+    {
+      "id": "consume-request",
+      "from": "kafka",
+      "to": "payout",
+      "label": "payout.requests",
+      "variant": "dashed",
+      "note": "inbox; one payout per withdrawal id",
+      "y": 406
+    },
+    {
+      "id": "store",
+      "from": "payout",
+      "to": "queue",
+      "label": "INSERT payout (Pending)",
+      "note": "duplicate request: no-op",
+      "y": 490
+    },
+    {
+      "id": "claim",
+      "from": "payout",
+      "to": "queue",
+      "label": "claim FOR UPDATE SKIP LOCKED",
+      "variant": "emphasis",
+      "note": "lease 30 s + lease token",
+      "y": 574
+    },
+    {
+      "id": "attempt",
+      "from": "payout",
+      "to": "queue",
+      "label": "attempts + 1, outcome_unknown",
+      "note": "committed before the call",
+      "y": 658
+    },
+    {
+      "id": "call-1",
+      "from": "payout",
+      "to": "bank",
+      "label": "pay, key = payoutId",
+      "variant": "emphasis",
+      "y": 742
+    },
+    {
+      "id": "reply-503",
+      "from": "bank",
+      "to": "payout",
+      "label": "503: nothing paid",
+      "variant": "return",
+      "note": "Pending, backoff 2, 4, 8 s + jitter",
+      "y": 786
+    },
+    {
+      "id": "call-2",
+      "from": "payout",
+      "to": "bank",
+      "label": "pay, same key",
+      "variant": "emphasis",
+      "note": "a timeout is unknown: ask again",
+      "y": 870
+    },
+    {
+      "id": "reply-ok",
+      "from": "bank",
+      "to": "payout",
+      "label": "accepted (first answer)",
+      "variant": "return",
+      "note": "the bank pays a key once",
+      "y": 954
+    },
+    {
+      "id": "publish-succeeded",
+      "from": "payout",
+      "to": "kafka",
+      "label": "payout.succeeded.v1",
+      "variant": "dashed",
+      "note": "status + outbox in one save; stable event id",
+      "y": 1062
+    },
+    {
+      "id": "consume-succeeded",
+      "from": "kafka",
+      "to": "wallet",
+      "label": "payout.succeeded.v1",
+      "variant": "dashed",
+      "note": "one tx: capture hold, ledger, Completed",
+      "y": 1146
+    },
+    {
+      "id": "notify-completed",
+      "from": "wallet",
+      "to": "notification",
+      "label": "withdrawal-completed.v1 (via Kafka)",
+      "variant": "dashed",
+      "note": "email: paid out",
+      "y": 1230
+    },
+    {
+      "id": "publish-failed",
+      "from": "payout",
+      "to": "kafka",
+      "label": "payout.failed.v1",
+      "variant": "dashed",
+      "note": "declined, or 5 attempts spent with a definite answer",
+      "y": 1338
+    },
+    {
+      "id": "consume-failed",
+      "from": "kafka",
+      "to": "wallet",
+      "label": "payout.failed.v1",
+      "variant": "dashed",
+      "note": "one tx: release hold (compensation), Failed",
+      "y": 1422
+    },
+    {
+      "id": "notify-failed",
+      "from": "wallet",
+      "to": "notification",
+      "label": "withdrawal-failed.v1 (via Kafka)",
+      "variant": "dashed",
+      "note": "email: money back in the wallet",
+      "y": 1506
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Durable work queue",
+      "items": [
+        "The payouts table is the queue: FOR UPDATE SKIP LOCKED claims with leases, so workers scale out and a restart loses nothing",
+        "No LISTEN and no advisory locks, so it works through PgBouncer in transaction mode"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Unknown is not failed",
+      "items": [
+        "A timeout or crash mid-call is asked again with the same key, even past MaxAttempts: releasing the hold after a payment that happened would pay twice"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Demo beneficiaries",
+      "items": [
+        "FAIL-... always declined (bank-declined)",
+        "FLAKY-... 503 twice, then paid (3 attempts)",
+        "OK-... paid at once; anything else fails at FailureRate 0.2"
+      ]
+    }
+  ]
+}
