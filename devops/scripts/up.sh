@@ -9,6 +9,7 @@
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
 #   "minio" adds MinIO object storage (bucket kyc-documents).
 #   "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
+#   "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
 #   "audit" adds the audit trail (Go consumer + API on ClickHouse).
 #   "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
 #   "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
@@ -56,7 +57,7 @@ while [[ $# -gt 0 ]]; do
     loadtest)      want_loadtest=1 ;;
     all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_notification=1 want_web=1
                    want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,30p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -97,6 +98,9 @@ fi
 [[ $want_audit -eq 1 ]]         && files+=(-f "$compose_dir/compose.audit.yml")
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")
 [[ $want_audit -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.audit.observability.yml")
+[[ $want_analytics -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.observability.yml")
+# After compose.analytics.yml, which defines analytics-api.
+[[ $want_analytics -eq 1 && $want_identity -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.identity.yml")
 [[ $want_loadtest -eq 1 ]]      && files+=(-f "$compose_dir/compose.loadtest.yml")
 
 if [[ $# -eq 0 ]]; then set -- up --build --detach --wait; fi
