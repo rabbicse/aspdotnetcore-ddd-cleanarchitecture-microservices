@@ -141,7 +141,7 @@
       "id": "payout",
       "type": "backend",
       "label": "Payout",
-      "sublabel": "timeout, retry x3, backoff",
+      "sublabel": "retry x5, backoff, same key",
       "pos": [
         1050,
         300
@@ -208,10 +208,10 @@
       ]
     },
     {
-      "id": "mailpit",
+      "id": "sandbox",
       "type": "external",
-      "label": "Mailpit",
-      "sublabel": "fake inbox for email",
+      "label": "Message sandbox (Go)",
+      "sublabel": "fake SMTP + inbox page",
       "pos": [
         780,
         580
@@ -239,8 +239,8 @@
     {
       "id": "audit-db",
       "type": "database",
-      "label": "audit DB",
-      "sublabel": "ClickHouse, append only",
+      "label": "ClickHouse",
+      "sublabel": "audit + analytics DBs",
       "pos": [
         1050,
         700
@@ -263,6 +263,20 @@
       "size": [
         700,
         64
+      ]
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "Analytics (Go)",
+      "sublabel": "facts, daily views, API",
+      "pos": [
+        780,
+        700
+      ],
+      "size": [
+        190,
+        60
       ]
     }
   ],
@@ -367,9 +381,9 @@
       "label": "HTTP payout"
     },
     {
-      "id": "notification-mailpit",
+      "id": "notification-sandbox",
       "from": "notification",
-      "to": "mailpit",
+      "to": "sandbox",
       "label": "SMTP"
     },
     {
@@ -391,6 +405,19 @@
       "from": "audit",
       "to": "audit-db",
       "label": "batch insert"
+    },
+    {
+      "id": "kafka-analytics",
+      "from": "kafka",
+      "to": "analytics",
+      "label": "events",
+      "variant": "dashed"
+    },
+    {
+      "id": "analytics-ch",
+      "from": "analytics",
+      "to": "audit-db",
+      "label": "facts"
     }
   ],
   "cards": [

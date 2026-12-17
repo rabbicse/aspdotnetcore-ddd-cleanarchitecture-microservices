@@ -201,7 +201,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Root README: the storyline, a status table and the "run everything" command.
 - [ ] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service.
 - [x] Archify diagrams: add Audit.
-- [ ] Archify diagrams: update the system and event diagrams as services land (they still draw Mailpit instead of the message sandbox, and `audit.audit_events` instead of `audit_events_v2`).
+- [x] Archify diagrams: the system and event diagrams draw the message sandbox and `audit_events_v2`; the system design set is in `docs/system-design/`.
 - [x] CLAUDE.md: generalize from "KYC is the only service".
 
 ## Mehedi.\* package change list (for you)

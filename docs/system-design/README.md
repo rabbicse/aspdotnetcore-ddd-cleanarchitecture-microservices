@@ -1,0 +1,108 @@
+# System design: the Digital Wallet System
+
+How the services fit together, drawn from the code. Every diagram is an [Archify](https://github.com/tt-a1i/archify)
+source (`<name>.json`) with an interactive page (`<name>.html`, open it locally for notes, focus and playback) and a
+static SVG that follows GitHub's light or dark theme. To change one, edit the JSON and run Archify's `finalize`, then
+`bin/export-svg.mjs <name>.html <name>.svg auto` (Archify is installed as a project skill in `.claude/skills`).
+
+Items marked **planned** are not built. Items marked **in progress** are being built on their own branch: Screening's
+sanctions matching on Elasticsearch, kept in sync from Screening's PostgreSQL by Debezium.
+
+| # | Diagram | Kind | Shows |
+|---|---|---|---|
+| 1 | [System architecture](system-architecture.svg) ([interactive](system-architecture.html)) | Architecture | Clients, Chabi, every service and data store, Kafka, CDC, observability |
+| 2 | [Event-driven backbone](event-backbone.svg) ([interactive](event-backbone.html)) | Data flow | Outbox, relay, topics, inbox, dead letters, Audit and Analytics; CDC kept apart |
+| 3 | [P2P transfer saga](transfer-saga.svg) ([interactive](transfer-saga.html)) | Sequence | Hold, screening request, cleared → capture, flagged → compensate, emails |
+| 4 | [Withdrawal saga](withdrawal-saga.svg) ([interactive](withdrawal-saga.html)) | Sequence | `SKIP LOCKED` leases, fake bank with a fixed key, unknown outcomes asked again, capture or release |
+| 5 | [Idempotency at three layers](idempotency-layers.svg) ([interactive](idempotency-layers.html)) | Workflow | `Idempotency-Key` on requests, inbox + business state on messages, fixed keys on partner calls |
+| 6 | [KYC onboarding](kyc-onboarding.svg) ([interactive](kyc-onboarding.html)) | Sequence | Sign-in, ownership by token `sub`, the screening loop, the wallet opening, `/me` |
+| 7 | [Clean Architecture inside a service](clean-architecture.svg) ([interactive](clean-architecture.html)) | Architecture | KYC's projects and the direction of their dependencies |
+
+More detailed diagrams: the wallet's lifecycles, domain model and database in [`docs/wallet/diagrams`](../wallet/diagrams)
+(listed in the [wallet design](../wallet/README.md#all-diagrams)), and KYC's write path, async jobs and document upload
+in [`docs/diagrams`](../diagrams).
+
+## 1. System architecture
+
+![System architecture](system-architecture.svg)
+
+- **Kafka is the only link between services.** No service calls another over HTTP, so every flow keeps working while
+  one service is down; it catches up from its topic.
+- **Each service owns its data**: one PostgreSQL database per service (`kyc`, `wallet`, `screening`, `payout`,
+  `notification`, and `identity` for Chabi), all reached through PgBouncer in transaction mode. KYC adds EventStoreDB
+  (event history), a MongoDB read model behind DistCache or Redis, Elasticsearch (customer search), ClickHouse
+  (verification funnel) and MinIO (documents, by presigned URL).
+- **Two services are written in Go**: Audit records every event's envelope in ClickHouse; Analytics turns the
+  integration events into business facts and daily aggregates in ClickHouse, with a read API (`:18085`) and a Grafana
+  dashboard.
+- **Identity**: Chabi (Go) issues RS512 JWTs; each API verifies them locally against Chabi's JWKS.
+- **Observability**: OpenTelemetry to the Collector, then Jaeger, Prometheus and Loki, all in Grafana. KYC, Audit and
+  Analytics export in compose; the wallet services carry the same instrumentation (wiring them in compose is on the
+  [to-do list](../development-todo.md)).
+
+## 2. Event-driven backbone
+
+![Event-driven backbone](event-backbone.svg)
+
+| Step | Guarantee | On failure |
+|---|---|---|
+| Command → write DB | ACID, one transaction with the outbox | The request fails; nothing is announced |
+| Outbox → Kafka | At least once, ordered per aggregate (key = aggregate id) | Retried with backoff; a broker outage only delays events |
+| Kafka → consumer | At least once; the inbox and business-state checks make the effect exactly once | Retried, then dead-lettered to `<service>.dlq`; the partition moves on |
+| Kafka → Audit, Analytics | At least once; ClickHouse `ReplacingMergeTree` keyed by event id | Malformed messages go to `audit.dlq` / `analytics.dlq` |
+| Cross-service flow | Eventually consistent; saga state lives in the orchestrator's database | Compensation (release the hold), never a distributed transaction |
+
+**Outbox vs CDC.** Integration events between services always leave through the outbox, as a versioned contract
+([docs/events.md](../events.md)). Change data capture is used inside one service only: Debezium streams Screening's own
+tables into its Elasticsearch index (in progress). Analytics deliberately consumes events, not CDC, so it never couples
+to another service's schema.
+
+## 3. P2P transfer saga (cases 4 and 5)
+
+![P2P transfer saga](transfer-saga.svg)
+
+Wallet orchestrates; the `Transfer` aggregate is the saga state. A hold (not a debit) keeps the money while Screening
+decides; capture posts both wallets and two ledger entries in one transaction, and compensation releases the hold.
+
+## 4. Withdrawal saga with an unreliable bank (case 6)
+
+![Withdrawal saga](withdrawal-saga.svg)
+
+Payout's table is its work queue (`FOR UPDATE SKIP LOCKED` claims with leases, no `LISTEN`, so it works through
+PgBouncer). The bank is called with the payout id as its idempotency key; the attempt is committed before the call, and
+a timeout is an unknown outcome, asked again with the same key rather than failed. Demo beneficiaries: `FAIL-…` is
+declined, `FLAKY-…` succeeds on the third attempt, `OK-…` succeeds at once.
+
+## 5. Idempotency at three layers
+
+![Idempotency at three layers](idempotency-layers.svg)
+
+The rules and where each service applies them: [docs/idempotency.md](../idempotency.md).
+
+## 6. KYC onboarding (cases 1 and 2)
+
+![KYC onboarding](kyc-onboarding.svg)
+
+Choreography: no service is in charge. The customer belongs to the token's `sub`; `kyc.customer-verified.v1` carries it
+as `ownerId`, so Wallet opens the wallet for that user and no one else. Register as **Ivan Sanctioned** to see the
+flagged branch.
+
+## 7. Inside a service: Clean Architecture and DDD
+
+![Clean Architecture inside a service](clean-architecture.svg)
+
+| Concern | How it is done | Why |
+|---|---|---|
+| **Layers** | `API → Infrastructure → Application → Domain`; the Domain has no package dependencies (a test enforces it) | Business rules stay testable and independent of frameworks |
+| **Domain** | One aggregate per consistency boundary guards its invariants and raises a domain event for every change | Validity is decided in one place |
+| **CQRS** | [Mehedi.Mediator](https://www.nuget.org/packages/Mehedi.Mediator) pipeline `Logging → Validation → handler`; commands write through EF Core, queries never touch the write database | Each side is shaped and scaled for its own job |
+| **Write store** | PostgreSQL behind PgBouncer; SQL Server as a drop-in alternative for KYC | Transactions and constraints; many short connections stay cheap |
+| **Workers** | Each service has a `Worker` host next to its API (same image, another target); scale by replicas up to the partition count | Requests stay fast; background work scales on its own |
+| **Read models** | Workers project events into MongoDB, Elasticsearch and ClickHouse from the aggregate's current state | Fast reads; replays and reordering converge |
+| **Caching** | Cache-aside on DistCache (a Redis-protocol cache in Go) or Redis; workers invalidate keys | Hot reads skip the database |
+| **Async jobs** | A PostgreSQL job queue: `SKIP LOCKED` claims, `LISTEN/NOTIFY` wake-ups, leases, retries, `202 Accepted` + status endpoint | Long work leaves the request path without a second broker |
+| **Documents** | MinIO, private bucket, short-lived presigned URLs; only metadata in the database | Large files stay out of the database and the API |
+| **Event history** | KYC appends every domain event to EventStoreDB (stream `customer-{id}`) | Replay inside a service |
+
+The full story, with the consistency trade-offs: KYC's [architecture guide](../../microservices/KYC/docs/architecture.md)
+and [decision records](../../microservices/KYC/docs/adr).

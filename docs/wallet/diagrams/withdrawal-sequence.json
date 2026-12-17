@@ -42,7 +42,7 @@
       "id": "notification",
       "type": "backend",
       "label": "Notification",
-      "sublabel": "email to Mailpit"
+      "sublabel": "email to the message sandbox"
     }
   ],
   "segments": [
@@ -108,16 +108,16 @@
       "from": "payout",
       "to": "bank",
       "y": 416,
-      "label": "pay out (attempt 1..3)",
+      "label": "pay out, key = payoutId",
       "variant": "emphasis",
-      "note": "timeout; exponential backoff between attempts"
+      "note": "5 attempts, backoff; timeout: ask again"
     },
     {
       "id": "bank-reply",
       "from": "bank",
       "to": "payout",
       "y": 482,
-      "label": "ok | timeout | declined",
+      "label": "accepted | 503 | declined | timeout",
       "variant": "return"
     },
     {
@@ -189,7 +189,7 @@
       "title": "Unreliable partner",
       "items": [
         "The fake bank times out or fails about 1 call in 5",
-        "Transient failures are retried, up to 3 attempts with backoff",
+        "503s are retried, up to 5 attempts with backoff; a timeout is an unknown outcome, asked again with the same key",
         "Out of attempts or declined: payout.failed.v1"
       ]
     },

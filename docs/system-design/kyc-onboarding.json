@@ -1,0 +1,230 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "KYC onboarding: ownership and the screening loop",
+    "output": "docs/system-design/kyc-onboarding.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Customer",
+      "sublabel": "web or mobile"
+    },
+    {
+      "id": "chabi",
+      "type": "security",
+      "label": "Chabi",
+      "sublabel": "identity (Go)"
+    },
+    {
+      "id": "kyc",
+      "type": "backend",
+      "label": "KYC",
+      "sublabel": "API + Worker"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topics"
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "sanctions list"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "opens wallets"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "emails"
+    }
+  ],
+  "segments": [
+    {
+      "from": 152,
+      "to": 252,
+      "label": "1. Sign in"
+    },
+    {
+      "from": 264,
+      "to": 528,
+      "label": "2. Register (owner = token sub)"
+    },
+    {
+      "from": 540,
+      "to": 888,
+      "label": "3. Screening loop (choreography)"
+    },
+    {
+      "from": 900,
+      "to": 1164,
+      "label": "4. Wallet and emails"
+    },
+    {
+      "from": 1176,
+      "to": 1302,
+      "label": "5. Read your own"
+    }
+  ],
+  "messages": [
+    {
+      "id": "login",
+      "from": "client",
+      "to": "chabi",
+      "label": "sign in (wallet-app)",
+      "variant": "emphasis",
+      "y": 170
+    },
+    {
+      "id": "token",
+      "from": "chabi",
+      "to": "client",
+      "label": "RS512 access token (sub)",
+      "variant": "return",
+      "y": 214
+    },
+    {
+      "id": "register",
+      "from": "client",
+      "to": "kyc",
+      "label": "POST /api/customers + Bearer",
+      "variant": "emphasis",
+      "note": "OwnerId = sub; one customer per user (409)",
+      "y": 282
+    },
+    {
+      "id": "created",
+      "from": "kyc",
+      "to": "client",
+      "label": "201 Created (Pending)",
+      "variant": "return",
+      "note": "customer + outbox in one tx",
+      "y": 366
+    },
+    {
+      "id": "publish-created",
+      "from": "kyc",
+      "to": "kafka",
+      "label": "kyc.customer-created.v1",
+      "variant": "dashed",
+      "note": "only this and -updated carry the name",
+      "y": 450
+    },
+    {
+      "id": "screen",
+      "from": "kafka",
+      "to": "screening",
+      "label": "kyc.customers",
+      "variant": "dashed",
+      "note": "match name; one check per details version",
+      "y": 558
+    },
+    {
+      "id": "result",
+      "from": "screening",
+      "to": "kafka",
+      "label": "customer-cleared | -flagged.v1",
+      "variant": "dashed",
+      "note": "screening.results, reason code only",
+      "y": 642
+    },
+    {
+      "id": "decide",
+      "from": "kafka",
+      "to": "kyc",
+      "label": "screening.results",
+      "variant": "dashed",
+      "note": "Worker: Verify or Reject; stale results ignored",
+      "y": 726
+    },
+    {
+      "id": "verified",
+      "from": "kyc",
+      "to": "kafka",
+      "label": "kyc.customer-verified.v1",
+      "variant": "dashed",
+      "note": "carries ownerId (the sub)",
+      "y": 810
+    },
+    {
+      "id": "open",
+      "from": "kafka",
+      "to": "wallet",
+      "label": "customer-verified",
+      "variant": "dashed",
+      "note": "one wallet per customer, owned by ownerId",
+      "y": 918
+    },
+    {
+      "id": "opened",
+      "from": "wallet",
+      "to": "notification",
+      "label": "wallet.opened.v1 (via Kafka)",
+      "variant": "dashed",
+      "note": "Welcome email",
+      "y": 1002
+    },
+    {
+      "id": "rejected",
+      "from": "kyc",
+      "to": "notification",
+      "label": "kyc.customer-rejected.v1 (via Kafka)",
+      "variant": "dashed",
+      "note": "flagged: KycRejected email",
+      "y": 1086
+    },
+    {
+      "id": "me",
+      "from": "client",
+      "to": "wallet",
+      "label": "GET /api/wallets/me",
+      "variant": "emphasis",
+      "note": "token sub must own it, else 403",
+      "y": 1194
+    },
+    {
+      "id": "me-reply",
+      "from": "wallet",
+      "to": "client",
+      "label": "200 the caller's wallet",
+      "variant": "return",
+      "y": 1278
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Choreography",
+      "items": [
+        "No service is in charge: each reacts to the event before it, through outbox and inbox at every hop",
+        "A details change sends the customer back to Pending and is screened again"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Ownership",
+      "items": [
+        "Every API verifies Chabi tokens locally (JWKS); customers reach only their own customer, documents, jobs and wallet; operators need kyc:read, kyc:review, wallet:read or wallet:operate"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Try it",
+      "items": [
+        "Register as Ivan Sanctioned (or Olga Embargo) to see the flagged branch; any other name, e.g. Rahim Uddin, is cleared"
+      ]
+    }
+  ]
+}
