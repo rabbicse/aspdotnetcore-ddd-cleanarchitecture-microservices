@@ -18,7 +18,9 @@ type ClickHouse struct {
 	DailyDatabase string
 	Username      string
 	Password      string
-	RefreshEvery  time.Duration
+	RefreshEvery  time.Duration // recent refresh interval
+	RecentDays    int           // days before today the recent refresh rewrites
+	RebuildEvery  time.Duration // full rebuild interval
 }
 
 // Kafka configures the consumer.
@@ -135,6 +137,20 @@ func loadClickHouse(userVar, defaultUser, passwordVar string) (ClickHouse, error
 	if refresh < time.Second {
 		return ClickHouse{}, errors.New("ANALYTICS_REFRESH_INTERVAL must be at least 1s")
 	}
+	recent, err := intVar("ANALYTICS_RECENT_DAYS", 7)
+	if err != nil {
+		return ClickHouse{}, err
+	}
+	if recent < 1 {
+		return ClickHouse{}, errors.New("ANALYTICS_RECENT_DAYS must be at least 1")
+	}
+	rebuild, err := durationVar("ANALYTICS_REBUILD_INTERVAL", 24*time.Hour)
+	if err != nil {
+		return ClickHouse{}, err
+	}
+	if rebuild < refresh {
+		return ClickHouse{}, errors.New("ANALYTICS_REBUILD_INTERVAL must not be shorter than ANALYTICS_REFRESH_INTERVAL")
+	}
 	return ClickHouse{
 		Addr:          env("ANALYTICS_CLICKHOUSE_ADDR", "localhost:19000"),
 		Database:      env("ANALYTICS_CLICKHOUSE_DATABASE", "analytics"),
@@ -142,6 +158,8 @@ func loadClickHouse(userVar, defaultUser, passwordVar string) (ClickHouse, error
 		Username:      env(userVar, defaultUser),
 		Password:      password,
 		RefreshEvery:  refresh,
+		RecentDays:    recent,
+		RebuildEvery:  rebuild,
 	}, nil
 }
 

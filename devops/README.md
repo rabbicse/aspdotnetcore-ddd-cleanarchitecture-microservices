@@ -271,7 +271,9 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `GATEWAY_PORT` | gateway | 18090 | host port of the API gateway |
 | `GATEWAY_RATE_LIMIT_BURST`, `GATEWAY_RATE_LIMIT_PER_SECOND` | gateway | 100, 50 | the gateway's token bucket per client (`RateLimiting__TokenLimit`, `__TokensPerPeriod`) |
 | `GATEWAY_MAX_BODY_BYTES` | gateway | 1048576 | largest request body the gateway forwards (`Limits__MaxRequestBodySize`) |
-| `ANALYTICS_REFRESH_INTERVAL` | analytics | `30s` | how often ClickHouse recomputes the daily aggregates from the facts |
+| `ANALYTICS_REFRESH_INTERVAL` | analytics | `30s` | how often ClickHouse rewrites the recent days of the daily aggregates |
+| `ANALYTICS_RECENT_DAYS` | analytics | `7` | days before today the recent refresh rewrites (it reads twice that many days of facts) |
+| `ANALYTICS_REBUILD_INTERVAL` | analytics | `24h` | how often (and on every consumer start) the daily aggregates are rebuilt from all facts |
 
 ### PostgreSQL and PgBouncer
 
@@ -477,8 +479,8 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
   passwords from `AUDIT_CLICKHOUSE_WRITER_PASSWORD` / `AUDIT_CLICKHOUSE_READER_PASSWORD`. Neither can alter or delete
   rows. See `microservices/Audit/README.md`.
 - The analytics overlay's one-shot `analytics-init` runs `devops/clickhouse/analytics-init.sh` on every start: databases
-  `analytics` (facts, append only for the services) and `analytics_daily` (aggregates recomputed by refreshable
-  materialized views), user `analytics_writer` (consumer) and `analytics_reader` (API, Grafana). `analytics-consumer`
+  `analytics` (facts, append only for the services) and `analytics_daily` (aggregates kept by refreshable
+  materialized views: the recent days every 30 s, everything daily), user `analytics_writer` (consumer) and `analytics_reader` (API, Grafana). `analytics-consumer`
   reads every domain topic (group `analytics`, dead letters `analytics.dlq`); `analytics-api` serves
   <http://localhost:18085/api/analytics/overview>. KYC's own analytics (database `kyc`, KYC API `/api/analytics/*`)
   stays an internal projection of KYC's state. See `microservices/Analytics/README.md`.

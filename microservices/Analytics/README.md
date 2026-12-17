@@ -75,9 +75,11 @@ payout.*     ───┘   (group analytics)    │ transfer_requests payout_re
    the `dlq-*` headers Mehedi.EventBus uses.
 3. The facts go to ClickHouse, one insert per table; then the offsets are committed. A failed insert is retried with
    backoff for as long as it takes (dropping an event would leave a hole in the numbers).
-4. ClickHouse itself keeps the aggregates current: a **refreshable materialized view** per aggregate recomputes it from
-   the facts every `ANALYTICS_REFRESH_INTERVAL` (30 s) and swaps the result in atomically. The API and Grafana read
-   only the aggregates.
+4. ClickHouse itself keeps the aggregates current with **refreshable materialized views**: every
+   `ANALYTICS_REFRESH_INTERVAL` (30 s) one per aggregate rewrites the last `ANALYTICS_RECENT_DAYS` (7) days from the
+   recent facts, and every `ANALYTICS_REBUILD_INTERVAL` (24 h, and on every start) another rebuilds every day from all
+   facts (see [Keeping the aggregates current](#keeping-the-aggregates-current)). The API and Grafana read only the
+   aggregates.
 
 ### Tables
 
@@ -94,14 +96,14 @@ Facts (`analytics`, `ReplacingMergeTree`, `ORDER BY (event_name, occurred_on, ev
 
 Amounts are `Int64` minor units (poisha) with their currency, as on the wire; "none" in a UUID column is the zero UUID.
 
-Aggregates (`analytics_daily`, `AggregatingMergeTree`, one row per UTC day and dimensions):
+Aggregates (`analytics_daily`; each is a view `daily_X` over `daily_X_versions`, one row per UTC day and dimensions):
 
 | Table | Per day and | Measures |
 |---|---|---|
 | `daily_volumes` | operation (`wallet-opened`, `top-up`, `transfer` completed, `withdrawal` completed), currency | count, amount |
-| `daily_transfers` | outcome (`completed`, `rejected`, `pending`), reason code, currency; by **request** day | count, amount, time to decision (avg and p50/p95 states) |
+| `daily_transfers` | outcome (`completed`, `rejected`, `pending`), reason code, currency; by **request** day (an outcome whose request analytics never saw is not counted here; `daily_volumes` still counts a completed transfer) | count, amount, time to decision (avg and p50/p95 states) |
 | `daily_kyc` | registration day (a cohort) | registered, verified, rejected, pending (where each customer stands now: the latest of created/updated, verified, rejected), deleted, time from registration to first decision (states) |
-| `daily_payouts` | outcome (`succeeded`, `failed`, `pending`), reason code, currency; by request day | count, amount, attempts (sum, max), latency request → result (states) |
+| `daily_payouts` | outcome (`succeeded`, `failed`, `pending`), reason code, currency; by request day (a result without its request is not counted) | count, amount, attempts (sum, max), latency request → result (states) |
 | `daily_screenings` | subject, outcome, reason code | count |
 
 Durations are kept as `avgState` / `quantilesState(0.5, 0.95)`, so the API merges any range of days exactly
@@ -118,9 +120,63 @@ ClickHouse's usual pattern is an incremental materialized view that aggregates e
   outcome, a payout's request (amount) and its result (attempts), a customer's registration and decision. An
   incremental view sees only the block being inserted.
 
-A full recompute every 30 s is cheap at this size (thousands of rows). At millions of facts a day the views would
-recompute only recent partitions, or move to incremental views fed by a de-duplicated stream; the API would not change.
 The cost is freshness: the aggregates lag the facts by up to the refresh interval.
+
+### Keeping the aggregates current
+
+Recomputing everything every 30 s grows with all history. So each aggregate `X` has two refreshable views that run the
+same query with different bounds, appending into one versioned table, and a reading view:
+
+| Object | What it does |
+|---|---|
+| `daily_X_mv` (recent) | every 30 s: rewrites the days from today − `ANALYTICS_RECENT_DAYS` (7) to today, reading only the facts of the last 2 × 7 days |
+| `daily_X_full_mv` (full) | every 24 h and on every start: rewrites every day from all facts |
+| `daily_X_versions` | `ReplacingMergeTree(version)`, `ORDER BY (day, dimensions)`: each refresh **appends** complete rows for the days it rewrote, `version` = the refresh's start time; merges keep the newest row per key |
+| `daily_X` (a plain view) | what the API and Grafana read: per day, only the rows of that day's newest version |
+
+So a day is always one refresh's complete answer, never a mix: a transfer that was pending and is now completed leaves
+the `pending` row behind in an older version, which the view no longer shows. The recent refresh also writes an empty
+"seed" row for each day of its window (hidden by the view), so even a day that lost every row gets a new version.
+
+**Bounded work.** The facts are sorted by `(event_name, occurred_on, event_id)` and partitioned by month, so the recent
+refresh's `occurred_on >= today − 14 days` prunes partitions and granules: it reads about two weeks of facts however
+long the history is. The integration test puts 300,000 facts 60 to 90 days back and checks (`system.query_log`
+`read_rows`) that the recent query reads a small fraction of them while the full one reads them all.
+
+**Exactly once, still.** Both refreshes count business ids, from facts read with `FINAL`, exactly as before. A business
+id belongs to the day of its **anchor**: the request (transfers, payouts), the registration (KYC cohort), its first
+fact (volumes, screenings). An id whose anchor is not among the facts a refresh reads is left out, never moved:
+
+- **A late outcome inside the window** (a transfer requested on day D completed on D + 2): D is rewritten by the next
+  recent refresh, with the outcome and the time to decision.
+- **A late outcome outside the window** (completed 10 days after its request, a customer verified a month after
+  registering): the recent refresh cannot see the request, so it leaves the outcome out (it is not counted on its own
+  day); day D still shows `pending` until the next full rebuild rewrites it.
+- **A copy under a new event id** (a re-sent request, a replayed outbox row) a little later than the original: the
+  recent refresh reads 7 days more than it writes, so the copy still collapses into the original's id and day. A copy
+  more than 7 days after an original that has left the window would count once more on its own day until the next full
+  rebuild.
+- An outcome whose request analytics never saw (only at the very start, a request older than Kafka's 7-day retention)
+  is not counted in `daily_transfers` or `daily_payouts` by either refresh, so the two always agree.
+
+Durations stay `avgState` / `quantilesState`, so any day range still merges exactly.
+
+**Alternatives considered.**
+
+- *Incremental views into an `AggregatingMergeTree` with `uniqExact`/`argMax` states.* Idempotent aggregates
+  (`uniqExact` of ids, `min`, `argMax`) would survive redeliveries, but a sum of amounts or a duration needs each id
+  once, an outcome must move a transfer from `pending` to `completed` (states cannot be retracted), and the request and
+  outcome arrive in different inserts. Rejected for the same reasons as before.
+- *Replacing whole partitions per day* (`REPLACE PARTITION` from a staging table): exact and cheap, but it needs a
+  scheduler outside ClickHouse and `ALTER` rights, and a refreshable view cannot do it. The versions table gets the same
+  "a day is replaced as a whole" effect with `INSERT` only.
+- *A per-business-id state table* so late outcomes always find their anchor: exact for any lateness, but it is another
+  table growing with all history and every refresh has to look ids up in it. The daily full rebuild is simpler, and
+  the window covers realistic lateness (transfers decide in seconds, payouts in minutes to hours).
+
+Choosing the numbers: `ANALYTICS_RECENT_DAYS` should exceed the longest normal gap between a request and its outcome
+(and is the lag for the rest until the next rebuild); the full rebuild costs what the old 30-second refresh cost, once a
+day.
 
 ### Idempotency
 
@@ -156,10 +212,16 @@ Passwords come from `ANALYTICS_CLICKHOUSE_WRITER_PASSWORD` / `ANALYTICS_CLICKHOU
 
 ### Migrations
 
-The consumer runs `Migrate` on start (`facts.sql`, then `daily.sql`): tables `CREATE ... IF NOT EXISTS`, views dropped
-and recreated, so a changed view query takes effect on deploy. A changed fact or aggregate table needs a new name
-(`..._v2`), the way Audit moved to `audit_events_v2`. The API's user cannot create anything, so `analytics-api` waits
-for a healthy consumer.
+The consumer runs `Migrate` on start (`facts.sql`, then `daily.sql`): tables `CREATE ... IF NOT EXISTS`, refreshable
+views dropped and recreated (so a changed query takes effect on deploy and the full rebuild runs at once), reading views
+`CREATE OR REPLACE`. A changed fact or versions table needs a new name (`..._v2`), the way Audit moved to
+`audit_events_v2`. The API's user cannot create anything, so `analytics-api` waits for a healthy consumer.
+
+Upgrading from the first schema (where `daily_X` was an `AggregatingMergeTree` filled by a refreshable `daily_X_mv`
+that recomputed everything): `Migrate` finds `daily_X` is still a table (`system.tables`), drops it and its old view,
+and creates the new objects; the first full rebuild fills them from the facts within seconds. Only derived data is
+dropped (the writer can drop in `analytics_daily` only); the facts are never touched. The integration test builds the
+first schema (`testdata/daily_first_schema.sql`), upgrades twice and checks the facts and the numbers.
 
 ## API
 
@@ -249,7 +311,9 @@ internal/testsupport       Testcontainers ClickHouse (runs the real init script)
 | `ANALYTICS_CLICKHOUSE_DATABASE` / `_DAILY_DATABASE` | `analytics` / `analytics_daily` | |
 | `ANALYTICS_CLICKHOUSE_WRITER_USER` / `_PASSWORD` | `analytics_writer` / required | consumer |
 | `ANALYTICS_CLICKHOUSE_READER_USER` / `_PASSWORD` | `analytics_reader` / required | API |
-| `ANALYTICS_REFRESH_INTERVAL` | `30s` | how often the views recompute (consumer; at least 1s) |
+| `ANALYTICS_REFRESH_INTERVAL` | `30s` | how often the recent refresh rewrites the last days (consumer; at least 1s) |
+| `ANALYTICS_RECENT_DAYS` | `7` | days before today the recent refresh rewrites; it reads twice as many days of facts |
+| `ANALYTICS_REBUILD_INTERVAL` | `24h` | how often the full rebuild recomputes every day (also on every start; not shorter than the refresh) |
 | `ANALYTICS_KAFKA_BROKERS` | `localhost:29092` | |
 | `ANALYTICS_KAFKA_TOPICS` | the six domain topics | |
 | `ANALYTICS_KAFKA_GROUP_ID` / `_CLIENT_ID` | `analytics` / `analytics-consumer` | |
@@ -279,6 +343,8 @@ go test -tags integration ./internal/...        # Testcontainers ClickHouse + Ka
 
 The integration tests run `devops/clickhouse/analytics-init.sh` in the container, so the real users and grants are
 tested: the storyline's aggregates (volumes, transfer outcomes with decision times, KYC funnel, payouts with attempts
-and latency, screenings), a redelivery and a republish under new ids that change nothing, the append-only grants, and
+and latency, screenings), a redelivery and a republish under new ids that change nothing, the recent window (a late outcome inside it, one
+outside it that only the full rebuild counts, a re-sent request across its edge, the two refreshes agreeing, and the
+rows a recent refresh reads), the upgrade from the first schema, the append-only grants, and
 the consumer end to end (no name or owner id in any fact, the duplicate counted once, the malformed message
 dead-lettered and the unknown one skipped, offsets committed). CI: `.github/workflows/analytics-ci.yml`.

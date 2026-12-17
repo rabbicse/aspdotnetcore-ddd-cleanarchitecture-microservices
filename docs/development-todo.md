@@ -195,7 +195,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Grafana: ClickHouse plugin and the *Wallet business* dashboard with the observability overlay.
 - [x] Unit and Testcontainers tests, `analytics-ci.yml`; verified on 192.168.0.50 with the storyline E2E.
 - [ ] Archify diagrams: add Analytics to the system and events diagrams.
-- [ ] At scale: recompute only recent partitions in the refreshable views (they recompute everything every 30 s today).
+- [x] At scale: the refreshable views rewrite only the last `ANALYTICS_RECENT_DAYS` (7) days every 30 s, reading twice that many days of facts, into versioned `daily_*_versions` tables; a full rebuild (daily and on start) covers later outcomes (branch `feature/analytics-incremental`).
 - [ ] An Analytics page for operators in the web client.
 
 ## 11c. Accounting service: general ledger (branch `feature/accounting-service`)

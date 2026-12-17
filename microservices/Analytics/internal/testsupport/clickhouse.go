@@ -37,8 +37,8 @@ const (
 	DailyDatabase  = "analytics_daily"
 )
 
-// Views are the refreshable views Migrate creates.
-var Views = []string{"daily_volumes_mv", "daily_transfers_mv", "daily_kyc_mv", "daily_payouts_mv", "daily_screenings_mv"}
+// RecentDays is the recent window the tests use (the default is 7).
+const RecentDays = 2
 
 // ClickHouse is a started server with the analytics databases and users.
 type ClickHouse struct {
@@ -47,7 +47,8 @@ type ClickHouse struct {
 
 func (c ClickHouse) options(user, password string) clickhouse.Options {
 	return clickhouse.Options{Addr: c.Addr, Database: Database, DailyDatabase: DailyDatabase, Username: user,
-		Password: password, RefreshEvery: time.Hour} // tests refresh on demand (Refresh)
+		Password: password, RefreshEvery: time.Hour, RecentDays: RecentDays, RebuildEvery: 24 * time.Hour}
+	// tests refresh on demand (Refresh, RefreshRecent, RefreshFull)
 }
 
 // Writer is the consumer's options (analytics_writer).
@@ -69,21 +70,39 @@ func (c ClickHouse) Conn(t *testing.T, user string) ch.Conn {
 	return conn
 }
 
-// Refresh runs every refreshable view now and waits for it, as the administrator (the services may not).
+// Refresh runs the full rebuild and then the recent refresh, as the consumer's schedule eventually does.
 func (c ClickHouse) Refresh(t *testing.T) {
+	t.Helper()
+	c.RefreshFull(t)
+	c.RefreshRecent(t)
+}
+
+// RefreshRecent runs every recent refresh (daily_X_mv) now and waits for it.
+func (c ClickHouse) RefreshRecent(t *testing.T) { t.Helper(); c.refresh(t, "_mv") }
+
+// RefreshFull runs every full rebuild (daily_X_full_mv) now and waits for it.
+func (c ClickHouse) RefreshFull(t *testing.T) { t.Helper(); c.refresh(t, "_full_mv") }
+
+// refresh runs the views as the administrator (the services may not). Each refresh is stamped with its start time
+// in milliseconds; the short pause keeps two refreshes in a row from sharing a millisecond.
+func (c ClickHouse) refresh(t *testing.T, suffix string) {
 	t.Helper()
 	conn := c.Conn(t, adminUser)
 	ctx := context.Background()
-	for _, v := range Views {
-		if err := conn.Exec(ctx, "SYSTEM REFRESH VIEW "+DailyDatabase+"."+v); err != nil {
-			t.Fatalf("refresh %s: %v", v, err)
+	for _, v := range clickhouse.Aggregates {
+		if err := conn.Exec(ctx, "SYSTEM WAIT VIEW "+DailyDatabase+"."+v+suffix); err != nil {
+			t.Fatalf("wait for %s: %v", v+suffix, err)
+		}
+		if err := conn.Exec(ctx, "SYSTEM REFRESH VIEW "+DailyDatabase+"."+v+suffix); err != nil {
+			t.Fatalf("refresh %s: %v", v+suffix, err)
 		}
 	}
-	for _, v := range Views {
-		if err := conn.Exec(ctx, "SYSTEM WAIT VIEW "+DailyDatabase+"."+v); err != nil {
-			t.Fatalf("wait for %s: %v", v, err)
+	for _, v := range clickhouse.Aggregates {
+		if err := conn.Exec(ctx, "SYSTEM WAIT VIEW "+DailyDatabase+"."+v+suffix); err != nil {
+			t.Fatalf("wait for %s: %v", v+suffix, err)
 		}
 	}
+	time.Sleep(5 * time.Millisecond)
 }
 
 // StartClickHouse starts ClickHouse and runs the init script inside the container.
