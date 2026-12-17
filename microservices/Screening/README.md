@@ -206,8 +206,8 @@ runs at startup and then every `NameRetention:Interval`:
   still have a name, so it shrinks as the purge works and the query stays cheap.
 - **Several replicas.** No leader, no `SKIP LOCKED` needed: two replicas that pick the same rows serialise on the row
   locks, PostgreSQL re-checks `screened_name IS NOT NULL` on the committed row, and the second skips it. Each name is
-  erased once (one CDC change per check, `name_erased_on_utc` = the first erasure); tested on PostgreSQL with two
-  concurrent purges. A run that fails (database away) is logged and retried at the next interval. Logs carry counts
+  erased once (one CDC change per check, `name_erased_on_utc` = the first erasure); covered on PostgreSQL by two
+  concurrent purges in `ScreenedNamePurgeTests` (integration). A run that fails (database away) is logged and retried at the next interval. Logs carry counts
   only.
 - **What still needs the name: nothing.** A later version of the customer's details is screened with the name of its
   own `kyc.customer-updated.v1`; the "same or older version" check compares `requested_on_utc`, not the name; transfer
@@ -221,7 +221,7 @@ runs at startup and then every `NameRetention:Interval`:
 |---|---|---|
 | `screening_checks` row | until the purge | day 30, within `Interval` (1 h); the old row version stays on disk until autovacuum, the WAL until it is recycled |
 | `screening.cdc.screening_checks` (Kafka) | the insert's change record only | **7 to 14 days after the check**, long before the purge: `retention.ms` is 7 days, but Kafka deletes whole segments, and a segment rolls after 7 days (`segment.ms` broker default) or 1 GiB. The purge's own change carries the row *after* the update (`ExtractNewRecordState`, default replica identity), so `screened_name: null`: it adds no name to Kafka |
-| `screening-checks` index (Elasticsearch) | indexed (searchable), never in `_source` | about a second after the purge (CDC lag): the indexer **replaces** the document with the row (an index request, not a partial update), so the name is no longer in it; tested with a real Elasticsearch (search by name and an `exists` query find nothing, and a replayed older change is refused by the LSN version). The superseded version is physically dropped at the next segment merge |
+| `screening-checks` index (Elasticsearch) | indexed (searchable), never in `_source` | about a second after the purge (CDC lag): the indexer **replaces** the document with the row (an index request, not a partial update), so the name is no longer in it; covered with a real Elasticsearch in `ElasticsearchSearchTests` (search by name and an `exists` query find nothing, and a replayed older change is refused by the LSN version). The superseded version is physically dropped at the next segment merge |
 | Logs, events, `outbox_messages`, `inbox_messages`, the read API | never | - |
 
 Outside Screening's control: `kyc.customers` (KYC's topic, 7 days) carries the name in the two KYC events, and a
