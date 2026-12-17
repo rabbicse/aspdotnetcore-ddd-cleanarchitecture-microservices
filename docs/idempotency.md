@@ -52,12 +52,13 @@ happen would pay twice.
 
 | Service | Requests | Messages | Partner calls |
 |---|---|---|---|
-| **KYC** | KYC_REQUESTS | KYC_MESSAGES | none |
+| **KYC** | Optional `Idempotency-Key` on every creating `POST` (register, `/async`, document upload URL, complete), stored in `idempotency_keys` in the write DB (both providers) with the change; `/async` keeps the key and a payload hash on the job row. Transitions are idempotent by state: verify on verified, reject with the same reason, delete on deleted and an unchanged update give `204` and publish nothing; a contradicting decision is still `409` | Projections write the current snapshot, so a late or repeated event is harmless; a screening result for a customer no longer pending, or older than `DetailsChangedAt`, is ignored; `CreateCustomerJob` registers under `job:{jobId}`, so a rerun replays the same customer | none (documents go straight to MinIO by presigned URL) |
 | **Wallet** | `Idempotency-Key` on top-up, transfer and withdrawal, scoped per wallet and operation; expiry 24 h (`Idempotency:KeyLifetime`) with `IdempotencyKeyCleanupService` | One wallet per customer on `kyc.customer-verified.v1`; a finished transfer or withdrawal ignores later or contradicting screening and payout results; ledger `(posting_id, wallet_id)` is unique, so nothing is posted twice | Top-up: the key is committed in flight with a new top-up id, the card is charged with that id, then the credit commits; a retry after a crash resumes with the same id |
 | **Screening** | Read only | One check per customer details version (KYC's `occurred-on`); an older version after a newer one is skipped; a transfer is screened once (unique transfer id) and a repeated request re-sends the stored result under the same event id | none |
 | **Payout** | Read only | One payout per withdrawal (unique withdrawal id) | The bank is called with the payout id as its key; the fake bank keeps its answers in `fake_bank.payments`; `outcome_unknown` is saved before each call, and a timeout or crash is asked again with the same key, even past `MaxAttempts` |
 | **Notification** | No API | Emails are deduplicated by a business key (template + wallet, top-up, transfer or withdrawal id), not only the event id | `Sending` is committed before SMTP and each email has a stable `Message-ID`; a crash between the send and the commit re-sends (at least once, by decision) |
 | **Audit** | Read only | `audit_events_v2` is a `ReplacingMergeTree` keyed by event id whose version is the first recording, read with `FINAL`; a message without a valid `event-id` goes to `audit.dlq` | none |
+| **Analytics** | Read only | Facts are `ReplacingMergeTree` keyed by event id, read with `FINAL`; the daily aggregates are recomputed from them by refreshable views that count business ids (transfer, withdrawal, customer, screening, top-up), so a redelivery or the same fact under a new event id never double counts; a message that breaks the contract goes to `analytics.dlq` | none |
 
 ## Known limits
 
@@ -65,6 +66,7 @@ happen would pay twice.
   for money; an alert on stuck payouts is on the [to-do list](development-todo.md).
 - Notification's crash window is at least once: the message sandbox does not deduplicate by `Message-ID`, so a crash
   between the SMTP send and the commit shows two emails there.
+- KYC's one-customer-per-user rule is a query, not a constraint: two registrations by one user with different keys can still race (KYC `docs/review-findings.md`, item 11).
 - Expired keys can be reused: after 24 h the same `Idempotency-Key` starts a new operation.
 
 ## Tests

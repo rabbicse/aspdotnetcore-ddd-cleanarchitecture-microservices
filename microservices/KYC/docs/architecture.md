@@ -37,6 +37,8 @@ stateDiagram-v2
     Verified --> Pending: UpdateDetails
     Rejected --> Pending: UpdateDetails
     Pending --> Pending: UpdateDetails
+    Verified --> Verified: Verify (no-op)
+    Rejected --> Rejected: Reject(same reason) (no-op)
     Pending --> Deleted: Delete
     Verified --> Deleted: Delete
     Rejected --> Deleted: Delete
@@ -45,11 +47,16 @@ stateDiagram-v2
 - **Value objects validate themselves.** `PersonName` (both parts required, at most 100 characters), `DateOfBirth`
   (a calendar `DateOnly`, between 1900-01-01 and today) and `Address` (all optional). An invalid one cannot be constructed,
   so the aggregate only guards the rules that involve its own state.
+- **Transitions are idempotent by state.** Asking for the state the customer is already in changes nothing and raises
+  no event: `Verify` on a verified customer, `Reject` with the reason already recorded, `Delete` on a deleted customer,
+  `UpdateDetails` with the details on file, `CompleteDocumentUpload` of an uploaded document. A *different* decision is
+  still refused (`Reject` with another reason, `Verify` on a rejected customer), so a retry is safe and a contradiction
+  is not hidden. See [idempotency](#idempotency).
 - **Every state change raises one event** (`CustomerCreated/Updated/Verified/Rejected/Deleted`). Created, updated and deleted
   events carry the customer's full state, so the read model can be rebuilt from them; verified and rejected carry only the change.
 - **Domain code takes a `TimeProvider`**, so "today" and event times are deterministic in tests.
 - **`DomainException` versus argument exceptions.** A rule broken by *input* (a blank name, a future birth date, verifying
-  an already verified customer) is a `DomainException`. Argument exceptions are only for programming errors such as a null clock.
+  a rejected customer) is a `DomainException`. Argument exceptions are only for programming errors such as a null clock.
 - **Owner.** `Register` takes an optional owner id: the access token's `sub` of the user who registered the customer
   (null with auth off). It never changes. The only event that carries it is the verification
   (`CustomerVerifiedDomainEvent` and `kyc.customer-verified.v1`), for Wallet. See [ownership](#ownership).
@@ -58,7 +65,7 @@ stateDiagram-v2
   details the customer has since replaced. Null only for customers stored before the column existed.
 - The aggregate never touches infrastructure: the repository (`ICustomerRepository`) and `IUnitOfWork` are ports it owns.
   EF Core maps the value objects as complex properties/owned types onto the original `Customer` columns, and a global
-  query filter hides soft-deleted customers.
+  query filter hides soft-deleted customers (`GetByIdIncludingDeletedAsync` sees them, for a repeated delete).
 
 ## Request pipeline
 
@@ -207,7 +214,9 @@ sequenceDiagram
   (`ApplicationDbContext.AfterCommit`, run by an EF Core transaction interceptor; a rollback drops it).
 - **No-ops, acknowledged without a change (logged):** the customer is unknown or deleted; the customer is not pending any
   more (already in that state, decided by an earlier result or by an operator); the result is **stale**; the aggregate
-  refuses with a `DomainException` (a rule, so a retry could never succeed).
+  refuses with a `DomainException` (a rule, so a retry could never succeed). So a duplicate result, redelivered under
+  another event id (the inbox catches only the same id), never reaches the dead-letter topic: a second "cleared" for a
+  verified customer is acknowledged and changes nothing.
 - **Stale results.** The contract's result carries no reference to the KYC event or details it screened, only its
   time. A result whose `occurred-on` (the header, authoritative per the contract; the payload's `occurredOnUtc` if the
   header is missing) is **before** the customer's `DetailsChangedAt` was about details that have since been replaced:
@@ -378,12 +387,38 @@ different machines agree on "now".
 | Tracing | Each attempt is an `Activity` (source `KYC.BackgroundJobs`) whose parent is the stored `traceparent`. |
 
 Delivery is **at least once**: a worker that dies after the use case committed but before the job was marked
-succeeded leaves the job to be retried, so handlers must tolerate a repeat. Use an `Idempotency-Key` on the request to
-prevent duplicates from client retries.
+succeeded leaves the job to be retried, so handlers must tolerate a repeat. `CreateCustomerJobHandler` does: it registers
+the customer under the idempotency key `job:{jobId}` (scoped by the owner, stored in `idempotency_keys` in the same
+transaction as the customer), so a repeat finds the first run's answer and succeeds with the same customer id rather
+than registering a second customer or failing on "already have one". An `Idempotency-Key` on the request prevents
+duplicate jobs from client retries: the job row is the record (unique per kind, owner and key, with a `request_hash` of
+the payload, so the same key with another body is refused); the maintenance loop clears keys older than
+`IdempotencyKeyLifetime` (24 h).
 
 `ConnectionStrings:JobsConnection` must reach PostgreSQL directly (not PgBouncer in transaction mode): `LISTEN` needs
 a session. With `BackgroundJobs:Enabled=false` a process only queues and reads jobs; the in-process API tests use this
 and swap the store for an in-memory scheduler. Settings: [configuration](configuration.md).
+
+## Idempotency
+
+Every request and every message can arrive more than once; none of them may then do its work twice.
+
+| Path | How a repeat is made harmless |
+|---|---|
+| `POST /api/customers`, document `POST`s | Optional `Idempotency-Key` ([API](api.md#idempotency)). The use case looks the scoped key up first (after the ownership check), stages the answer with `IIdempotencyStore`, and the unit of work saves it with the change in one transaction. The table's primary key is the SHA-256 of `{operation}:{owner}:{key}`, so a second request with the key, at the same moment, fails at its insert: the unit of work rolls back and throws `IdempotencyKeyInUseException` (API `409`). Same key, other request hash: `422`. |
+| `POST /api/customers/async` | The key is stored with the job (`ON CONFLICT (kind, owner, idempotency_key) DO NOTHING`), with a hash of the payload; a repeat returns the same job id. |
+| `CreateCustomerJob` (at least once) | Registers under the key `job:{jobId}`; a re-run replays the stored customer id. |
+| `PUT`, `verify`, `reject`, `DELETE`, `complete` | Idempotent by state in the aggregate (see [domain model](#domain-model)): a repeat raises no event, so nothing is published twice. |
+| Outbox relay | May publish a message twice (it died between the send and the mark). The event id is stored in the outbox row, so the copy carries the same `event-id`. |
+| `kyc.customers` → projections | The inbox skips a repeated event id. Beyond that, projections write the customer's **current** state (upsert or delete by id), so a late, repeated or reordered event, whatever its id, converges on the same read model. ClickHouse dedupes rows by event id (`ReplacingMergeTree`). |
+| `screening.results` → `ScreeningResultHandler` | The inbox skips a repeated event id; a result for a customer that is no longer pending (a duplicate under another id, or a later contradiction) or a stale one is acknowledged without a change. |
+
+`idempotency_keys` lives in the write database (both providers, own migration). Records hold hashes, the status code
+and an ids-only body, never personal data. `IdempotencyKeyCleanup`, a hosted service in the API
+(`AddIdempotencyKeyCleanup`), deletes records older than `Idempotency:KeyLifetime` (24 h) every
+`Idempotency:CleanupInterval` (1 h), one `DELETE` per run; several API instances may run it at once. A key is therefore
+answered for at least its lifetime. Only successful answers are stored, so a failed request can be retried with the
+same key.
 
 ## Consistency
 
@@ -407,6 +442,11 @@ See [ADR 0005](adr/0005-projections-from-the-outbox.md).
 `KYC.Analytics.ClickHouse.Infrastructure` keeps a fact table of customer events in ClickHouse and answers the
 `/api/analytics/*` queries (funnel, time to decision, daily counts, breakdowns by country and age band) through the
 application port `IKycAnalytics`. It is off unless `Analytics:Enabled` is true; then the endpoints answer `503`.
+
+This is KYC's internal read model, fed from KYC's own state, so it may use attributes that never leave KYC (country,
+age band). Cross-service business analytics (wallets, transfers, payouts, screening, and the KYC funnel as the events
+show it) are a separate Go service, [`microservices/Analytics`](../../Analytics/README.md), built only from the
+integration events; it uses its own ClickHouse databases (`analytics`, `analytics_daily`) and never reads `kyc`.
 
 ```mermaid
 flowchart LR

@@ -20,6 +20,10 @@ public sealed class CustomerRepository(ApplicationDbContext dbContext) : ICustom
         dbContext.Customers.SingleOrDefaultAsync(customer => customer.Id == id, cancellationToken);
 
     /// <inheritdoc />
+    public Task<Customer?> GetByIdIncludingDeletedAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.Customers.IgnoreQueryFilters().SingleOrDefaultAsync(customer => customer.Id == id, cancellationToken);
+
+    /// <inheritdoc />
     /// <remarks>The soft-delete filter leaves deleted customers out, so a user whose customer was deleted can register again.</remarks>
     public Task<bool> ExistsForOwnerAsync(string ownerId, CancellationToken cancellationToken = default)
     {

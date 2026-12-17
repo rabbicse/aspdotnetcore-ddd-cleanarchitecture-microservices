@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.UseCases.Customers.Projections;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
@@ -7,7 +8,9 @@ using Mehedi.Application.SharedKernel.Persistence;
 using Mehedi.EventBus;
 using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KYC.Write.Infrastructure;
 
@@ -51,6 +54,24 @@ public static class DependencyInjection
             .AddScoped<IUnitOfWork, UnitOfWork>()
 
             .AddScoped<ICustomerRepository, CustomerRepository>()
+            .AddScoped<IIdempotencyStore, EfIdempotencyStore>()
             .AddScoped<ICustomerSnapshotReader, CustomerSnapshotReader>();
+    }
+
+    /// <summary>
+    /// Runs <see cref="IdempotencyKeyCleanup"/> in this process (the API, which stores the keys), with the
+    /// <c>Idempotency</c> settings (<see cref="IdempotencyOptions"/>).
+    /// </summary>
+    public static IServiceCollection AddIdempotencyKeyCleanup(this IServiceCollection services, IConfiguration config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        services.AddOptions<IdempotencyOptions>()
+            .Bind(config.GetSection(IdempotencyOptions.SectionName))
+            .Validate(o => o.KeyLifetime > TimeSpan.Zero && o.CleanupInterval > TimeSpan.Zero,
+                "Idempotency:KeyLifetime and Idempotency:CleanupInterval must be positive.")
+            .ValidateOnStart();
+        services.TryAddSingleton(TimeProvider.System);
+        return services.AddHostedService<IdempotencyKeyCleanup>();
     }
 }

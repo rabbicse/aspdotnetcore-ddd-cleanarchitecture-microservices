@@ -44,6 +44,12 @@ public sealed class BackgroundJobOptions
     /// <summary>How long finished jobs (and their results) stay readable before they are deleted.</summary>
     public TimeSpan RetentionPeriod { get; set; } = TimeSpan.FromDays(7);
 
+    /// <summary>
+    /// How long a job's idempotency key returns the job (24 hours, as for every other request); after that the key is
+    /// cleared and may queue a new job. The job itself stays readable until <see cref="RetentionPeriod"/>.
+    /// </summary>
+    public TimeSpan IdempotencyKeyLifetime { get; set; } = TimeSpan.FromHours(24);
+
     /// <summary>Wait before reopening the notification connection after it fails.</summary>
     public TimeSpan ListenerReconnectDelay { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -63,6 +69,7 @@ public sealed class BackgroundJobOptions
         Positive(MaxBackoff, nameof(MaxBackoff));
         Positive(MaintenanceInterval, nameof(MaintenanceInterval));
         Positive(RetentionPeriod, nameof(RetentionPeriod));
+        Positive(IdempotencyKeyLifetime, nameof(IdempotencyKeyLifetime));
         Positive(ListenerReconnectDelay, nameof(ListenerReconnectDelay));
     }
 }

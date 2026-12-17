@@ -93,4 +93,25 @@ public class CustomerProjectionHandlerTests
         await _second.DidNotReceiveWithAnyArgs().ProjectAsync(default!, default);
         await _cache.DidNotReceiveWithAnyArgs().RemoveAsync(default!);
     }
+
+    [Fact]
+    public async Task An_old_event_redelivered_late_with_another_event_id_projects_the_current_state_not_its_own()
+    {
+        // Created, then verified; the created event comes again afterwards (a relay republish, a rebalance).
+        var customer = NewCustomer();
+        customer.Verify(Clock);
+        _customers.GetAsync(customer.Id, Arg.Any<CancellationToken>()).Returns(CustomerSnapshot.From(customer));
+        var created = new CustomerCreatedIntegrationEvent(customer.Id, "Ada", "Lovelace", "Pending");
+        var redelivered = new CustomerCreatedIntegrationEvent(customer.Id, "Ada", "Lovelace", "Pending");
+        Assert.NotEqual(created.EventId, redelivered.EventId);
+
+        await _handler.HandleAsync(created, ContextFor(created), CancellationToken.None);
+        await _handler.HandleAsync(redelivered, ContextFor(redelivered), CancellationToken.None);
+
+        // Both write the same, current state: projecting is an upsert of the snapshot, so repeats converge.
+        await _first.Received(2).ProjectAsync(
+            Arg.Is<CustomerProjectionContext>(c => c.Customer!.Status == "Verified"), Arg.Any<CancellationToken>());
+        await _first.DidNotReceive().ProjectAsync(
+            Arg.Is<CustomerProjectionContext>(c => c.Customer!.Status == "Pending"), Arg.Any<CancellationToken>());
+    }
 }

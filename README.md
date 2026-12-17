@@ -49,6 +49,9 @@ up, send money to another customer and withdraw to a bank. See the [wallet story
   ClickHouse, and a purpose-built PostgreSQL job queue (`SKIP LOCKED`, `LISTEN/NOTIFY`, idempotency keys).
 - **An audit trail in Go.** A Go service records every event on Kafka in append-only ClickHouse, keeping the envelope
   and never the payload.
+- **Business analytics in Go.** Another Go service turns every integration event into ClickHouse facts (never the
+  name) and rolls them up per day with refreshable materialized views: volumes, transfer outcomes, the KYC funnel and
+  payout success, on a JSON API and a Grafana dashboard.
 - **Object storage for documents.** MinIO (S3 API) holds identity documents and photos behind presigned URLs.
 - **Observable by default.** OpenTelemetry traces, metrics and logs flow to Jaeger, Prometheus, Loki and Grafana, and a
   trace follows an event from the HTTP request through the outbox to Kafka.
@@ -72,7 +75,7 @@ devops/scripts/up.sh all               # Windows: .\devops\scripts\up.ps1 all   
 ```
 
 `up.sh` returns once every container is healthy. `all` runs KYC, Wallet, Screening, Payout, Notification, the audit
-trail, the message sandbox, the web client and observability; add `identity` (`up.sh all identity`) to turn on Chabi
+trail, analytics, the message sandbox, the web client and observability; add `identity` (`up.sh all identity`) to turn on Chabi
 sign-in. Want less? `up.sh` alone starts KYC and its core (PostgreSQL, MongoDB, DistCache, Kafka, EventStoreDB); add
 `wallet`, `screening`, `payout`, `notification`, `web`, `search`, `analytics`, `audit`, `minio`, `observability`,
 `mssql` or `redis` as you need them (see [devops/README.md](devops/README.md)).
@@ -220,6 +223,7 @@ cross-service flows are in the [wallet design](docs/wallet/README.md).
 |---|---|---|
 | [**KYC**](microservices/KYC) | ✅ Complete, tested, in CI | Customer registration and verification: the reference implementation of every pattern in this repo |
 | [**Audit**](microservices/Audit) | ✅ Complete, tested, in CI | Written in Go: an append-only trail of every event on Kafka, stored in ClickHouse, with a read API |
+| [**Analytics**](microservices/Analytics) | ✅ Complete, tested, in CI | Written in Go: business analytics across every service from the integration events (not CDC), facts and daily aggregates in ClickHouse, a read API and the Grafana dashboard *Wallet business* |
 | [**Screening**](microservices/Screening) (AML) | ✅ Core cases, tested, in CI | Screens customers and transfers against a fictional sanctions list; KYC verifies or rejects from the result |
 | [**Wallet**](microservices/Wallet) | ✅ Core cases, tested, in CI | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger. Each customer reaches only their own wallet (token `sub`) |
 | [**Payout**](microservices/Payout) | ✅ Core cases, tested, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: retries, backoff, compensation |
@@ -250,7 +254,7 @@ debug build run in `mobile-ci.yml`. The iOS build has not been tried yet (it nee
 - **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server (write), MongoDB (read), DistCache or Redis (cache), EventStoreDB (event store), MinIO (documents and photos)
 - **Search and analytics:** Elasticsearch, ClickHouse
 - **Messaging and jobs:** Apache Kafka with a transactional outbox and an idempotent inbox, worker hosts as consumers, a PostgreSQL job queue
-- **Go:** the Audit service (franz-go, clickhouse-go, OpenTelemetry) and the message sandbox
+- **Go:** the Audit and Analytics services (franz-go, clickhouse-go, OpenTelemetry) and the message sandbox
 - **Clients:** Next.js (React, TypeScript, Tailwind) and Flutter (Riverpod)
 - **Observability:** OpenTelemetry, Jaeger, Prometheus, Loki, Grafana
 - **Quality:** xUnit, NSubstitute, Testcontainers, k6, GitHub Actions, Dependabot
@@ -309,6 +313,7 @@ These are the ones this repository depends on:
 - [x] Drive the read-model and search projections from the outbox (KYC.Worker with an inbox)
 - [x] Migrate from MediatR to Mehedi.Mediator
 - [x] Audit trail service in Go on ClickHouse
+- [x] Analytics service in Go on ClickHouse (events, refreshable materialized views, Grafana)
 - [x] [Digital wallet](docs/wallet/README.md): [event contract](docs/events.md) and a KYC inbox
 - [x] Skeletons for Wallet, Notification, Screening and Payout; a database per service, topics created up front, MinIO
 - [x] Wallet service: wallets for verified customers, top-up

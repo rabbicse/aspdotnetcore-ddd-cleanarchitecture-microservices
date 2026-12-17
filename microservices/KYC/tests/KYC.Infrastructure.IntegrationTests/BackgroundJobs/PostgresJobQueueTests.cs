@@ -114,7 +114,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
         var provider = Services();
         await StartWorkerAsync(provider);
 
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "first"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "first"))).Id;
 
         var job = await WaitForAsync(provider, id, job => job.Status == JobStatus.Succeeded);
         Assert.Equal("tests.probe.v1", job.Kind);
@@ -134,7 +134,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
     {
         var provider = Services();
 
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "plain"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "plain"))).Id;
 
         var payload = await postgres.ScalarAsync<string>("SELECT payload::text FROM jobs.jobs WHERE id = @id", ("id", id.Value));
         Assert.Equal("""{"tag": "plain", "behaviour": "ok"}""", payload);
@@ -149,12 +149,47 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
 
         var first = await scheduler.EnqueueAsync(new ProbeJob("ok", "a"), "order-42");
         var concurrent = await Task.WhenAll(Enumerable.Range(0, 10)
-            .Select(_ => scheduler.EnqueueAsync(new ProbeJob("ok", "b"), "order-42")));
+            .Select(_ => scheduler.EnqueueAsync(new ProbeJob("ok", "a"), "order-42")));
         var other = await scheduler.EnqueueAsync(new ProbeJob("ok", "c"), "order-43");
 
-        Assert.All(concurrent, id => Assert.Equal(first, id));
-        Assert.NotEqual(first, other);
+        Assert.Equal(JobEnqueueOutcome.Created, first.Outcome);
+        Assert.All(concurrent, result => Assert.Equal((first.Id, JobEnqueueOutcome.Existing), (result.Id, result.Outcome)));
+        Assert.NotEqual(first.Id, other.Id);
         Assert.Equal(2L, await postgres.ScalarAsync<long>("SELECT count(*) FROM jobs.jobs"));
+    }
+
+    [Fact]
+    public async Task The_same_idempotency_key_with_another_payload_is_refused_and_queues_nothing()
+    {
+        var provider = Services();
+        var scheduler = provider.GetRequiredService<IJobScheduler>();
+
+        var first = await scheduler.EnqueueAsync(new ProbeJob("ok", "a"), "order-44");
+        var different = await scheduler.EnqueueAsync(new ProbeJob("ok", "b"), "order-44");
+
+        Assert.Equal(JobEnqueueOutcome.KeyReused, different.Outcome);
+        Assert.Equal(first.Id, different.Id);
+        Assert.Equal(1L, await postgres.ScalarAsync<long>("SELECT count(*) FROM jobs.jobs"));
+    }
+
+    [Fact]
+    public async Task An_idempotency_key_past_its_lifetime_is_cleared_and_may_queue_a_new_job()
+    {
+        var provider = Services();
+        var scheduler = provider.GetRequiredService<IJobScheduler>();
+        var store = provider.GetRequiredService<IJobStore>();
+
+        var first = await scheduler.EnqueueAsync(new ProbeJob("ok", "a"), "order-45");
+        await postgres.ScalarAsync<int>(
+            "WITH u AS (UPDATE jobs.jobs SET created_at = now() - interval '25 hours' WHERE id = @id RETURNING 1) SELECT count(*)::int FROM u",
+            ("id", first.Id.Value));
+
+        Assert.Equal(1, await store.ExpireIdempotencyKeysAsync(TimeSpan.FromHours(24), CancellationToken.None));
+        var again = await scheduler.EnqueueAsync(new ProbeJob("ok", "b"), "order-45");
+
+        Assert.Equal(JobEnqueueOutcome.Created, again.Outcome);
+        Assert.NotEqual(first.Id, again.Id);
+        Assert.NotNull(await provider.GetRequiredService<IJobStatusReader>().GetAsync(first.Id));
     }
 
     [Fact]
@@ -164,11 +199,11 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
         var scheduler = provider.GetRequiredService<IJobScheduler>();
         var reader = provider.GetRequiredService<IJobStatusReader>();
 
-        var ada = await scheduler.EnqueueAsync(new ProbeJob("ok", "ada"), "signup-1", owner: "user-ada");
-        var adaAgain = await scheduler.EnqueueAsync(new ProbeJob("ok", "ada-again"), "signup-1", owner: "user-ada");
-        var grace = await scheduler.EnqueueAsync(new ProbeJob("ok", "grace"), "signup-1", owner: "user-grace");
-        var nobody = await scheduler.EnqueueAsync(new ProbeJob("ok", "nobody"), "signup-1");
-        var nobodyAgain = await scheduler.EnqueueAsync(new ProbeJob("ok", "nobody-again"), "signup-1");
+        var ada = (await scheduler.EnqueueAsync(new ProbeJob("ok", "ada"), "signup-1", owner: "user-ada")).Id;
+        var adaAgain = (await scheduler.EnqueueAsync(new ProbeJob("ok", "ada"), "signup-1", owner: "user-ada")).Id;
+        var grace = (await scheduler.EnqueueAsync(new ProbeJob("ok", "grace"), "signup-1", owner: "user-grace")).Id;
+        var nobody = (await scheduler.EnqueueAsync(new ProbeJob("ok", "nobody"), "signup-1")).Id;
+        var nobodyAgain = (await scheduler.EnqueueAsync(new ProbeJob("ok", "nobody"), "signup-1")).Id;
 
         Assert.Equal(ada, adaAgain);
         Assert.Equal(nobody, nobodyAgain);
@@ -210,7 +245,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
         var ids = new List<JobId>();
         for (var i = 0; i < 24; i++)
         {
-            ids.Add(await scheduler.EnqueueAsync(new ProbeJob("slow", $"job-{i}")));
+            ids.Add((await scheduler.EnqueueAsync(new ProbeJob("slow", $"job-{i}"))).Id);
         }
 
         await Task.WhenAll(StartWorkerAsync(first), StartWorkerAsync(second));
@@ -237,7 +272,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
             ("BackgroundJobs:PollInterval", "00:00:00.100"));
         await StartWorkerAsync(provider);
 
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("fail-twice", "retry"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("fail-twice", "retry"))).Id;
 
         var job = await WaitForAsync(provider, id, job => job.Status == JobStatus.Succeeded);
         Assert.Equal(3, job.Attempts);
@@ -254,7 +289,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
             ("BackgroundJobs:PollInterval", "00:00:00.100"));
         await StartWorkerAsync(provider);
 
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("always-fail", "doomed"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("always-fail", "doomed"))).Id;
 
         var job = await WaitForAsync(provider, id, job => job.Status == JobStatus.Failed);
         Assert.Equal(3, job.Attempts);
@@ -268,7 +303,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
         var provider = Services(("BackgroundJobs:PollInterval", "00:00:00.100"));
         await StartWorkerAsync(provider);
 
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("invalid", "bad"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("invalid", "bad"))).Id;
 
         var job = await WaitForAsync(provider, id, job => job.Status == JobStatus.Failed);
         Assert.Equal(1, job.Attempts);
@@ -281,7 +316,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
     public async Task A_job_whose_worker_died_is_recovered_when_its_lease_expires()
     {
         var provider = Services(("BackgroundJobs:MaintenanceInterval", "00:00:00.200"));
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "orphan"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "orphan"))).Id;
 
         // A worker claims the job with a short lease and then "crashes" (never reports back).
         var store = provider.GetRequiredService<IJobStore>();
@@ -305,7 +340,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
         await Task.Delay(500); // let the dispatcher go idle
 
         var started = Stopwatch.StartNew();
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "wake-up"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("ok", "wake-up"))).Id;
 
         await WaitForAsync(provider, id, job => job.Status == JobStatus.Succeeded, TimeSpan.FromSeconds(5));
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(5), $"took {started.Elapsed}");
@@ -316,7 +351,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
     {
         var provider = Services();
         var worker = await StartWorkerAsync(provider);
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("slow", "graceful"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("slow", "graceful"))).Id;
         await WaitForAsync(provider, id, job => job.Status == JobStatus.Running);
 
         await worker.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token);
@@ -330,7 +365,7 @@ public sealed class PostgresJobQueueTests(JobsPostgresFixture postgres) : IClass
     {
         var provider = Services();
         var worker = await StartWorkerAsync(provider);
-        var id = await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("slow", "cut-off"));
+        var id = (await provider.GetRequiredService<IJobScheduler>().EnqueueAsync(new ProbeJob("slow", "cut-off"))).Id;
         await WaitForAsync(provider, id, job => job.Status == JobStatus.Running);
 
         // The host gives up almost at once: the job is cancelled and released, not failed.

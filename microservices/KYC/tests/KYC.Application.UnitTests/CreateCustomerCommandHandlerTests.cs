@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Idempotency;
 using KYC.Application.Abstractions.Identity;
 using KYC.Application.UnitTests.Support;
 using KYC.Application.UseCases.Customers.Commands;
@@ -18,7 +19,9 @@ public class CreateCustomerCommandHandlerTests
 
     private readonly ICustomerRepository _repository = Substitute.For<ICustomerRepository>();
     private readonly IUnitOfWork _unitOfWork = Substitute.For<IUnitOfWork>();
-    private readonly CreateCustomerCommandHandler _handler;
+    private readonly InMemoryIdempotencyStore _idempotency = new();
+    private readonly List<Customer> _saved = [];
+    private CreateCustomerCommandHandler _handler;
 
     /// <summary>The customer the handler handed to the repository, if any.</summary>
     private Customer? _addedCustomer;
@@ -30,14 +33,34 @@ public class CreateCustomerCommandHandlerTests
             _addedCustomer = call.Arg<Customer>();
             return Task.CompletedTask;
         });
-        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(true);
+        _repository.ExistsForOwnerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            Task.FromResult(_saved.Any(customer => customer.OwnerId == call.Arg<string>())));
 
-        _handler = new CreateCustomerCommandHandler(
-            _repository,
-            _unitOfWork,
-            NullLogger<CreateCustomerCommandHandler>.Instance,
-            new FixedTimeProvider(Now),
-            SystemCaller.Instance);
+        // Like the real unit of work: the customer and the idempotency record commit together, or neither does.
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            _idempotency.Commit();
+            _saved.Add(_addedCustomer!);
+            return Task.FromResult(true);
+        });
+
+        _handler = Handler(SystemCaller.Instance);
+    }
+
+    private CreateCustomerCommandHandler Handler(ICurrentCaller caller) => new(
+        _repository,
+        _unitOfWork,
+        _idempotency,
+        NullLogger<CreateCustomerCommandHandler>.Instance,
+        new FixedTimeProvider(Now),
+        caller);
+
+    private static CreateCustomerCommand WithKey(string key, string firstName = "Ada")
+    {
+        var command = ValidCommand();
+        command.FirstName = firstName;
+        command.IdempotencyKey = key;
+        return command;
     }
 
     private static CreateCustomerCommand ValidCommand() => new()
@@ -62,7 +85,8 @@ public class CreateCustomerCommandHandlerTests
 
         Assert.Equal(ResultStatus.Ok, result.Status);
         Assert.NotNull(_addedCustomer);
-        Assert.Equal(_addedCustomer.Id, result.Value.Id);
+        Assert.Equal(IdempotentOutcome.Created, result.Value.Outcome);
+        Assert.Equal(_addedCustomer.Id, result.Value.Body!.Id);
         await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -124,4 +148,92 @@ public class CreateCustomerCommandHandlerTests
 
         await _unitOfWork.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
     }
+
+    [Fact]
+    public async Task Without_a_key_nothing_is_remembered()
+    {
+        await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+        Assert.Empty(_idempotency.Records);
+    }
+
+    [Fact]
+    public async Task The_same_key_and_details_replay_the_first_answer_and_register_nobody_twice()
+    {
+        var first = await _handler.Handle(WithKey("signup-1"), CancellationToken.None);
+        var again = await _handler.Handle(WithKey("signup-1"), CancellationToken.None);
+
+        Assert.Equal(IdempotentOutcome.Created, first.Value.Outcome);
+        Assert.Equal(IdempotentOutcome.Replayed, again.Value.Outcome);
+        Assert.Equal(first.Value.Body!.Id, again.Value.Body!.Id);
+        Assert.Single(_saved);
+        await _repository.Received(1).AddAsync(Arg.Any<Customer>(), Arg.Any<CancellationToken>());
+        var stored = Assert.Single(_idempotency.Records.Values);
+        Assert.Equal(CreateCustomerCommand.Operation, stored.Operation);
+        Assert.Equal(201, stored.StatusCode);
+        Assert.DoesNotContain("signup-1", stored.Key, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ada", stored.ResponseBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_same_key_with_other_details_is_refused_and_registers_nobody()
+    {
+        await _handler.Handle(WithKey("signup-2"), CancellationToken.None);
+
+        var reused = await _handler.Handle(WithKey("signup-2", firstName: "Grace"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, reused.Status);
+        Assert.Equal(IdempotentOutcome.KeyReused, reused.Value.Outcome);
+        Assert.Single(_saved);
+    }
+
+    [Fact]
+    public async Task Keys_are_scoped_to_the_owner()
+    {
+        var ada = await Handler(TestCaller.Customer("u1")).Handle(WithKey("signup"), CancellationToken.None);
+        var grace = await Handler(TestCaller.Customer("u2")).Handle(WithKey("signup", firstName: "Grace"), CancellationToken.None);
+
+        Assert.Equal(IdempotentOutcome.Created, ada.Value.Outcome);
+        Assert.Equal(IdempotentOutcome.Created, grace.Value.Outcome);
+        Assert.NotEqual(ada.Value.Body!.Id, grace.Value.Body!.Id);
+    }
+
+    [Fact]
+    public async Task A_retry_by_a_user_who_registered_with_the_key_is_a_replay_not_a_conflict()
+    {
+        var handler = Handler(TestCaller.Customer("u1"));
+        var first = await handler.Handle(WithKey("signup-3"), CancellationToken.None);
+
+        var retry = await handler.Handle(WithKey("signup-3"), CancellationToken.None);
+        var withoutKey = await handler.Handle(ValidCommand(), CancellationToken.None);
+
+        Assert.Equal(IdempotentOutcome.Replayed, retry.Value.Outcome);
+        Assert.Equal(first.Value.Body!.Id, retry.Value.Body!.Id);
+        Assert.Equal(ResultStatus.Conflict, withoutKey.Status);
+    }
+
+    [Fact]
+    public async Task A_request_whose_key_another_request_stored_first_is_a_conflict_and_saves_nothing()
+    {
+        // The other request (same key) commits between this one's lookup and its save.
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            foreach (var record in IdempotencyKeysOf(WithKey("signup-4")))
+            {
+                _idempotency.Records[record] = new IdempotencyRecord(record, "customers.create", "other", 201, "{}", Now.UtcDateTime);
+            }
+
+            _idempotency.Commit();
+            return Task.FromResult(true);
+        });
+
+        var result = await _handler.Handle(WithKey("signup-4"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Conflict, result.Status);
+        Assert.Contains("in progress", string.Join(" ", result.Errors), StringComparison.Ordinal);
+        Assert.Empty(_saved);
+    }
+
+    private static IEnumerable<string> IdempotencyKeysOf(CreateCustomerCommand command) =>
+        [IdempotencyKeys.For(CreateCustomerCommand.Operation, null, command.IdempotencyKey, new { })!.Key];
 }

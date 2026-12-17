@@ -1,0 +1,19 @@
+apiVersion: 1
+
+# The Analytics service's ClickHouse databases, read as analytics_reader (SELECT only). Needs the
+# grafana-clickhouse-datasource plugin, which compose.analytics.observability.yml installs; without the analytics
+# overlay the datasource is listed but has no plugin, and the "Wallet business" dashboard shows no data.
+datasources:
+  - name: Analytics
+    uid: analytics-clickhouse
+    type: grafana-clickhouse-datasource
+    editable: false
+    jsonData:
+      host: clickhouse
+      port: 9000
+      protocol: native
+      secure: false
+      username: analytics_reader
+      defaultDatabase: analytics_daily
+    secureJsonData:
+      password: $ANALYTICS_CLICKHOUSE_READER_PASSWORD

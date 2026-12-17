@@ -11,6 +11,11 @@ namespace KYC.Application.UseCases.Customers.Commands;
 /// save. A missing customer is a 404; a customer the caller may not change (someone else's) a 403; a business rule
 /// the aggregate refuses is a 409 with the domain's message.
 /// </summary>
+/// <remarks>
+/// Retries are safe: every change the aggregate makes is idempotent by state (the same details again, a verify of a
+/// verified customer, a reject with the same reason, a delete of a deleted customer change nothing and raise no event),
+/// so repeating a request answers like the first time and publishes nothing new.
+/// </remarks>
 internal static class CustomerChange
 {
     public static async Task<Result<Unit>> ApplyAsync(
@@ -19,9 +24,12 @@ internal static class CustomerChange
         Guid customerId,
         Action<Customer> change,
         CancellationToken cancellationToken,
-        ICurrentCaller? caller = null)
+        ICurrentCaller? caller = null,
+        bool includeDeleted = false)
     {
-        var customer = await repository.GetByIdAsync(customerId, cancellationToken);
+        var customer = includeDeleted
+            ? await repository.GetByIdIncludingDeletedAsync(customerId, cancellationToken)
+            : await repository.GetByIdAsync(customerId, cancellationToken);
         if (customer is null)
         {
             return Result<Unit>.NotFound($"No customer found by Id: {customerId}");

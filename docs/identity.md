@@ -36,7 +36,7 @@ Tenant `wallet`, created by `identity-init` (`devops/identity/identity-init.sh`)
 | Who | How they are recognised | Can |
 |---|---|---|
 | Customer | Any user signed in through `wallet-app`; no role | Act on their own resources only: the API compares the token's `sub` with the resource's owner |
-| Operator (back office) | Role `operator` | `kyc:read`, `kyc:review` (verify, reject), `screening:read`, `screening:review`, `wallet:read`, `wallet:operate`, `payout:read` |
+| Operator (back office) | Role `operator` | `kyc:read`, `kyc:review` (verify, reject), `screening:read`, `screening:review`, `wallet:read`, `wallet:operate`, `payout:read`, `analytics:read` |
 | Service | Not used | Services talk over Kafka only; none calls another over HTTP |
 
 Per service:
@@ -47,6 +47,7 @@ Per service:
 | Wallet | their own wallet (`GET /api/wallets/me`), its ledger, top-ups, transfers out of it and withdrawals; the transfers they receive; any customer's wallet id and currency (to address a transfer) | `wallet:read` (read any wallet, ledger, transfer, withdrawal), `wallet:operate` (also top up, transfer from and withdraw from any wallet) |
 | Screening | — | `screening:read` (`GET /api/screenings`); `screening:review` is granted to `operator` but no endpoint uses it yet |
 | Payout | — (withdrawals go through Wallet) | `payout:read` (`GET /api/payouts`) |
+| Analytics (Go) | — | `analytics:read` (`GET /api/analytics/*`; checked only with the `identity` overlay, see `microservices/Analytics/README.md`) |
 
 All four APIs verify tokens. KYC and Wallet limit a customer's token to their own resources: KYC records the `sub` of
 the token that registered the customer as its owner (`Customer.OwnerId`, checked through `ICurrentCaller`), publishes

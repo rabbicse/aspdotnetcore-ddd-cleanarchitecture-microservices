@@ -33,6 +33,12 @@ public sealed class JobRecord
     /// <summary>Optional client key; unique per kind and <see cref="Owner"/>.</summary>
     public string? IdempotencyKey { get; set; }
 
+    /// <summary>
+    /// SHA-256 (hex) of the request that queued the job with <see cref="IdempotencyKey"/>: a later enqueue with the same
+    /// key but another payload is refused instead of returning this job. Null without a key (and for older jobs).
+    /// </summary>
+    public string? RequestHash { get; set; }
+
     /// <summary>The user who queued the job (a token's <c>sub</c>); empty when nobody did (auth off, the service itself).</summary>
     public string Owner { get; set; } = string.Empty;
 
