@@ -51,7 +51,8 @@ stateDiagram-v2
 - **`DomainException` versus argument exceptions.** A rule broken by *input* (a blank name, a future birth date, verifying
   an already verified customer) is a `DomainException`. Argument exceptions are only for programming errors such as a null clock.
 - **Owner.** `Register` takes an optional owner id: the access token's `sub` of the user who registered the customer
-  (null with auth off). It never changes and appears in no event, domain or integration. See [ownership](#ownership).
+  (null with auth off). It never changes. The only event that carries it is the verification
+  (`CustomerVerifiedDomainEvent` and `kyc.customer-verified.v1`), for Wallet. See [ownership](#ownership).
 - **When the details were submitted.** `DetailsChangedAt` is set at registration and by every `UpdateDetails` that
   changes something; `WasChangedAfter(instant)` tells whether a check made at that instant (a screening result) was about
   details the customer has since replaced. Null only for customers stored before the column existed.
@@ -246,7 +247,8 @@ access through `ICurrentCaller` (`KYC.Application/Abstractions/Identity`):
   [review findings](review-findings.md#open)).
 - **Jobs** store their owner (`jobs.jobs.owner`, `''` for none) and `GET /api/jobs/{id}` lets the owner and operators
   read them. Idempotency keys are unique per kind **and owner**, so one user's key never returns or blocks another's job.
-- **Not in events.** The owner id is in no integration event (nor in the domain events stored in EventStoreDB).
+- **Only in verification.** The owner id is in `kyc.customer-verified.v1` (and its domain event in EventStoreDB) so the
+  Wallet service can tie the wallet to the same user; it is in no other event, domain or integration.
 
 ## Search (Elasticsearch)
 

@@ -75,7 +75,9 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
   `firstName` and `lastName`, because Screening matches the name against the sanctions list. Never the date of birth,
   the address, documents or a rejection reason.
 - **Every other event carries ids, statuses, reason codes, amounts and times only.** A customer is referred to by
-  `customerId`. Notification derives a fake address from the id; it never receives a name or an email.
+  `customerId`. The one other id that crosses services is the owner's: **`kyc.customer-verified.v1`** carries
+  `ownerId`, the Chabi subject (`sub`) of the user who registered the customer, so Wallet can let that user, and only
+  that user, use the wallet. It is a pseudonymous id, not personal data in itself; no other event carries it. Notification derives a fake address from the id; it never receives a name or an email.
 - **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
   the two KYC events never reaches the audit trail.
 - A new event that needs personal data is a design change: discuss it, document it here, and keep it to the minimum
@@ -91,12 +93,15 @@ Source: `microservices/KYC/src/Application/KYC.Application/UseCases/Customers/In
 |---|---|---|---|
 | `kyc.customer-created.v1` | a customer registered (`Pending`) | `customerId` uuid, `firstName` string, `lastName` string, `status` string (`Pending`) | in use |
 | `kyc.customer-updated.v1` | a customer's details changed; the customer is `Pending` again and must be re-screened | `customerId` uuid, `firstName` string, `lastName` string, `status` string (`Pending`) | in use |
-| `kyc.customer-verified.v1` | KYC passed | `customerId` uuid | in use |
+| `kyc.customer-verified.v1` | KYC passed | `customerId` uuid, `ownerId` string or null (the Chabi subject that registered the customer; null when it was registered with auth off; a pseudonymous id, not personal data) | in use |
 | `kyc.customer-rejected.v1` | KYC failed (the reason stays in KYC) | `customerId` uuid | in use |
 | `kyc.customer-document-uploaded.v1` | a customer document was uploaded and matched what was declared | `customerId` uuid, `documentId` uuid, `kind` string (`IdentityDocument`, `Selfie`, `ProofOfAddress`) | in use |
 | `kyc.customer-deleted.v1` | a customer was deleted (soft delete); consumers should forget it | `customerId` uuid | in use |
 
 `status` is the `KYCStatus` name (`Pending`, `Verified`, `Rejected`); today it is always `Pending` on these two events.
+`ownerId` was added to `kyc.customer-verified.v1` as an optional field (additive, so the event stays v1): an event
+published before it, or a customer registered with auth off, has no owner, and Wallet then opens a wallet that only
+operators can use.
 A document event says only that a document of a kind exists: never its content type, size, object key or a URL. The
 file stays in KYC's private bucket, and only KYC hands out (short-lived) download URLs.
 

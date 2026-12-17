@@ -22,7 +22,7 @@ public sealed class CustomerIntegrationEventMapper : IIntegrationEventMapper
                 updated.Id, updated.FirstName, updated.LastName, updated.Status.ToString())
             { EventId = updated.EventId, OccurredOnUtc = updated.OccurredOn },
 
-            CustomerVerifiedDomainEvent verified => new CustomerVerifiedIntegrationEvent(verified.Id)
+            CustomerVerifiedDomainEvent verified => new CustomerVerifiedIntegrationEvent(verified.Id, verified.OwnerId)
             { EventId = verified.EventId, OccurredOnUtc = verified.OccurredOn },
 
             CustomerRejectedDomainEvent rejected => new CustomerRejectedIntegrationEvent(rejected.Id)

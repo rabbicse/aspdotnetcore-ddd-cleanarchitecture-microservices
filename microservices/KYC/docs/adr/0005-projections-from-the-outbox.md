@@ -28,7 +28,8 @@ relay and Kafka code, which the shared `Mehedi.EventBus.*` packages now provide.
 |---|---|---|
 | `kyc.customer-created.v1` | `customerId`, `firstName`, `lastName`, `status`, `eventId`, `occurredOnUtc` | the name |
 | `kyc.customer-updated.v1` | `customerId`, `firstName`, `lastName`, `status`, `eventId`, `occurredOnUtc` | the name |
-| `kyc.customer-verified.v1`, `-rejected.v1`, `-deleted.v1` | `customerId`, `eventId`, `occurredOnUtc` | none |
+| `kyc.customer-verified.v1` | `customerId`, `ownerId` (nullable Chabi `sub`, pseudonymous; added later for Wallet's ownership checks), `eventId`, `occurredOnUtc` | none |
+| `kyc.customer-rejected.v1`, `-deleted.v1` | `customerId`, `eventId`, `occurredOnUtc` | none |
 
 - Only these two events may carry the name, because the Screening service screens it against sanctions lists and has
   no other way to get it (services never call each other). No other event may carry it.

@@ -37,8 +37,9 @@ Integration events carry ids, statuses and times only, with one deliberate excep
 `kyc.customer-updated.v1` also carry the customer's name (`firstName`, `lastName`), because the Screening service
 screens it and services never call each other.
 
-- No other event may carry the name. `kyc.customer-verified.v1`, `-rejected.v1` and `-deleted.v1` carry only
-  `customerId`, `eventId` and `occurredOnUtc`.
+- No other event may carry the name. `kyc.customer-rejected.v1` and `-deleted.v1` carry only `customerId`, `eventId`
+  and `occurredOnUtc`; `kyc.customer-verified.v1` also carries the nullable `ownerId` (the Chabi `sub` of the user who
+  registered the customer, a pseudonymous id) so Wallet can check that the wallet's user is its owner.
 - No event carries any other personal data: date of birth, address and rejection reason never leave the KYC service.
 - A consumer that stores the name (Screening) owns its retention and erasure.
 - The Audit service reads only the envelope (the key and the `event-*` headers), never the payload.

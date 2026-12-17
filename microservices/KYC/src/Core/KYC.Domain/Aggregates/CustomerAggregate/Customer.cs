@@ -160,7 +160,7 @@ public sealed class Customer : AggregateRoot<Guid>
 
         Status = KYCStatus.Verified;
 
-        Raise(new CustomerVerifiedDomainEvent(Id, Now(clock)));
+        Raise(new CustomerVerifiedDomainEvent(Id, Now(clock), OwnerId));
     }
 
     /// <summary>Marks a pending customer as rejected and raises <see cref="CustomerRejectedDomainEvent"/>.</summary>
