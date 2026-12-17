@@ -66,7 +66,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - It consumes every domain topic (`AUDIT_KAFKA_TOPICS`: all six).
 - [x] Domain `audit.Entry` (standard library only). Use cases: `Recorder` and `Queries` (cursor paging).
 - [x] ClickHouse store:
-  - `ReplacingMergeTree` plus `FINAL`, so the table itself is idempotent by event id.
+  - `ReplacingMergeTree` plus `FINAL`, so the table itself is idempotent by event id (table `audit_events_v2`; version = first recording, so a redelivery never moves `recorded_on`).
   - Users `audit_writer` (create table, insert, select) and `audit_reader` (select), created by `devops/clickhouse/audit-init.sh`.
 - [x] Consumer (franz-go):
   - Batch insert, then commit.
@@ -144,7 +144,9 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Wallet: the `Withdrawal` saga. `POST /api/withdrawals` places a hold; then capture, or release as compensation. `GET /api/withdrawals/{id}`.
 - [x] Background retries: the payouts table is the work queue (`SKIP LOCKED` claims with leases, no `LISTEN`, so it works through PgBouncer), never Hangfire.
 - [x] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
-- [ ] The fake bank remembers paid and declined keys in process memory only; a restarted worker forgets them.
+- [x] The fake bank keeps paid and declined keys in the database (`fake_bank.payments`); a timeout or crash mid-call is asked again with the same key and never fails the payout ([idempotency](idempotency.md)).
+- [ ] Alert on stuck payouts: a payout whose outcome stays unknown (bank timeouts past `MaxAttempts`) stays `Pending` and keeps Wallet's hold open. Raise an alert (metric + Grafana rule) on `outcome_unknown` payouts older than a threshold, or move them to a manual-review state.
+- [ ] Retention for `fake_bank.payments` (kept forever today).
 
 ## 8. Storyline tests
 
@@ -171,13 +173,16 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history, notifications (`web-ci.yml`).
 - [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS never built, no Mac).
 - [ ] Both call the gateway only.
+- [ ] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications.
+  - A small push service consumes `wallet.events` and `kyc.customers` from Kafka and pushes each signed-in user their own events (by token `sub`, through the gateway); clients reconnect with backoff and fall back to polling.
+  - Events stay ids and statuses only: the client re-reads the resource through the API after a push.
 
 ## 12. Docs and polish
 
 - [x] Root README: the storyline, a status table and the "run everything" command.
 - [ ] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service.
 - [x] Archify diagrams: add Audit.
-- [ ] Archify diagrams: update the system and event diagrams as services land (they still draw Mailpit instead of the message sandbox).
+- [ ] Archify diagrams: update the system and event diagrams as services land (they still draw Mailpit instead of the message sandbox, and `audit.audit_events` instead of `audit_events_v2`).
 - [x] CLAUDE.md: generalize from "KYC is the only service".
 
 ## Mehedi.\* package change list (for you)

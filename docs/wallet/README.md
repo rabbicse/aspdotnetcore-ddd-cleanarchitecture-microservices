@@ -82,9 +82,11 @@ wallet stays open meanwhile. Freezing it would be the next step.
 
 ### 3. Top-up (one local transaction)
 
-`POST /api/wallets/{id}/top-ups` with an `Idempotency-Key` header. A fake card gateway always approves. One database
-transaction credits the wallet, writes a ledger entry, stores the idempotency key and adds `wallet.topped-up.v1` to the
-outbox. Sending the same key again returns the first result and changes nothing.
+`POST /api/wallets/{id}/top-ups` with an `Idempotency-Key` header. A fake card gateway always approves. The key is
+first committed "in flight" with a new top-up id, then the gateway is charged with that id (its idempotency key), then
+one database transaction credits the wallet, writes a ledger entry, completes the key and adds `wallet.topped-up.v1` to
+the outbox. Sending the same key again returns the first result and changes nothing; while it is in flight it gets
+`409`. Keys expire after 24 h.
 
 ### 4–5. P2P transfer (orchestrated saga)
 
@@ -101,7 +103,7 @@ Wallet owns the process. The `Transfer` aggregate is the saga's state, so it sur
 2. Screening applies three rules: the amount is above the single-transfer limit (50,000 BDT), the recipient was
    flagged at onboarding, or the sender was. It publishes `screening.transfer-cleared.v1` or
    `screening.transfer-flagged.v1` (reason `amount-over-limit`, `recipient-flagged` or `sender-flagged`). A transfer is
-   screened once; a repeated request is ignored.
+   screened once; a repeated request gets the stored result again (same event id).
 3. **Cleared:** one transaction captures the hold, debits the sender, credits the recipient, writes two ledger entries
    (they sum to zero), marks the transfer `Completed` and publishes `wallet.transfer-completed.v1`.
 4. **Flagged (compensation):** one transaction releases the hold, marks the transfer `Rejected` and publishes
@@ -119,7 +121,8 @@ Both wallets live in the Wallet database, so posting a transfer is an ordinary A
 1. `POST /api/withdrawals` (with `Idempotency-Key`) places a hold, creates the `Withdrawal` in `PayoutPending` and
    publishes `wallet.payout-requested.v1` to `payout.requests`. It answers `202 Accepted`; `GET /api/withdrawals/{id}`
    shows where it stands.
-2. Payout stores a `Payout` keyed by the withdrawal id (a duplicate request is ignored) and calls the fake bank. The bank
+2. Payout stores a `Payout` keyed by the withdrawal id (a duplicate request is ignored) and calls the fake bank with
+   the payout id as its idempotency key; a timeout is an unknown outcome and is asked again with the same key. The bank
    times out or fails about 1 call in 5. Transient failures are retried with exponential backoff and jitter, up to 5
    attempts by default; a decline is not retried. The payouts table is the work queue (`SKIP LOCKED` claims with
    leases), so a restart loses nothing.
@@ -206,8 +209,9 @@ so one trace follows a transfer through every service in Jaeger.
 7. Identity: Chabi is [done](../identity.md) for every API, and KYC and Wallet limit a customer to their own
    customer and wallet. Then the YARP gateway.
 
-Still open besides 6 and 7: Screening's 30-day name purge job, an expiry job for Wallet's idempotency keys, the fake
-bank's memory of paid keys (in process only), and observability for the new services. See the
+Still open besides 6 and 7: Screening's 30-day name purge job, an alert on stuck payouts, live updates over WebSocket
+for the clients, and observability for the new services. Idempotency across services is described in
+[idempotency.md](../idempotency.md). See the
 [to-do list](../development-todo.md).
 
 The **Audit** trail is already built (it needs only the event envelope, so it was done first) and records every

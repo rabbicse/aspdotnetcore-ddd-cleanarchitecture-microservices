@@ -18,17 +18,25 @@ cases (`docs/wallet/README.md`) and documented in its own README:
 
 - **Wallet** (cases 1, 3, 4–5, 6): opens a wallet on `kyc.customer-verified.v1`; top-ups with a fake card gateway;
   transfer saga (hold → Screening) and withdrawal saga (hold → Payout) with compensation; double-entry ledger,
-  `wallets.version` concurrency, idempotency keys per operation and wallet. HTTP contract `microservices/Wallet/docs/api.md`.
+  `wallets.version` concurrency, idempotency keys per operation and wallet (expire after 24 h, `Idempotency:KeyLifetime`,
+  deleted by Wallet.API's `IdempotencyKeyCleanupService`; a top-up commits its key in flight with the top-up id before
+  charging the card; ledger `(posting_id, wallet_id)` is unique). HTTP contract `microservices/Wallet/docs/api.md`.
   Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
   it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`.
 - **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
-  `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO.
+  `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO. One check
+  per customer details version (KYC `occurred-on`); result `event-id` = `screeningId`; a repeated transfer request
+  re-sends the stored result.
 - **Payout**: `Payout` aggregate, fake bank (`FAIL-`/`FLAKY-`/`OK-` beneficiary prefixes, else `FailureRate`), retries
   with exponential backoff and jitter, `SKIP LOCKED` claims with leases (no `LISTEN`, so it works through PgBouncer);
-  results on `payout.results`; read API `GET /api/payouts` (`payout:read`).
+  results on `payout.results` (stable event ids from the payout id); read API `GET /api/payouts` (`payout:read`). The
+  fake bank's idempotency is durable (`fake_bank.payments`); an unknown outcome (timeout, crash mid-call) is asked again
+  with the same key and never fails the payout.
 - **Notification**: worker only; emails `customer-{customerId}@wallet.example` over SMTP (MailKit) on `wallet.events` and
-  `kyc.customer-rejected.v1`. Its notifications log commits outside the inbox transaction so a sent email is never re-sent.
+  `kyc.customer-rejected.v1`. Its notifications log commits outside the inbox transaction and is keyed by a business
+  key (template + wallet/top-up/transfer/withdrawal id), so a sent email is never re-sent even under a new event id;
+  `Sending` is recorded before SMTP (at least once in that crash window, stable `Message-ID`).
 
 They share KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests, `<s>-ci.yml`;
 Notification has no API); build and test with `dotnet test <S>.slnx` from `microservices/<S>`. Their APIs verify Chabi

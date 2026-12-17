@@ -54,7 +54,9 @@ Rules:
 - **Consumers dispatch on `event-name`**, never on a CLR type name or the payload's shape.
 - **`event-id` is the idempotency key.** Delivery is at least once (transactional outbox), so every consumer records the
   ids it has processed (an inbox table in the same transaction as its own change, or an idempotent store such as
-  Audit's `ReplacingMergeTree`) and skips a repeat.
+  Audit's `ReplacingMergeTree`) and skips a repeat. The inbox is not enough on its own (its rows are pruned, and a
+  producer may publish the same fact under a new id), so every handler is also idempotent on business state; see
+  [idempotency.md](idempotency.md).
 - **`occurred-on` is the business time**, not the publish time. A replayed event keeps its original id and time.
 - A consumer continues the trace from `traceparent`, so one trace follows a request through every service in Jaeger.
 
@@ -143,7 +145,9 @@ Transfer reason codes, checked in this order (the first rule that matches names 
 
 A customer Screening has never screened counts as not flagged. **A transfer is screened once**: when
 `wallet.transfer-screening-requested.v1` arrives again for a transfer that already has a check (under a new event id),
-the request is ignored and nothing more is published; the first answer stands.
+the stored result is re-sent unchanged (same `event-id`, which is the `screeningId`, same outcome and time);
+consumers drop it if they already have it. Screening also screens one customer details version (the `occurred-on` of
+`kyc.customer-created/updated.v1`) once and skips an older version that arrives after a newer one.
 
 ### `screening.requests` (Wallet, in use)
 
@@ -181,6 +185,10 @@ the two request events). Notification emails the customer on each of the six eve
 It is at most **128 characters**: Payout refuses a longer one (the request fails and is dead-lettered to `payout.dlq`).
 Payout never logs it, and its read API shows only the last four characters. Payout treats `withdrawalId` as its
 idempotency key (a duplicate request is ignored).
+
+`payout.results` event ids are stable, derived from the payout id and the event name, so a result is always the same
+event. `attempts` can exceed Payout's `MaxAttempts`: a payout whose last attempt timed out is asked again until the bank
+answers definitively; `attempts-exhausted` follows only a definitive "not processed" answer.
 
 ### `payout.results` (Payout, in use)
 
