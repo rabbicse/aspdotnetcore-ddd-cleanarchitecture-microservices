@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../realtime/application/realtime_providers.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_models.dart';
 import 'top_up_screen.dart';
@@ -43,6 +44,10 @@ class WalletOverviewView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final overview = ref.watch(walletOverviewProvider(walletId));
+    // Live updates: re-read balance and ledger on each push about this wallet (and after each reconnect).
+    ref.listen(walletPushesProvider(walletId), (_, next) {
+      if (next.hasValue) ref.invalidate(walletOverviewProvider(walletId));
+    });
     Future<void> refresh() => ref.refresh(walletOverviewProvider(walletId).future);
 
     Future<void> open(Widget screen) async {

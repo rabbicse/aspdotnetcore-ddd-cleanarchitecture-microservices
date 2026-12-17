@@ -180,7 +180,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history, notifications (`web-ci.yml`).
 - [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS never built, no Mac).
 - [ ] Both call the gateway only.
-- [ ] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications.
+- [x] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications (`microservices/Realtime`, Go; overlay `realtime`, :18086; the wallet screens re-read on a push and poll less; branch `feature/realtime-push`).
   - A small push service consumes `wallet.events` and `kyc.customers` from Kafka and pushes each signed-in user their own events (by token `sub`, through the gateway); clients reconnect with backoff and fall back to polling.
   - Events stay ids and statuses only: the client re-reads the resource through the API after a push.
 

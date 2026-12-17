@@ -29,3 +29,7 @@ __debezium-heartbeat.screening.cdc 1  86400000              # in use: Debezium h
 screening-connect.configs         1   -1          compact   # in use: Kafka Connect connector configs
 screening-connect.offsets         5   -1          compact   # in use: Kafka Connect source offsets (WAL position)
 screening-connect.status          3   -1          compact   # in use: Kafka Connect connector and task status
+# Realtime's own state (microservices/Realtime): customer id -> owner (Chabi sub), compacted, never expires. Written by
+# group realtime from kyc.customer-verified.v1 / kyc.customer-deleted.v1, read back by every Realtime replica on start.
+# Not part of the event contract; no other service reads it.
+realtime.owners                   3   -1          compact   # in use: Realtime

@@ -19,6 +19,7 @@ class AppConfig {
     required this.sandboxUrl,
     required this.chabiUrl,
     required this.clientId,
+    this.realtimeUrl,
     this.pollInterval = const Duration(seconds: 3),
   });
 
@@ -31,6 +32,7 @@ class AppConfig {
       sandboxUrl: Uri.parse(const String.fromEnvironment('SANDBOX_URL', defaultValue: 'http://10.0.2.2:18099')),
       chabiUrl: Uri.parse(const String.fromEnvironment('CHABI_URL', defaultValue: 'http://10.0.2.2:18080')),
       clientId: const String.fromEnvironment('CLIENT_ID'),
+      realtimeUrl: _optionalUri(const String.fromEnvironment('REALTIME_URL', defaultValue: 'ws://10.0.2.2:18086/ws')),
     );
   }
 
@@ -43,8 +45,13 @@ class AppConfig {
   /// The `wallet-app` client id (`app_…`), printed by `identity-init`. Only used with [AuthMode.chabi].
   final String clientId;
 
+  /// The Realtime service's WebSocket (live updates); `null` (an empty `REALTIME_URL`) turns them off: polling only.
+  final Uri? realtimeUrl;
+
   /// How often the app asks for state that changes asynchronously (KYC status, wallet, sagas).
   final Duration pollInterval;
 
   bool get requiresLogin => authMode == AuthMode.chabi;
 }
+
+Uri? _optionalUri(String value) => value.trim().isEmpty ? null : Uri.parse(value.trim());

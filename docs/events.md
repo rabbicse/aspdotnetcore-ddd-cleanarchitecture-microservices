@@ -14,10 +14,10 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 
 | Topic | Key | Partitions | Retention | Producer | Consumers | Status |
 |---|---|---|---|---|---|---|
-| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) | in use |
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all), Realtime (verified, rejected, deleted) | in use |
 | `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics | in use |
 | `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
-| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics | in use |
+| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime | in use |
 | `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics | in use |
 | `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics | in use |
 
@@ -35,6 +35,17 @@ Why these numbers:
   and a new consumer group (for example Audit, which starts from the earliest offset) sees a week of history. The
   owning service's database and outbox remain the source of truth; Kafka is not an archive.
 - **Replication factor 1**: the compose broker is a single node. A real cluster would use 3 with `min.insync.replicas=2`.
+
+### Realtime: a fan-out, not a processor
+
+Realtime ([microservices/Realtime](../microservices/Realtime/README.md)) pushes WebSocket notifications to the users the
+events concern. It changes no business state, so it has **no inbox and no dead-letter topic**, and delivery to a socket
+is **best effort**: its dispatcher reads `kyc.customers` and `wallet.events` from the end on every replica without a
+consumer group and commits nothing; clients re-read their state on every (re)connect. Consumer group **`realtime`**
+reads `kyc.customers` from the earliest offset to keep the private compacted topic **`realtime.owners`** (key
+customerId, value `{"ownerId":…}`, a tombstone on `kyc.customer-deleted.v1`) in step. Like the CDC topics below,
+`realtime.owners` is not part of this contract; no other service reads it. An event that breaks the contract is
+logged and skipped.
 
 ### Not events: change data capture topics
 
@@ -94,6 +105,9 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
   reserved for examples, RFC 2606); it never receives a name or an email.
 - **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
   the two KYC events never reaches the audit trail.
+- **Realtime reads ids only.** Its payload type has fields for ids and `ownerId` alone; `ownerId` goes into its private
+  customer → owner index (`realtime.owners`) and is never sent to a client. Its WebSocket notifications carry the
+  event type, ids, a status and `occurredOn`: no names, amounts or reason codes ([microservices/Realtime](../microservices/Realtime/README.md)).
 - **Analytics reads payloads but drops what is personal.** Its payload types have no field for `firstName`,
   `lastName`, `ownerId`, `beneficiaryRef` or `bankReference`, so they are never decoded, and it refuses free text in
   reason codes and statuses ([microservices/Analytics](../microservices/Analytics/README.md#personal-data)).

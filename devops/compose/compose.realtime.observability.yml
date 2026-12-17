@@ -1,0 +1,13 @@
+# Traces from Realtime to the OpenTelemetry Collector. The helper scripts add this file when both the realtime and
+# observability overlays are selected. Each push continues the event's trace (traceparent header), so Jaeger shows a
+# request, its outbox publish and the push in one trace.
+services:
+  realtime:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_SERVICE_NAME: "realtime"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=realtime"
+    depends_on:
+      otel-collector:
+        condition: service_started

@@ -5,7 +5,9 @@ source (`<name>.json`) with an interactive page (`<name>.html`, open it locally 
 static SVG that follows GitHub's light or dark theme. To change one, edit the JSON and run Archify's `finalize`, then
 `bin/export-svg.mjs <name>.html <name>.svg auto` (Archify is installed as a project skill in `.claude/skills`).
 
-Items marked **planned** (the YARP gateway and WebSocket live updates) are not built; everything else is.
+Items marked **planned** (the YARP gateway) are not built; everything else is. The WebSocket live updates the
+diagrams still mark as planned are built: [Realtime](../../microservices/Realtime) (Go) reads `kyc.customers` and
+`wallet.events` and pushes each user their own events; the diagrams have not been regenerated yet.
 
 | # | Diagram | Kind | Shows |
 |---|---|---|---|

@@ -1,0 +1,34 @@
+# Realtime (microservices/Realtime, Go): live updates over WebSocket for the web and mobile clients.
+#   realtime   ws://localhost:${REALTIME_PORT:-18086}/ws (container port 8080; the gateway routes /realtime/ws here)
+#
+# It reads kyc.customers and wallet.events and pushes each user small notifications about their own customer and
+# wallet (type, ids, status, occurredOn; never names or amounts); clients then re-read the resource through the API.
+# Kafka only, no database: the customer -> owner index lives in the compacted topic realtime.owners (created by
+# kafka-init), written by consumer group "realtime" and read back on every start.
+#
+# Auth is off by default, like the other APIs: anyone may listen, to everything or filtered with ?customerId= /
+# ?walletId=. With the identity overlay the scripts add compose.realtime.identity.yml (Chabi tokens; a customer gets
+# their own events, an operator with realtime:read gets everything). With observability, compose.realtime.observability.yml.
+
+services:
+  realtime:
+    build:
+      context: ../../microservices/Realtime
+    image: realtime:local
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${REALTIME_PORT:-18086}:8080"
+    environment:
+      REALTIME_KAFKA_BROKERS: "kafka:9092"
+      REALTIME_KAFKA_GROUP_ID: "realtime"
+      REALTIME_KAFKA_OWNERS_TOPIC: "realtime.owners"
+      # Browser origins allowed besides the request's own host (the web client on the host and through the gateway).
+      REALTIME_ALLOWED_ORIGINS: "${REALTIME_ALLOWED_ORIGINS:-localhost:13080,127.0.0.1:13080,localhost:3000}"
+      REALTIME_MAX_CONNECTIONS_PER_USER: "${REALTIME_MAX_CONNECTIONS_PER_USER:-10}"
+    depends_on:
+      kafka:
+        condition: service_started
+      # Topics (realtime.owners included) are created up front by kafka-init in compose.yml.
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped

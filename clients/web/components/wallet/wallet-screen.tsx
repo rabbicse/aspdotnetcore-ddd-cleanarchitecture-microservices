@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import type { Wallet } from "@/lib/api/wallet";
 import { useCustomer, useWallet } from "@/lib/client/hooks";
 import { readJson, writeJson } from "@/lib/client/storage";
+import { useRealtime } from "@/lib/client/use-realtime";
 import { usePoll } from "@/lib/client/use-poll";
 import { IdempotencyKeys } from "@/lib/idempotency";
 import { CustomerGate } from "../customer-gate";
@@ -66,8 +67,11 @@ const tabs: { id: Tab; label: string }[] = [
 
 function WalletDashboard({ initial }: { initial: Wallet }) {
   const walletId = initial.walletId;
-  const wallet = usePoll(`wallet-detail:${walletId}`, () => api.wallet.getWallet(walletId), { intervalMs: 5000 });
-  const ledger = usePoll(`ledger:${walletId}`, () => api.wallet.getLedger(walletId, 50), { intervalMs: 5000 });
+  // Live updates re-read balance and ledger on each push; polling stays as the (slower) fallback.
+  const realtime = useRealtime({ walletId });
+  const intervalMs = realtime.live ? 60_000 : 5000;
+  const wallet = usePoll(`wallet-detail:${walletId}`, () => api.wallet.getWallet(walletId), { intervalMs });
+  const ledger = usePoll(`ledger:${walletId}`, () => api.wallet.getLedger(walletId, 50), { intervalMs });
   const current = wallet.data ?? initial;
 
   // One key store for the page: a retry after an unknown outcome reuses its key (lib/idempotency.ts).
@@ -81,6 +85,9 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
     refreshWallet();
     refreshLedger();
   }, [refreshWallet, refreshLedger]);
+  useEffect(() => {
+    if (realtime.pushes > 0) refresh();
+  }, [realtime.pushes, refresh]);
 
   const track = (operation: Operation) => {
     setOperations((previous) => {

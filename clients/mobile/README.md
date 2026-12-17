@@ -59,6 +59,7 @@ Each feature has `data` (API clients), `domain` (models), `application` (Riverpo
 | `WALLET_API_URL` | `http://10.0.2.2:18081` | Wallet API |
 | `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox (Notification's outbox) |
 | `CHABI_URL` | `http://10.0.2.2:18080` | Chabi |
+| `REALTIME_URL` | `ws://10.0.2.2:18086/ws` | Realtime's WebSocket (live updates); empty turns them off. The wallet tab re-reads balance and ledger on each push and after every reconnect (`lib/features/realtime`, `web_socket_channel`; signed in, the token goes as the subprotocol `access_token.<jwt>`; reconnects back off from 1 s to 30 s); pull-to-refresh and polling stay |
 
 `10.0.2.2` is the Android emulator's address for the host machine. Tokens and the customer id live in the Keychain /
 Keystore (`flutter_secure_storage`) and are never logged.
