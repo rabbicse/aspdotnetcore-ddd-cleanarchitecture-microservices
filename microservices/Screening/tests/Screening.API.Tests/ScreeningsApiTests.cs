@@ -100,7 +100,7 @@ public class ScreeningsApiTests(ScreeningAPIFactory factory) : IClassFixture<Scr
 
     private static ScreeningCheck Customer(Guid customerId, string firstName, string lastName, DateTime at) =>
         ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), SanctionsList.Fictional,
+            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), DemoSanctions.Candidates,
             Guid.NewGuid(), at, at);
 
     private async Task<ScreeningCheck> SaveAsync(ScreeningCheck check)

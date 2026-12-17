@@ -1202,15 +1202,15 @@ opened. The complete license is preserved in
           <text x="641.75" y="115" class="t-muted" font-size="7" text-anchor="middle">AML rules</text>
         </g>
 
-        <g id="node-notification" data-node-id="notification" data-node-label="Notification" tabindex="0" role="button" aria-label="Focus Notification, email to Mailpit, Sequence participant" aria-pressed="false" data-node-kind="backend" data-node-sublabel="email to Mailpit" data-node-context="Sequence participant">
-          <title>Notification · email to Mailpit · Sequence participant</title>
+        <g id="node-notification" data-node-id="notification" data-node-label="Notification" tabindex="0" role="button" aria-label="Focus Notification, email to the message sandbox, Sequence participant" aria-pressed="false" data-node-kind="backend" data-node-sublabel="email to the message sandbox" data-node-context="Sequence participant">
+          <title>Notification · email to the message sandbox · Sequence participant</title>
           <rect x="745" y="72" width="135" height="60" rx="6" class="c-mask"/>
           <rect x="745" y="72" width="135" height="60" rx="6" class="c-backend" data-animate="node" style="--step: 4; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(751 78) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" x="812.5" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Notification</text>
-          <text x="812.5" y="115" class="t-muted" font-size="7" text-anchor="middle">email to Mailpit</text>
+          <text x="812.5" y="115" class="t-muted" font-size="7" text-anchor="middle">email to the message sandbox</text>
         </g>
 
         <!-- Legend -->

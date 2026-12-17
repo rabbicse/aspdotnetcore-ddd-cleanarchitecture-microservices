@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!--
-    Screening.Worker: will run Screening's Kafka consumers (through the idempotent inbox) and its outbox relay.
+    Screening.Worker: runs Screening's Kafka consumers (through the idempotent inbox) and the CDC indexer that keeps
+    the Elasticsearch read model in step with PostgreSQL (Debezium's change topics).
     A web host rather than a bare generic host, only so it can answer /health/live and /health/ready for the
     container health check; it maps no other endpoints.
   -->
@@ -13,6 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Application\Screening.Application\Screening.Application.csproj" />
     <ProjectReference Include="..\..\Infrastructures\Screening.Infrastructure\Screening.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Screening.Search.Elasticsearch.Infrastructure\Screening.Search.Elasticsearch.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

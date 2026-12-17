@@ -190,7 +190,7 @@
       "id": "audit-store",
       "type": "database",
       "label": "ClickHouse",
-      "sublabel": "audit.audit_events",
+      "sublabel": "audit.audit_events_v2",
       "stage": 4,
       "row": 4
     }

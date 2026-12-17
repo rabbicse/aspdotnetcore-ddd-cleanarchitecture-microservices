@@ -1,3 +1,4 @@
+using Screening.Domain.Sanctions;
 using Screening.Domain.ScreeningChecks.Events;
 using Screening.Domain.SeedWork;
 
@@ -60,6 +61,14 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
     /// <summary>The normalised name that was screened (customer checks only; erased by <see cref="ForgetName"/>).</summary>
     public string? ScreenedName { get; private set; }
 
+    /// <summary>
+    /// The sanctions entry the customer's name matched (flagged customer checks only): an id of the list, never a name.
+    /// </summary>
+    public Guid? MatchedSanctionsEntryId { get; private set; }
+
+    /// <summary>How close the name came to <see cref="MatchedSanctionsEntryId"/> (<see cref="SanctionsMatchRule"/>; 1 = exact).</summary>
+    public double? MatchScore { get; private set; }
+
     /// <summary>The transfer screened (transfer checks only).</summary>
     public Guid? TransferId { get; private set; }
 
@@ -89,19 +98,24 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
 
     public bool IsFlagged => Status == ScreeningStatus.Flagged;
 
-    /// <summary>Screens a customer's name against <paramref name="sanctions"/> (cases 1–2).</summary>
+    /// <summary>
+    /// Screens a customer's name (cases 1–2) against the sanctions entries the search index offered as
+    /// <paramref name="candidates"/>: <see cref="SanctionsMatchRule"/> decides, so the outcome never depends on how the
+    /// search engine scored them. A match flags the check (<see cref="ReasonCodes.SanctionsMatch"/>) and records the
+    /// entry and the score.
+    /// </summary>
     /// <exception cref="DomainException">The customer id is empty.</exception>
     public static ScreeningCheck ScreenCustomer(
         Guid id,
         Guid customerId,
         ScreenedName name,
-        SanctionsList sanctions,
+        IEnumerable<SanctionsCandidate> candidates,
         Guid sourceEventId,
         DateTime requestedOnUtc,
         DateTime now)
     {
         ArgumentNullException.ThrowIfNull(name);
-        ArgumentNullException.ThrowIfNull(sanctions);
+        ArgumentNullException.ThrowIfNull(candidates);
         if (customerId == Guid.Empty)
         {
             throw new DomainException("A customer screening needs the customer's id.");
@@ -112,7 +126,10 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
             CustomerId = customerId,
             ScreenedName = name.Value,
         };
-        check.Decide(sanctions.Matches(name) ? ReasonCodes.SanctionsMatch : null);
+        var match = SanctionsMatchRule.BestMatch(name, candidates);
+        check.Decide(match is null ? null : ReasonCodes.SanctionsMatch);
+        check.MatchedSanctionsEntryId = match?.EntryId;
+        check.MatchScore = match is null ? null : Math.Round(match.Score, 4);
         check.AddDomainEvent(new CustomerScreenedDomainEvent(check.Id, customerId, check.Status, check.ReasonCode, now));
         return check;
     }

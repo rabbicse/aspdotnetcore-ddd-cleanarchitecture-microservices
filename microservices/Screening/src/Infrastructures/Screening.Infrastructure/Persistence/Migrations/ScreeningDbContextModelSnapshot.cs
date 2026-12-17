@@ -112,6 +112,177 @@ namespace Screening.Infrastructure.Persistence.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("Screening.Application.Idempotency.IdempotencyRecord", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTime>("CreatedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on_utc");
+
+                    b.Property<DateTime>("ExpiresOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_on_utc");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid?>("ResourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resource_id");
+
+                    b.Property<string>("ResponseBody")
+                        .HasColumnType("text")
+                        .HasColumnName("response_body");
+
+                    b.Property<int?>("StatusCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("status_code");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("ExpiresOnUtc")
+                        .HasDatabaseName("ix_idempotency_keys_expires_on_utc");
+
+                    b.ToTable("idempotency_keys", (string)null);
+                });
+
+            modelBuilder.Entity("Screening.Domain.Sanctions.SanctionsEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AddedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_on_utc");
+
+                    b.PrimitiveCollection<string[]>("Aliases")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("aliases");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("full_name");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("ListSource")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("list_source");
+
+                    b.Property<string>("NormalisedName")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("normalised_name");
+
+                    b.Property<string>("Program")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("program");
+
+                    b.Property<DateTime?>("RemovedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_on_utc");
+
+                    b.Property<DateTime>("UpdatedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_on_utc");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalisedName")
+                        .HasDatabaseName("ix_sanctions_entries_normalised_name");
+
+                    b.ToTable("sanctions_entries", (string)null);
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("0193d5a0-0000-7000-8000-000000000001"),
+                            AddedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Aliases = new string[0],
+                            FullName = "Ivan Sanctioned",
+                            IsActive = true,
+                            ListSource = "DEMO",
+                            NormalisedName = "ivan sanctioned",
+                            Program = "DEMO-FICTIONAL",
+                            UpdatedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1L
+                        },
+                        new
+                        {
+                            Id = new Guid("0193d5a0-0000-7000-8000-000000000002"),
+                            AddedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Aliases = new string[0],
+                            FullName = "Olga Embargo",
+                            IsActive = true,
+                            ListSource = "DEMO",
+                            NormalisedName = "olga embargo",
+                            Program = "DEMO-FICTIONAL",
+                            UpdatedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1L
+                        },
+                        new
+                        {
+                            Id = new Guid("0193d5a0-0000-7000-8000-000000000003"),
+                            AddedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Aliases = new string[0],
+                            FullName = "Boris Blacklist",
+                            IsActive = true,
+                            ListSource = "DEMO",
+                            NormalisedName = "boris blacklist",
+                            Program = "DEMO-FICTIONAL",
+                            UpdatedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1L
+                        },
+                        new
+                        {
+                            Id = new Guid("0193d5a0-0000-7000-8000-000000000004"),
+                            AddedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Aliases = new string[0],
+                            FullName = "Mallory Watchlist",
+                            IsActive = true,
+                            ListSource = "DEMO",
+                            NormalisedName = "mallory watchlist",
+                            Program = "DEMO-FICTIONAL",
+                            UpdatedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1L
+                        },
+                        new
+                        {
+                            Id = new Guid("0193d5a0-0000-7000-8000-000000000005"),
+                            AddedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Aliases = new[] { "Viktor Frozenassets" },
+                            FullName = "Victor Frozen-Assets",
+                            IsActive = true,
+                            ListSource = "DEMO",
+                            NormalisedName = "victor frozen assets",
+                            Program = "DEMO-FICTIONAL",
+                            UpdatedOnUtc = new DateTime(2026, 12, 17, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Version = 1L
+                        });
+                });
+
             modelBuilder.Entity("Screening.Domain.ScreeningChecks.ScreeningCheck", b =>
                 {
                     b.Property<Guid>("Id")
@@ -136,6 +307,14 @@ namespace Screening.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("kind");
+
+                    b.Property<double?>("MatchScore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("match_score");
+
+                    b.Property<Guid?>("MatchedSanctionsEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("matched_sanctions_entry_id");
 
                     b.Property<DateTime?>("NameErasedOnUtc")
                         .HasColumnType("timestamp with time zone")

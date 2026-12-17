@@ -1,7 +1,9 @@
 using Mehedi.Core.SharedKernel;
 using Mehedi.EventBus.Outbox;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Screening.Application.Abstractions;
+using Screening.Application.Idempotency;
 
 namespace Screening.Infrastructure.Persistence;
 
@@ -57,7 +59,22 @@ public sealed partial class UnitOfWork(
             }
         }
 
-        var rowsAffected = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        int rowsAffected;
+        try
+        {
+            rowsAffected = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException conflict)
+        {
+            // A row's version (sanctions_entries.version) moved under us: another request changed it first.
+            throw new ConcurrencyConflictException("Another request changed the same data first.", conflict);
+        }
+        catch (DbUpdateException failed) when (failed.Entries.Any(entry => entry.Entity is IdempotencyRecord && entry.State == EntityState.Added))
+        {
+            // The same Idempotency-Key was stored by a request that committed first (the primary key).
+            throw new IdempotencyKeyConflictException("The same idempotency key was stored by another request.", failed);
+        }
+
         LogCommitted(logger, rowsAffected);
 
         aggregates.ForEach(aggregate => aggregate.ClearDomainEvents());

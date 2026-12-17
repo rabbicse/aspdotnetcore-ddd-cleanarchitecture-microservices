@@ -11,7 +11,8 @@ This is a showcase, not a compliance product. Every service is kept to **one agg
 below**. Risk scoring, case management, multiple currencies, fees, chargebacks and real payment partners are out of scope.
 
 > Diagrams are interactive HTML made with [Archify](https://github.com/tt-a1i/archify). Their JSON sources sit beside them
-> in [`diagrams/`](diagrams); each has a static SVG for reading on GitHub.
+> in [`diagrams/`](diagrams); each has a static SVG for reading on GitHub. The whole-system view (architecture, event
+> backbone, both sagas, idempotency layers) is in [`docs/system-design`](../system-design/README.md).
 
 ## Services
 
@@ -22,11 +23,12 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 | Service | Status | Owns | Pattern it teaches |
 |---|---|---|---|
 | **KYC** | ✅ Done | `Customer` (Pending → Verified / Rejected) | Rich aggregate, CQRS, event store, transactional outbox, jobs, cache, search. Consumes screening results (group `kyc-screening`) |
-| **Screening** (AML) | ✅ Done ([README](../../microservices/Screening/README.md)) | `ScreeningCheck` | Choreography participant; request/reply over Kafka; a tiny rules engine over a fake sanctions list |
+| **Screening** (AML) | ✅ Done ([README](../../microservices/Screening/README.md)) | `ScreeningCheck`, `SanctionsEntry` | Choreography participant; request/reply over Kafka; a tiny rules engine; fuzzy matching on Elasticsearch fed by CDC (Debezium) |
 | **Wallet** | ✅ Done ([README](../../microservices/Wallet/README.md)), including ownership by token `sub` | `Wallet`, `Transfer`, `Withdrawal` | Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga** |
 | **Payout** | ✅ Done ([README](../../microservices/Payout/README.md)) | `Payout` | Calling an unreliable partner: timeout, retry with backoff, idempotent partner call, failure reported back for compensation |
 | **Notification** | ✅ Done ([README](../../microservices/Notification/README.md)) | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
 | **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
+| **Analytics** | ✅ Done ([README](../../microservices/Analytics/README.md)) | facts and daily aggregates (read model only) | Written in **Go**, stores to **ClickHouse**. Consumes every domain topic and keeps ids, statuses, amounts and times (never the name), then refreshable materialized views roll them up per day: volumes, transfer outcomes, KYC funnel, payout success and latency. Built from the event contract, not CDC; counts business ids, so a redelivery never double counts. Grafana dashboard *Wallet business* |
 | **Identity + gateway** | 🔌 Identity: compose overlay; gateway later | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
 
 Rules every service follows, the same as KYC:
@@ -66,7 +68,8 @@ No service is in charge. Each reacts to the event before it.
 [Customer lifecycle](diagrams/customer-lifecycle.html)
 
 1. `POST /api/customers` on KYC stores a `Pending` customer and publishes `kyc.customer-created.v1`.
-2. Screening matches the name against its seeded sanctions list and publishes `screening.customer-cleared.v1` or
+2. Screening matches the name against its sanctions list (a table seeded with fictional names, managed through an
+   admin API, searched fuzzily on Elasticsearch, which Debezium keeps in step with PostgreSQL) and publishes `screening.customer-cleared.v1` or
    `screening.customer-flagged.v1`. A flag carries a reason code (`sanctions-match`), never the matched personal data,
    because `Reject` needs a reason. Screening also re-screens on `kyc.customer-updated.v1`, since changing details
    sends a customer back to `Pending`.
@@ -135,7 +138,6 @@ Both wallets live in the Wallet database, so posting a transfer is an ordinary A
 Notification consumes the events customers care about and sends an email (to the
 [message sandbox](../../tools/message-sandbox/README.md) in compose, so you can read it at <http://localhost:18099>) to a
 fake address derived from the `customerId`, `customer-{customerId}@wallet.example`. It never receives personal data.
-(The Archify diagrams still draw Mailpit, which the message sandbox replaced.)
 
 ![Notification workflow](diagrams/notification-workflow.svg)
 
@@ -155,17 +157,18 @@ The full contract (payload fields, headers, dead-letter topics, partitions, vers
 
 | Topic | Key | Producer | Events | Consumers |
 |---|---|---|---|---|
-| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all) |
-| `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening |
-| `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results) |
-| `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification |
-| `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout |
-| `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet |
+| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) |
+| `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening, Audit, Analytics |
+| `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics |
+| `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Audit, Analytics |
+| `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout, Audit, Analytics |
+| `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet, Audit, Analytics |
 | `audit.dlq` | original key | Audit | a message the audit trail can never store (no event id, bad name), plus the error | (inspect by hand) |
 | `notification.dlq` | original key | Notification | the original message plus the last error | (inspect by hand) |
+| `analytics.dlq` | original key | Analytics | a message that breaks the contract (bad envelope or payload), plus the error | (inspect by hand) |
 
-Audit consumes every domain topic above (`AUDIT_KAFKA_TOPICS` in `devops/compose/compose.audit.yml`; add a new topic
-there). Every service has its own dead-letter topic (`kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, …); see
+Audit and Analytics consume every domain topic above (`AUDIT_KAFKA_TOPICS` in `devops/compose/compose.audit.yml`,
+`ANALYTICS_KAFKA_TOPICS` in `devops/compose/compose.analytics.yml`; add a new topic there). Every service has its own dead-letter topic (`kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, …); see
 the [event contract](../events.md#dead-letters).
 
 Every message carries the headers KYC already uses: `event-name`, `event-id`, `occurred-on` and the W3C trace context,
@@ -221,7 +224,7 @@ service's events as soon as its topic is added to the audit consumer.
 
 | Diagram | Kind | Shows |
 |---|---|---|
-| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, the mail sink (drawn as Mailpit; now the message sandbox) |
+| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, the message sandbox |
 | [Events and topics](diagrams/events-dataflow.html) | Data flow | Who produces and who consumes each topic |
 | [Onboarding](diagrams/onboarding-sequence.html) | Sequence | Cases 1–2: choreography from registration to wallet |
 | [P2P transfer](diagrams/transfer-sequence.html) | Sequence | Cases 4–5: hold, screening, posting or compensation |

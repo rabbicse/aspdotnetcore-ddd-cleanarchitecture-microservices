@@ -18,7 +18,9 @@ public sealed record ScreeningCheckDto(
     long? Amount,
     string? Currency,
     DateTime RequestedOnUtc,
-    DateTime ScreenedOnUtc)
+    DateTime ScreenedOnUtc,
+    Guid? MatchedSanctionsEntryId = null,
+    double? MatchScore = null)
 {
     public static ScreeningCheckDto From(ScreeningCheck check)
     {
@@ -26,9 +28,12 @@ public sealed record ScreeningCheckDto(
         return new ScreeningCheckDto(
             check.Id, check.Kind.ToString(), check.Status.ToString(), check.ReasonCode, check.CustomerId, check.TransferId,
             check.SenderCustomerId, check.RecipientCustomerId, check.Amount, check.Currency, check.RequestedOnUtc,
-            check.ScreenedOnUtc);
+            check.ScreenedOnUtc, check.MatchedSanctionsEntryId, check.MatchScore);
     }
 }
+
+/// <summary>A page of <c>GET /api/screenings/search</c>: checks (never a name), newest first unless a query ranks them.</summary>
+public sealed record ScreeningCheckSearchResults(long Total, int Page, int PageSize, IReadOnlyList<ScreeningCheckDto> Items);
 
 /// <summary>What a screening command did.</summary>
 /// <param name="ScreeningId">The check (new, or the one found for a redelivered request).</param>

@@ -31,6 +31,10 @@ internal sealed class ScreeningCheckConfiguration : IEntityTypeConfiguration<Scr
         builder.Property(check => check.ScreenedName).HasColumnName("screened_name").HasMaxLength(ScreenedName.MaxLength);
         builder.Property(check => check.NameErasedOnUtc).HasColumnName("name_erased_on_utc");
 
+        // Flagged customer checks: the sanctions entry matched (an id of the list) and the rule's score.
+        builder.Property(check => check.MatchedSanctionsEntryId).HasColumnName("matched_sanctions_entry_id");
+        builder.Property(check => check.MatchScore).HasColumnName("match_score");
+
         builder.Property(check => check.TransferId).HasColumnName("transfer_id");
         builder.Property(check => check.SenderCustomerId).HasColumnName("sender_customer_id");
         builder.Property(check => check.RecipientCustomerId).HasColumnName("recipient_customer_id");

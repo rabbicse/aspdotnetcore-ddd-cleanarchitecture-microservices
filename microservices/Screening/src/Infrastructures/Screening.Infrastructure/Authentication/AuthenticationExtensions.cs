@@ -25,8 +25,14 @@ public static class AuthenticationExtensions
     /// <summary>Operator permission: read screening checks (<c>GET /api/screenings</c>).</summary>
     public const string ReadPermission = "screening:read";
 
+    /// <summary>
+    /// Operator permission: keep the sanctions list (<c>POST/PUT/DELETE/GET /api/sanctions</c>, the fuzzy lookup
+    /// <c>GET /api/sanctions/search</c>).
+    /// </summary>
+    public const string AdminPermission = "screening:admin";
+
     /// <summary>The permissions that are also authorization policies of the same name (the token's <c>permissions</c> claim).</summary>
-    public static readonly IReadOnlyList<string> Permissions = [ReadPermission];
+    public static readonly IReadOnlyList<string> Permissions = [ReadPermission, AdminPermission];
 
     /// <summary>
     /// Registers authentication and authorization, and one policy per permission in <see cref="Permissions"/> (as in

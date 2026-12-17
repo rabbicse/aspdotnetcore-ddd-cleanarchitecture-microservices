@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Inside a service: Clean Architecture and DDD (KYC)",
+    "output": "docs/system-design/clean-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "Host (composition root)" },
+        "backend": { "label": "Application / Domain" },
+        "database": { "label": "Infrastructure adapter" },
+        "external": { "label": "NuGet package" }
+      }
+    }
+  },
+  "components": [
+    { "id": "api", "type": "frontend", "label": "KYC.API", "sublabel": "controllers, ProblemDetails", "pos": [180, 40], "size": [190, 58] },
+    { "id": "worker", "type": "frontend", "label": "KYC.Worker", "sublabel": "Kafka consumers", "pos": [440, 40], "size": [190, 58] },
+    { "id": "hosting", "type": "frontend", "label": "KYC.Hosting", "sublabel": "pick write DB and cache", "pos": [700, 40], "size": [190, 58] },
+    { "id": "write", "type": "database", "label": "Write", "sublabel": "EF Core, UoW, outbox, inbox", "pos": [40, 200], "size": [190, 58], "explanation": "KYC.Write.Infrastructure (provider-agnostic DbContext, repository, unit of work) plus KYC.Write.Postgres.Infrastructure and KYC.Write.MsSql.Infrastructure, each with its own migrations." },
+    { "id": "read", "type": "database", "label": "Read + cache", "sublabel": "MongoDB, DistCache, Redis", "pos": [270, 200], "size": [190, 58] },
+    { "id": "events", "type": "database", "label": "Events + jobs", "sublabel": "Kafka, EventStoreDB, jobs", "pos": [500, 200], "size": [190, 58] },
+    { "id": "more", "type": "database", "label": "Search, docs, more", "sublabel": "ES, ClickHouse, S3, OTel", "pos": [730, 200], "size": [190, 58] },
+    { "id": "application", "type": "backend", "label": "KYC.Application", "sublabel": "use cases, ports, behaviors", "pos": [385, 360], "size": [210, 60], "emphasis": true },
+    { "id": "packages", "type": "external", "label": "Mehedi.* packages", "sublabel": "Mediator, EventBus, kernel", "pos": [730, 360], "size": [190, 58] },
+    { "id": "domain", "type": "backend", "label": "KYC.Domain", "sublabel": "Customer aggregate, no deps", "pos": [385, 510], "size": [210, 60], "emphasis": true }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Infrastructures: one project per technology", "wraps": ["write", "read", "events", "more"] }
+  ],
+  "connections": [
+    { "id": "api-hosting", "from": "worker", "to": "hosting", "label": "uses" },
+    { "id": "api-infra", "from": "api", "to": "write", "label": "Add*Services" },
+    { "id": "worker-events", "from": "worker", "to": "events", "label": "consume" },
+    { "id": "write-app", "from": "write", "to": "application", "label": "implements ports" },
+    { "id": "read-app", "from": "read", "to": "application" },
+    { "id": "events-app", "from": "events", "to": "application" },
+    { "id": "more-app", "from": "more", "to": "application" },
+    { "id": "app-packages", "from": "application", "to": "packages", "label": "Result, IOutbox" },
+    { "id": "app-domain", "from": "application", "to": "domain", "label": "commands, queries", "variant": "emphasis" }
+  ],
+  "cards": [
+    { "dot": "emerald", "title": "Dependencies point inward", "items": ["API / Worker → Infrastructure → Application → Domain", "DomainDependencyTests fail the build if the Domain gains a package"] },
+    { "dot": "cyan", "title": "Domain", "items": ["Customer runs the lifecycle: Register → Pending → Verify / Reject; UpdateDetails resets to Pending", "PersonName, DateOfBirth and Address validate themselves; a broken rule is a DomainException (409)"] },
+    { "dot": "amber", "title": "Application", "items": ["Mehedi.Mediator pipeline: Logging → Validation → handler", "Expected failures return Result<T>; validation failures become RFC 9457 400s"] },
+    { "dot": "violet", "title": "Wallet, Screening, Payout, Notification", "items": ["Same layers in a slimmer shape: Domain, Application, Infrastructure, API, Worker"] }
+  ]
+}

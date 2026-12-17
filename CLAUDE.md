@@ -11,7 +11,14 @@ observability configs, helper scripts) lives in the root `devops/` folder; see `
 commands below run from `microservices/KYC`. Identity is not a service in this repo: [Chabi](https://github.com/rabbicse/chabi) (Go) is the
 identity provider, run by the compose overlay `identity`; the APIs only verify its RS512 JWTs (`docs/identity.md`). `microservices/Audit` is the audit trail, written in **Go** (its own `go.mod`, README and
 `audit-ci.yml`): it consumes every integration event's envelope (never the payload) into ClickHouse database `audit`;
-run `go test ./...` and `go test -tags integration ./internal/...` from there.
+run `go test ./...` and `go test -tags integration ./internal/...` from there. `microservices/Analytics` is the business-analytics
+service, also **Go** on ClickHouse (own `go.mod`, README, `analytics-ci.yml`; same layout and test commands as Audit):
+group `analytics` reads every domain topic's payloads (from the event contract, never another service's database),
+drops the name, `ownerId`, `beneficiaryRef` and `bankReference` (never decoded), stores facts in database `analytics`
+(`ReplacingMergeTree` by event id, append only) and lets refreshable materialized views recompute daily aggregates
+per business id in `analytics_daily` (so nothing double counts); read API `/api/analytics/*` on :18085 (optional
+`analytics:read`), Grafana dashboard *Wallet business*; dead letters `analytics.dlq`; users from
+`devops/clickhouse/analytics-init.sh`. KYC's own `/api/analytics/*` (database `kyc`) is a separate, internal projection.
 
 Screening, Wallet, Payout and Notification form a small digital wallet around KYC; each is implemented for its core
 cases (`docs/wallet/README.md`) and documented in its own README:
@@ -27,7 +34,13 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
   `GET /api/screenings` (`screening:read`). Stores the normalised name only; the 30-day purge job is TODO. One check
   per customer details version (KYC `occurred-on`); result `event-id` = `screeningId`; a repeated transfer request
-  re-sends the stored result.
+  re-sends the stored result. The list is table `sanctions_entries` (demo seed; admin API `/api/sanctions`,
+  `screening:admin`, idempotent POST); names are matched via `ISanctionsMatcher` on Elasticsearch (candidates) and the
+  domain's `SanctionsMatchRule` (decision: one typo in words of 6+ letters, score >= 0.9). Debezium (Kafka Connect,
+  `devops/debezium`, role `screening_cdc`, straight to postgres:5432) streams the table and `screening_checks` to the
+  internal topics `screening.cdc.*` (not events; never consumed by other services); Screening.Worker indexes them with
+  the LSN as external version. Customer screening throws (consumer retries) while the index is behind or ES is down:
+  never a false "cleared". Search: `GET /api/screenings/search`, `GET /api/sanctions/search`.
 - **Payout**: `Payout` aggregate, fake bank (`FAIL-`/`FLAKY-`/`OK-` beneficiary prefixes, else `FailureRate`), retries
   with exponential backoff and jitter, `SKIP LOCKED` claims with leases (no `LISTEN`, so it works through PgBouncer);
   results on `payout.results` (stable event ids from the payout id); read API `GET /api/payouts` (`payout:read`). The
@@ -55,12 +68,14 @@ Clients and tools: `clients/web` is a Next.js app (proxy `/backend/{kyc,wallet,s
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
 `flutter build apk --debug`; base URLs and `AUTH_MODE`/`CLIENT_ID` via `--dart-define`; `mobile-ci.yml`; iOS never
 built). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
-`tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres wallet screening payout notification`).
+`tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres search wallet screening payout notification`).
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,
 `screening`, `payout`, `notification`, and `identity` for Chabi; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction
 mode. `docs/wiki/How-to-add-a-service.md` is the checklist for a new service. `docs/wallet/README.md` is the wallet design (core cases, sagas, topics, event names) and `docs/wallet/diagrams/` holds the
 Archify diagrams (`<name>.json` source → `.html` + `.svg`; Archify is installed as a project skill in `.claude/skills`).
+`docs/system-design/` holds the whole-system diagrams the README shows (architecture, event backbone, sagas, idempotency
+layers, onboarding, Clean Architecture), indexed by its `README.md`; regenerate the `.html`/`.svg` when a `.json` changes.
 
 KYC's own docs are thorough; consult them rather than guessing: `docs/architecture.md`, `docs/testing.md`,
 `docs/configuration.md`, `docs/api.md`, `docs/review-findings.md` (known open issues), and `docs/adr/`.
@@ -101,14 +116,15 @@ dotnet ef migrations add <Name> \
 - CI (`.github/workflows/kyc-ci.yml`) builds in Release, runs fast + integration tests, then E2E and k6 smoke against the
   `devops/compose` stack (postgres + search + analytics overlays).
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
-  `analytics`, `audit` (Go audit trail; it and `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
+  `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
+  `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`),
-  `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082), `payout` (:18083), `notification`
+  `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `notification`
   (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `web` (Next.js on :13080; Grafana keeps :13000),
   `loadtest`. `all` = postgres search minio wallet screening payout notification web analytics audit observability;
   `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout and
-  switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`) run on every start and are
+  switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`) run on every start and are
   idempotent. Pass the same overlay list to every compose command; host ports are non-default.
 
 ## Architecture (KYC)

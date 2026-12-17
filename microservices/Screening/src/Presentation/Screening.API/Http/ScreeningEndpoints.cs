@@ -28,6 +28,19 @@ internal static class ScreeningEndpoints
             .Produces<IReadOnlyList<ScreeningCheckDto>>()
             .ProducesValidationProblem();
 
+        screenings.MapGet("/search", async (
+                    string? q, string? outcome, DateTime? from, DateTime? to, int? page, int? pageSize,
+                    ISender sender, CancellationToken cancellationToken) =>
+                (await sender.Send(
+                    new SearchScreeningChecksQuery(q, outcome, from, to, page ?? 1, pageSize ?? SearchScreeningChecksQuery.DefaultPageSize),
+                    cancellationToken)).ToHttpResult())
+            .WithName("SearchScreenings")
+            .WithSummary("Searches the checks (Elasticsearch, about a second behind): q = an id, a reason code or a name (fuzzy); " +
+                         "outcome = Cleared or Flagged; from/to = screening time (UTC). Never returns a name.")
+            .Produces<ScreeningCheckSearchResults>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         screenings.MapGet("/{id:guid}", async (Guid id, ISender sender, CancellationToken cancellationToken) =>
                 (await sender.Send(new GetScreeningCheckQuery(id), cancellationToken)).ToHttpResult())
             .WithName("GetScreening")
@@ -36,25 +49,5 @@ internal static class ScreeningEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         return endpoints;
-    }
-
-    /// <summary>Maps a <see cref="Result{T}"/> onto an HTTP result; failures become RFC 9457 problem details.</summary>
-    private static Microsoft.AspNetCore.Http.IResult ToHttpResult<T>(this Result<T> result)
-    {
-        if (result.Status == ResultStatus.Ok)
-        {
-            return TypedResults.Ok(result.Value);
-        }
-
-        var (statusCode, title) = result.Status switch
-        {
-            ResultStatus.NotFound => (StatusCodes.Status404NotFound, "Resource not found."),
-            ResultStatus.Invalid => (StatusCodes.Status400BadRequest, "The request is invalid."),
-            ResultStatus.Conflict => (StatusCodes.Status409Conflict, "The request conflicts with the current state."),
-            _ => (StatusCodes.Status500InternalServerError, "The request could not be completed."),
-        };
-
-        var detail = string.Join(" ", result.Errors);
-        return TypedResults.Problem(detail: detail.Length == 0 ? null : detail, statusCode: statusCode, title: title);
     }
 }

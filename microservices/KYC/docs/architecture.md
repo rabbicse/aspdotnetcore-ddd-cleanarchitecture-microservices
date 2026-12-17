@@ -443,6 +443,11 @@ See [ADR 0005](adr/0005-projections-from-the-outbox.md).
 `/api/analytics/*` queries (funnel, time to decision, daily counts, breakdowns by country and age band) through the
 application port `IKycAnalytics`. It is off unless `Analytics:Enabled` is true; then the endpoints answer `503`.
 
+This is KYC's internal read model, fed from KYC's own state, so it may use attributes that never leave KYC (country,
+age band). Cross-service business analytics (wallets, transfers, payouts, screening, and the KYC funnel as the events
+show it) are a separate Go service, [`microservices/Analytics`](../../Analytics/README.md), built only from the
+integration events; it uses its own ClickHouse databases (`analytics`, `analytics_daily`) and never reads `kyc`.
+
 ```mermaid
 flowchart LR
     uow["KYC.Worker<br/>(kyc.customers)"] -->|"CustomerProjectionContext"| proj["AnalyticsCustomerProjection<br/>event + state → row, no I/O"]

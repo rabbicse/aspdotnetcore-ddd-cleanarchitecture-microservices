@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "P2P transfer saga: hold, screen, capture or compensate",
+    "output": "docs/system-design/transfer-saga.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Sender",
+      "sublabel": "web or mobile"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "saga owner"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topics"
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "AML rules"
+    },
+    {
+      "id": "search",
+      "type": "database",
+      "label": "screening DB",
+      "sublabel": "customer checks"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "emails"
+    }
+  ],
+  "segments": [
+    {
+      "from": 152,
+      "to": 416,
+      "label": "1. Request and hold (one local transaction)"
+    },
+    {
+      "from": 428,
+      "to": 736,
+      "label": "2. Screen the transfer"
+    },
+    {
+      "from": 748,
+      "to": 1012,
+      "label": "3a. Cleared: capture"
+    },
+    {
+      "from": 1024,
+      "to": 1274,
+      "label": "3b. Flagged: compensate"
+    }
+  ],
+  "messages": [
+    {
+      "id": "request",
+      "from": "client",
+      "to": "wallet",
+      "y": 170,
+      "label": "POST /api/transfers + Idempotency-Key",
+      "variant": "emphasis",
+      "note": "one tx: hold on sender, Transfer = Screening, key, outbox row"
+    },
+    {
+      "id": "accepted",
+      "from": "wallet",
+      "to": "client",
+      "y": 254,
+      "label": "202 Accepted (transferId)",
+      "variant": "return",
+      "note": "replay: same answer; not enough funds: 409"
+    },
+    {
+      "id": "publish-request",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 338,
+      "label": "transfer-screening-requested.v1",
+      "variant": "dashed",
+      "note": "relay to screening.requests"
+    },
+    {
+      "id": "consume-request",
+      "from": "kafka",
+      "to": "screening",
+      "y": 446,
+      "label": "screening.requests",
+      "variant": "dashed",
+      "note": "inbox; one check per transfer id"
+    },
+    {
+      "id": "match",
+      "from": "screening",
+      "to": "search",
+      "y": 530,
+      "label": "parties flagged?",
+      "variant": "dashed",
+      "note": "3 rules: over 50,000 BDT, recipient flagged, sender flagged"
+    },
+    {
+      "id": "match-result",
+      "from": "search",
+      "to": "screening",
+      "y": 614,
+      "label": "latest customer checks",
+      "variant": "return"
+    },
+    {
+      "id": "publish-result",
+      "from": "screening",
+      "to": "kafka",
+      "y": 658,
+      "label": "transfer-cleared | -flagged.v1",
+      "variant": "dashed",
+      "note": "screening.results, event id = screeningId"
+    },
+    {
+      "id": "consume-cleared",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 766,
+      "label": "transfer-cleared.v1",
+      "variant": "dashed",
+      "note": "one tx: capture hold, debit, credit, 2 ledger entries, Completed"
+    },
+    {
+      "id": "publish-completed",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 850,
+      "label": "wallet.transfer-completed.v1",
+      "variant": "dashed",
+      "note": "wallet.events"
+    },
+    {
+      "id": "notify-completed",
+      "from": "kafka",
+      "to": "notification",
+      "y": 934,
+      "label": "transfer-completed",
+      "variant": "dashed",
+      "note": "emails sender and recipient"
+    },
+    {
+      "id": "consume-flagged",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 1042,
+      "label": "transfer-flagged.v1",
+      "variant": "dashed",
+      "note": "one tx: release hold, Rejected (reason code)"
+    },
+    {
+      "id": "publish-rejected",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 1126,
+      "label": "wallet.transfer-rejected.v1",
+      "variant": "dashed",
+      "note": "wallet.events"
+    },
+    {
+      "id": "notify-rejected",
+      "from": "kafka",
+      "to": "notification",
+      "y": 1210,
+      "label": "transfer-rejected",
+      "variant": "dashed",
+      "note": "email: not sent, money available"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Orchestration",
+      "items": [
+        "The Transfer aggregate is the saga state, so a restart loses nothing; GET /api/transfers/{id} shows it",
+        "Both wallets live in the Wallet database: posting is one ACID transaction, the ledger sums to zero"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Compensation",
+      "items": [
+        "A hold, not a debit, while screening runs: releasing it undoes the transfer",
+        "wallets.version stops two transfers spending the same money"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Idempotent at every hop",
+      "items": [
+        "Idempotency-Key on the request; inbox on every message; a finished transfer ignores a late or contradicting result"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Where flags come from",
+      "items": [
+        "A customer is flagged at onboarding when Elasticsearch finds a sanctions-list candidate and the domain rule confirms it (every listed word, one typo for long words, score at least 0.9): Ivan Sanctioned, Olga Embargo, ...",
+        "Transfer rules read those stored flags from Screening's PostgreSQL"
+      ]
+    }
+  ]
+}

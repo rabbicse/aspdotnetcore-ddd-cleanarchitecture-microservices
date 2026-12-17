@@ -1,0 +1,778 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Digital Wallet System: architecture",
+    "output": "docs/system-design/system-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Client"
+        },
+        "backend": {
+          "label": "Service (.NET 10 or Go)"
+        },
+        "database": {
+          "label": "Data store"
+        },
+        "cloud": {
+          "label": "Platform / tooling"
+        },
+        "security": {
+          "label": "Identity / edge"
+        },
+        "messagebus": {
+          "label": "Kafka"
+        },
+        "external": {
+          "label": "Fake partner / dev tool"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "minio",
+      "type": "database",
+      "label": "MinIO (S3)",
+      "sublabel": "documents, photos",
+      "pos": [
+        20,
+        30
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "mobile",
+      "type": "frontend",
+      "label": "Mobile client",
+      "sublabel": "Flutter",
+      "pos": [
+        250,
+        30
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web client",
+      "sublabel": "Next.js :13080",
+      "pos": [
+        480,
+        30
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "chabi",
+      "type": "security",
+      "label": "Chabi identity",
+      "sublabel": "Go, RS512 JWT :18080",
+      "pos": [
+        710,
+        30
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "explanation": "Chabi (Go) owns users, sessions, roles and permissions. KYC, Wallet, Screening and Payout verify its RS512 access tokens locally against the cached JWKS; no service calls Chabi on a request. Customers reach only their own customer and wallet (token sub). Opt-in compose overlay identity; it has its own identity database."
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "API gateway",
+      "sublabel": "YARP",
+      "pos": [
+        940,
+        30
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "tag": "planned"
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "DistCache / Redis",
+      "sublabel": "cache-aside",
+      "pos": [
+        20,
+        170
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "kyc-api",
+      "type": "backend",
+      "label": "KYC.API",
+      "sublabel": "CQRS, jobs :8080",
+      "pos": [
+        250,
+        170
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "emphasis": true
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "ledger, sagas :18081",
+      "pos": [
+        480,
+        170
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "emphasis": true
+    },
+    {
+      "id": "payout",
+      "type": "backend",
+      "label": "Payout",
+      "sublabel": "retries :18083",
+      "pos": [
+        710,
+        170
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "bank",
+      "type": "external",
+      "label": "Fake bank",
+      "sublabel": "fails ~1 in 5",
+      "pos": [
+        940,
+        170
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "Screening",
+      "sublabel": "API + Worker :18082",
+      "pos": [
+        1170,
+        590
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "eventstore",
+      "type": "database",
+      "label": "EventStoreDB",
+      "sublabel": "KYC event history",
+      "pos": [
+        20,
+        310
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "kyc-db",
+      "type": "database",
+      "label": "kyc DB",
+      "sublabel": "PostgreSQL",
+      "pos": [
+        370,
+        310
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "wallet-db",
+      "type": "database",
+      "label": "wallet DB",
+      "sublabel": "PostgreSQL",
+      "pos": [
+        600,
+        310
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "payout-db",
+      "type": "database",
+      "label": "payout DB",
+      "sublabel": "PostgreSQL",
+      "pos": [
+        790,
+        310
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "screening-db",
+      "type": "database",
+      "label": "screening DB",
+      "sublabel": "sanctions_entries, checks",
+      "pos": [
+        1090,
+        730
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "mongo",
+      "type": "database",
+      "label": "MongoDB",
+      "sublabel": "KYC read model",
+      "pos": [
+        20,
+        450
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Apache Kafka",
+      "sublabel": "one topic per producer, keyed by aggregate id, DLQ per service",
+      "pos": [
+        250,
+        450
+      ],
+      "size": [
+        1300,
+        56
+      ],
+      "emphasis": true
+    },
+    {
+      "id": "kyc-worker",
+      "type": "backend",
+      "label": "KYC.Worker",
+      "sublabel": "projections",
+      "pos": [
+        250,
+        590
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "worker, emails",
+      "pos": [
+        480,
+        590
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "audit",
+      "type": "backend",
+      "label": "Audit (Go)",
+      "sublabel": "envelopes only",
+      "pos": [
+        710,
+        590
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "Analytics (Go)",
+      "sublabel": "business API :18085",
+      "pos": [
+        940,
+        590
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "debezium",
+      "type": "cloud",
+      "label": "Debezium",
+      "sublabel": "Kafka Connect :18084",
+      "pos": [
+        1400,
+        590
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "push",
+      "type": "backend",
+      "label": "Live updates",
+      "sublabel": "WebSocket push",
+      "pos": [
+        1400,
+        170
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "tag": "planned"
+    },
+    {
+      "id": "elastic",
+      "type": "database",
+      "label": "Elasticsearch (shared)",
+      "sublabel": "kyc-customers, screening-sanctions, screening-checks",
+      "pos": [
+        1090,
+        870
+      ],
+      "size": [
+        300,
+        56
+      ],
+      "explanation": "One cluster (compose overlay search). KYC.Worker projects customers into kyc-customers; Screening.Worker's CDC indexer keeps screening-sanctions and screening-checks in sync (doc id = row id, LSN as external version), and Screening matches names against it."
+    },
+    {
+      "id": "sandbox",
+      "type": "external",
+      "label": "Message sandbox",
+      "sublabel": "Go, SMTP :18099",
+      "pos": [
+        440,
+        730
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "notification-db",
+      "type": "database",
+      "label": "notification DB",
+      "sublabel": "PostgreSQL",
+      "pos": [
+        610,
+        730
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "clickhouse",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "kyc, audit, analytics",
+      "pos": [
+        850,
+        730
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "otel",
+      "type": "cloud",
+      "label": "OpenTelemetry",
+      "sublabel": "Collector, OTLP",
+      "pos": [
+        480,
+        870
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "grafana",
+      "type": "cloud",
+      "label": "Grafana",
+      "sublabel": "Jaeger, Prometheus, Loki :13000",
+      "pos": [
+        740,
+        870
+      ],
+      "size": [
+        150,
+        56
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "kyc-kafka",
+      "from": "kyc-api",
+      "to": "kafka",
+      "label": "outbox",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "via": [
+        [
+          325,
+          400
+        ],
+        [
+          215,
+          400
+        ],
+        [
+          215,
+          478
+        ]
+      ]
+    },
+    {
+      "id": "mobile-kyc",
+      "from": "mobile",
+      "to": "kyc-api",
+      "label": "REST",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-wallet",
+      "from": "web",
+      "to": "wallet",
+      "label": "REST",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-kyc",
+      "from": "web",
+      "to": "kyc-api",
+      "label": "REST"
+    },
+    {
+      "id": "mobile-wallet",
+      "from": "mobile",
+      "to": "wallet",
+      "label": "REST"
+    },
+    {
+      "id": "web-chabi",
+      "from": "web",
+      "to": "chabi",
+      "label": "sign in",
+      "variant": "security"
+    },
+    {
+      "id": "chabi-wallet",
+      "from": "chabi",
+      "to": "wallet",
+      "label": "verify JWT",
+      "variant": "security"
+    },
+    {
+      "id": "chabi-payout",
+      "from": "chabi",
+      "to": "payout",
+      "label": "verify JWT",
+      "variant": "security"
+    },
+    {
+      "id": "chabi-kyc",
+      "from": "chabi",
+      "to": "kyc-api",
+      "label": "verify JWT",
+      "variant": "security"
+    },
+    {
+      "id": "web-gateway",
+      "from": "chabi",
+      "to": "gateway",
+      "label": "planned",
+      "variant": "dashed"
+    },
+    {
+      "id": "kyc-cache",
+      "from": "kyc-api",
+      "to": "cache",
+      "label": "read"
+    },
+    {
+      "id": "kyc-minio",
+      "from": "kyc-api",
+      "to": "minio",
+      "label": "presign URLs"
+    },
+    {
+      "id": "kyc-esdb",
+      "from": "kyc-api",
+      "to": "eventstore",
+      "label": "append"
+    },
+    {
+      "id": "kyc-mongo",
+      "from": "kyc-api",
+      "to": "mongo",
+      "label": "on miss"
+    },
+    {
+      "id": "kyc-db-tx",
+      "from": "kyc-api",
+      "to": "kyc-db",
+      "label": "one tx"
+    },
+    {
+      "id": "wallet-db-tx",
+      "from": "wallet",
+      "to": "wallet-db",
+      "label": "one tx"
+    },
+    {
+      "id": "wallet-kafka",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "outbox",
+      "variant": "emphasis"
+    },
+    {
+      "id": "payout-db-tx",
+      "from": "payout",
+      "to": "payout-db",
+      "label": "SKIP LOCKED"
+    },
+    {
+      "id": "payout-kafka",
+      "from": "payout",
+      "to": "kafka",
+      "label": "outbox"
+    },
+    {
+      "id": "payout-bank",
+      "from": "payout",
+      "to": "bank",
+      "label": "same key"
+    },
+    {
+      "id": "screening-db-tx",
+      "from": "screening",
+      "to": "screening-db",
+      "label": "one tx"
+    },
+    {
+      "id": "screening-kafka",
+      "from": "kafka",
+      "to": "screening",
+      "label": "inbox + CDC",
+      "variant": "dashed"
+    },
+    {
+      "id": "screening-out",
+      "from": "screening",
+      "to": "kafka",
+      "label": "results"
+    },
+    {
+      "id": "screening-es",
+      "from": "screening",
+      "to": "elastic",
+      "label": "index + match"
+    },
+    {
+      "id": "screening-db-debezium",
+      "from": "screening-db",
+      "to": "debezium",
+      "label": "pgoutput"
+    },
+    {
+      "id": "debezium-kafka",
+      "from": "debezium",
+      "to": "kafka",
+      "label": "screening.cdc.*",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-kycw",
+      "from": "kafka",
+      "to": "kyc-worker",
+      "label": "inbox",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-notification",
+      "from": "kafka",
+      "to": "notification",
+      "label": "inbox",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-audit",
+      "from": "kafka",
+      "to": "audit",
+      "label": "all topics",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-analytics",
+      "from": "kafka",
+      "to": "analytics",
+      "label": "events",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-push",
+      "from": "kafka",
+      "to": "push",
+      "label": "planned",
+      "variant": "dashed"
+    },
+    {
+      "id": "kycw-mongo",
+      "from": "kyc-worker",
+      "to": "mongo",
+      "label": "project"
+    },
+    {
+      "id": "kycw-es",
+      "from": "kyc-worker",
+      "to": "elastic",
+      "label": "index"
+    },
+    {
+      "id": "notification-sandbox",
+      "from": "notification",
+      "to": "sandbox",
+      "label": "SMTP"
+    },
+    {
+      "id": "notification-db-log",
+      "from": "notification",
+      "to": "notification-db",
+      "label": "log"
+    },
+    {
+      "id": "audit-ch",
+      "from": "audit",
+      "to": "clickhouse",
+      "label": "append"
+    },
+    {
+      "id": "analytics-ch",
+      "from": "analytics",
+      "to": "clickhouse",
+      "label": "facts"
+    },
+    {
+      "id": "audit-otel",
+      "from": "audit",
+      "to": "otel",
+      "label": "OTLP"
+    },
+    {
+      "id": "kycw-otel",
+      "from": "kyc-worker",
+      "to": "otel",
+      "label": "OTLP"
+    },
+    {
+      "id": "otel-grafana",
+      "from": "otel",
+      "to": "grafana",
+      "label": "export"
+    },
+    {
+      "id": "grafana-ch",
+      "from": "grafana",
+      "to": "clickhouse",
+      "label": "dashboards"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Between services",
+      "items": [
+        "Kafka is the only link: no service calls another over HTTP",
+        "Every event leaves through a transactional outbox and arrives through an idempotent inbox; failures retry, then go to the service's DLQ topic"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Data ownership",
+      "items": [
+        "Each service owns its PostgreSQL database, reached through PgBouncer (transaction mode); Notification and Chabi too",
+        "CDC stays inside Screening: Debezium reads its tables over logical replication (direct to PostgreSQL, not PgBouncer) into internal screening.cdc.* topics, about 1 s from commit to searchable"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Security",
+      "items": [
+        "KYC, Wallet, Screening and Payout verify Chabi's RS512 tokens locally against its JWKS",
+        "Customers reach only their own customer and wallet (token sub)"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Not built yet",
+      "items": [
+        "planned: YARP gateway, WebSocket live updates",
+        "OpenTelemetry export from the wallet services in compose"
+      ]
+    }
+  ]
+}

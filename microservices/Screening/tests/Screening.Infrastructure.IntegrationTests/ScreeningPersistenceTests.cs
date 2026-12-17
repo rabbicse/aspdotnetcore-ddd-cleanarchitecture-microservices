@@ -138,7 +138,7 @@ public sealed class ScreeningPersistenceTests(PostgresFixture postgres) : IClass
         var customerId = Guid.NewGuid();
         var at = new DateTime(2026, 12, 16, 9, 0, 0, DateTimeKind.Utc);
         ScreeningCheck Customer() => ScreeningCheck.ScreenCustomer(
-            Guid.CreateVersion7(), customerId, ScreenedName.From("Rahim", "Uddin"), SanctionsList.Fictional, Guid.NewGuid(), at, at);
+            Guid.CreateVersion7(), customerId, ScreenedName.From("Rahim", "Uddin"), DemoSanctions.Candidates, Guid.NewGuid(), at, at);
 
         await using (var context = postgres.CreateContext())
         {

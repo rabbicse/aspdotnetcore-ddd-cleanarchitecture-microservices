@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Event-driven backbone: outbox, Kafka, inbox, CDC",
+    "output": "docs/system-design/event-backbone.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "legend": {
+      "entries": {
+        "default": {
+          "label": "Event"
+        },
+        "emphasis": {
+          "label": "Outbox to inbox"
+        },
+        "security": {
+          "label": "Dead letter"
+        },
+        "dashed": {
+          "label": "CDC (Screening only)"
+        }
+      }
+    }
+  },
+  "stages": [
+    {
+      "label": "One transaction"
+    },
+    {
+      "label": "Publish"
+    },
+    {
+      "label": "Kafka"
+    },
+    {
+      "label": "Consume"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "outbox",
+      "type": "database",
+      "label": "State + outbox",
+      "sublabel": "one commit",
+      "stage": 0,
+      "row": 0
+    },
+    {
+      "id": "relay",
+      "type": "backend",
+      "label": "Outbox relay",
+      "sublabel": "leases, backoff",
+      "stage": 1,
+      "row": 0
+    },
+    {
+      "id": "topics",
+      "type": "messagebus",
+      "label": "Domain topics",
+      "sublabel": "keyed by id",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "inbox",
+      "type": "backend",
+      "label": "Inbox + handler",
+      "sublabel": "same tx as change",
+      "stage": 3,
+      "row": 0
+    },
+    {
+      "id": "audit",
+      "type": "backend",
+      "label": "Audit (Go)",
+      "sublabel": "envelope only",
+      "stage": 3,
+      "row": 1
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "Analytics (Go)",
+      "sublabel": "business facts",
+      "stage": 3,
+      "row": 2
+    },
+    {
+      "id": "dlq",
+      "type": "messagebus",
+      "label": "<service>.dlq",
+      "sublabel": "+ dlq-* headers",
+      "stage": 2,
+      "row": 2
+    },
+    {
+      "id": "screening-db",
+      "type": "database",
+      "label": "screening DB",
+      "sublabel": "sanctions, checks",
+      "stage": 0,
+      "row": 3
+    },
+    {
+      "id": "debezium",
+      "type": "backend",
+      "label": "Debezium",
+      "sublabel": "pgoutput, :18084",
+      "stage": 1,
+      "row": 3
+    },
+    {
+      "id": "cdc",
+      "type": "messagebus",
+      "label": "screening.cdc.*",
+      "sublabel": "internal topics",
+      "stage": 2,
+      "row": 3
+    },
+    {
+      "id": "indexer",
+      "type": "backend",
+      "label": "CDC indexer",
+      "sublabel": "to Elasticsearch",
+      "stage": 3,
+      "row": 3
+    }
+  ],
+  "flows": [
+    {
+      "from": "outbox",
+      "to": "relay",
+      "label": "poll pending",
+      "variant": "emphasis"
+    },
+    {
+      "from": "relay",
+      "to": "topics",
+      "label": "publish",
+      "variant": "emphasis"
+    },
+    {
+      "from": "topics",
+      "to": "inbox",
+      "label": "event-id new?",
+      "variant": "emphasis"
+    },
+    {
+      "from": "topics",
+      "to": "audit",
+      "label": "envelopes"
+    },
+    {
+      "from": "topics",
+      "to": "analytics",
+      "label": "facts"
+    },
+    {
+      "from": "inbox",
+      "to": "dlq",
+      "label": "retries spent",
+      "variant": "security"
+    },
+    {
+      "from": "screening-db",
+      "to": "debezium",
+      "label": "replication",
+      "variant": "dashed"
+    },
+    {
+      "from": "debezium",
+      "to": "cdc",
+      "label": "row changes",
+      "variant": "dashed"
+    },
+    {
+      "from": "cdc",
+      "to": "indexer",
+      "label": "upsert",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Outbox",
+      "items": [
+        "The change and its integration event commit in one transaction, so a committed change is never lost and a rolled-back one is never announced",
+        "Headers: event-name, event-id, occurred-on, traceparent"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Inbox",
+      "items": [
+        "Each consumer records the event-id in the same transaction as its change and skips a repeat",
+        "Handlers are idempotent on business state too: unique keys, no-op for a finished saga"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Dead letters",
+      "items": [
+        "Retries with backoff, then the message goes to kyc.dlq, wallet.dlq, screening.dlq, payout.dlq, notification.dlq, audit.dlq or analytics.dlq; the partition moves on"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Outbox vs CDC",
+      "items": [
+        "Integration events between services: outbox, a versioned contract (docs/events.md)",
+        "CDC only inside Screening: Debezium streams its sanctions_entries and screening_checks tables (logical replication, direct to PostgreSQL) to screening.cdc.* topics; Screening.Worker indexes them into Elasticsearch about 1 s after the commit. Audit and Analytics never read them"
+      ]
+    }
+  ]
+}

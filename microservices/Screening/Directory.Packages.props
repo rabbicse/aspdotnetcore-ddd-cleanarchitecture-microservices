@@ -23,6 +23,7 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.16" />
   </ItemGroup>
 
   <!--
@@ -62,6 +63,14 @@
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
   </ItemGroup>
 
+  <!-- Search read model: Elasticsearch, kept in step with PostgreSQL by Debezium CDC through Kafka. The Elastic client is
+       KYC's (8.x line, for the Elasticsearch 8.15 server); Confluent.Kafka is the version Mehedi.EventBus.Kafka brings,
+       used directly by the CDC indexer (Debezium's messages are not integration events). -->
+  <ItemGroup Label="Search and CDC">
+    <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="8.19.29" />
+    <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
+  </ItemGroup>
+
   <!--
     OpenTelemetry. Held at the 1.20 line, like KYC: OpenTelemetry.Api 1.21+ depends on
     System.Diagnostics.DiagnosticSource 11.0.0 (a .NET 11 package).
@@ -78,6 +87,7 @@
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
+    <PackageVersion Include="Testcontainers.Elasticsearch" Version="4.17.0" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />

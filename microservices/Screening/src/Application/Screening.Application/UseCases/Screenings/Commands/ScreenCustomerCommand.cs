@@ -2,6 +2,8 @@ using FluentValidation;
 using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
+using Screening.Application.UseCases.Sanctions.Queries;
+using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.DTOs;
 using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.ScreeningChecks;
@@ -40,7 +42,8 @@ public sealed class ScreenCustomerCommandValidator : AbstractValidator<ScreenCus
 }
 
 /// <summary>
-/// Matches the normalised name against the sanctions list, stores the check, and stages
+/// Matches the normalised name against the sanctions list (candidates from the Elasticsearch index, decided by
+/// <see cref="Domain.Sanctions.SanctionsMatchRule"/>), stores the check, and stages
 /// <c>screening.customer-cleared.v1</c> or <c>screening.customer-flagged.v1</c> in the outbox, in one transaction.
 /// </summary>
 /// <remarks>
@@ -54,10 +57,17 @@ public sealed class ScreenCustomerCommandValidator : AbstractValidator<ScreenCus
 /// current one, and KYC could not tell it is stale, since a result's time is when Screening decided.</item>
 /// </list>
 /// The unique index on (customer, version) backs the second rule if two deliveries race.
+/// <para>
+/// Never a "cleared" by default: if the sanctions index has not caught up with the table
+/// (<see cref="SanctionsIndexNotReadyException"/>) or cannot be searched (<see cref="SearchUnavailableException"/>),
+/// the handler throws, nothing is stored or published, and the consumer retries the message (then dead-letters it):
+/// the customer stays without a result rather than being cleared by a search that did not happen.
+/// </para>
 /// </remarks>
 public sealed partial class ScreenCustomerCommandHandler(
     IScreeningCheckRepository checks,
-    SanctionsList sanctions,
+    SanctionsIndexReadiness sanctionsIndex,
+    ISanctionsMatcher sanctions,
     IUnitOfWork unitOfWork,
     TimeProvider timeProvider,
     ILogger<ScreenCustomerCommandHandler> logger) : IRequestHandler<ScreenCustomerCommand, ScreeningOutcome>
@@ -79,12 +89,25 @@ public sealed partial class ScreenCustomerCommandHandler(
             return ScreeningOutcome.From(latest, alreadyScreened: true);
         }
 
+        // An entry added a moment ago, or the whole list during the CDC snapshot, may not be indexed yet: screening
+        // now could miss it. Throwing makes the consumer retry until the index has caught up.
+        var sync = await sanctionsIndex.CheckAsync(cancellationToken);
+        if (!sync.InSync)
+        {
+            LogIndexBehind(logger, request.CustomerId, sync.Table.Count, sync.Table.VersionSum, sync.Index.Count, sync.Index.VersionSum);
+            throw new SanctionsIndexNotReadyException(
+                $"The sanctions index is behind the table (table {sync.Table}, index {sync.Index}); the customer is screened once it caught up.");
+        }
+
+        var name = ScreenedName.From(request.FirstName, request.LastName);
+        var candidates = await sanctions.FindCandidatesAsync(name, cancellationToken);
+
         var now = timeProvider.GetUtcNow();
         var check = ScreeningCheck.ScreenCustomer(
             Guid.CreateVersion7(now),
             request.CustomerId,
-            ScreenedName.From(request.FirstName, request.LastName),
-            sanctions,
+            name,
+            candidates,
             request.SourceEventId,
             request.RequestedOnUtc,
             now.UtcDateTime);
@@ -92,13 +115,19 @@ public sealed partial class ScreenCustomerCommandHandler(
         checks.Add(check);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        LogScreened(logger, check.CustomerId, check.Id, check.Status, check.ReasonCode);
+        LogScreened(logger, check.CustomerId, check.Id, check.Status, check.ReasonCode, check.MatchedSanctionsEntryId, check.MatchScore);
         return ScreeningOutcome.From(check, alreadyScreened: false);
     }
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Customer {CustomerId} screened by check {ScreeningId}: {Status} {ReasonCode}")]
-    private static partial void LogScreened(ILogger logger, Guid? customerId, Guid screeningId, ScreeningStatus status, string? reasonCode);
+        Message = "Customer {CustomerId} screened by check {ScreeningId}: {Status} {ReasonCode} (entry {SanctionsEntryId}, score {MatchScore})")]
+    private static partial void LogScreened(
+        ILogger logger, Guid? customerId, Guid screeningId, ScreeningStatus status, string? reasonCode, Guid? sanctionsEntryId, double? matchScore);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Customer {CustomerId} not screened yet: the sanctions index ({IndexCount} entries, version sum {IndexVersionSum}) is behind the table ({TableCount}, {TableVersionSum})")]
+    private static partial void LogIndexBehind(
+        ILogger logger, Guid customerId, long tableCount, long tableVersionSum, long indexCount, long indexVersionSum);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Customer {CustomerId}: event {SourceEventId} asks for details already covered by check {ScreeningId} (same or newer version); nothing to do")]

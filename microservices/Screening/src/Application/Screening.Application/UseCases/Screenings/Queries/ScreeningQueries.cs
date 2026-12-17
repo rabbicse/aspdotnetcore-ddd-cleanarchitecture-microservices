@@ -1,6 +1,7 @@
 using FluentValidation;
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
+using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.DTOs;
 using Screening.Application.UseCases.Screenings.Repositories;
 
@@ -56,5 +57,59 @@ public sealed class ListScreeningChecksQueryHandler(IScreeningCheckReader reader
             : await reader.ListForTransferAsync(request.TransferId!.Value, ListScreeningChecksQuery.Limit, cancellationToken);
 
         return Result<IReadOnlyList<ScreeningCheckDto>>.Success(checks);
+    }
+}
+
+/// <summary>
+/// Searches the checks index (<c>GET /api/screenings/search?q=&amp;outcome=&amp;from=&amp;to=</c>): fuzzy on the screened
+/// name, exact on ids and reason codes, filtered by outcome and screening time.
+/// </summary>
+public sealed record SearchScreeningChecksQuery(string? Query, string? Outcome, DateTime? From, DateTime? To, int Page, int PageSize)
+    : IRequest<Result<ScreeningCheckSearchResults>>
+{
+    public const int DefaultPageSize = 20;
+    public const int MaxPageSize = 100;
+
+    /// <summary>The outcomes a search can filter by (<c>outcome=</c>, any case).</summary>
+    public static IReadOnlyList<string> Outcomes { get; } = ["Cleared", "Flagged"];
+}
+
+public sealed class SearchScreeningChecksQueryValidator : AbstractValidator<SearchScreeningChecksQuery>
+{
+    public SearchScreeningChecksQueryValidator()
+    {
+        RuleFor(query => query.Query).MaximumLength(200);
+        RuleFor(query => query.Outcome)
+            .Must(outcome => outcome is null || SearchScreeningChecksQuery.Outcomes.Contains(outcome, StringComparer.OrdinalIgnoreCase))
+            .WithMessage("'outcome' must be Cleared or Flagged.");
+        RuleFor(query => query.Page).GreaterThanOrEqualTo(1);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, SearchScreeningChecksQuery.MaxPageSize);
+        RuleFor(query => query.To)
+            .GreaterThanOrEqualTo(query => query.From)
+            .When(query => query.From.HasValue && query.To.HasValue)
+            .WithMessage("'to' must not be before 'from'.");
+    }
+}
+
+public sealed class SearchScreeningChecksQueryHandler(IScreeningCheckSearch search)
+    : IRequestHandler<SearchScreeningChecksQuery, Result<ScreeningCheckSearchResults>>
+{
+    public async Task<Result<ScreeningCheckSearchResults>> Handle(SearchScreeningChecksQuery request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var outcome = request.Outcome is null
+            ? null
+            : SearchScreeningChecksQuery.Outcomes.First(known => string.Equals(known, request.Outcome, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            return Result<ScreeningCheckSearchResults>.Success(await search.SearchAsync(
+                string.IsNullOrWhiteSpace(request.Query) ? null : request.Query.Trim(),
+                outcome, request.From, request.To, request.Page, request.PageSize, cancellationToken).ConfigureAwait(false));
+        }
+        catch (SearchUnavailableException)
+        {
+            return Result<ScreeningCheckSearchResults>.Unavailable("The search index cannot be reached right now. Retry later.");
+        }
     }
 }

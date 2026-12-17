@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-labelledby="title desc">
-  <title id="title">DDD Clean Architecture Microservices</title>
-  <desc id="desc">Domain-Driven Design, Clean Architecture, CQRS, event sourcing and event-driven microservices on .NET 10</desc>
+  <title id="title">Digital Wallet System: DDD, Clean Architecture and event-driven microservices</title>
+  <desc id="desc">A digital wallet built from event-driven microservices on .NET 10 and Go: KYC, Screening, Wallet, Payout, Notification, Audit and Analytics, with sagas, transactional outbox and inbox, CQRS and event sourcing</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1020"/>
@@ -39,8 +39,9 @@
   </g>
 
   <g font-family="'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
-    <text x="330" y="118" font-size="50" font-weight="700" fill="#ffffff">DDD · Clean Architecture</text>
-    <text x="330" y="176" font-size="50" font-weight="700" fill="#a5b4fc">Microservices on .NET 10</text>
-    <text x="332" y="222" font-size="22" fill="#cbd5e1">CQRS · Event Sourcing · Event-Driven · Kafka · Docker</text>
+    <text x="330" y="96" font-size="22" font-weight="600" fill="#22d3ee" letter-spacing="3">DIGITAL WALLET SYSTEM</text>
+    <text x="330" y="148" font-size="46" font-weight="700" fill="#ffffff">DDD · Clean Architecture</text>
+    <text x="330" y="200" font-size="46" font-weight="700" fill="#a5b4fc">Microservices on .NET 10 + Go</text>
+    <text x="332" y="244" font-size="20" fill="#cbd5e1">KYC → Screening → Wallet → Payout → Notification · Sagas · Outbox/Inbox · Kafka</text>
   </g>
 </svg>
