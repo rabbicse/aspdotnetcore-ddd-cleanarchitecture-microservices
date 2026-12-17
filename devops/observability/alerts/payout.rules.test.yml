@@ -1,0 +1,61 @@
+# promtool unit tests for payout.rules.yml. Run (from devops/observability/alerts):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml
+rule_files:
+  - payout.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # Two worker replicas report the same count; the alert fires once (max) after 2 minutes stuck.
+  - interval: 30s
+    input_series:
+      - series: 'payout_pending_stuck_count{job="payout/payout-worker", instance="a"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+      - series: 'payout_pending_stuck_count{job="payout/payout-worker", instance="b"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PayoutsStuckPending
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: PayoutsStuckPending
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 3m
+        alertname: PayoutsStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: payout
+            exp_annotations:
+              summary: "1 payout(s) pending longer than the stuck threshold"
+              description: >-
+                Payout has payouts that are neither paid nor failed after Payout:Monitoring:StuckAfter; each keeps the
+                withdrawn amount on hold in Wallet. Check payout_pending_outcome_unknown_count (the bank keeps timing out)
+                and payout-worker's logs (warning "payout(s) pending longer than"); list them with
+                SELECT id, attempts, last_error, outcome_unknown, created_at FROM payouts WHERE status = 'Pending'.
+
+  # A blip shorter than the "for" never fires; a resolved backlog clears the alert.
+  - interval: 30s
+    input_series:
+      - series: 'payout_pending_stuck_count{job="payout/payout-worker", instance="a"}'
+        values: '0 1 1 0 0 0 2 2 2 2 2 2 2 0 0'
+    alert_rule_test:
+      - eval_time: 90s
+        alertname: PayoutsStuckPending
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PayoutsStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: payout
+            exp_annotations:
+              summary: "2 payout(s) pending longer than the stuck threshold"
+              description: >-
+                Payout has payouts that are neither paid nor failed after Payout:Monitoring:StuckAfter; each keeps the
+                withdrawn amount on hold in Wallet. Check payout_pending_outcome_unknown_count (the bank keeps timing out)
+                and payout-worker's logs (warning "payout(s) pending longer than"); list them with
+                SELECT id, attempts, last_error, outcome_unknown, created_at FROM payouts WHERE status = 'Pending'.
+      - eval_time: 7m
+        alertname: PayoutsStuckPending
+        exp_alerts: []
