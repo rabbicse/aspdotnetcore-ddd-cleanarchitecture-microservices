@@ -116,13 +116,64 @@ public class ScreeningFlowTests(ScreeningWorkerFactory factory) : IClassFixture<
         var request = TransferRequest(amount: 5_000_000, sender: sender, recipient: recipient);
 
         await DispatchAsync("screening.requests", "wallet.transfer-screening-requested.v1", request);
-        // Wallet asks again under a new event id: the finished check stands, nothing more is published.
+        // Wallet asks again under a new event id before the first answer went out: the finished check stands and the
+        // waiting result is the answer to both.
         await DispatchAsync("screening.requests", "wallet.transfer-screening-requested.v1", request with { EventId = Guid.CreateVersion7() });
 
         var check = Assert.Single(await ChecksAsync(c => c.TransferId == request.TransferId));
         Assert.Equal(ScreeningStatus.Cleared, check.Status);
         var message = Assert.Single(await OutboxAsync(request.TransferId.ToString()));
         Assert.Equal("screening.transfer-cleared.v1", message.EventName);
+        Assert.Equal(check.Id, message.Id);
+    }
+
+    [Fact]
+    public async Task A_transfer_asked_about_again_after_its_answer_went_out_gets_the_same_answer_again()
+    {
+        var request = TransferRequest(amount: 5_000_001);
+        await DispatchAsync("screening.requests", "wallet.transfer-screening-requested.v1", request);
+        await MarkPublishedAsync(request.TransferId.ToString());
+
+        // Wallet lost the answer and asks again under a new event id.
+        await DispatchAsync("screening.requests", "wallet.transfer-screening-requested.v1", request with { EventId = Guid.CreateVersion7() });
+
+        var check = Assert.Single(await ChecksAsync(c => c.TransferId == request.TransferId));
+        var message = Assert.Single(await OutboxAsync(request.TransferId.ToString()));
+        Assert.Equal(check.Id, message.Id); // the same event id, so a requester that has it drops the copy
+        Assert.Null(message.PublishedOnUtc); // queued again for the relay
+        Assert.Equal("screening.transfer-flagged.v1", message.EventName);
+        Assert.Contains("\"reasonCode\":\"amount-over-limit\"", message.Payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_same_customer_change_published_twice_is_screened_once()
+    {
+        var created = new CustomerCreatedIntegrationEvent(Guid.NewGuid(), "Boris", "Blacklist", "Pending");
+
+        await DispatchAsync("kyc.customers", "kyc.customer-created.v1", created);
+        // KYC staged the same change twice: same details version (occurred-on), another event id.
+        await DispatchAsync("kyc.customers", "kyc.customer-created.v1", created with { EventId = Guid.CreateVersion7() });
+
+        Assert.Single(await ChecksAsync(c => c.CustomerId == created.CustomerId));
+        Assert.Single(await OutboxAsync(created.CustomerId.ToString()));
+    }
+
+    [Fact]
+    public async Task An_older_customer_event_arriving_after_a_newer_one_publishes_no_contradicting_result()
+    {
+        var customerId = Guid.NewGuid();
+        var at = DateTime.UtcNow;
+        var created = new CustomerCreatedIntegrationEvent(customerId, "Ivan", "Sanctioned", "Pending") { OccurredOnUtc = at };
+        var updated = new CustomerUpdatedIntegrationEvent(customerId, "Ivan", "Rahman", "Pending") { OccurredOnUtc = at.AddSeconds(2) };
+
+        await DispatchAsync("kyc.customers", "kyc.customer-updated.v1", updated);
+        await DispatchAsync("kyc.customers", "kyc.customer-created.v1", created);
+
+        var check = Assert.Single(await ChecksAsync(c => c.CustomerId == customerId));
+        Assert.Equal(ScreeningStatus.Cleared, check.Status);
+        Assert.Equal(updated.EventId, check.SourceEventId);
+        var message = Assert.Single(await OutboxAsync(customerId.ToString()));
+        Assert.Equal("screening.customer-cleared.v1", message.EventName);
     }
 
     [Fact]
@@ -160,6 +211,19 @@ public class ScreeningFlowTests(ScreeningWorkerFactory factory) : IClassFixture<
         await using var scope = factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().Set<ScreeningCheck>()
             .AsNoTracking().Where(predicate).ToListAsync();
+    }
+
+    private async Task MarkPublishedAsync(string key)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<ScreeningDbContext>();
+        foreach (var message in await dbContext.Set<OutboxMessage>().Where(m => m.Key == key).ToListAsync())
+        {
+            message.PublishedOnUtc = DateTime.UtcNow;
+            message.Attempts = 1;
+        }
+
+        await dbContext.SaveChangesAsync();
     }
 
     private async Task<List<OutboxMessage>> OutboxAsync(string key)

@@ -34,7 +34,10 @@ public sealed record ScreeningCheckDto(
 /// <param name="ScreeningId">The check (new, or the one found for a redelivered request).</param>
 /// <param name="Status">Its outcome.</param>
 /// <param name="ReasonCode">Why it was flagged, if it was.</param>
-/// <param name="AlreadyScreened">The request had been handled before: nothing changed and nothing was published.</param>
+/// <param name="AlreadyScreened">
+/// The request had been handled before (or a same or newer version of the customer was screened): nothing was
+/// screened again. A transfer's stored result is re-sent unchanged; a customer's is not.
+/// </param>
 public sealed record ScreeningOutcome(Guid ScreeningId, ScreeningStatus Status, string? ReasonCode, bool AlreadyScreened)
 {
     public static ScreeningOutcome From(ScreeningCheck check, bool alreadyScreened)

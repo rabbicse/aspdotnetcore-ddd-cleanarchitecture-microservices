@@ -6,7 +6,8 @@ namespace Screening.Infrastructure.Persistence.Configurations;
 
 /// <summary>
 /// Table <c>screening_checks</c>: one row per check, snake_case like the outbox and inbox tables. Enums are stored by
-/// name. Two unique indexes back the idempotency rules: one check per requesting event, and one per transfer.
+/// name. Three unique indexes back the idempotency rules: one check per requesting event, one per transfer, and one per
+/// customer and version of their details.
 /// </summary>
 internal sealed class ScreeningCheckConfiguration : IEntityTypeConfiguration<ScreeningCheck>
 {
@@ -49,8 +50,11 @@ internal sealed class ScreeningCheckConfiguration : IEntityTypeConfiguration<Scr
             .HasFilter("transfer_id IS NOT NULL")
             .HasDatabaseName("ux_screening_checks_transfer_id");
 
-        // The customer's latest check (transfer screening, GET ?customerId=).
-        builder.HasIndex(check => new { check.CustomerId, check.ScreenedOnUtc })
-            .HasDatabaseName("ix_screening_checks_customer_id_screened_on_utc");
+        // One check per version of a customer's details (KYC's occurred-on), even if KYC publishes the change twice
+        // under two event ids. Also serves the customer's latest check (transfer screening, GET ?customerId=).
+        builder.HasIndex(check => new { check.CustomerId, check.RequestedOnUtc })
+            .IsUnique()
+            .HasFilter("customer_id IS NOT NULL")
+            .HasDatabaseName("ux_screening_checks_customer_id_requested_on_utc");
     }
 }

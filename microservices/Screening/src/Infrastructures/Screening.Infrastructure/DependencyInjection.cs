@@ -4,6 +4,7 @@ using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Screening.Application.IntegrationEvents;
 using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Infrastructure.Messaging;
@@ -44,6 +45,7 @@ public static class DependencyInjection
         // would re-run the unit of work). Put "No Reset On Close=true;Max Auto Prepare=0" in the connection string.
         services.AddDbContext<ScreeningDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<Mehedi.Core.SharedKernel.IUnitOfWork, UnitOfWork>();
+        services.TryAddSingleton(TimeProvider.System);
         services.AddHealthChecks().AddDbContextCheck<ScreeningDbContext>("db", tags: ["ready"]);
 
         // Integration events: staged in the write transaction (IOutbox), relayed to Kafka.

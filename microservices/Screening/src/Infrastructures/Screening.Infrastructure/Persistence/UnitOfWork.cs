@@ -14,11 +14,18 @@ namespace Screening.Infrastructure.Persistence;
 /// <c>SaveChanges</c> is one transaction by itself, or joins the one already open (the inbox filter opens one around a
 /// consumer's handlers), so this class opens none. No execution strategy with retries (<c>EnableRetryOnFailure</c>):
 /// a retry would run the staging again. Domain events are cleared only after the commit.
+/// <para>
+/// Results have stable event ids (the check's id), so a result re-sent (<c>ScreeningCheck.ResendResult</c>) may find
+/// its event id in <c>outbox_messages</c> already (the primary key). Then the row is re-armed instead of added: still
+/// pending, it is left alone (it goes out anyway); published or dead-lettered, it is queued again with a fresh attempt
+/// count. Deleted by the retention cleanup, it is staged anew.
+/// </para>
 /// </remarks>
 public sealed partial class UnitOfWork(
     ScreeningDbContext dbContext,
     IIntegrationEventMapper integrationEvents,
     IOutbox outbox,
+    TimeProvider timeProvider,
     ILogger<UnitOfWork> logger) : IUnitOfWork
 {
     public async Task<bool> SaveChangesAsync(CancellationToken cancellationToken = default)
@@ -32,9 +39,22 @@ public sealed partial class UnitOfWork(
         foreach (var outgoing in aggregates
                      .SelectMany(aggregate => aggregate.DomainEvents)
                      .Select(integrationEvents.Map)
-                     .OfType<OutgoingIntegrationEvent>())
+                     .OfType<OutgoingIntegrationEvent>()
+                     .ToList())
         {
-            outbox.Add(outgoing.Topic, outgoing.Key, outgoing.Event);
+            var staged = await dbContext.Set<OutboxMessage>()
+                .FindAsync([outgoing.Event.EventId], cancellationToken)
+                .ConfigureAwait(false);
+
+            if (staged is null)
+            {
+                outbox.Add(outgoing.Topic, outgoing.Key, outgoing.Event);
+            }
+            else if (staged.PublishedOnUtc is not null || staged.DeadLetteredOnUtc is not null)
+            {
+                Rearm(staged, timeProvider.GetUtcNow().UtcDateTime);
+                LogRearmed(logger, staged.Id, staged.EventName);
+            }
         }
 
         var rowsAffected = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -44,10 +64,24 @@ public sealed partial class UnitOfWork(
         return true;
     }
 
+    private static void Rearm(OutboxMessage message, DateTime now)
+    {
+        message.PublishedOnUtc = null;
+        message.DeadLetteredOnUtc = null;
+        message.Attempts = 0;
+        message.LastError = null;
+        message.NextAttemptOnUtc = now;
+        message.LockId = null;
+        message.LockedUntilUtc = null;
+    }
+
     /// <summary>Nothing to release: the scoped <see cref="ScreeningDbContext"/> is disposed by its container.</summary>
     public void Dispose()
     {
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Outbox message {EventId} ({EventName}) queued again for the relay")]
+    private static partial void LogRearmed(ILogger logger, Guid eventId, string eventName);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Unit of work committed, {RowsAffected} rows affected")]
     private static partial void LogCommitted(ILogger logger, int rowsAffected);

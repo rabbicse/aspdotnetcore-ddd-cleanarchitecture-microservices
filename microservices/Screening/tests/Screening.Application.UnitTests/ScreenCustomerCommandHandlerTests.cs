@@ -67,6 +67,59 @@ public class ScreenCustomerCommandHandlerTests
         await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    private ScreeningCheck ScreenedBefore(Guid customerId, string firstName, string lastName, DateTime requestedOnUtc)
+    {
+        var check = ScreeningCheck.ScreenCustomer(
+            Guid.CreateVersion7(), customerId, ScreenedName.From(firstName, lastName), SanctionsList.Fictional,
+            Guid.NewGuid(), requestedOnUtc, requestedOnUtc.AddSeconds(1));
+        _checks.FindLatestForCustomerAsync(customerId, Arg.Any<CancellationToken>()).Returns(check);
+        return check;
+    }
+
+    [Fact]
+    public async Task The_same_details_version_under_a_new_event_id_is_not_screened_or_published_again()
+    {
+        var command = Command("Ivan", "Sanctioned");
+        var first = ScreenedBefore(command.CustomerId, "Ivan", "Sanctioned", command.RequestedOnUtc);
+
+        var outcome = await Handler().Handle(command, CancellationToken.None);
+
+        Assert.True(outcome.AlreadyScreened);
+        Assert.Equal(first.Id, outcome.ScreeningId);
+        _checks.DidNotReceive().Add(Arg.Any<ScreeningCheck>());
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_older_details_version_arriving_late_does_not_contradict_the_newer_result()
+    {
+        // KYC created "Ivan Sanctioned", then updated it to "Ivan Rahman"; the update was screened first (cleared).
+        var command = Command("Ivan", "Sanctioned");
+        var newer = ScreenedBefore(command.CustomerId, "Ivan", "Rahman", command.RequestedOnUtc.AddSeconds(3));
+
+        var outcome = await Handler().Handle(command, CancellationToken.None);
+
+        Assert.True(outcome.AlreadyScreened);
+        Assert.Equal(newer.Id, outcome.ScreeningId);
+        Assert.Equal(ScreeningStatus.Cleared, outcome.Status);
+        _checks.DidNotReceive().Add(Arg.Any<ScreeningCheck>());
+        await _unitOfWork.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_newer_details_version_is_screened()
+    {
+        var command = Command("Ivan", "Sanctioned");
+        ScreenedBefore(command.CustomerId, "Ivan", "Rahman", command.RequestedOnUtc.AddSeconds(-3));
+
+        var outcome = await Handler().Handle(command, CancellationToken.None);
+
+        Assert.False(outcome.AlreadyScreened);
+        Assert.Equal(ScreeningStatus.Flagged, outcome.Status);
+        _checks.Received(1).Add(Arg.Any<ScreeningCheck>());
+        await _unitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task The_name_never_reaches_the_logs()
     {
