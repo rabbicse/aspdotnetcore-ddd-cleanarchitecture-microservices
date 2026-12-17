@@ -37,6 +37,8 @@ public sealed class PostgresHarness : IAsyncDisposable
             ["Payout:Processor:Jitter"] = "0",
             ["Payout:Processor:BankTimeout"] = "00:00:05",
             ["Payout:Processor:Lease"] = "00:00:30",
+            ["Payout:Monitoring:Enabled"] = "false",
+            ["Payout:Monitoring:StuckAfter"] = "00:15:00",
         }).Build();
 
         var services = new ServiceCollection();
@@ -47,6 +49,7 @@ public sealed class PostgresHarness : IAsyncDisposable
         services.AddPayoutInfrastructureServices(configuration);
         services.AddPayoutConsumers(configuration);
         services.AddPayoutProcessor(configuration);
+        services.AddPayoutMonitoring(configuration);
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }
 

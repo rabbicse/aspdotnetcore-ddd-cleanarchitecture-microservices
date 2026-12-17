@@ -35,6 +35,7 @@ devops/
 │   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
+│   ├── compose.<svc>.observability.yml  wallet, screening, payout, notification: OTLP export on (added with <svc> + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
@@ -44,7 +45,8 @@ devops/
 │   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
 │   └── kafka-init.sh            creates the missing ones (every start)
 ├── minio/minio-init.sh          bucket kyc-documents and its least-privilege user (every start)
-├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC and Wallet business dashboards
+├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC, Wallet services and Wallet business
+│                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
 │   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, identity, and the
@@ -428,7 +430,11 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   exports its telemetry. The web client still calls the APIs directly; set `WEB_KYC_API_URL=http://gateway:8080/kyc`
   and `WEB_WALLET_API_URL=http://gateway:8080/wallet` to send it through the gateway. See
   [microservices/Gateway/README.md](../microservices/Gateway/README.md).
-- The observability overlay does not cover these services yet (`Observability__Enabled=false`).
+- With `observability`, `compose.<svc>.observability.yml` turns their OTLP export on (`Observability__Enabled=true`,
+  `OTEL_SERVICE_NAME` = the container name, `service.namespace` = the service, so Prometheus jobs are `wallet/wallet-api`,
+  `payout/payout-worker` and so on). Without it they run with `Observability__Enabled=false`.
+- `PAYOUT_STUCK_AFTER` (default `00:15:00`) is how long a payout may stay pending before payout-worker reports it stuck
+  (alert `PayoutsStuckPending`, see *Alerts*).
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
   the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on
   `postgres search wallet screening payout notification`, the smallest set that covers the storyline (Screening matches
@@ -479,9 +485,18 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
 API --OTLP/gRPC--> otel-collector --+--> Jaeger v2 (traces)
                                     +--> Prometheus exporter :8889 <-- Prometheus scrape (metrics)
                                     +--> Loki /otlp (logs, native OTLP)
-Grafana: Prometheus + Jaeger + Loki datasources, dashboard "KYC / KYC API overview";
+Grafana: Prometheus + Jaeger + Loki datasources, dashboards "KYC API overview" and "Wallet services";
          with analytics: ClickHouse datasource "Analytics", dashboard "Wallet business"
+Prometheus: alerting rules from observability/alerts/*.rules.yml (no Alertmanager)
 ```
+
+- Exporting services: `kyc-api`, `kyc-worker` (this file), and with their overlays `wallet-api`, `wallet-worker`,
+  `screening-api`, `screening-worker`, `payout-api`, `payout-worker`, `notification-worker`
+  (`compose.<svc>.observability.yml`), `audit-*` and `analytics-*`. The .NET services trace ASP.NET Core, HttpClient,
+  Npgsql commands, Mehedi.EventBus publish/consume (the trace continues across Kafka through the `traceparent` header),
+  Elasticsearch (Screening), SMTP (Notification, MailKit) and one `payout attempt` span per bank attempt (payout-worker);
+  database calls outside any span (the relay's and processor's polling) are dropped. Metrics: ASP.NET Core,
+  HttpClient, runtime, Npgsql, the outbox relay (`outbox_*`), MailKit SMTP and Payout's `payout_pending_*`.
 
 - Collector pipelines: `memory_limiter` on every signal, batching in the exporters' sending queue (the `batch` processor
   is deprecated in current collectors). Config: `observability/otel-collector.yaml`.
@@ -499,6 +514,30 @@ Grafana: Prometheus + Jaeger + Loki datasources, dashboard "KYC / KYC API overvi
   `http_server_request_duration_seconds_*` (ASP.NET Core), `outbox_messages_pending` (gauge `outbox.messages.pending`),
   `kyc_customers_*_total` (counters `kyc.customers.*`), `dotnet_*` (.NET runtime meter). If the API names an
   instrument differently, edit `observability/grafana/dashboards/kyc-overview.json`.
+- **Wallet services** (<http://localhost:13000/d/wallet-services>): Payout's stuck-payout gauges and the firing alerts
+  on top; request rate, p95 latency, outbox backlog, database commands, memory and exceptions per service below.
+
+### Alerts
+
+Prometheus loads `observability/alerts/*.rules.yml` (mounted at `/etc/prometheus/alerts`). There is no Alertmanager:
+firing alerts show at <http://localhost:19090/alerts>, in Grafana (*Wallet services*, panel *Firing alerts*, and
+Alerting → Alert rules, which lists the Prometheus datasource's rules) and as the `ALERTS` series, but are not sent
+anywhere. To route them, add an Alertmanager service and an `alerting.alertmanagers` block to `prometheus.yml`.
+
+Prometheus rules rather than Grafana-managed alerts: they live next to the scrape config as plain files, need no
+Grafana state, and are unit-tested with `promtool`. Reload after editing:
+`curl -X POST http://localhost:19090/-/reload` (the lifecycle API is on).
+
+| Alert | Expression | For | Meaning |
+|---|---|---|---|
+| `PayoutsStuckPending` | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, default 15 min): usually the bank keeps timing out (outcome unknown, asked again forever) or payout-worker is not processing. Its Wallet hold stays open. See `microservices/Payout/README.md`, *Stuck payouts*. |
+
+Test the rules:
+
+```bash
+cd devops/observability/alerts
+docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml
+```
 
 ## Troubleshooting
 

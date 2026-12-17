@@ -72,6 +72,7 @@ services:
       - --web.enable-lifecycle
     volumes:
       - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts:/etc/prometheus/alerts:ro
       - kyc-prometheus-data:/prometheus
     ports:
       - "127.0.0.1:${KYC_PROMETHEUS_PORT:-19090}:9090"

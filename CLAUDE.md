@@ -55,7 +55,8 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   with exponential backoff and jitter, `SKIP LOCKED` claims with leases (no `LISTEN`, so it works through PgBouncer);
   results on `payout.results` (stable event ids from the payout id); read API `GET /api/payouts` (`payout:read`). The
   fake bank's idempotency is durable (`fake_bank.payments`); an unknown outcome (timeout, crash mid-call) is asked again
-  with the same key and never fails the payout.
+  with the same key and never fails the payout; payout-worker's `payout.pending.*` gauges drive the Prometheus alert
+  `PayoutsStuckPending` (`devops/observability/alerts`, threshold `Payout:Monitoring:StuckAfter`).
 - **Notification**: worker only; emails `customer-{customerId}@wallet.example` over SMTP (MailKit) on `wallet.events` and
   `kyc.customer-rejected.v1`. Its notifications log commits outside the inbox transaction and is keyed by a business
   key (template + wallet/top-up/transfer/withdrawal id), so a sent email is never re-sent even under a new event id;
@@ -143,7 +144,8 @@ dotnet ef migrations add <Name> \
   `devops/compose` stack (postgres + search + analytics overlays).
 - Compose overlays: `postgres` (default write store, PgBouncer), `mssql` (layered on postgres; jobs stay in Postgres), `redis` (cache), `search`,
   `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
-  `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability`,
+  `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability` (with it the scripts add
+  `compose.<svc>.observability.yml` for wallet/screening/payout/notification/audit/analytics),
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `notification`

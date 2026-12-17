@@ -55,6 +55,8 @@ services:
       ConnectionStrings__Kafka: "kafka:9092"
       Payout__FakeBank__FailureRate: "${PAYOUT_FAKE_BANK_FAILURE_RATE:-0.2}"
       Payout__Processor__MaxAttempts: "${PAYOUT_MAX_ATTEMPTS:-5}"
+      # A payout pending longer than this counts as stuck (payout.pending.stuck.count, alert PayoutsStuckPending).
+      Payout__Monitoring__StuckAfter: "${PAYOUT_STUCK_AFTER:-00:15:00}"
       Observability__Enabled: "false"
     depends_on:
       # The API applies the migrations (payouts, inbox and outbox tables) before the worker starts.

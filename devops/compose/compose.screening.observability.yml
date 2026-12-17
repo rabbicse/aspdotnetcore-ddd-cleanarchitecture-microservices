@@ -1,0 +1,28 @@
+# The screening overlay with observability: traces, metrics and logs from the screening services over OTLP to the OpenTelemetry
+# Collector (Jaeger, Prometheus, Loki; see compose.observability.yml). The helper scripts add this file when both the
+# screening and observability overlays are selected. The Prometheus job label is "screening/<service>" (service.namespace/service.name).
+
+services:
+  screening-api:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "screening-api"
+      Observability__ServiceName: "screening-api"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=screening"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  screening-worker:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "screening-worker"
+      Observability__ServiceName: "screening-worker"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=screening"
+    depends_on:
+      otel-collector:
+        condition: service_started

@@ -26,6 +26,12 @@ public static class ObservabilityExtensions
     /// <summary>Publish and process spans of Mehedi.EventBus (outbox relay sends and consumer handling).</summary>
     public const string EventBusActivitySourceName = "Mehedi.EventBus";
 
+    /// <summary>Command spans and connection-pool metrics Npgsql emits on its own (no extra package).</summary>
+    public const string NpgsqlSourceName = "Npgsql";
+
+    /// <summary>The outbox relay's meter (published, failed, dead-lettered, backlog and oldest pending age).</summary>
+    public const string OutboxMeterName = "Mehedi.EventBus.Outbox";
+
     public const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
     public const string OtlpProtocolVariable = "OTEL_EXPORTER_OTLP_PROTOCOL";
 
@@ -56,9 +62,12 @@ public static class ObservabilityExtensions
                     ["host.name"] = Environment.MachineName,
                 }))
             .WithTracing(tracing => tracing
-                .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(Math.Clamp(options.Traces.SamplingRatio, 0, 1))))
+                // Npgsql's polling queries (outbox relay, processor claims) start no trace of their own.
+                .SetSampler(new OrphanClientSpanSampler(
+                    new ParentBasedSampler(new TraceIdRatioBasedSampler(Math.Clamp(options.Traces.SamplingRatio, 0, 1)))))
                 .AddSource(ActivitySourceName)
                 .AddSource(EventBusActivitySourceName)
+                .AddSource(NpgsqlSourceName)
                 .AddAspNetCoreInstrumentation(aspNetCore =>
                 {
                     // Probes hit the health endpoints every few seconds; their spans are noise.
@@ -68,6 +77,8 @@ public static class ObservabilityExtensions
                 .AddHttpClientInstrumentation())
             .WithMetrics(metrics => metrics
                 .AddMeter(MeterName)
+                .AddMeter(NpgsqlSourceName)
+                .AddMeter(OutboxMeterName)
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation())

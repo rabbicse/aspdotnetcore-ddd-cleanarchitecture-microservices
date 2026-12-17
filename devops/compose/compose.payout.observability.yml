@@ -1,0 +1,30 @@
+# The payout overlay with observability: traces, metrics and logs from the payout services over OTLP to the OpenTelemetry
+# Collector (Jaeger, Prometheus, Loki; see compose.observability.yml). The helper scripts add this file when both the
+# payout and observability overlays are selected. The Prometheus job label is "payout/<service>" (service.namespace/service.name).
+#
+# payout-worker's payout.pending.* gauges feed the PayoutsStuckPending alert (devops/observability/alerts/payout.rules.yml).
+
+services:
+  payout-api:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "payout-api"
+      Observability__ServiceName: "payout-api"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=payout"
+    depends_on:
+      otel-collector:
+        condition: service_started
+
+  payout-worker:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "payout-worker"
+      Observability__ServiceName: "payout-worker"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=payout"
+    depends_on:
+      otel-collector:
+        condition: service_started
