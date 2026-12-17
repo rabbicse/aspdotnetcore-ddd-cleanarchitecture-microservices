@@ -74,6 +74,8 @@ topics up front from `devops/kafka/topics.txt`. Each service has its own Postgre
 `screening`, `payout`, `notification`, and `identity` for Chabi; `devops/postgres/init/02-services.sh`), reached through PgBouncer in transaction
 mode. `docs/wiki/How-to-add-a-service.md` is the checklist for a new service. `docs/wallet/README.md` is the wallet design (core cases, sagas, topics, event names) and `docs/wallet/diagrams/` holds the
 Archify diagrams (`<name>.json` source → `.html` + `.svg`; Archify is installed as a project skill in `.claude/skills`).
+`docs/system-design/` holds the whole-system diagrams the README shows (architecture, event backbone, sagas, idempotency
+layers, onboarding, Clean Architecture), indexed by its `README.md`; regenerate the `.html`/`.svg` when a `.json` changes.
 
 KYC's own docs are thorough; consult them rather than guessing: `docs/architecture.md`, `docs/testing.md`,
 `docs/configuration.md`, `docs/api.md`, `docs/review-findings.md` (known open issues), and `docs/adr/`.

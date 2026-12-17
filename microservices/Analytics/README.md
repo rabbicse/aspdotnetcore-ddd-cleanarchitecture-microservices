@@ -29,8 +29,9 @@ ClickHouse's `MaterializedPostgreSQL`). It was rejected:
   time, which CDC only gives you if nothing was compacted.
 - **No personal data by construction.** The events carry ids, statuses, amounts, reason codes and times (with the two
   named exceptions below). A table copy would bring names, birth dates, addresses and beneficiary details along.
-- **Nothing new to run or to grant.** No replication slots on the shared PostgreSQL, no superuser for a connector,
-  no second path into the service databases (each role can connect only to its own database).
+- **Nothing new to run or to grant.** No replication slot or connector of its own on the shared PostgreSQL (Screening's
+  Debezium slot is Screening's internal replication, not a source for analytics), and no second path into the service
+  databases (each role can connect only to its own database).
 
 The cost: analytics sees only what the events carry. A number that needs a field no event has (a customer's country,
 a wallet's balance history) needs an additive change to the contract, which is the right conversation to have.
