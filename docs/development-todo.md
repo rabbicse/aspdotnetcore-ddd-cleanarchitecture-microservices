@@ -108,7 +108,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Outbox publishes to `wallet.events`.
 - [x] Unit, API, worker and Testcontainers integration tests. The E2E through compose is part of the storyline suite (section 8).
 - [x] Wallet ownership: the wallet's owner is the token `sub` KYC publishes in `kyc.customer-verified.v1` (`ownerId`); `GET /api/wallets/me`.
-- [ ] An expiry job for `idempotency_keys`.
+- [x] An expiry job for `idempotency_keys` (`IdempotencyKeyCleanupService`, keys expire after 24 h).
 
 ## 5. Notification
 
