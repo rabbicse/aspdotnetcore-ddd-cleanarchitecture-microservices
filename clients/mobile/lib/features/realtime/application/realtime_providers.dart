@@ -9,11 +9,7 @@ import '../domain/realtime_push.dart';
 final realtimeClientProvider = Provider<RealtimeClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final AccessTokenSource tokens = ref.watch(authRepositoryProvider) ?? const NoAccessToken();
-  return RealtimeClient(
-    url: config.realtimeUrl,
-    tokens: tokens,
-    signedIn: config.requiresLogin,
-  );
+  return RealtimeClient(url: config.realtimeUrl, tokens: tokens, signedIn: config.requiresLogin);
 });
 
 /// Live pushes about one wallet (and each reconnect's `hello`). Screens listen to it and re-read their data; their

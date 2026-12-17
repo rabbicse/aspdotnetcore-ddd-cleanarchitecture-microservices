@@ -28,15 +28,12 @@ typedef RealtimeConnector = RealtimeSocket Function(Uri uri, List<String> protoc
 /// token expires and the server closes it; the next attempt asks [AccessTokenSource] for a fresh one.
 class RealtimeClient {
   RealtimeClient({
-    required Uri? url,
-    required AccessTokenSource tokens,
-    required bool signedIn,
+    required this._url,
+    required this._tokens,
+    required this._signedIn,
     RealtimeConnector? connect,
     Duration Function(int attempt)? backoff,
-  }) : _url = url,
-       _tokens = tokens,
-       _signedIn = signedIn,
-       _connect = connect ?? _channelConnector,
+  }) : _connect = connect ?? _channelConnector,
        _backoff = backoff ?? reconnectDelay;
 
   final Uri? _url;
@@ -122,11 +119,7 @@ class RealtimeClient {
 /// The socket URL; without login, the wallet and customer go along as filters.
 Uri socketUri(Uri base, {String? walletId, String? customerId, required bool signedIn}) {
   if (signedIn) return base;
-  final query = {
-    ...base.queryParameters,
-    if (walletId != null) 'walletId': walletId,
-    if (customerId != null) 'customerId': customerId,
-  };
+  final query = {...base.queryParameters, 'walletId': ?walletId, 'customerId': ?customerId};
   return base.replace(queryParameters: query.isEmpty ? null : query);
 }
 

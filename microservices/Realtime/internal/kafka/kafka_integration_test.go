@@ -61,18 +61,33 @@ func TestOwnersSurviveARestartAndWalletEventsReachTheOwner(t *testing.T) {
 	if err := kafka.EnsureOwnersTopic(ctx, opts); err != nil { // idempotent
 		t.Fatal(err)
 	}
-	configs, err := admin.DescribeTopicConfigs(ctx, opts.OwnersTopic)
-	if err != nil {
-		t.Fatal(err)
-	}
-	compacted := false
-	for _, c := range configs[0].Configs {
-		if c.Key == "cleanup.policy" && c.Value != nil && *c.Value == "compact" {
-			compacted = true
+	// A fresh broker can answer DescribeConfigs before it has applied the new topic, so ask until it has.
+	compacted := func() (bool, error) {
+		configs, err := admin.DescribeTopicConfigs(ctx, opts.OwnersTopic)
+		if err != nil {
+			return false, err
 		}
+		if len(configs) == 0 {
+			return false, nil
+		}
+		if configs[0].Err != nil {
+			return false, configs[0].Err
+		}
+		for _, c := range configs[0].Configs {
+			if c.Key == "cleanup.policy" && c.Value != nil && *c.Value == "compact" {
+				return true, nil
+			}
+		}
+		return false, nil
 	}
-	if !compacted {
-		t.Fatal("realtime.owners is not compacted")
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		ok, err := compacted()
+		if ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("realtime.owners is not compacted (last error: %v)", err)
+		}
 	}
 
 	// Verified before Realtime runs: only the indexer (group, from the earliest offset) sees it.
