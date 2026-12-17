@@ -60,5 +60,11 @@ internal sealed class ScreeningCheckConfiguration : IEntityTypeConfiguration<Scr
             .IsUnique()
             .HasFilter("customer_id IS NOT NULL")
             .HasDatabaseName("ux_screening_checks_customer_id_requested_on_utc");
+
+        // The name purge (NameRetentionPolicy): only checks that still hold a name, oldest first. Shrinks as names
+        // are erased, so the purge's query stays cheap however long the table gets.
+        builder.HasIndex(check => check.ScreenedOnUtc)
+            .HasFilter("screened_name IS NOT NULL")
+            .HasDatabaseName("ix_screening_checks_name_retention");
     }
 }

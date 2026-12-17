@@ -22,6 +22,7 @@ builder.Services.AddApplications();
 builder.Services.AddScreeningInfrastructureServices(builder.Configuration); // write store, outbox + relay to Kafka
 builder.Services.AddScreeningSearch(builder.Configuration);                 // Elasticsearch: sanctions lookup, checks search
 builder.Services.AddIdempotencyKeyCleanup(builder.Configuration);           // deletes expired Idempotency-Keys
+builder.Services.AddScreenedNamePurge(builder.Configuration);              // erases screened names after 30 days
 
 // ---- Authentication (Chabi bearer tokens; off in Testing) ------------------------------------
 builder.AddAuth();

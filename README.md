@@ -381,12 +381,13 @@ Done:
 - [x] Web (Next.js) and mobile (Flutter) clients; the message sandbox
 - [x] Live updates for the clients over WebSocket (Realtime, Go)
 - [x] A YARP API gateway in front of the APIs (overlay `gateway`, :18090)
+- [x] OpenTelemetry from every service, an alert on stuck payouts, Screening's 30-day name purge
 - [x] Testcontainers integration tests, a storyline E2E of all six cases, k6 load tests, 14 CI workflows
 
 Next:
 
 - [ ] The web and mobile clients call the gateway only
-- [ ] OpenTelemetry export from the wallet services in compose, an alert on stuck payouts, Screening's 30-day name purge
+- [ ] Screening erases the name when a customer is deleted; an Alertmanager to route alerts
 
 The full list is in [docs/development-todo.md](docs/development-todo.md).
 

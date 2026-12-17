@@ -456,6 +456,10 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
   `screening.cdc.screening_checks` (7 days), `__debezium-heartbeat.screening.cdc`, and Connect's compacted
   `screening-connect.{configs,offsets,status}` (`kafka-init.sh` reads an optional `cleanup.policy` column). They are
   internal to Screening, not events of [docs/events.md](../docs/events.md); Audit and Analytics do not read them.
+- Personal data: `screening.cdc.screening_checks` carries the screened name of each new check (7-day topic; the
+  record is gone 7 to 14 days after the check, as Kafka deletes whole segments). Screening.API erases the name from
+  the table 30 days after the check; that change streams with `screened_name: null` and the indexer replaces the
+  Elasticsearch document, so the index loses the name too (Screening README, "The name purge").
 - Check it: `curl -s localhost:18084/connectors/screening-cdc/status`; Screening.Worker logs each indexed change with its
   lag ("... ms after the commit").
 - The slot holds WAL while the connector is down. Removing the screening overlay for good on a long-lived volume:

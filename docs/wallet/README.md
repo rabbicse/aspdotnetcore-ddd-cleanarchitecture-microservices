@@ -214,7 +214,7 @@ so one trace follows a transfer through every service in Jaeger.
 7. Identity: Chabi is [done](../identity.md) for every API, and KYC and Wallet limit a customer to their own
    customer and wallet. Then the YARP gateway.
 
-Still open besides 6 and 7: Screening's 30-day name purge job, an alert on stuck payouts, live updates over WebSocket
+Still open besides 6 and 7: Screening's erasure of the name on `kyc.customer-deleted.v1`, an alert on stuck payouts, live updates over WebSocket
 for the clients, and observability for the new services. Idempotency across services is described in
 [idempotency.md](../idempotency.md). See the
 [to-do list](../development-todo.md).

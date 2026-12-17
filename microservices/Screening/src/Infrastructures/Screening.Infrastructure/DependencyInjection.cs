@@ -9,6 +9,7 @@ using Screening.Application.Idempotency;
 using Screening.Application.IntegrationEvents;
 using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.Repositories;
+using Screening.Application.UseCases.Screenings.Retention;
 using Screening.Infrastructure.Messaging;
 using Screening.Infrastructure.Persistence;
 
@@ -87,6 +88,31 @@ public static class DependencyInjection
         if (configuration.GetValue($"{IdempotencyOptions.SectionName}:Cleanup:Enabled", defaultValue: true))
         {
             services.AddHostedService<IdempotencyKeyCleanupService>();
+        }
+
+        return services;
+    }
+
+    /// <summary>
+    /// Runs <see cref="ScreenedNamePurgeService"/> in this host (Screening.API) unless <c>NameRetention:Enabled</c> is
+    /// false (Testing): the 30-day erasure of screened names (<see cref="NameRetentionOptions"/>). The settings are
+    /// checked at startup, so a zero retention or interval fails the host instead of every run.
+    /// </summary>
+    public static IServiceCollection AddScreenedNamePurge(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var settings = services.AddOptions<NameRetentionOptions>()
+            .Bind(configuration.GetSection(NameRetentionOptions.SectionName))
+            .Validate(options => options.Retention > TimeSpan.Zero, "NameRetention:Retention must be positive.")
+            .Validate(options => options.Interval > TimeSpan.Zero, "NameRetention:Interval must be positive.")
+            .Validate(options => options.BatchSize > 0, "NameRetention:BatchSize must be positive.");
+
+        if (configuration.GetValue($"{NameRetentionOptions.SectionName}:Enabled", defaultValue: true))
+        {
+            settings.ValidateOnStart();
+            services.AddHostedService<ScreenedNamePurgeService>();
         }
 
         return services;
