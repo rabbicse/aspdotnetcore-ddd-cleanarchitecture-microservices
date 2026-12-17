@@ -1,5 +1,6 @@
 using FluentValidation;
 using KYC.Application.Abstractions.Documents;
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.UseCases.Customers.Repositories;
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
@@ -22,7 +23,9 @@ public sealed class GetDocumentDownloadUrlQueryValidator : AbstractValidator<Get
     }
 }
 
-public sealed class GetDocumentDownloadUrlQueryHandler(ICustomerQueryRepository customers, IDocumentStorage storage)
+/// <summary>Signs a download URL. A customer may download only their own documents (403 otherwise); operators any.</summary>
+public sealed class GetDocumentDownloadUrlQueryHandler(
+    ICustomerQueryRepository customers, IDocumentStorage storage, ICurrentCaller caller)
     : IRequestHandler<GetDocumentDownloadUrlQuery, Result<PresignedDownload>>
 {
     public async Task<Result<PresignedDownload>> Handle(GetDocumentDownloadUrlQuery request, CancellationToken cancellationToken)
@@ -33,6 +36,12 @@ public sealed class GetDocumentDownloadUrlQueryHandler(ICustomerQueryRepository 
         }
 
         var customer = await customers.GetByIdAsync(request.CustomerId, cancellationToken);
+        // Ownership first: someone else's customer does not tell which documents it has.
+        if (customer is not null && !caller.CanAccess(customer.OwnerId))
+        {
+            return Result<PresignedDownload>.Forbidden();
+        }
+
         if (customer is null || !customer.Documents.Any(d => d.DocumentId == request.DocumentId))
         {
             return Result<PresignedDownload>.NotFound(

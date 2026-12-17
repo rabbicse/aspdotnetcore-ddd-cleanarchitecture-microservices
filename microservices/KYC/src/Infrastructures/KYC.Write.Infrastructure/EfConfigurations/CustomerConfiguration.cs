@@ -43,6 +43,14 @@ public class CustomerConfiguration : IEntityTypeConfiguration<Customer>
 
         builder.Property(customer => customer.RejectionReason).HasMaxLength(Customer.MaxRejectionReasonLength);
 
+        // The token sub of the user who registered the customer (null without auth). Looked up by GET /api/customers/me
+        // and when a user registers again; not unique, because deleted customers keep theirs.
+        builder.Property(customer => customer.OwnerId).HasMaxLength(Customer.MaxOwnerIdLength);
+        builder.HasIndex(customer => customer.OwnerId);
+
+        // When the current details were submitted; screening results about older details are stale.
+        builder.Property(customer => customer.DetailsChangedAt);
+
         // Soft delete: deleted customers stay in the table but are invisible to every query.
         builder.HasQueryFilter(customer => !customer.IsDeleted);
 

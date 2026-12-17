@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using FluentValidation;
+using Wallet.Application.Abstractions;
 using Wallet.Domain.SeedWork;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -8,7 +9,7 @@ namespace Wallet.API.Http;
 
 /// <summary>
 /// Turns unhandled exceptions into RFC 9457 problem-details responses, as in KYC: FluentValidation failures become
-/// HTTP 400 with per-field errors, a <see cref="DomainException"/> that a use case did not handle becomes 422, and
+/// HTTP 400 with per-field errors, a <see cref="ConcurrencyConflictException"/> 409, a <see cref="DomainException"/> that a use case did not handle becomes 422, and
 /// everything else becomes HTTP 500 without leaking exception details.
 /// </summary>
 internal sealed partial class GlobalExceptionHandler(
@@ -41,6 +42,16 @@ internal sealed partial class GlobalExceptionHandler(
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "One or more validation errors occurred."
+            };
+        }
+        else if (exception is ConcurrencyConflictException)
+        {
+            // The use cases answer 409 themselves; this is the safety net for one that does not.
+            problem = new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "The request conflicts with the current state.",
+                Detail = "Another request changed the same data first. Retry the request."
             };
         }
         else if (exception is DomainException domainException)

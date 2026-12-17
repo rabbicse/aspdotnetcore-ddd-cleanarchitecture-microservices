@@ -12,13 +12,29 @@ and `/openapi/v1.json`. Some endpoints also need an operator permission from the
 | Access | Endpoints |
 |---|---|
 | Anonymous | `GET /health/live`, `GET /health/ready`, `GET /openapi/v1.json` (outside Production) |
-| Any authenticated caller | `POST /api/customers`, `POST /api/customers/async`, `GET /api/customers/{id}`, `PUT /api/customers/{id}`, `POST .../documents`, `POST .../documents/{documentId}/complete` |
-| `kyc:read` | `GET /api/customers` (list), `GET /api/customers/search`, `GET /api/analytics/*`, `GET /api/jobs/{id}` (and its old address), `GET .../documents/{documentId}/download-url` |
+| Any authenticated caller | `POST /api/customers`, `POST /api/customers/async`, `GET /api/customers/me` |
+| The owner, or an operator | `GET /api/customers/{id}`, `PUT /api/customers/{id}`, `POST .../documents`, `POST .../documents/{documentId}/complete`, `GET .../documents/{documentId}/download-url`, `GET /api/jobs/{id}` (and its old address) |
+| `kyc:read` | `GET /api/customers` (list), `GET /api/customers/search`, `GET /api/analytics/*` |
 | `kyc:review` | `POST /api/customers/{id}/verify`, `POST /api/customers/{id}/reject`, `DELETE /api/customers/{id}` |
 
 No token, or an invalid one: `401` with `WWW-Authenticate: Bearer`. A valid token without the permission: `403`.
-Chabi's `operator` role carries both permissions. A customer's token is not yet limited to their own record (matching
-the token's `sub` to the customer is a follow-up).
+Chabi's `operator` role carries both permissions.
+
+### Ownership
+
+A **customer** is a caller whose token has neither `kyc:read` nor `kyc:review`; an **operator** has at least one of
+them and may act on every customer.
+
+- `POST /api/customers` (and `/async`) records the token's `sub` as the customer's owner (`ownerId` in responses). A
+  user owns at most one customer: registering again while that one is not deleted is a `409`.
+- A customer may read and update only the customer they own, and start, complete and download only its documents.
+  Someone else's customer is a `403` (also for a document id that does not exist on it); an unknown customer id a `404`.
+  A customer registered while auth was off has no owner and is for operators only.
+- `GET /api/customers/me` returns the caller's own customer, `404` while they have none (or before the registration has
+  reached the read model, a moment after `201`).
+- `GET /api/jobs/{id}`: the user who queued the job, or an operator; anyone else `403`. `Idempotency-Key`s are per user.
+- The owner id leaves KYC in one event only, `kyc.customer-verified.v1` (`ownerId`), so Wallet can give the wallet the
+  same owner.
 
 Auth is **off** in `Development`, `Docker` and `Testing` (`appsettings.*.json`): the compose stack turns it on only with
 the `identity` overlay, which sets `Auth__*` on the `api` service. The examples below omit the header.
@@ -27,18 +43,19 @@ the `identity` overlay, which sets `Auth__*` on the `api` service. The examples 
 
 | Method | Path | Success | Errors |
 |---|---|---|---|
-| `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }` | `400`, `415`, `500` |
+| `POST` | `/api/customers` | `201` + `Location`, body `{ "id": "<guid>" }` | `400`, `409` (auth on: the caller already has one), `415`, `500` |
 | `POST` | `/api/customers/async` | `202` + `Location: /api/jobs/{id}`, body `{ "jobId": "<guid>" }`; optional `Idempotency-Key` header | `400` |
-| `GET` | `/api/jobs/{id}` | `200` job state (status, attempts, timestamps, result, error) | `404` |
+| `GET` | `/api/jobs/{id}` | `200` job state (status, attempts, timestamps, result, error) | `403`, `404` |
 | `GET` | `/api/customers/jobs/{id}` | `308` redirect to `/api/jobs/{id}` (old address, kept for existing clients) | — |
-| `GET` | `/api/customers/{id}` | `200` customer (with `status`) | `404` |
-| `PUT` | `/api/customers/{id}` | `204`; a verified or rejected customer goes back to `Pending` | `400`, `404`, `409` |
+| `GET` | `/api/customers/me` | `200` the caller's own customer (see [ownership](#ownership)) | `404` |
+| `GET` | `/api/customers/{id}` | `200` customer (with `status`, `ownerId`) | `403`, `404` |
+| `PUT` | `/api/customers/{id}` | `204`; a verified or rejected customer goes back to `Pending` | `400`, `403`, `404`, `409` |
 | `POST` | `/api/customers/{id}/verify` | `204` | `404`, `409` |
 | `POST` | `/api/customers/{id}/reject` | `204`; body `{ "reason": "..." }` | `400`, `404`, `409` |
 | `DELETE` | `/api/customers/{id}` | `204` (soft delete) | `404` |
-| `POST` | `/api/customers/{id}/documents` | `201` presigned upload: `documentId`, `uploadUrl`, `headers`, `expiresAt` (see [documents](#documents)) | `400`, `404`, `409`, `503` |
-| `POST` | `/api/customers/{id}/documents/{documentId}/complete` | `204` | `404`, `409`, `503` |
-| `GET` | `/api/customers/{id}/documents/{documentId}/download-url` | `200` presigned download: `url`, `expiresAt` | `404`, `503` |
+| `POST` | `/api/customers/{id}/documents` | `201` presigned upload: `documentId`, `uploadUrl`, `headers`, `expiresAt` (see [documents](#documents)) | `400`, `403`, `404`, `409`, `503` |
+| `POST` | `/api/customers/{id}/documents/{documentId}/complete` | `204` | `403`, `404`, `409`, `503` |
+| `GET` | `/api/customers/{id}/documents/{documentId}/download-url` | `200` presigned download: `url`, `expiresAt` | `403`, `404`, `503` |
 | `GET` | `/api/customers?page=&pageSize=` | `200` one page of customers (see [list](#list)) | `400` |
 | `GET` | `/api/customers/search?q=&status=&page=&pageSize=` | `200` one page of search hits | `400`, `503` |
 | `GET` | `/api/analytics/funnel` | `200` registrations, verified, rejected, pending, rate | `400`, `503` |
@@ -95,7 +112,10 @@ Content-Type: application/json
 
 - **`Idempotency-Key`** (optional, 1 to 200 characters): sending the same request again with the same key returns the
   job queued the first time (same `jobId`) and registers nobody twice. Use it when a client may retry after a timeout.
-  Keys are unique per job kind and are forgotten when the job is purged (7 days after it finished, by default).
+  Keys are unique per job kind and user (with auth on, two users' keys never collide) and are forgotten when the job is
+  purged (7 days after it finished, by default).
+- With auth on, the job belongs to the caller: only they (and operators) may read it, and the customer it registers is
+  theirs.
 - A `400` means nothing was queued: the body is validated before the job is stored.
 
 Follow the job at the `Location`:
@@ -133,6 +153,12 @@ Unknown ids (and jobs purged after their retention period) return `404` problem 
 
 A customer is registered as `Pending` and is then either verified or rejected. Only a pending customer can be
 verified or rejected; asking for any other transition is a `409` whose `detail` is the domain's explanation.
+
+Normally **Screening decides**: it screens the name of every new or updated customer against the sanctions list, and
+KYC.Worker applies its answer (`screening.customer-cleared.v1` verifies, `screening.customer-flagged.v1` rejects with
+the reason "Failed sanctions screening"); see [screening results](architecture.md#screening-results). The status
+changes a moment after registration, asynchronously. An operator can still decide by hand with the endpoints below;
+a screening result for a customer that is already decided, or about details that have changed since, is ignored.
 
 ```bash
 curl -X POST http://localhost:8080/api/customers/$ID/verify                     # 204, status Verified

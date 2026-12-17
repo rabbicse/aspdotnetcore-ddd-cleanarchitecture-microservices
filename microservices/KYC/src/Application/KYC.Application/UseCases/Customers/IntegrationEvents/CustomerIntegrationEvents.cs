@@ -5,7 +5,8 @@ namespace KYC.Application.UseCases.Customers.IntegrationEvents;
 // The events KYC publishes to topic "kyc.customers". They are the public contract of the service (docs/events.md).
 // Ids, statuses and times only, with one exception: created and updated carry the name (FirstName, LastName) because
 // Screening screens it. No other event may carry it, and none carries a birth date, address or rejection reason
-// (ADR 0005, "Personal data in integration events").
+// (ADR 0005, "Personal data in integration events"). Verified also carries the owner's id (the Chabi subject, a
+// pseudonymous id) so Wallet can tie the wallet to its user; no other event carries it.
 // All of a customer's events share its id as partition key, so consumers see them in order.
 
 /// <summary>The topics KYC publishes to.</summary>
@@ -28,9 +29,13 @@ public sealed record CustomerCreatedIntegrationEvent(Guid CustomerId, string Fir
 public sealed record CustomerUpdatedIntegrationEvent(Guid CustomerId, string FirstName, string LastName, string Status)
     : CustomerIntegrationEvent(CustomerId);
 
-/// <summary>A customer passed verification.</summary>
+/// <summary>
+/// A customer passed verification. <paramref name="OwnerId"/> is the Chabi subject (<c>sub</c>) that registered the
+/// customer, null when it was registered with auth off. Added to v1 as an optional field: older events lack it.
+/// </summary>
 [EventName("kyc.customer-verified.v1")]
-public sealed record CustomerVerifiedIntegrationEvent(Guid CustomerId) : CustomerIntegrationEvent(CustomerId);
+public sealed record CustomerVerifiedIntegrationEvent(Guid CustomerId, string? OwnerId = null)
+    : CustomerIntegrationEvent(CustomerId);
 
 /// <summary>A customer failed verification.</summary>
 [EventName("kyc.customer-rejected.v1")]

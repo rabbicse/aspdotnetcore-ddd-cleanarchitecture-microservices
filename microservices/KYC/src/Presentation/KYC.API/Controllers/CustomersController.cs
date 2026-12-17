@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
 using FluentValidation;
 using KYC.API.Http;
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.Abstractions.Jobs;
 using KYC.Application.UseCases.Customers.Commands;
 using KYC.Application.UseCases.Customers.DTOs;
@@ -15,7 +16,8 @@ namespace KYC.API.Controllers;
 
 /// <summary>
 /// Customers. With auth on (docs/api.md) every endpoint needs a Chabi access token; list, verify, reject and delete
-/// also need the operator permissions <c>kyc:read</c> or <c>kyc:review</c>.
+/// also need the operator permissions <c>kyc:read</c> or <c>kyc:review</c>. A customer (a token without them) owns the
+/// customer it registers and may read and update only that one.
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
@@ -24,10 +26,12 @@ public class CustomersController(IMediator mediator) : ControllerBase
     /// <summary>Registers a new customer and returns its id (HTTP 201).</summary>
     /// <response code="201">The customer was registered. The Location header points to the new resource.</response>
     /// <response code="400">The request is invalid. The body lists the failing fields.</response>
+    /// <response code="409">The caller already has a customer record (auth on only).</response>
     [HttpPost]
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<CreatedCustomerResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
     public async Task<IActionResult> Create(
         [FromBody, Required] CreateCustomerCommand command,
@@ -59,6 +63,7 @@ public class CustomersController(IMediator mediator) : ControllerBase
         [FromHeader(Name = IdempotencyKeyHeader)] string? idempotencyKey,
         [FromServices] IValidator<CreateCustomerCommand> validator,
         [FromServices] IJobScheduler scheduler,
+        [FromServices] ICurrentCaller caller,
         CancellationToken cancellationToken)
     {
         if (idempotencyKey is not null && (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > MaxIdempotencyKeyLength))
@@ -74,17 +79,35 @@ public class CustomersController(IMediator mediator) : ControllerBase
             return ValidationProblem(new ValidationProblemDetails(validation.ToDictionary()));
         }
 
-        var jobId = await scheduler.EnqueueAsync(new CreateCustomerJob(command), idempotencyKey, cancellationToken);
+        // The job runs without the request, so it carries the owner; the job itself is the caller's to poll.
+        var jobId = await scheduler.EnqueueAsync(
+            new CreateCustomerJob(command, caller.UserId), idempotencyKey, caller.UserId, cancellationToken);
 
         return AcceptedAtAction(
             nameof(JobsController.GetById), "Jobs", new { id = jobId.Value }, new AcceptedJobResponse(jobId.Value));
     }
 
+    /// <summary>Gets the caller's own customer: the one registered with the caller's token.</summary>
+    /// <remarks>Eventually consistent like every read: a customer registered a moment ago may not be found yet.</remarks>
+    /// <response code="200">The caller's customer.</response>
+    /// <response code="404">The caller has no customer (or auth is off, so there is no caller).</response>
+    [HttpGet("me")]
+    [ProducesResponseType<CustomerQueryModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetMine(CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new GetMyCustomerQuery(), cancellationToken);
+
+        return result.ToActionResult(this);
+    }
+
     /// <summary>Gets a customer by id.</summary>
     /// <response code="200">The customer.</response>
+    /// <response code="403">The customer belongs to another user (and the caller is not an operator).</response>
     /// <response code="404">No customer has this id.</response>
     [HttpGet("{id:guid}")]
     [ProducesResponseType<CustomerQueryModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetById([Required] Guid id, CancellationToken cancellationToken)
     {
@@ -118,12 +141,14 @@ public class CustomersController(IMediator mediator) : ControllerBase
     /// </summary>
     /// <response code="204">The details were saved (or were already current).</response>
     /// <response code="400">The request is invalid. The body lists the failing fields.</response>
+    /// <response code="403">The customer belongs to another user (and the caller is not an operator).</response>
     /// <response code="404">No customer has this id.</response>
     /// <response code="409">The customer cannot be changed, for example because it was deleted.</response>
     [HttpPut("{id:guid}")]
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(

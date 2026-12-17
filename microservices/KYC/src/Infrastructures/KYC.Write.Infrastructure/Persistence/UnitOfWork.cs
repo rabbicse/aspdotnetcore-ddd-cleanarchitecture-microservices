@@ -21,8 +21,12 @@ namespace KYC.Write.Infrastructure.Persistence;
 /// they are published if, and only if, the change committed, and the outbox relay retries until the broker accepts
 /// them. The read side (MongoDB, search, analytics, cache) is updated by KYC.Worker from those events, not here. The event store is optional: without one registered (for example in tests) the events
 /// are only dispatched.
+/// <para>When a transaction is already open on the context (KYC.Worker's inbox filter opens one around each consumed
+/// message), the unit of work joins it instead of starting its own: the changes, the outbox messages and the inbox mark
+/// then commit together, and the domain events are dispatched only after that outer transaction commits (see
+/// <see cref="ApplicationDbContext.AfterCommit"/>); a rollback drops them.</para>
 /// </remarks>
-public sealed class UnitOfWork(
+public sealed partial class UnitOfWork(
     ApplicationDbContext dbContext,
     IPublisher publisher,
     IIntegrationEventMapper integrationEvents,
@@ -43,6 +47,27 @@ public sealed class UnitOfWork(
         foreach (var outgoing in domainEvents.Select(integrationEvents.Map).OfType<OutgoingIntegrationEvent>())
         {
             outbox.Add(outgoing.Topic, outgoing.Key, outgoing.Event);
+        }
+
+        if (dbContext.Database.CurrentTransaction is { } ambient)
+        {
+            var rows = await dbContext.SaveChangesAsync(cancellationToken);
+            LogJoinedTransaction(logger, rows, ambient.TransactionId);
+
+            aggregates.ForEach(aggregate => aggregate.ClearDomainEvents());
+            dbContext.AfterCommit(async ct =>
+            {
+                try
+                {
+                    await DispatchAsync(domainEvents, ct);
+                }
+                catch (Exception exception)
+                {
+                    // Committed already: a failure here must not make the consumer retry a message it has handled.
+                    LogDispatchFailed(logger, exception, domainEvents.Count);
+                }
+            });
+            return true;
         }
 
         var strategy = dbContext.Database.CreateExecutionStrategy();
@@ -94,4 +119,11 @@ public sealed class UnitOfWork(
                 JsonSerializer.Serialize(domainEvent, domainEvent.GetType()))));
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Saved {RowsAffected} rows in transaction {TransactionId}; it commits with its owner")]
+    private static partial void LogJoinedTransaction(ILogger logger, int rowsAffected, Guid transactionId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Dispatching {Count} domain events after the commit failed")]
+    private static partial void LogDispatchFailed(ILogger logger, Exception exception, int count);
 }

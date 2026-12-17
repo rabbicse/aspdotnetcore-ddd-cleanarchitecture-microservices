@@ -1,0 +1,68 @@
+# Notification (microservices/Notification) and the message sandbox (tools/message-sandbox).
+#   notification-worker  consumes wallet.events and kyc.customers (group "notification", behind the inbox) and emails
+#                        customers through the sandbox; retries with backoff, then dead-letters to notification.dlq
+#   message-sandbox      a fake email + SMS provider: SMTP on message-sandbox:1025 inside the network,
+#                        inbox page and JSON API on http://localhost:${MESSAGE_SANDBOX_HTTP_PORT:-18099},
+#                        SMTP on localhost:${MESSAGE_SANDBOX_SMTP_PORT:-11025} from the host
+#
+# Storage: database "notification" (role "notification", NOTIFICATION_DB_PASSWORD) on the shared PostgreSQL, created by
+# postgres/init/02-services.sh and reached through PgBouncer in transaction mode. Needs compose.postgres.yml, which the
+# helper scripts always include. The sandbox keeps its messages in memory (lost on restart).
+#
+# Emails go to a synthetic address per customer, customer-{customerId}@wallet.example: events carry no personal data.
+# See a customer's messages at http://localhost:18099/?to=customer-<id>@wallet.example or
+# GET http://localhost:18099/api/messages?to=customer-<id>@wallet.example (CORS allows the web app on :13080).
+#
+# Watch the retries: MESSAGE_SANDBOX_SMTP_FAILURE_RATE=0.5 makes the sandbox refuse half the emails (451, transient).
+
+services:
+  notification-worker:
+    build:
+      context: ../../microservices/Notification
+      target: worker
+    image: notification-worker:local
+    networks: [kyc-net]
+    environment:
+      DOTNET_ENVIRONMENT: Docker
+      ASPNETCORE_ENVIRONMENT: Docker
+      # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode (see compose.postgres.yml).
+      ConnectionStrings__NotificationConnection: "Host=pgbouncer;Port=6432;Database=notification;Username=notification;Password=${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Database__MigrateOnStartup: "true"
+      Smtp__Host: message-sandbox
+      Smtp__Port: "1025"
+      Smtp__Security: None
+      # Switched on by compose.observability.yml when it is extended to this service.
+      Observability__Enabled: "false"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      pgbouncer:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      # Topics (wallet.events, kyc.customers, notification.dlq) are created up front by kafka-init in compose.yml.
+      kafka-init:
+        condition: service_completed_successfully
+      message-sandbox:
+        condition: service_healthy
+    restart: unless-stopped
+
+  message-sandbox:
+    build:
+      context: ../../tools/message-sandbox
+    image: message-sandbox:local
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${MESSAGE_SANDBOX_HTTP_PORT:-18099}:8080"
+      - "127.0.0.1:${MESSAGE_SANDBOX_SMTP_PORT:-11025}:1025"
+    environment:
+      SANDBOX_HTTP_ADDR: ":8080"
+      SANDBOX_SMTP_ADDR: ":1025"
+      SANDBOX_SMTP_HOSTNAME: message-sandbox
+      SANDBOX_MAX_MESSAGES: "5000"
+      SANDBOX_CORS_ORIGINS: "http://localhost:13080"
+      # Chaos, off by default: a delay before each reply and the share of emails refused with a transient error.
+      SANDBOX_SMTP_DELAY: "${MESSAGE_SANDBOX_SMTP_DELAY:-0s}"
+      SANDBOX_SMTP_FAILURE_RATE: "${MESSAGE_SANDBOX_SMTP_FAILURE_RATE:-0}"
+    restart: unless-stopped

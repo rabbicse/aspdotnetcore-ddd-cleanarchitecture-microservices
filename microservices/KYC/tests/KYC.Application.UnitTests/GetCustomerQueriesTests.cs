@@ -1,3 +1,4 @@
+using KYC.Application.Abstractions.Identity;
 using KYC.Application.UnitTests.Support;
 using KYC.Application.UseCases.Customers.DTOs;
 using KYC.Application.UseCases.Customers.Queries;
@@ -14,7 +15,7 @@ public class GetCustomerByIdQueryHandlerTests
     private readonly PassThroughCacheService _cache = new();
     private readonly GetCustomerByIdQueryHandler _handler;
 
-    public GetCustomerByIdQueryHandlerTests() => _handler = new GetCustomerByIdQueryHandler(_repository, _cache);
+    public GetCustomerByIdQueryHandlerTests() => _handler = new GetCustomerByIdQueryHandler(_repository, _cache, SystemCaller.Instance);
 
     [Fact]
     public async Task An_existing_customer_is_returned()

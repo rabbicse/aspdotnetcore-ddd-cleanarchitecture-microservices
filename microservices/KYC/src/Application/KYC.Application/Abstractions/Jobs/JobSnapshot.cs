@@ -22,6 +22,7 @@ public enum JobStatus
 }
 
 /// <summary>A read-only view of a stored job.</summary>
+/// <remarks><see cref="Owner"/> is the user who queued it (a token's <c>sub</c>), or null when nobody did.</remarks>
 public sealed record JobSnapshot(
     JobId Id,
     string Kind,
@@ -33,4 +34,5 @@ public sealed record JobSnapshot(
     DateTimeOffset? FinishedAt,
     DateTimeOffset NextAttemptAt,
     string? Error,
-    JsonElement? Result);
+    JsonElement? Result,
+    string? Owner = null);

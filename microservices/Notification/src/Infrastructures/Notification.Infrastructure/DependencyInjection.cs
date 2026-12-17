@@ -4,9 +4,14 @@ using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Notification.Application.Abstractions.Email;
 using Notification.Application.IntegrationEvents;
+using Notification.Application.UseCases.Notifications.Repositories;
+using Notification.Infrastructure.Email;
 using Notification.Infrastructure.Messaging;
 using Notification.Infrastructure.Persistence;
+using Notification.Infrastructure.Persistence.Repositories;
 
 namespace Notification.Infrastructure;
 
@@ -23,8 +28,9 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers Notification's infrastructure: its database on PostgreSQL (<see cref="NotificationDbContext"/>, holding
-    /// the inbox, and the "db" readiness check) and the event bus with Kafka as the transport (the consumer uses the
-    /// producer only to dead-letter). Notification publishes nothing, so there is no outbox.
+    /// the notifications log and the inbox, and the "db" readiness check), the SMTP sender (<see cref="SmtpOptions"/>)
+    /// and the event bus with Kafka as the transport (the consumer uses the producer only to dead-letter).
+    /// Notification publishes nothing, so there is no outbox.
     /// </summary>
     /// <exception cref="InvalidOperationException"><c>ConnectionStrings:NotificationConnection</c> is missing.</exception>
     public static IServiceCollection AddNotificationInfrastructureServices(this IServiceCollection services, IConfiguration configuration)
@@ -52,7 +58,15 @@ public static class DependencyInjection
                 }
             }));
 
-        // TODO(notification): SMTP sender (Mailpit in compose), templates per event, and the notifications log.
+        // The notifications log (its own context per scope, see NotificationRepository) and the SMTP sender.
+        services.AddScoped<INotificationRepository, NotificationRepository>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddOptions<SmtpOptions>()
+            .Bind(configuration.GetSection(SmtpOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+
         return services;
     }
 

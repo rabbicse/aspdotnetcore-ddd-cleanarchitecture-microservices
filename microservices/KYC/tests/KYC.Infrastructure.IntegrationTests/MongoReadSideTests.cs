@@ -71,6 +71,30 @@ public sealed class MongoReadSideTests(MongoFixture mongo) : IClassFixture<Mongo
     }
 
     [Fact]
+    public async Task A_customer_is_found_by_its_owner_and_only_by_its_exact_owner()
+    {
+        using var provider = BuildProvider();
+        var owner = $"user-{Guid.NewGuid():N}";
+        var id = Guid.NewGuid();
+        var readDb = provider.GetRequiredService<IReadDbContext>();
+        await readDb.UpsertAsync(new CustomerQueryModel(id, "Ada", "Lovelace", new DateTime(1990, 5, 17, 0, 0, 0, DateTimeKind.Utc)) { OwnerId = owner }, f => f.Id == id);
+        var unowned = Guid.NewGuid();
+        await readDb.UpsertAsync(NewModel(unowned), f => f.Id == unowned);
+
+        await using var scope = provider.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<ICustomerQueryRepository>();
+        var mine = await repository.GetByOwnerAsync(owner);
+        var prefix = await repository.GetByOwnerAsync(owner[..^1]);
+        var byId = await repository.GetByIdAsync(id);
+
+        Assert.Equal(id, mine?.Id);
+        Assert.Equal(owner, mine?.OwnerId);
+        Assert.Null(prefix);
+        Assert.Equal(owner, byId?.OwnerId);
+        Assert.Null((await repository.GetByIdAsync(unowned))?.OwnerId);
+    }
+
+    [Fact]
     public async Task A_customer_stored_before_documents_existed_reads_back_with_none()
     {
         using var provider = BuildProvider();

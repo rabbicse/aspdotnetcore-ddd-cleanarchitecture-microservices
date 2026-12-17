@@ -110,7 +110,7 @@ Plus the standard instruments: ASP.NET Core (`http.server.request.duration`, ...
 (`http.client.request.duration`, ...) and .NET runtime (`dotnet.gc.*`, `dotnet.thread_pool.*`, ...).
 
 Alerts worth having: `outbox.oldest_pending.age` above a minute, `outbox.messages.dead_lettered.current` above zero, a
-rising `outbox.messages.failed` rate, and any message on `kyc.customers.dlq` (the worker's dead letters).
+rising `outbox.messages.failed` rate, and any message on `kyc.customers.dlq` or `kyc.dlq` (the worker's dead letters: projections and screening results).
 
 ## Logs
 

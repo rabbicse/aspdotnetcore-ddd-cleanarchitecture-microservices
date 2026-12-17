@@ -94,6 +94,30 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Reading_screenings_needs_the_screening_read_permission()
+    {
+        var path = new Uri($"/api/screenings/{Guid.NewGuid()}", UriKind.Relative);
+
+        using (var client = ClientWith(factory.Token(Audience)))
+        using (var response = await client.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode); // allowed; there is no such check
+        }
+
+        using (var client = ClientWith(factory.Token(Audience, permissions: ["wallet:read"])))
+        using (var response = await client.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using (var client = factory.CreateClient())
+        using (var response = await client.GetAsync(path))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+    }
+
     [Theory]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]
@@ -122,7 +146,7 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
 
         public Factory() => _key = new RsaSecurityKey(_rsa) { KeyId = "test-key" };
 
-        public string Token(string audience, string tokenUse = "access", DateTime? expires = null)
+        public string Token(string audience, string tokenUse = "access", DateTime? expires = null, string[]? permissions = null)
         {
             var expiresAt = expires ?? DateTime.UtcNow.AddMinutes(15);
             return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -139,7 +163,7 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
                     ["client_id"] = audience,
                     ["token_use"] = tokenUse,
                     ["roles"] = Roles,
-                    ["permissions"] = Permissions,
+                    ["permissions"] = permissions ?? Permissions,
                 },
             });
         }

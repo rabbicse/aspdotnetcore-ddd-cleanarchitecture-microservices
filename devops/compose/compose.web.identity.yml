@@ -1,0 +1,7 @@
+# Signs web customers in through Chabi. The helper scripts add this file when both the "web" and the "identity"
+# overlays are on; WEB_AUTH_MODE still overrides it.
+services:
+  web:
+    environment:
+      AUTH_MODE: "${WEB_AUTH_MODE:-chabi}"
+      CHABI_CLIENT_ID: "${WALLET_APP_CLIENT_ID:?Set WALLET_APP_CLIENT_ID in devops/.env (docs/identity.md)}"

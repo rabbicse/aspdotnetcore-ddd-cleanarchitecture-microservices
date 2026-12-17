@@ -46,6 +46,11 @@
     <PackageVersion Include="Mehedi.EventBus.Outbox" Version="1.0.0" />
   </ItemGroup>
 
+  <!-- Email: MailKit (SMTP client; MimeKit.Core comes with it). Sends to the message sandbox in compose. -->
+  <ItemGroup Label="Email">
+    <PackageVersion Include="MailKit" Version="5.1.0" />
+  </ItemGroup>
+
   <!-- Write store: PostgreSQL through PgBouncer (transaction mode). Versions as in KYC. -->
   <ItemGroup Label="Persistence">
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
@@ -67,8 +72,17 @@
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
+    <PackageVersion Include="Testcontainers" Version="4.17.0" />
+    <PackageVersion Include="Testcontainers.Kafka" Version="4.17.0" />
+    <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+
+  <!-- Transitive dependencies lifted past known vulnerabilities (NU1903); nothing references them directly. -->
+  <ItemGroup Label="Security pins">
+    <!-- Via Testcontainers (tests only): GHSA-mggc-4xg6-vcxf, GHSA-q939-rpr3-3284. As in KYC. -->
+    <PackageVersion Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
 </Project>

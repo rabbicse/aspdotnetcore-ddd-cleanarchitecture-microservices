@@ -6,7 +6,7 @@ using Payout.Infrastructure.Observability;
 using Payout.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Payout.API: the HTTP composition root. A skeleton: no business endpoints yet.
+// Payout.API: the HTTP composition root. Read-only payouts (GET /api/payouts/*); it also runs the outbox relay.
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- HTTP ------------------------------------------------------------------------------------

@@ -4,16 +4,16 @@
 # <topic>                partitions  retention.ms   status
 # Domain topics: 3 partitions (ordering is per key, so a key's events stay in order), 7 days.
 kyc.customers            3           604800000      # in use: KYC
-screening.requests       3           604800000      # planned: Wallet -> Screening
-screening.results        3           604800000      # planned: Screening -> KYC, Wallet
-wallet.events            3           604800000      # planned: Wallet -> Notification
-payout.requests          3           604800000      # planned: Wallet -> Payout
-payout.results           3           604800000      # planned: Payout -> Wallet
+screening.requests       3           604800000      # in use: Wallet -> Screening
+screening.results        3           604800000      # in use: Screening -> KYC (group kyc-screening), Wallet
+wallet.events            3           604800000      # in use: Wallet -> Notification
+payout.requests          3           604800000      # in use: Wallet -> Payout
+payout.results           3           604800000      # in use: Payout -> Wallet
 # Dead-letter topics: one per consuming service, 1 partition (no ordering to keep), 30 days to inspect them.
 kyc.customers.dlq        1           2592000000     # in use: KYC.Worker today (EventBus default "{topic}.dlq")
-kyc.dlq                  1           2592000000     # planned: KYC once it consumes more than its own topic
-screening.dlq            1           2592000000     # planned
-wallet.dlq               1           2592000000     # planned
-payout.dlq               1           2592000000     # planned
-notification.dlq         1           2592000000     # planned
+kyc.dlq                  1           2592000000     # in use: KYC.Worker screening results (group kyc-screening)
+screening.dlq            1           2592000000     # in use: Screening
+wallet.dlq               1           2592000000     # in use: Wallet
+payout.dlq               1           2592000000     # in use: Payout
+notification.dlq         1           2592000000     # in use: Notification
 audit.dlq                1           2592000000     # in use: Audit

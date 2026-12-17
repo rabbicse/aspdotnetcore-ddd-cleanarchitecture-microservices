@@ -68,12 +68,14 @@ All you need is [Docker](https://docs.docker.com/get-docker/) with Compose v2. T
 git clone https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices.git
 cd aspdotnetcore-ddd-cleanarchitecture-microservices
 cp devops/.env.example devops/.env     # replace every CHANGE_ME value
-devops/scripts/up.sh all               # Windows: .\devops\scripts\up.ps1 all   · API on http://localhost:8080
+devops/scripts/up.sh all               # Windows: .\devops\scripts\up.ps1 all   · web client on http://localhost:13080
 ```
 
-`up.sh` returns once every container is healthy. Want less? `up.sh` alone starts the core (PostgreSQL, MongoDB, DistCache,
-Kafka, EventStoreDB); add `search`, `analytics`, `audit`, `minio`, `observability`, `mssql` or `redis` as you need them
-(see [devops/README.md](devops/README.md)).
+`up.sh` returns once every container is healthy. `all` runs KYC, Wallet, Screening, Payout, Notification, the audit
+trail, the message sandbox, the web client and observability; add `identity` (`up.sh all identity`) to turn on Chabi
+sign-in. Want less? `up.sh` alone starts KYC and its core (PostgreSQL, MongoDB, DistCache, Kafka, EventStoreDB); add
+`wallet`, `screening`, `payout`, `notification`, `web`, `search`, `analytics`, `audit`, `minio`, `observability`,
+`mssql` or `redis` as you need them (see [devops/README.md](devops/README.md)).
 
 Register a customer, then walk it through the KYC lifecycle:
 
@@ -92,7 +94,10 @@ curl http://localhost:8080/api/analytics/funnel                          # regis
 
 | Once it is up | Where |
 |---|---|
-| REST API · OpenAPI document | http://localhost:8080 · http://localhost:8080/openapi/v1.json |
+| Web client | http://localhost:13080 |
+| KYC API · OpenAPI document | http://localhost:8080 · http://localhost:8080/openapi/v1.json |
+| Wallet · Screening · Payout APIs | http://localhost:18081 · http://localhost:18082 · http://localhost:18083 |
+| Message sandbox (the customers' emails) | http://localhost:18099 |
 | Health (liveness / readiness) | http://localhost:8080/health/live · http://localhost:8080/health/ready |
 | Grafana · Jaeger · Prometheus | http://localhost:13000 · http://localhost:16686 · http://localhost:19090 |
 | EventStoreDB UI | http://localhost:12113 |
@@ -177,8 +182,7 @@ Identity documents, selfies and proof of address are files, not rows. They go to
 </p>
 
 The bucket is private, each service gets its own access key limited to its bucket, incomplete uploads expire after a
-day, and versioning keeps an overwritten file recoverable. The compose overlay `minio` runs the storage; wiring KYC to it
-is the next step (see the [to-do list](docs/development-todo.md)).
+day, and versioning keeps an overwritten file recoverable. The compose overlay `minio` runs the storage.
 
 ### Delivery guarantees
 
@@ -213,11 +217,28 @@ cross-service flows are in the [wallet design](docs/wallet/README.md).
 |---|---|---|
 | [**KYC**](microservices/KYC) | ✅ Complete, tested, in CI | Customer registration and verification: the reference implementation of every pattern in this repo |
 | [**Audit**](microservices/Audit) | ✅ Complete, tested, in CI | Written in Go: an append-only trail of every event on Kafka, stored in ClickHouse, with a read API |
-| [**Screening**](microservices/Screening) (AML) | 🧱 Skeleton | Screens customers and transfers against a fake sanctions list; KYC verifies or rejects from the result |
-| [**Wallet**](microservices/Wallet) | 🧱 Skeleton | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger |
-| [**Payout**](microservices/Payout) | 🧱 Skeleton | Pays withdrawals out through a fake bank that fails 1 call in 5: retries, backoff, compensation |
-| [**Notification**](microservices/Notification) | 🧱 Skeleton | Emails customers about their money; idempotent inbox, retries, dead-letter topic |
+| [**Screening**](microservices/Screening) (AML) | ✅ Core cases, tested, in CI | Screens customers and transfers against a fictional sanctions list; KYC verifies or rejects from the result |
+| [**Wallet**](microservices/Wallet) | ✅ Core cases, tested, in CI | Wallets for verified customers: top-up, P2P transfer and withdrawal as orchestrated sagas over a double-entry ledger. Each customer reaches only their own wallet (token `sub`) |
+| [**Payout**](microservices/Payout) | ✅ Core cases, tested, in CI | Pays withdrawals out through a fake bank that fails 1 call in 5: retries, backoff, compensation |
+| [**Notification**](microservices/Notification) | ✅ Core cases, tested, in CI | Emails customers about their money (to the message sandbox in compose); idempotent inbox, retries, dead-letter topic |
 | [**Identity**](docs/identity.md) ([Chabi](https://github.com/rabbicse/chabi)) | 🔌 Compose overlay `identity` | The identity provider, a Go identity server: users, sessions, roles; issues RS512 JWTs that the APIs verify locally |
+| [**Message sandbox**](tools/message-sandbox) | 🧪 Dev tool, in CI | Written in Go: a fake email (SMTP) and SMS provider with an inbox page and a JSON API, so you can read what Notification sent |
+
+### Web client
+
+[`clients/web`](clients/web) is a Next.js app (App Router, TypeScript, Tailwind) that walks the six core cases end to
+end: register with KYC and upload documents, wait for screening, watch the wallet open, top up, send money, withdraw,
+and read the emails in the message sandbox. It calls the services through its own server-side proxy
+(`/backend/{kyc,wallet,sandbox}`), so the browser needs no CORS. `AUTH_MODE=none` (default) uses demo customers;
+`AUTH_MODE=chabi` signs in through Chabi. Compose overlay `web`, on <http://localhost:13080>. Lint, typecheck, tests and
+build run in `web-ci.yml`.
+
+### Mobile client
+
+[`clients/mobile`](clients/mobile) is a Flutter app (Android and iOS; Riverpod, `package:http`) with the customer's
+side of the same flows: sign-up, KYC with camera uploads, wallet, top-up, transfer, withdrawal and the inbox. Base URLs
+and `AUTH_MODE` / `CLIENT_ID` are `--dart-define`s; `flutter analyze`, `flutter test` (no backend needed) and an Android
+debug build run in `mobile-ci.yml`. The iOS build has not been tried yet (it needs a Mac).
 
 ## ⚙️ Tech stack
 
@@ -226,7 +247,8 @@ cross-service flows are in the [wallet design](docs/wallet/README.md).
 - **Persistence:** EF Core 10 on PostgreSQL + PgBouncer or SQL Server (write), MongoDB (read), DistCache or Redis (cache), EventStoreDB (event store), MinIO (documents and photos)
 - **Search and analytics:** Elasticsearch, ClickHouse
 - **Messaging and jobs:** Apache Kafka with a transactional outbox and an idempotent inbox, worker hosts as consumers, a PostgreSQL job queue
-- **Go:** the Audit service (franz-go, clickhouse-go, OpenTelemetry)
+- **Go:** the Audit service (franz-go, clickhouse-go, OpenTelemetry) and the message sandbox
+- **Clients:** Next.js (React, TypeScript, Tailwind) and Flutter (Riverpod)
 - **Observability:** OpenTelemetry, Jaeger, Prometheus, Loki, Grafana
 - **Quality:** xUnit, NSubstitute, Testcontainers, k6, GitHub Actions, Dependabot
 - **Delivery:** Docker multi-stage builds, layered Docker Compose files, health checks
@@ -286,14 +308,16 @@ These are the ones this repository depends on:
 - [x] Audit trail service in Go on ClickHouse
 - [x] [Digital wallet](docs/wallet/README.md): [event contract](docs/events.md) and a KYC inbox
 - [x] Skeletons for Wallet, Notification, Screening and Payout; a database per service, topics created up front, MinIO
-- [ ] Wallet service: wallets for verified customers, top-up
-- [ ] Notification service: inbox, retries, dead-letter topic
-- [ ] Screening (AML) service and the P2P transfer saga
-- [ ] Payout service and the withdrawal saga with compensation
-- [ ] A storyline E2E test of all six core cases
-- [ ] KYC documents and photos on MinIO (presigned upload and download)
+- [x] Wallet service: wallets for verified customers, top-up
+- [x] Notification service: inbox, retries, dead-letter topic
+- [x] Screening (AML) service and the P2P transfer saga
+- [x] Payout service and the withdrawal saga with compensation
+- [x] KYC documents and photos on MinIO (presigned upload and download)
 - [x] Identity via [Chabi](docs/identity.md): compose overlay, JWT validation in Wallet, Screening and Payout
-- [ ] JWT validation in KYC, and an API gateway (YARP)
+- [x] JWT validation in KYC, with each customer limited to their own record
+- [x] Web client (Next.js) and mobile client (Flutter)
+- [ ] A storyline E2E test of all six core cases
+- [ ] An API gateway (YARP)
 
 ## 🤝 Contributing
 

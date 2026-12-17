@@ -31,6 +31,9 @@ Content-Type: application/json
 @customerId = {{createCustomer.response.body.$.id}}
 GET {{host}}/api/customers/{{customerId}}
 
+### The caller's own customer (auth on: the one registered with this token; 404 with auth off)
+GET {{host}}/api/customers/me
+
 ### List customers, one page at a time (page >= 1, pageSize 1..100, default 20)
 GET {{host}}/api/customers?page=1&pageSize=20
 

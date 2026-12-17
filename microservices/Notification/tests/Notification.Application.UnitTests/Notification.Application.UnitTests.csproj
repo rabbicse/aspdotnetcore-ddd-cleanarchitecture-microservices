@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Templates, the send use case and the fan-out, with NSubstitute fakes and a fixed clock. No database or Docker. -->
+  <ItemGroup>
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Application\Notification.Application\Notification.Application.csproj" />
+  </ItemGroup>
+
+</Project>

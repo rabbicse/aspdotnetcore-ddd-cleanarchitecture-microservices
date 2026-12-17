@@ -36,7 +36,13 @@ public static class DependencyInjection
         services.AddEventBus(bus => bus.AddOutbox<ApplicationDbContext>());
 
         return services
-            .AddDbContext<ApplicationDbContext>(configureProvider)
+            .AddDbContext<ApplicationDbContext>(options =>
+            {
+                configureProvider(options);
+
+                // Runs what the unit of work deferred to the commit of a transaction it joined (KYC.Worker's inbox).
+                options.AddInterceptors(AfterCommitInterceptor.Instance);
+            })
 
             // The same scoped DbContext instance is exposed as the write-side abstraction.
             .AddScoped<IWriteDbContext>(provider => provider.GetRequiredService<ApplicationDbContext>())

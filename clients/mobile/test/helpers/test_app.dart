@@ -1,0 +1,73 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:wallet_mobile/app/app.dart';
+import 'package:wallet_mobile/app/providers.dart';
+import 'package:wallet_mobile/core/config/app_config.dart';
+import 'package:wallet_mobile/core/storage/key_value_store.dart';
+
+/// A fake backend: every request goes to [handle]; [requests] records them.
+class FakeBackend {
+  FakeBackend(this.handle);
+
+  final Future<http.Response> Function(http.Request request) handle;
+  final requests = <http.Request>[];
+
+  late final client = MockClient((request) {
+    requests.add(request);
+    return handle(request);
+  });
+
+  Iterable<http.Request> where(String method, String path) =>
+      requests.where((r) => r.method == method && r.url.path == path);
+}
+
+http.Response json(Object body, [int status = 200]) =>
+    http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
+
+http.Response notFound() => json({'title': 'Not Found', 'status': 404}, 404);
+
+AppConfig testConfig({AuthMode authMode = AuthMode.none}) => AppConfig(
+  authMode: authMode,
+  kycApiUrl: Uri.parse('http://kyc.test'),
+  walletApiUrl: Uri.parse('http://wallet.test'),
+  sandboxUrl: Uri.parse('http://sandbox.test'),
+  chabiUrl: Uri.parse('http://chabi.test'),
+  clientId: 'app_test',
+  pollInterval: const Duration(milliseconds: 10),
+);
+
+/// Pumps [child] (the whole app by default) against [backend], with an in-memory store.
+Future<void> pumpTestApp(
+  WidgetTester tester,
+  FakeBackend backend, {
+  Map<String, String> stored = const {},
+  AuthMode authMode = AuthMode.none,
+  Widget child = const WalletApp(),
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      // Tests decide when to retry; Riverpod's automatic retry would leave timers running.
+      retry: (_, _) => null,
+      overrides: [
+        appConfigProvider.overrideWithValue(testConfig(authMode: authMode)),
+        httpClientProvider.overrideWithValue(backend.client),
+        keyValueStoreProvider.overrideWithValue(InMemoryKeyValueStore(stored)),
+      ],
+      child: child is WalletApp ? child : MaterialApp(home: child),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Walks the app forward until [finder] shows (polling runs on real-looking timers in the test clock).
+Future<void> pumpUntilFound(WidgetTester tester, Finder finder, {int maxPumps = 50}) async {
+  for (var i = 0; i < maxPumps && finder.evaluate().isEmpty; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(finder, findsWidgets);
+}

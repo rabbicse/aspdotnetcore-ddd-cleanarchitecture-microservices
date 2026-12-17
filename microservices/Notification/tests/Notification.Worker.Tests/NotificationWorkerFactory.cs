@@ -7,18 +7,27 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Notification.Application.Abstractions.Email;
+using Notification.Application.UseCases.Notifications.Repositories;
 using Notification.Infrastructure.Persistence;
+using Notification.Worker.Tests.Fakes;
 
 namespace Notification.Worker.Tests;
 
 /// <summary>
-/// Hosts Notification.Worker in-process in the <c>Testing</c> environment: telemetry off, no outbox relay, no Kafka consumer
-/// (appsettings.Testing.json), and the PostgreSQL write store swapped for SQLite in memory (see KYC's
-/// <c>KycApiFactory</c>).
+/// Hosts Notification.Worker in-process in the <c>Testing</c> environment: telemetry off, no Kafka consumer
+/// (appsettings.Testing.json), the PostgreSQL database swapped for SQLite in memory (the inbox), and the notifications
+/// log and the SMTP sender swapped for fakes (see KYC's <c>KycApiFactory</c>).
 /// </summary>
 public sealed class NotificationWorkerFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
+
+    /// <summary>What the worker sent, instead of SMTP.</summary>
+    public RecordingEmailSender Email { get; } = new();
+
+    /// <summary>The notifications log, instead of the EF one.</summary>
+    public InMemoryNotificationRepository Notifications { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -29,6 +38,11 @@ public sealed class NotificationWorkerFactory : WebApplicationFactory<Program>
             services.RemoveAll<DbContextOptions<NotificationDbContext>>();
             services.RemoveAll<IDbContextOptionsConfiguration<NotificationDbContext>>();
             services.AddDbContext<NotificationDbContext>(options => options.UseSqlite(_connection));
+
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(Email);
+            services.RemoveAll<INotificationRepository>();
+            services.AddSingleton<INotificationRepository>(Notifications);
         });
     }
 

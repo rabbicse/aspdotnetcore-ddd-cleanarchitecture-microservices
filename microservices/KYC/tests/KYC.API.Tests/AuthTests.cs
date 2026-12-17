@@ -123,14 +123,15 @@ public sealed class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassF
     }
 
     [Fact]
-    public async Task A_document_download_url_without_kyc_read_is_forbidden()
+    public async Task A_document_download_url_of_an_unknown_customer_is_not_found_for_a_customer_token()
     {
+        // No longer an operator-only endpoint: the owner may download their own documents (see OwnershipTests).
         using var client = ClientWith(factory.Token());
 
         using var response = await client.GetAsync(
             new Uri($"/api/customers/{Guid.NewGuid()}/documents/{Guid.NewGuid()}/download-url", UriKind.Relative));
 
-        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]
@@ -175,7 +176,8 @@ public sealed class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassF
 
         public Factory() => _key = new RsaSecurityKey(_rsa) { KeyId = "test-key" };
 
-        public string Token(string audience = Audience, string tokenUse = "access", string[]? permissions = null)
+        public string Token(
+            string audience = Audience, string tokenUse = "access", string[]? permissions = null, string subject = "user-1")
         {
             var expiresAt = DateTime.UtcNow.AddMinutes(15);
             return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -188,7 +190,7 @@ public sealed class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassF
                 SigningCredentials = new SigningCredentials(_key, SecurityAlgorithms.RsaSha512),
                 Claims = new Dictionary<string, object>
                 {
-                    ["sub"] = "user-1",
+                    ["sub"] = subject,
                     ["client_id"] = audience,
                     ["token_use"] = tokenUse,
                     ["permissions"] = permissions ?? [],

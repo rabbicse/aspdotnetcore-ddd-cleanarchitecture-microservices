@@ -3,7 +3,7 @@ using Screening.Infrastructure;
 using Screening.Infrastructure.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Screening.Worker: the host of Screening's Kafka consumers. A skeleton: its handlers only log (TODO).
+// Screening.Worker: the host of Screening's Kafka consumers (customer screening and transfer screening).
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------

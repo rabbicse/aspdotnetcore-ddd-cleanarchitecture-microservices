@@ -6,7 +6,8 @@ using Wallet.Infrastructure.Observability;
 using Wallet.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Wallet.API: the HTTP composition root. A skeleton: no business endpoints yet.
+// Wallet.API: the HTTP composition root. Wallets, top-ups, transfers and withdrawals (Controllers/), and the outbox
+// relay that publishes Wallet's events to Kafka.
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- HTTP ------------------------------------------------------------------------------------

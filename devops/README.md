@@ -1,8 +1,8 @@
 # devops: local and CI infrastructure
 
-Everything needed to run the KYC service and its dependencies in Docker, for development and for CI, plus the shared
-groundwork the next services (Wallet, Screening, Payout, Notification) build on: one PostgreSQL database per service,
-every Kafka topic created up front, and MinIO object storage.
+Everything needed to run the digital wallet in Docker, for development and for CI: KYC and its dependencies, the
+Wallet, Screening, Payout and Notification services, the audit trail, the message sandbox and the web client, on shared
+groundwork: one PostgreSQL database per service, every Kafka topic created up front, and MinIO object storage.
 The stack is split into Compose files that you layer with `-f`; the helper scripts do the layering for you.
 
 ```text
@@ -16,6 +16,12 @@ devops/
 │   ├── compose.search.yml       Elasticsearch 8.15 single node
 │   ├── compose.minio.yml        MinIO object storage + minio-init (bucket kyc-documents, its service user)
 │   ├── compose.identity.yml     Chabi identity provider + identity-init (tenant, operator role, wallet-app)
+│   ├── compose.wallet.yml       wallet-api (:18081) + wallet-worker
+│   ├── compose.screening.yml    screening-api (:18082) + screening-worker
+│   ├── compose.payout.yml       payout-api (:18083) + payout-worker (fake bank)
+│   ├── compose.notification.yml notification-worker + message-sandbox (UI/API :18099, SMTP :11025)
+│   ├── compose.web.yml          the Next.js web client (:13080)
+│   ├── compose.<svc>.identity.yml  wallet, screening, payout, web: auth on / Chabi sign-in (added with identity)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
 │   ├── compose.analytics.yml    KYC analytics on ClickHouse (database "kyc")
 │   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
@@ -61,7 +67,9 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search minio analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
+| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification web analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
+| Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>) |
+| Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
 | Audit trail | `up.sh postgres audit` (audit API on <http://localhost:8090>) |
@@ -139,6 +147,12 @@ to databases already installed on the machine. Every one can be changed in `devo
 | KYC worker | none | | (no ports: consumes Kafka) |
 | Audit API (audit overlay) | 8090 | `AUDIT_API_PORT` | `audit-api:8080` |
 | Chabi (identity overlay) | 18080 | `CHABI_PORT` | `chabi:8080` |
+| Wallet API (wallet overlay) | 18081 | `WALLET_API_PORT` | `wallet-api:8080` |
+| Screening API (screening overlay) | 18082 | `SCREENING_API_PORT` | `screening-api:8080` |
+| Payout API (payout overlay) | 18083 | `PAYOUT_API_PORT` | `payout-api:8080` |
+| Wallet, Screening, Payout, Notification workers | none | | (no ports: consume Kafka) |
+| Message sandbox UI and API / SMTP (notification overlay) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
+| Web client (web overlay) | 13080 | `WEB_PORT` | `web:3000` |
 | Audit consumer | none | | health on `audit-consumer:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |
@@ -186,7 +200,7 @@ service waits for it, which is why each has at least one dependant.
 
 | Container | Overlay | Script | Prepares | Waited for by |
 |---|---|---|---|---|
-| `kafka-init` | base | `kafka/kafka-init.sh` | every topic in `kafka/topics.txt` | `api`, `worker`, `audit-consumer` |
+| `kafka-init` | base | `kafka/kafka-init.sh` | every topic in `kafka/topics.txt` | `api`, `worker`, `audit-consumer`, the wallet services' APIs and workers |
 | `postgres-init` | postgres | `postgres/init/02-services.sh` | the service roles and databases | `pgbouncer` |
 | `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
@@ -208,6 +222,18 @@ as long as its overlay is in the list). `.env.example` has a `CHANGE_ME_*` place
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | minio | MinIO root (console login, `minio-init`); never given to a service |
 | `KYC_DOCUMENTS_S3_SECRET` | minio | secret key of MinIO user `kyc-documents` |
 | `GRAFANA_ADMIN_PASSWORD` | observability | Grafana `admin` |
+
+Optional settings (commented out in `.env.example`, defaults shown):
+
+| Variable | Overlay | Default | Used for |
+|---|---|---|---|
+| `WALLET_API_PORT`, `SCREENING_API_PORT`, `PAYOUT_API_PORT` | wallet, screening, payout | 18081, 18082, 18083 | host ports of the three APIs |
+| `MESSAGE_SANDBOX_HTTP_PORT`, `MESSAGE_SANDBOX_SMTP_PORT` | notification | 18099, 11025 | host ports of the sandbox's inbox/API and SMTP |
+| `MESSAGE_SANDBOX_SMTP_DELAY`, `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` | notification | `0s`, `0` | sandbox chaos: a delay per email and the share refused with a transient `451`, to watch Notification retry and dead-letter |
+| `WEB_PORT` | web | 13080 | host port of the web client |
+| `WEB_AUTH_MODE` | web | `none` (`chabi` with the identity overlay) | `none`: demo customers, no sign-in; `chabi`: sign in through Chabi |
+| `PAYOUT_FAKE_BANK_FAILURE_RATE` | payout | `0.2` | share of fake-bank calls that fail (`Payout__FakeBank__FailureRate`) |
+| `PAYOUT_MAX_ATTEMPTS` | payout | `5` | attempts before a payout fails with `attempts-exhausted` (`Payout__Processor__MaxAttempts`) |
 
 ### PostgreSQL and PgBouncer
 
@@ -261,10 +287,10 @@ topics are recreated with each new `kafka` container.
 
 | Topic | Partitions | Retention | Status |
 |---|---|---|---|
-| `kyc.customers` | 3 | 7 days | in use |
-| `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` | 3 | 7 days | planned |
-| `kyc.customers.dlq`, `audit.dlq` | 1 | 30 days | in use |
-| `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq` | 1 | 30 days | planned |
+| `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` | 3 | 7 days | in use |
+| `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq` | 1 | 30 days | in use |
+
+The audit consumer reads every domain topic (`AUDIT_KAFKA_TOPICS` in `compose/compose.audit.yml`).
 
 The services' own fallbacks stay: KYC.Worker's `Messaging:Consumer:CreateMissingTopics` and the audit consumer's
 dead-letter topic creation find the topics already there and change nothing, and still work outside compose. The
@@ -324,6 +350,26 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   `WALLET_APP_CLIENT_ID` in `devops/.env` after the first start (`up.sh identity -- logs identity-init`).
 - Emails (verification, password reset) are written to Chabi's log (`CHABI_MAILER=log`). Token flow, roles and how to
   get a dev token: [docs/identity.md](../docs/identity.md).
+
+### Wallet services, message sandbox and web client
+
+- Overlays `wallet`, `screening`, `payout`: each runs `<svc>-api` and `<svc>-worker`, built from
+  `microservices/<Svc>`, on database `<svc>` through PgBouncer. The API applies the migrations at startup and runs the
+  outbox relay; the worker starts once the API is healthy and consumes behind the inbox (dead letters to `<svc>.dlq`).
+  Auth is off unless the `identity` overlay is added, which layers `compose.<svc>.identity.yml` (`Auth__*`, audience
+  `WALLET_APP_CLIENT_ID`).
+- Payout's fake bank runs inside `payout-worker`. A `beneficiaryRef` starting `FAIL-` is always declined, `FLAKY-`
+  fails twice and then succeeds, `OK-` always succeeds; anything else fails at `PAYOUT_FAKE_BANK_FAILURE_RATE`.
+- Screening's demo names (fictional sanctions list): register `Ivan Sanctioned`, `Olga Embargo`, `Boris Blacklist`,
+  `Mallory Watchlist` or `Victor Frozen-Assets` in KYC to see a customer flagged and rejected.
+- Overlay `notification`: `notification-worker` (no API) and `message-sandbox` (`tools/message-sandbox`, Go), a fake
+  email and SMS provider that keeps messages in memory. Notification emails `customer-{customerId}@wallet.example`;
+  read them at <http://localhost:18099/?to=customer-<id>@wallet.example> or
+  `GET http://localhost:18099/api/messages?to=…`.
+- Overlay `web`: the Next.js client (`clients/web`) on <http://localhost:13080>, proxying `/backend/{kyc,wallet,sandbox}`
+  to `api`, `wallet-api` and `message-sandbox` on the network. With `identity` it switches to Chabi sign-in
+  (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).
+- The observability overlay does not cover these services yet (`Observability__Enabled=false`).
 
 ### Elasticsearch and ClickHouse
 

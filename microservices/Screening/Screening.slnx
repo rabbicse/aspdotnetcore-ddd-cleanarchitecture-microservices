@@ -14,7 +14,9 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Screening.Domain.UnitTests/Screening.Domain.UnitTests.csproj" />
+    <Project Path="tests/Screening.Application.UnitTests/Screening.Application.UnitTests.csproj" />
     <Project Path="tests/Screening.Infrastructure.UnitTests/Screening.Infrastructure.UnitTests.csproj" />
+    <Project Path="tests/Screening.Infrastructure.IntegrationTests/Screening.Infrastructure.IntegrationTests.csproj" />
     <Project Path="tests/Screening.API.Tests/Screening.API.Tests.csproj" />
     <Project Path="tests/Screening.Worker.Tests/Screening.Worker.Tests.csproj" />
   </Folder>

@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    One infrastructure project for now: observability, the database (EF Core on PostgreSQL, with the inbox table of
-    Mehedi.EventBus.Outbox) and the Kafka consumer (Mehedi.EventBus.Kafka). Split it per technology (like KYC) when it
+    One infrastructure project for now: observability, the database (EF Core on PostgreSQL: the notifications log and
+    the inbox table of Mehedi.EventBus.Outbox), the SMTP sender (MailKit) and the Kafka consumer (Mehedi.EventBus.Kafka). Split it per technology (like KYC) when it
     grows.
   -->
   <ItemGroup>
@@ -10,6 +10,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="MailKit" />
     <PackageReference Include="Mehedi.EventBus.Kafka" />
     <PackageReference Include="Mehedi.EventBus.Outbox" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />

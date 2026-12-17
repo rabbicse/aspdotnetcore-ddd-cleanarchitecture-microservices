@@ -50,6 +50,12 @@ stateDiagram-v2
 - **Domain code takes a `TimeProvider`**, so "today" and event times are deterministic in tests.
 - **`DomainException` versus argument exceptions.** A rule broken by *input* (a blank name, a future birth date, verifying
   an already verified customer) is a `DomainException`. Argument exceptions are only for programming errors such as a null clock.
+- **Owner.** `Register` takes an optional owner id: the access token's `sub` of the user who registered the customer
+  (null with auth off). It never changes. The only event that carries it is the verification
+  (`CustomerVerifiedDomainEvent` and `kyc.customer-verified.v1`), for Wallet. See [ownership](#ownership).
+- **When the details were submitted.** `DetailsChangedAt` is set at registration and by every `UpdateDetails` that
+  changes something; `WasChangedAfter(instant)` tells whether a check made at that instant (a screening result) was about
+  details the customer has since replaced. Null only for customers stored before the column existed.
 - The aggregate never touches infrastructure: the repository (`ICustomerRepository`) and `IUnitOfWork` are ports it owns.
   EF Core maps the value objects as complex properties/owned types onto the original `Customer` columns, and a global
   query filter hides soft-deleted customers.
@@ -128,7 +134,10 @@ The query side never touches the write database.
 ## Read-side worker
 
 `KYC.Worker` (`src/Presentation/KYC.Worker`) is a second host, built from the same image as the API (Docker target
-`worker`). It keeps every read model in step with the write model by consuming KYC's own integration events:
+`worker`). It runs two consumer groups (Mehedi.EventBus.Kafka runs one hosted consumer per `AddKafkaConsumer` call;
+handlers are shared and chosen by event name): `kyc-projections` keeps every read model in step with the write model by
+consuming KYC's own integration events, and `kyc-screening` applies Screening's results
+([below](#screening-results)). The projection path:
 
 ```mermaid
 flowchart LR
@@ -159,6 +168,87 @@ flowchart LR
   than dead-lettering every message. Analytics is fed only when `Analytics:Enabled` is true.
 - **Scaling:** run more worker replicas; Kafka spreads the partitions (3 by default) across the group. All of one
   customer's events share a partition, so they are handled in order.
+
+### Screening results
+
+Onboarding cases 1 and 2 ([wallet design](../../../docs/wallet/README.md)): Screening screens the name carried by
+`kyc.customer-created.v1` / `-updated.v1` and answers on `screening.results`, keyed by customer id
+([event contract](../../../docs/events.md)). The worker's second consumer group, `kyc-screening`, reads that topic:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant K as Kafka screening.results
+    participant I as Inbox filter (transaction)
+    participant H as ScreeningResultHandler
+    participant D as Customer
+    participant U as Unit of work
+    participant S as Write DB
+
+    K->>I: screening.customer-cleared.v1 / -flagged.v1 (group kyc-screening)
+    I->>S: seen this event id for kyc-screening? (yes: skip)
+    I->>S: BEGIN
+    I->>H: handle
+    H->>S: load the customer (deleted ones are not found)
+    H->>H: unknown, stale, already decided? acknowledge, change nothing
+    H->>D: Verify() / Reject("Failed sanctions screening")
+    H->>U: SaveChangesAsync: joins the open transaction
+    U->>S: customer + outbox_messages (kyc.customer-verified.v1 / -rejected.v1)
+    I->>S: inbox_messages row, COMMIT
+    U-->>U: after the commit: domain events (metrics, EventStoreDB when configured)
+```
+
+- **Through the aggregate and the unit of work**, like a manual decision: `Verify`, or `Reject` with a reason derived
+  from the reason code (`sanctions-match` → "Failed sanctions screening"; another code → "Failed screening (code)").
+  The integration events go out through the outbox; the API's relay publishes them (the worker's relay stays off).
+- **One transaction.** The inbox filter opens a transaction around the handler. The unit of work sees it
+  (`Database.CurrentTransaction`) and joins it instead of starting its own, so the customer, the outbox messages and the
+  inbox mark commit together or not at all. Its in-process dispatch is deferred to that commit
+  (`ApplicationDbContext.AfterCommit`, run by an EF Core transaction interceptor; a rollback drops it).
+- **No-ops, acknowledged without a change (logged):** the customer is unknown or deleted; the customer is not pending any
+  more (already in that state, decided by an earlier result or by an operator); the result is **stale**; the aggregate
+  refuses with a `DomainException` (a rule, so a retry could never succeed).
+- **Stale results.** The contract's result carries no reference to the KYC event or details it screened, only its
+  time. A result whose `occurred-on` (the header, authoritative per the contract; the payload's `occurredOnUtc` if the
+  header is missing) is **before** the customer's `DetailsChangedAt` was about details that have since been replaced:
+  it is ignored, and Screening's re-screening of `kyc.customer-updated.v1` decides. Two limits remain (see
+  [review findings](review-findings.md#open)): the two services' clocks are compared, and a Screening that lags behind
+  KYC may screen the old name *after* the update, which this check cannot recognise.
+- **Failures** (the database is down) propagate: retried with backoff, then dead-lettered to **`kyc.dlq`** (the
+  contract's dead-letter topic for what KYC consumes). The projection consumer keeps `kyc.customers.dlq`.
+- **Settings** (`Messaging:ScreeningConsumer`): it takes the retry and topic-creation settings of
+  `Messaging:Consumer`, with its own group (`kyc-screening`), topic (`screening.results`) and dead-letter topic;
+  `Enabled=false` turns it off. See [configuration](configuration.md).
+- The manual `verify` / `reject` endpoints stay, for operators and demos.
+- The worker appends the resulting domain events to EventStoreDB when `ConnectionStrings:EventStoreDbConnection` is
+  set; without it they are only dispatched in-process.
+
+## Ownership
+
+With auth on, every customer record belongs to the user who registered it: `Customer.OwnerId` is that request's token
+`sub` (`POST /api/customers`), or the `sub` recorded on the job for `POST /api/customers/async`. The application decides
+access through `ICurrentCaller` (`KYC.Application/Abstractions/Identity`):
+
+| Caller | `UserId` | Full access | Where |
+|---|---|---|---|
+| A customer: token without `kyc:read` / `kyc:review` | `sub` | no | `HttpCurrentCaller` (`KYC.Identity.Infrastructure`) |
+| An operator: token with `kyc:read` or `kyc:review` | `sub` | yes | same |
+| Anyone with auth off | null | yes | same |
+| KYC.Worker, background jobs, tests | null | yes | `SystemCaller` (the default) |
+
+- The use cases check `caller.CanAccess(ownerId)`: read and update a customer, start and complete a document upload,
+  sign a document download URL. A customer that is not the caller's is `403` (checked before the document, so another
+  user learns nothing about which documents exist). An unowned customer (registered with auth off) is for operators only.
+- **Reads** compare with the read model: `CustomerQueryModel.OwnerId` is projected from the write model (and cached with
+  it). `GET /api/customers/me` looks the caller's customer up by owner in MongoDB (sparse index `ownerId_1`, created on
+  first use); like every read it is eventually consistent.
+- **One customer per user:** registering while the user already owns a customer that is not deleted is a `409`. The
+  check is a query (`ExistsForOwnerAsync`) before the insert; two concurrent registrations could both pass (see
+  [review findings](review-findings.md#open)).
+- **Jobs** store their owner (`jobs.jobs.owner`, `''` for none) and `GET /api/jobs/{id}` lets the owner and operators
+  read them. Idempotency keys are unique per kind **and owner**, so one user's key never returns or blocks another's job.
+- **Only in verification.** The owner id is in `kyc.customer-verified.v1` (and its domain event in EventStoreDB) so the
+  Wallet service can tie the wallet to the same user; it is in no other event, domain or integration.
 
 ## Search (Elasticsearch)
 
@@ -244,7 +334,7 @@ sequenceDiagram
 
     C->>A: POST /api/customers/async (Idempotency-Key?)
     A->>A: validate (400 if invalid, nothing queued)
-    A->>Q: INSERT … ON CONFLICT (kind, idempotency_key) DO NOTHING
+    A->>Q: INSERT … ON CONFLICT (kind, owner, idempotency_key) DO NOTHING
     A->>Q: NOTIFY kyc_jobs
     A-->>C: 202 + Location /api/jobs/{id}
     Q-->>W: notification wakes an idle worker
@@ -255,7 +345,7 @@ sequenceDiagram
     C->>A: GET /api/jobs/{id}
 ```
 
-**Ports (Application).** `IJobScheduler.EnqueueAsync(payload, idempotencyKey?)`, `IJobStatusReader.GetAsync(id)` and
+**Ports (Application).** `IJobScheduler.EnqueueAsync(payload, idempotencyKey?, owner?)`, `IJobStatusReader.GetAsync(id)` and
 `IJobHandler<TPayload>` live in `KYC.Application/Abstractions/Jobs`. A payload type declares its stored name with
 `[JobKind("customers.create.v1")]` and is registered with `services.AddJobHandler<TPayload, THandler>()`. The create
 handler (`UseCases/Customers/Jobs`) maps the use case's `Result`: success stores `{ "customerId": … }`; validation
@@ -268,7 +358,8 @@ worker instantiate an arbitrary type (the risk with Hangfire's `TypeNameHandling
 
 **The job row** (`jobs.jobs`): Guid v7 id, kind, payload (`jsonb`), status (`Queued → Running → Succeeded | Failed`,
 plus `Cancelled`), attempts / max attempts, `next_attempt_at`, lease (`locked_by`, `locked_until`), optional idempotency
-key (unique per kind), created/started/finished timestamps, a caller-safe error message, a small `jsonb` result and
+key (unique per kind and owner), the owner (the `sub` of the user who queued it, `''` for none; only that user and
+operators may read the job), created/started/finished timestamps, a caller-safe error message, a small `jsonb` result and
 the W3C `traceparent` of the request that queued it. All timestamps come from the database clock, so workers on
 different machines agree on "now".
 
@@ -302,6 +393,8 @@ The write and read models are **eventually consistent by construction**, and the
   delays them (at-least-once delivery; consumers dedupe on the `event-id` header, KYC.Worker with its inbox).
 - Every read model (MongoDB, Elasticsearch, ClickHouse, the cache) is updated by KYC.Worker from those events. A failed
   projection is **retried** and, after the last attempt, parked in `kyc.customers.dlq`; nothing is silently skipped.
+- Screening's decision reaches the customer the same way: a customer is `Pending` until the worker has applied the
+  result (and the read side shows it after the next projection). Poll `GET /api/customers/me` or the customer.
 - A read can therefore lag a write by the relay's poll interval (0.5 s), the broker hop and the projection, plus
   Elasticsearch's refresh interval (about one second) for search. Clients that need their own write back immediately
   use the `201` response, not a read.

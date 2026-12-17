@@ -1,20 +1,73 @@
 using Mehedi.Core.SharedKernel;
+using Mehedi.EventBus;
 using Wallet.Application.Abstractions;
+using Wallet.Domain.Transfers;
+using Wallet.Domain.Wallets;
+using Wallet.Domain.Withdrawals;
 
 namespace Wallet.Application.IntegrationEvents;
 
-/// <summary>Maps Wallet's domain events to the integration events it publishes (see KYC's CustomerIntegrationEventMapper).</summary>
+/// <summary>
+/// Maps Wallet's domain events to the integration events it publishes (docs/events.md; see KYC's
+/// CustomerIntegrationEventMapper). Keys are lower-case UUID strings (<see cref="Guid.ToString()"/>):
+/// <c>wallet.events</c> by wallet id (the sender's for transfers), <c>screening.requests</c> by transfer id,
+/// <c>payout.requests</c> by withdrawal id. The hold events stay internal.
+/// </summary>
 public sealed class WalletIntegrationEventMapper : IIntegrationEventMapper
 {
     public OutgoingIntegrationEvent? Map(IDomainEvent domainEvent)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
-        // TODO(wallet): map the domain events once the aggregates exist, for example
-        //   WalletOpenedDomainEvent e => new OutgoingIntegrationEvent(WalletTopics.WalletEvents, e.WalletId.ToString(),
-        //       new WalletOpenedIntegrationEvent(e.WalletId, e.CustomerId, e.Currency)),
-        //   and likewise to screening.requests (key transferId) and payout.requests (key withdrawalId).
-        //   Keys are lower-case UUID strings (Guid.ToString()).
-        return null;
+        return domainEvent switch
+        {
+            WalletOpenedDomainEvent e => WalletEvent(e.WalletId,
+                new WalletOpenedIntegrationEvent(e.WalletId, e.CustomerId, e.Currency), e),
+
+            WalletToppedUpDomainEvent e => WalletEvent(e.WalletId,
+                new WalletToppedUpIntegrationEvent(e.WalletId, e.CustomerId, e.TopUpId, e.Amount, e.Currency, e.Balance),
+                e),
+
+            TransferRequestedDomainEvent e => Outgoing(WalletTopics.ScreeningRequests, e.TransferId,
+                new TransferScreeningRequestedIntegrationEvent(
+                    e.TransferId, e.SenderWalletId, e.SenderCustomerId, e.RecipientWalletId, e.RecipientCustomerId,
+                    e.Amount, e.Currency),
+                e),
+
+            TransferCompletedDomainEvent e => WalletEvent(e.SenderWalletId,
+                new TransferCompletedIntegrationEvent(
+                    e.TransferId, e.SenderWalletId, e.SenderCustomerId, e.RecipientWalletId, e.RecipientCustomerId,
+                    e.Amount, e.Currency),
+                e),
+
+            TransferRejectedDomainEvent e => WalletEvent(e.SenderWalletId,
+                new TransferRejectedIntegrationEvent(
+                    e.TransferId, e.SenderWalletId, e.SenderCustomerId, e.Amount, e.Currency, e.ReasonCode),
+                e),
+
+            WithdrawalRequestedDomainEvent e => Outgoing(WalletTopics.PayoutRequests, e.WithdrawalId,
+                new PayoutRequestedIntegrationEvent(e.WithdrawalId, e.WalletId, e.Amount, e.Currency, e.BankAccountRef),
+                e),
+
+            WithdrawalCompletedDomainEvent e => WalletEvent(e.WalletId,
+                new WithdrawalCompletedIntegrationEvent(e.WithdrawalId, e.WalletId, e.CustomerId, e.Amount, e.Currency),
+                e),
+
+            WithdrawalFailedDomainEvent e => WalletEvent(e.WalletId,
+                new WithdrawalFailedIntegrationEvent(
+                    e.WithdrawalId, e.WalletId, e.CustomerId, e.Amount, e.Currency, e.ReasonCode),
+                e),
+
+            _ => null,
+        };
     }
+
+    private static OutgoingIntegrationEvent WalletEvent(Guid walletId, IntegrationEvent @event, BaseDomainEvent source) =>
+        Outgoing(WalletTopics.WalletEvents, walletId, @event, source);
+
+    // The integration event keeps the domain event's time, as in KYC: occurred-on is the business time (docs/events.md),
+    // not the time the outbox row is written. Its id is new (Mehedi's BaseDomainEvent carries none) and stays with the
+    // outbox row, so a redelivery repeats it.
+    private static OutgoingIntegrationEvent Outgoing(string topic, Guid key, IntegrationEvent @event, BaseDomainEvent source) =>
+        new(topic, key.ToString(), @event with { OccurredOnUtc = source.OccurredOn });
 }

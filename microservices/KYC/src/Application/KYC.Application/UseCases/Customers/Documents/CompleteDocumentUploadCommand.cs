@@ -1,5 +1,6 @@
 using FluentValidation;
 using KYC.Application.Abstractions.Documents;
+using KYC.Application.Abstractions.Identity;
 using KYC.Domain.Aggregates.CustomerAggregate;
 using KYC.Domain.SeedWork;
 using Mehedi.Application.SharedKernel.Responses;
@@ -28,7 +29,8 @@ public sealed partial class CompleteDocumentUploadCommandHandler(
     IUnitOfWork unitOfWork,
     IDocumentStorage storage,
     TimeProvider timeProvider,
-    ILogger<CompleteDocumentUploadCommandHandler> logger)
+    ILogger<CompleteDocumentUploadCommandHandler> logger,
+    ICurrentCaller caller)
     : IRequestHandler<CompleteDocumentUploadCommand, Result<Unit>>
 {
     public async Task<Result<Unit>> Handle(CompleteDocumentUploadCommand request, CancellationToken cancellationToken)
@@ -39,6 +41,13 @@ public sealed partial class CompleteDocumentUploadCommandHandler(
         }
 
         var customer = await repository.GetByIdAsync(request.CustomerId, cancellationToken);
+
+        // Ownership first: someone else's customer does not tell which documents it has.
+        if (customer is not null && !caller.CanAccess(customer.OwnerId))
+        {
+            return Result<Unit>.Forbidden();
+        }
+
         var document = customer?.Documents.FirstOrDefault(d => d.Id == request.DocumentId);
         if (customer is null || document is null)
         {

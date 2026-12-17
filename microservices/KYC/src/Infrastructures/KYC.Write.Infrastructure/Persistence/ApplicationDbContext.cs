@@ -13,8 +13,34 @@ namespace KYC.Write.Infrastructure.Persistence;
 /// </summary>
 public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options), IWriteDbContext
 {
+    private readonly List<Func<CancellationToken, Task>> _afterCommit = [];
+
     /// <summary>The customers.</summary>
     public DbSet<Customer> Customers => Set<Customer>();
+
+    /// <summary>
+    /// Defers <paramref name="work"/> until the current transaction commits (run by the after-commit interceptor that
+    /// <c>AddWriteStore</c> registers); a rollback discards it. For work that must not happen unless the data is
+    /// durable, when the transaction belongs to someone else (the inbox filter).
+    /// </summary>
+    public void AfterCommit(Func<CancellationToken, Task> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        _afterCommit.Add(work);
+    }
+
+    internal async Task RunAfterCommitAsync(CancellationToken cancellationToken)
+    {
+        // Taken before running: the work may itself save (and commit) through this context.
+        var pending = _afterCommit.ToList();
+        _afterCommit.Clear();
+        foreach (var work in pending)
+        {
+            await work(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    internal void DiscardAfterCommit() => _afterCommit.Clear();
 
     /// <inheritdoc />
     public IQueryable<TEntity> Entities<TEntity>() where TEntity : class => Set<TEntity>();

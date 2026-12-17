@@ -2,6 +2,7 @@ using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Screening.Domain.ScreeningChecks;
 using Screening.Infrastructure.Persistence;
 
 namespace Screening.Infrastructure.UnitTests;
@@ -40,5 +41,29 @@ public class WriteModelTests
 
         Assert.Equal("outbox_messages", model.FindEntityType(typeof(OutboxMessage))?.GetTableName());
         Assert.Equal("inbox_messages", model.FindEntityType(typeof(InboxMessage))?.GetTableName());
+    }
+
+    [Fact]
+    public void Screening_checks_are_unique_per_requesting_event_and_per_transfer()
+    {
+        using var context = CreateContext();
+        var entity = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(ScreeningCheck));
+
+        Assert.NotNull(entity);
+        Assert.Equal("screening_checks", entity.GetTableName());
+        Assert.Contains(entity.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Single().Name == nameof(ScreeningCheck.SourceEventId));
+        Assert.Contains(entity.GetIndexes(), index =>
+            index.IsUnique && index.Properties.Single().Name == nameof(ScreeningCheck.TransferId) &&
+            index.GetFilter() == "transfer_id IS NOT NULL");
+        Assert.Null(entity.FindProperty("DomainEvents"));
+    }
+
+    [Fact]
+    public void The_screening_checks_migration_exists()
+    {
+        using var context = CreateContext();
+
+        Assert.Contains(context.Database.GetMigrations(), migration => migration.EndsWith("_AddScreeningChecks", StringComparison.Ordinal));
     }
 }

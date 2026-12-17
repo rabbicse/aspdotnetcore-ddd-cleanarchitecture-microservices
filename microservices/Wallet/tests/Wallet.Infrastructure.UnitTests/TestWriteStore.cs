@@ -11,7 +11,7 @@ using Wallet.Infrastructure.Persistence;
 
 namespace Wallet.Infrastructure.UnitTests;
 
-/// <summary>A stand-in aggregate: the skeleton has none yet.</summary>
+/// <summary>A stand-in aggregate whose event the tests map as they like.</summary>
 public sealed class TestAggregate : AggregateRoot<Guid>
 {
     private TestAggregate() { }
@@ -45,7 +45,7 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options) : Wal
     }
 }
 
-/// <summary>The write side on SQLite in memory, wired as in production: event bus, outbox, unit of work.</summary>
+/// <summary>The write side on SQLite in memory, wired as in production: event bus, outbox, unit of work, repositories.</summary>
 public sealed class TestWriteStore : IAsyncDisposable
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
@@ -63,6 +63,7 @@ public sealed class TestWriteStore : IAsyncDisposable
             .AddOutbox<WalletDbContext>());
         services.AddSingleton(mapper);
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddWalletRepositories();
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         using var scope = _services.CreateScope();

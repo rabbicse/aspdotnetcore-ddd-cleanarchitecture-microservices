@@ -1,9 +1,8 @@
 # Wallet service
 
-> **Status: skeleton.** The layout, composition roots, health endpoints, OpenTelemetry, CI and Docker images are in
-> place, and so is the plumbing for persistence and messaging (EF Core on PostgreSQL, the transactional outbox, the
-> idempotent inbox and the Kafka consumer); no business logic yet. Fill it in case by case from the
-> [wallet design](../../docs/wallet/README.md) and the [to-do list](../../docs/development-todo.md).
+> **Status: core cases implemented** (1, 3, 4-5, 6 of the [wallet design](../../docs/wallet/README.md)). HTTP
+> contract: [docs/api.md](docs/api.md). With auth on, a wallet is for its owner (the Chabi `sub` KYC recorded) and
+> operators only ([ownership](docs/api.md#ownership)).
 
 Owns the money. Opens a wallet for every verified customer, credits top-ups and orchestrates the two sagas that move money out of a wallet: peer-to-peer transfers (screened by Screening) and withdrawals (paid out by Payout). Holds instead of up-front debits, a double-entry ledger, idempotency keys and optimistic concurrency on `wallets.version`.
 
@@ -11,14 +10,28 @@ Pattern it teaches: Invariants (no negative balance), holds, double-entry ledger
 
 Owns: `Wallet` (with `Hold`s, `Money` in BDT minor units), `Transfer` and `Withdrawal` (saga state), `LedgerEntry` (append only).
 
-## Core cases it will own
+## Core cases
 
 Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.md#core-cases).
 
-- 1 Onboarding, cleared: consume `kyc.customer-verified.v1`, keep a local verified-customer row, open a wallet with a zero balance, publish `wallet.opened.v1`
-- 3 Top-up: `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`; fake card gateway; one local transaction
-- 4-5 P2P transfer saga: `POST /api/transfers` places a hold and answers `202`; screened; posted or the hold is released (compensation); `GET /api/transfers/{id}`
-- 6 Withdrawal saga: `POST /api/withdrawals` places a hold; payout; capture, or release on failure; `GET /api/withdrawals/{id}`
+- 1 Onboarding, cleared: Wallet.Worker consumes `kyc.customer-verified.v1`, records a `verified_customers` row and opens
+  a wallet with a zero balance, owned by the event's `ownerId` (the Chabi `sub` that registered the customer) (both idempotent: a redelivery or a second verification opens nothing), publishing
+  `wallet.opened.v1`.
+- 3 Top-up: `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`. One local transaction: the fake card gateway
+  charge (always approves, idempotent by top-up id), the credit, the ledger posting (wallet +, card gateway -), the
+  idempotency record and `wallet.topped-up.v1` in the outbox.
+- 4-5 P2P transfer saga (`Transfer`: Screening -> Completed | Rejected): `POST /api/transfers` places a hold on the
+  sender, stores the transfer and stages `wallet.transfer-screening-requested.v1`, then answers `202`.
+  `screening.transfer-cleared.v1` captures the hold, credits the recipient, posts the ledger (sender -, recipient +)
+  and publishes `wallet.transfer-completed.v1`; `screening.transfer-flagged.v1` releases the hold (compensation) and
+  publishes `wallet.transfer-rejected.v1` with Screening's reason code. `GET /api/transfers/{id}`.
+- 6 Withdrawal saga (`Withdrawal`: PayoutPending -> Completed | Failed): `POST /api/withdrawals` places a hold and stages
+  `wallet.payout-requested.v1`. `payout.succeeded.v1` captures the hold and posts the ledger (wallet -, bank +),
+  `wallet.withdrawal-completed.v1`; `payout.failed.v1` releases it, `wallet.withdrawal-failed.v1`.
+  `GET /api/withdrawals/{id}`.
+
+The saga handlers are idempotent twice over: the inbox drops a redelivered message, and a finished transfer or
+withdrawal ignores a second result.
 
 ## Topics
 
@@ -26,7 +39,7 @@ Produces:
 
 | Topic | Key | Events |
 |---|---|---|
-| `wallet.events` | walletId | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` |
+| `wallet.events` | walletId (the sender's for transfers) | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` |
 | `screening.requests` | transferId | `wallet.transfer-screening-requested.v1` |
 | `payout.requests` | withdrawalId | `wallet.payout-requested.v1` |
 
@@ -47,7 +60,10 @@ other services.
 Two hosts, two images (`--target api`, the default, and `--target worker`):
 
 - **Wallet.API**: Clients call Wallet directly (until the gateway exists): wallets, top-ups, transfers, withdrawals.
-  Every endpoint but `/health/*` requires a Chabi access token (`Auth:*`, off in `Development` and `Testing`); `GET /api/me` echoes the caller. See [docs/identity.md](../../docs/identity.md).
+  Every endpoint but `/health/*` requires a Chabi access token (`Auth:*`, off in `Development`, `Docker` and `Testing`);
+  `GET /api/me` echoes the caller. A wallet, its ledger and its transfers and withdrawals are for the wallet's owner and
+  operators (`wallet:read`; `wallet:operate` to also move money); `GET /api/wallets/me` is the caller's own. See
+  [docs/api.md](docs/api.md#ownership) and [docs/identity.md](../../docs/identity.md).
 - **Wallet.Worker**: runs the Kafka consumers. It is a web host only so it can answer `/health/live` and `/health/ready`.
 
 ## Persistence and messaging
@@ -56,17 +72,30 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 `Mehedi.EventBus.Outbox` 1.0.0.
 
 - **Write store**: `WalletDbContext` on PostgreSQL (`ConnectionStrings:WalletConnection`, database `wallet` through
-  PgBouncer in transaction mode; no `EnableRetryOnFailure`). Tables so far: `outbox_messages` and `inbox_messages`
-  (migration `InitialCreate`). `Database:MigrateOnStartup=true` makes Wallet.API apply the migrations at startup.
+  PgBouncer in transaction mode; no `EnableRetryOnFailure`). `Database:MigrateOnStartup=true` makes Wallet.API apply
+  the migrations at startup (`InitialCreate`: outbox and inbox; `WalletCore`: the tables below).
+
+  | Table | Holds |
+  |---|---|
+  | `verified_customers` | customers KYC verified (id, verified_on, owner_id); the wallet's foreign key |
+  | `wallets` | `balance_minor`, `currency`, `version` (concurrency token), unique `customer_id`, indexed `owner_id` |
+  | `holds` | per wallet: amount, reason (`Transfer`/`Withdrawal`) and its id, `Open`/`Captured`/`Released` |
+  | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`), each posting sums to zero |
+  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) |
+  | `idempotency_keys` | scoped key, request hash, stored status and body |
+
+- **Concurrency**: every change bumps `wallets.version`; `UnitOfWork` turns `DbUpdateConcurrencyException` and unique
+  violations (a racing idempotency key or a second wallet for a customer) into `ConcurrencyConflictException`, which
+  the API answers with `409` and the consumers retry.
 - **Publishing**: `UnitOfWork` maps the changed aggregates' domain events through `IIntegrationEventMapper`
-  (`WalletIntegrationEventMapper`, which maps nothing yet) and stages them with `IOutbox` in the same `SaveChanges`.
+  (`WalletIntegrationEventMapper`; hold events stay internal) and stages them with `IOutbox` in the same `SaveChanges`.
   The outbox relay runs in Wallet.API (`Messaging:Outbox:RelayEnabled`, off in Wallet.Worker) and publishes to Kafka
   (`ConnectionStrings:Kafka` or `Messaging:Kafka:BootstrapServers`). The published events are declared in
   `Wallet.Application/IntegrationEvents`.
 - **Consuming**: Wallet.Worker runs consumer group `wallet` on the three topics above, behind the inbox (outermost
-  filter, same database); failures are retried, then dead-lettered to `wallet.dlq` (`Messaging:Consumer`). The handler,
-  `PlaceholderConsumer`, only logs (TODO): until the use cases exist, a worker on a live broker marks those events
-  handled without acting on them.
+  filter, same database); failures are retried, then dead-lettered to `wallet.dlq` (`Messaging:Consumer`). The
+  handlers (`WalletConsumers.cs`) send the matching command through the mediator and throw on any non-`Ok` result, so
+  a message is never marked handled without its effect.
 - **Testing**: `appsettings.Testing.json` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`);
   the test factories swap PostgreSQL for SQLite in memory.
 
@@ -89,14 +118,15 @@ Wallet/
 │       ├── Wallet.API/                             # OpenAPI, RFC 9457 errors, /health/*
 │       └── Wallet.Worker/                          # Kafka consumers behind the inbox; /health/* only
 └── tests/
-    ├── Wallet.Domain.UnitTests/                    # SeedWork + DomainDependencyTests
-    ├── Wallet.Infrastructure.UnitTests/            # migrations up to date, outbox staging (SQLite), consumer settings
-    ├── Wallet.API.Tests/                           # WebApplicationFactory: health, OpenAPI, errors, outbox wiring
-    └── Wallet.Worker.Tests/                        # WebApplicationFactory: worker health, handlers, inbox
+    ├── Wallet.Domain.UnitTests/                    # aggregates, money, postings, DomainDependencyTests
+    ├── Wallet.Application.UnitTests/               # handlers (NSubstitute, FixedTimeProvider), idempotency, mapper
+    ├── Wallet.Infrastructure.UnitTests/            # migrations up to date, outbox staging, concurrency (SQLite)
+    ├── Wallet.Infrastructure.IntegrationTests/     # Testcontainers PostgreSQL (Category=Integration)
+    ├── Wallet.API.Tests/                           # WebApplicationFactory: the HTTP contract, health, errors
+    └── Wallet.Worker.Tests/                        # WebApplicationFactory: consumers through the dispatcher, inbox
 ```
 
-What is deliberately not here yet (see the `TODO(wallet)` comments): the aggregates and their tables, the domain-event
-mapping, the real handlers, the idempotency-key table, the ledger and the fake card gateway.
+Not here yet: an expiry job for idempotency keys, a real card gateway.
 
 ## Build and test
 
@@ -105,6 +135,7 @@ Run from `microservices/Wallet`:
 ```bash
 dotnet build Wallet.slnx
 dotnet test  Wallet.slnx --filter "Category!=Integration&Category!=E2E"
+dotnet test  tests/Wallet.Infrastructure.IntegrationTests   # Testcontainers: needs Docker (WALLET_TEST_POSTGRES_IMAGE)
 dotnet run --project src/Presentation/Wallet.API      # http://localhost:5185/openapi/v1.json
 dotnet run --project src/Presentation/Wallet.Worker   # http://localhost:5186/health/live
 
@@ -117,3 +148,7 @@ docker build -t wallet-worker --target worker .
 
 Package versions live only in `Directory.Packages.props` (central package management) and match KYC's. Mehedi.Mediator,
 never MediatR; no Hangfire. CI: [`.github/workflows/wallet-ci.yml`](../../.github/workflows/wallet-ci.yml).
+
+Full stack: the compose overlay `devops/compose/compose.wallet.yml` (layered on `compose.yml` and
+`compose.postgres.yml`) runs `wallet-api` on `127.0.0.1:18081` (`WALLET_API_PORT`) and `wallet-worker`, on database
+`wallet` through PgBouncer (`WALLET_DB_PASSWORD`).
