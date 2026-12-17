@@ -108,7 +108,7 @@ jobs:
           dotnet-version: 10.0.x
 
       # For the audit trail's end-to-end test (microservices/Audit, Go).
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: microservices/Audit/go.mod
           cache-dependency-path: microservices/Audit/go.sum
