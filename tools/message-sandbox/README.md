@@ -70,7 +70,7 @@ A message:
 Lists come as `{"items": [...]}`; errors are RFC 9457 problem details (`application/problem+json`).
 
 **CORS:** browsers may call `GET /api/*` from the origins in `SANDBOX_CORS_ORIGINS` (default the web app,
-`http://localhost:13000`). Nothing else is allowed cross-origin.
+`http://localhost:13080`). Nothing else is allowed cross-origin.
 
 ### What is kept of an email
 
@@ -107,7 +107,7 @@ Every setting has a default; the sandbox needs no configuration and holds no sec
 | `SANDBOX_MAX_MESSAGES` | `1000` | memory store only: the oldest messages are evicted beyond this |
 | `SANDBOX_SMTP_DELAY` | `0s` | chaos, see above |
 | `SANDBOX_SMTP_FAILURE_RATE` | `0` | chaos, see above |
-| `SANDBOX_CORS_ORIGINS` | `http://localhost:13000` | comma-separated |
+| `SANDBOX_CORS_ORIGINS` | `http://localhost:13080` | comma-separated |
 | `SANDBOX_TLS_CERT_FILE`, `SANDBOX_TLS_KEY_FILE` | empty | both set: `STARTTLS` is offered (never required) |
 | `SANDBOX_LOG_LEVEL` | `info` | `debug` also logs SMTP protocol errors |
 

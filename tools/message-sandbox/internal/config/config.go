@@ -19,7 +19,7 @@ type Config struct {
 	MaxMessages  int           // SANDBOX_MAX_MESSAGES, in-memory cap, default 1000
 	SMTPDelay    time.Duration // SANDBOX_SMTP_DELAY, default 0
 	FailureRate  float64       // SANDBOX_SMTP_FAILURE_RATE, 0..1, default 0
-	CORSOrigins  []string      // SANDBOX_CORS_ORIGINS, default http://localhost:13000
+	CORSOrigins  []string      // SANDBOX_CORS_ORIGINS, default http://localhost:13080
 	TLSCertFile  string        // SANDBOX_TLS_CERT_FILE (with the key: STARTTLS is offered)
 	TLSKeyFile   string        // SANDBOX_TLS_KEY_FILE
 }
@@ -41,7 +41,7 @@ func Load(getenv func(string) string) (Config, error) {
 		SMTPAddr:     env("SANDBOX_SMTP_ADDR", ":1025"),
 		SMTPHostname: env("SANDBOX_SMTP_HOSTNAME", "message-sandbox"),
 		PostgresDSN:  env("SANDBOX_POSTGRES_DSN", ""),
-		CORSOrigins:  list(env("SANDBOX_CORS_ORIGINS", "http://localhost:13000")),
+		CORSOrigins:  list(env("SANDBOX_CORS_ORIGINS", "http://localhost:13080")),
 		TLSCertFile:  env("SANDBOX_TLS_CERT_FILE", ""),
 		TLSKeyFile:   env("SANDBOX_TLS_KEY_FILE", ""),
 	}

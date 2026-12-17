@@ -1,0 +1,13 @@
+# Turns on Chabi token checks for the Payout API. The helper scripts add this file when both the "payout" and the
+# "identity" overlays are on (compose.identity.yml can't name payout-api: Compose rejects a service with no image).
+services:
+  payout-api:
+    environment:
+      Auth__Enabled: "true"
+      Auth__Authority: "http://chabi:8080"
+      Auth__Issuer: "${CHABI_ISSUER:-http://localhost:18080}"
+      Auth__Audiences__0: "${WALLET_APP_CLIENT_ID:?Set WALLET_APP_CLIENT_ID in devops/.env (docs/identity.md)}"
+      Auth__RequireHttpsMetadata: "false"
+    depends_on:
+      identity-init:
+        condition: service_completed_successfully

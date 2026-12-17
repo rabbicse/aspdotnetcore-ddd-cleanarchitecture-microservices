@@ -43,7 +43,7 @@ export function normalizeMessages(data: unknown): Message[] {
       id: text(raw.id ?? raw.messageId ?? raw.ID) ?? String(index),
       subject: text(raw.subject ?? raw.Subject) ?? "(no subject)",
       body: text(raw.body ?? raw.text ?? raw.Text ?? raw.content ?? raw.snippet ?? raw.Snippet) ?? "",
-      sentAt: text(raw.sentAt ?? raw.createdOn ?? raw.createdAt ?? raw.receivedAt ?? raw.date ?? raw.Created) ?? null,
+      sentAt: text(raw.receivedOn ?? raw.sentAt ?? raw.createdOn ?? raw.createdAt ?? raw.receivedAt ?? raw.date ?? raw.Created) ?? null,
     }))
     .sort((a, b) => (b.sentAt ?? "").localeCompare(a.sentAt ?? ""));
 }

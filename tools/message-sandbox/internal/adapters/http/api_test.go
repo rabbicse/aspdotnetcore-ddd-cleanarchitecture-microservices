@@ -18,7 +18,7 @@ import (
 	"github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/tools/message-sandbox/internal/domain"
 )
 
-const webApp = "http://localhost:13000"
+const webApp = "http://localhost:13080"
 
 var at = time.Date(2026, 12, 16, 9, 30, 0, 0, time.UTC)
 

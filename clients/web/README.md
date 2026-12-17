@@ -77,7 +77,7 @@ Bring the backend up first (from the repository root; see [devops/README.md](../
 devops/scripts/up.sh all       # KYC API on :8080; add the wallet, screening, notification overlays as they land
 ```
 
-Or run the client in compose too, with the `web` overlay: `http://localhost:13000`.
+Or run the client in compose too, with the `web` overlay: `http://localhost:13080`.
 
 ```bash
 docker compose --env-file devops/.env -f devops/compose/compose.yml -f devops/compose/compose.postgres.yml \
@@ -92,13 +92,13 @@ Read when a request arrives, so one build (and one image) runs anywhere.
 |---|---|---|
 | `KYC_API_URL` | `http://localhost:8080` | KYC API (compose: `http://api:8080`) |
 | `WALLET_API_URL` | `http://localhost:18081` | Wallet API (compose: `http://wallet-api:8080`) |
-| `SANDBOX_URL` | `http://localhost:18099` | Message sandbox (compose: `http://message-sandbox:8099`) |
+| `SANDBOX_URL` | `http://localhost:18099` | Message sandbox (compose: `http://message-sandbox:8080`) |
 | `AUTH_MODE` | value of `NEXT_PUBLIC_AUTH_MODE`, else `none` | `none` or `chabi` |
 | `NEXT_PUBLIC_AUTH_MODE` | `none` | Build-time default for the auth mode (Docker build arg) |
 | `CHABI_URL` | `http://localhost:18080` | Chabi, as this server reaches it (compose: `http://chabi:8080`) |
 | `CHABI_CLIENT_ID` | (none) | `wallet-app`'s client id, printed by `identity-init`; required with `AUTH_MODE=chabi` |
 
-Compose maps them from `devops/.env`: `WEB_PORT` (13000), `WEB_AUTH_MODE`, `WALLET_APP_CLIENT_ID`, and
+Compose maps them from `devops/.env`: `WEB_PORT` (13080), `WEB_AUTH_MODE`, `WALLET_APP_CLIENT_ID`, and
 `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` / `WEB_SANDBOX_URL` to point elsewhere.
 
 ### Demo inputs

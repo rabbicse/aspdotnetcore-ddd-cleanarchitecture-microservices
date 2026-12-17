@@ -11,7 +11,7 @@
 #
 # Emails go to a synthetic address per customer, customer-{customerId}@wallet.example: events carry no personal data.
 # See a customer's messages at http://localhost:18099/?to=customer-<id>@wallet.example or
-# GET http://localhost:18099/api/messages?to=customer-<id>@wallet.example (CORS allows the web app on :13000).
+# GET http://localhost:18099/api/messages?to=customer-<id>@wallet.example (CORS allows the web app on :13080).
 #
 # Watch the retries: MESSAGE_SANDBOX_SMTP_FAILURE_RATE=0.5 makes the sandbox refuse half the emails (451, transient).
 
@@ -61,7 +61,7 @@ services:
       SANDBOX_SMTP_ADDR: ":1025"
       SANDBOX_SMTP_HOSTNAME: message-sandbox
       SANDBOX_MAX_MESSAGES: "5000"
-      SANDBOX_CORS_ORIGINS: "http://localhost:13000"
+      SANDBOX_CORS_ORIGINS: "http://localhost:13080"
       # Chaos, off by default: a delay before each reply and the share of emails refused with a transient error.
       SANDBOX_SMTP_DELAY: "${MESSAGE_SANDBOX_SMTP_DELAY:-0s}"
       SANDBOX_SMTP_FAILURE_RATE: "${MESSAGE_SANDBOX_SMTP_FAILURE_RATE:-0}"

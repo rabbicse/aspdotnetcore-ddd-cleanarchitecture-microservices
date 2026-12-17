@@ -18,7 +18,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if cfg.HTTPAddr != ":8080" || cfg.SMTPAddr != ":1025" || cfg.SMTPHostname != "message-sandbox" ||
 		cfg.PostgresDSN != "" || cfg.MaxMessages != 1000 || cfg.SMTPDelay != 0 || cfg.FailureRate != 0 ||
-		len(cfg.CORSOrigins) != 1 || cfg.CORSOrigins[0] != "http://localhost:13000" {
+		len(cfg.CORSOrigins) != 1 || cfg.CORSOrigins[0] != "http://localhost:13080" {
 		t.Fatalf("defaults = %+v", cfg)
 	}
 }

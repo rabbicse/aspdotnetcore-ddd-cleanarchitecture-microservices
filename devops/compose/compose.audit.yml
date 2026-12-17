@@ -32,7 +32,7 @@ services:
     environment:
       AUDIT_KAFKA_BROKERS: "kafka:9092"
       # Every topic that carries domain events. Add the wallet topics here as those services land.
-      AUDIT_KAFKA_TOPICS: "kyc.customers"
+      AUDIT_KAFKA_TOPICS: "kyc.customers,screening.requests,screening.results,wallet.events,payout.requests,payout.results"
       AUDIT_KAFKA_GROUP_ID: "audit-trail"
       AUDIT_KAFKA_DEAD_LETTER_TOPIC: "audit.dlq"
       AUDIT_CLICKHOUSE_ADDR: "clickhouse:9000"
