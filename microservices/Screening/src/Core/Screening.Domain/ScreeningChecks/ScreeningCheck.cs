@@ -211,8 +211,10 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Erases the screened name (retention): the outcome stays, so transfer screening still knows a customer was flagged.
-    /// Does nothing on a transfer check or a name already erased. Raises no event.
+    /// Erases the screened name (retention, <see cref="NameRetentionPolicy"/>): the name becomes <see langword="null"/>
+    /// and <see cref="NameErasedOnUtc"/> records when. The outcome, reason code, ids, times, matched entry and score stay,
+    /// so transfer screening still knows a customer was flagged. Does nothing on a transfer check or a name already
+    /// erased. Raises no event (nothing outside Screening holds the name; the search index follows the row through CDC).
     /// </summary>
     public void ForgetName(DateTime now)
     {

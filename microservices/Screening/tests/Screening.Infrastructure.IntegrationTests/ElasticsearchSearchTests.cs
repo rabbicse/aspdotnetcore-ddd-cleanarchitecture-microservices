@@ -207,12 +207,55 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
         Assert.Null(raw.Source!.ScreenedName); // excluded from _source: indexed, never returned
     }
 
-    private CdcChange CheckChange(Guid id, string status, string name, string screenedOn) =>
+    [Fact]
+    public async Task A_purged_row_removes_the_name_from_the_check_document()
+    {
+        var id = Guid.CreateVersion7();
+        var customerId = Guid.NewGuid();
+        var entryId = Guid.CreateVersion7();
+        await Indexer.ApplyAsync(ChecksTopic, CheckChange(id, "Flagged", "ivan sanctioned", "2026-11-01T09:00:00Z", customerId, entryId), CancellationToken.None);
+        await Client.Indices.RefreshAsync(_options.ChecksAlias);
+        var search = new ElasticsearchScreeningCheckSearch(Client, Options.Create(_options));
+        Assert.Equal([id], (await search.SearchAsync("Ivan Sanctioned", null, null, null, 1, 20)).Items.Select(item => item.Id));
+
+        // The purge's UPDATE as Debezium streams it: the whole row after the change (name null, erasure time set),
+        // at a later LSN. The indexer replaces the document; it does not merge it with the old one.
+        var purge = CheckChange(id, "Flagged", name: null, "2026-11-01T09:00:00Z", customerId, entryId, erasedOn: "2026-12-02T10:00:00Z", op: "u");
+        Assert.Equal(IndexWriteResult.Applied, await Indexer.ApplyAsync(ChecksTopic, purge, CancellationToken.None));
+        await Client.Indices.RefreshAsync(_options.ChecksAlias);
+
+        Assert.Empty((await search.SearchAsync("Ivan Sanctioned", null, null, null, 1, 20)).Items);
+        var nameQuery = await Client.CountAsync<ScreeningCheckDocument>(count => count
+            .Indices(_options.ChecksAlias)
+            .Query(query => query.Exists(exists => exists.Field("screenedName"))));
+        Assert.Equal(0, nameQuery.Count); // no indexed name left either, not just none returned
+
+        var byId = await search.SearchAsync(id.ToString(), null, null, null, 1, 20);
+        var item = Assert.Single(byId.Items);
+        Assert.Equal("Flagged", item.Status.ToString());
+        Assert.Equal(ReasonCodes.SanctionsMatch, item.ReasonCode);
+
+        var raw = await Client.GetAsync<ScreeningCheckDocument>(_options.ChecksAlias, id.ToString());
+        Assert.Equal(new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc), raw.Source!.NameErasedOnUtc);
+        Assert.Equal(customerId.ToString(), raw.Source.CustomerId);
+        Assert.Equal(entryId.ToString(), raw.Source.MatchedSanctionsEntryId);
+        Assert.Equal(0.95, raw.Source.MatchScore);
+
+        // A redelivered insert (older LSN, with the name) cannot bring the name back.
+        var replay = CheckChange(id, "Flagged", "ivan sanctioned", "2026-11-01T09:00:00Z", customerId, entryId, lsn: purge.Version!.Value - 1);
+        Assert.Equal(IndexWriteResult.Stale, await Indexer.ApplyAsync(ChecksTopic, replay, CancellationToken.None));
+    }
+
+    private CdcChange CheckChange(
+        Guid id, string status, string? name, string screenedOn, Guid? customerId = null, Guid? entryId = null,
+        string? erasedOn = null, string op = "c", long? lsn = null) =>
         CdcChange.Parse(Utf8($$"""{"id":"{{id}}"}"""), Utf8($$"""
             {"id":"{{id}}","kind":"Customer","status":"{{status}}","reason_code":{{(status == "Flagged" ? "\"sanctions-match\"" : "null")}},
-             "customer_id":"{{Guid.NewGuid()}}","screened_name":"{{name}}","name_erased_on_utc":null,"transfer_id":null,
+             "customer_id":"{{customerId ?? Guid.NewGuid()}}","screened_name":{{(name is null ? "null" : $"\"{name}\"")}},
+             "name_erased_on_utc":{{(erasedOn is null ? "null" : $"\"{erasedOn}\"")}},"transfer_id":null,
              "sender_customer_id":null,"recipient_customer_id":null,"amount":null,"currency":null,
              "source_event_id":"{{Guid.NewGuid()}}","requested_on_utc":"{{screenedOn}}","screened_on_utc":"{{screenedOn}}",
-             "matched_sanctions_entry_id":null,"match_score":null,"__op":"c","__lsn":{{++_lsn}}}
+             "matched_sanctions_entry_id":{{(entryId is null ? "null" : $"\"{entryId}\"")}},"match_score":{{(entryId is null ? "null" : "0.95")}},
+             "__op":"{{op}}","__lsn":{{lsn ?? ++_lsn}}}
             """), valueIsNull: false);
 }
