@@ -102,6 +102,54 @@ void main() {
       expect(backend.where('GET', '/api/customers/me').first.headers['Authorization'], 'Bearer a1');
     });
 
+    testWidgets('"Remember this device" sends remember_device with the stored device token', (tester) async {
+      final store = InMemoryKeyValueStore({StoreKeys.deviceToken: 'chd_phone'});
+      final backend = FakeBackend(
+        (request) async => switch (request.url.path) {
+          '/api/v1/auth/login' => json({
+            'error': {
+              'code': 'mfa_required',
+              'message': 'a second step is required',
+              'details': {'mfa_token': 'mfa-t1', 'expires_in': '300'},
+            },
+          }, 401),
+          '/api/v1/auth/login/mfa' => json({
+            'data': {
+              ..._tokens['data']!,
+              'device': {'id': 'd1'},
+            },
+          }),
+          _ => notFound(),
+        },
+      );
+      await pumpTestApp(tester, backend, authMode: AuthMode.chabi, store: store);
+
+      await tester.enterText(find.byKey(const Key('email')), 'ada@example.com');
+      await tester.enterText(find.byKey(const Key('password')), 'dev-password-1');
+      await tapKey(tester, 'submit');
+      expect(body(backend.where('POST', '/api/v1/auth/login').single)['device_token'], 'chd_phone');
+
+      final checkbox = find.byKey(const Key('rememberDevice'));
+      expect(checkbox, findsOneWidget);
+      expect(find.text('Remember this device'), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(checkbox).value, isFalse);
+      await tapKey(tester, 'rememberDevice');
+      expect(tester.widget<CheckboxListTile>(checkbox).value, isTrue);
+
+      await tester.enterText(find.byKey(const Key('mfaCode')), '123456');
+      await tapKey(tester, 'submit');
+
+      expect(find.text('Open your wallet'), findsOneWidget);
+      expect(body(backend.where('POST', '/api/v1/auth/login/mfa').single), {
+        'client_id': 'app_test',
+        'mfa_token': 'mfa-t1',
+        'mfa_code': '123456',
+        'device_token': 'chd_phone',
+        'remember_device': true,
+      });
+      expect(store.values[StoreKeys.deviceToken], 'chd_phone');
+    });
+
     testWidgets('an expired challenge goes back to the password', (tester) async {
       final backend = FakeBackend(
         (request) async => switch (request.url.path) {

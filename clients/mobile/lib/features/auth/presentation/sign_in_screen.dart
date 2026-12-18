@@ -22,6 +22,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _name = TextEditingController();
   final _code = TextEditingController();
   MfaChallenge? _challenge;
+  bool _rememberDevice = false;
   bool _creatingAccount = false;
   bool _busy = false;
   String? _error;
@@ -53,6 +54,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         setState(() {
           _challenge = challenge;
           _code.clear();
+          _rememberDevice = false;
         });
       }
     } on Object catch (e) {
@@ -70,7 +72,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       _error = null;
     });
     try {
-      await ref.read(authControllerProvider.notifier).completeMfa(challenge, _code.text);
+      await ref
+          .read(authControllerProvider.notifier)
+          .completeMfa(challenge, _code.text, rememberDevice: _rememberDevice);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -135,6 +139,16 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       textInputAction: TextInputAction.done,
       onFieldSubmitted: (_) => _verify(),
       validator: (v) => v != null && v.trim().length >= 6 ? null : 'Enter the code.',
+    ),
+    const SizedBox(height: 8),
+    CheckboxListTile(
+      key: const Key('rememberDevice'),
+      value: _rememberDevice,
+      onChanged: _busy ? null : (value) => setState(() => _rememberDevice = value ?? false),
+      title: const Text('Remember this device'),
+      subtitle: const Text('Skip this step when you sign in on this phone for a while.'),
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: EdgeInsets.zero,
     ),
   ];
 

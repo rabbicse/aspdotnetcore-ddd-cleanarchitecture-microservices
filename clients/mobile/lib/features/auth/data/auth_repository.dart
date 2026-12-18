@@ -45,7 +45,11 @@ class AuthRepository implements AccessTokenSource {
   Future<AuthSession> signIn(String email, String password) async {
     final Map<String, dynamic> tokens;
     try {
-      tokens = await _api.login(email: email, password: password);
+      tokens = await _api.login(
+        email: email,
+        password: password,
+        deviceToken: await _store.read(StoreKeys.deviceToken),
+      );
     } on ApiException catch (e) {
       final mfaToken = e.details['mfa_token'];
       if (e.code != 'mfa_required' || mfaToken == null || mfaToken.isEmpty) rethrow;
@@ -56,15 +60,34 @@ class AuthRepository implements AccessTokenSource {
         expiresAt: _clock().add(Duration(seconds: seconds)),
       );
     }
+    await _keepDeviceToken(tokens);
     return _save(AuthSession.fromTokens(tokens, email: email, now: _clock()));
   }
 
   /// The second step: a six-digit code from the authenticator app or a recovery code. An expired challenge is
   /// not sent (Chabi would answer `invalid_mfa_token`); the caller starts again with the password.
-  Future<AuthSession> completeMfa(MfaChallenge challenge, String code) async {
+  ///
+  /// [rememberDevice]: later password sign-ins on this phone skip the step until Chabi's `trusted_until`.
+  Future<AuthSession> completeMfa(MfaChallenge challenge, String code, {bool rememberDevice = false}) async {
     if (challenge.isExpired(_clock())) throw const ApiException(401, code: 'invalid_mfa_token');
-    final tokens = await _api.loginMfa(mfaToken: challenge.mfaToken, code: code.trim());
+    final tokens = await _api.loginMfa(
+      mfaToken: challenge.mfaToken,
+      code: code.trim(),
+      deviceToken: await _store.read(StoreKeys.deviceToken),
+      rememberDevice: rememberDevice,
+    );
+    await _keepDeviceToken(tokens);
     return _save(AuthSession.fromTokens(tokens, email: challenge.email, now: _clock()));
+  }
+
+  /// Keeps the `device.token` of a sign-in that made a new device (the first one on this phone, or one whose token
+  /// Chabi did not know any more: it then issues a new one, which replaces the old). A known device's answer has
+  /// no token and changes nothing.
+  Future<void> _keepDeviceToken(Map<String, dynamic> tokens) async {
+    final device = tokens['device'];
+    if (device is! Map) return;
+    final token = device['token'];
+    if (token is String && token.isNotEmpty) await _store.write(StoreKeys.deviceToken, token);
   }
 
   /// Asks Chabi to email a reset token. Succeeds whether or not the address has an account.
@@ -131,6 +154,8 @@ class AuthRepository implements AccessTokenSource {
     return session;
   }
 
+  /// Forgets the session and the user's data. The device token stays: it names this phone, not the session (as
+  /// the web app's `wallet_dt` cookie outlives sign-out).
   Future<void> _clear() async {
     _session = null;
     await _store.delete(StoreKeys.session);

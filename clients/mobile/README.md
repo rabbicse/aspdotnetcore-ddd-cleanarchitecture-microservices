@@ -10,7 +10,7 @@ and, optionally, to [Chabi](../../docs/identity.md) for login.
 
 | Screen | What it does | Endpoints |
 |---|---|---|
-| Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`). For an account with two-step verification, Chabi answers `401 mfa_required` with an `mfa_token` (5 minutes, kept in memory only) and the screen asks for the 6-digit code from the authenticator app or a recovery code | `POST /api/v1/auth/register`, `/login`, `/login/mfa`, `/refresh`, `/logout` (JSON) |
+| Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`). For an account with two-step verification, Chabi answers `401 mfa_required` with an `mfa_token` (5 minutes, kept in memory only) and the screen asks for the 6-digit code from the authenticator app or a recovery code, with a *Remember this device* checkbox (`remember_device`: later password sign-ins on this phone skip the step until Chabi's `trusted_until`, the tenant's `mfa_remember_days`). The `device.token` (`chd_…`) of the first sign-in on the phone is kept in secure storage (`chabi_device_token`, kept across sign-out: it names the device, not the session) and sent as `device_token` on every `/login` and `/login/mfa`, so Chabi knows the device and sends no new-device email; a new token in an answer (Chabi did not know the old one) replaces it | `POST /api/v1/auth/register`, `/login`, `/login/mfa`, `/refresh`, `/logout` (JSON) |
 | Forgot password | From the sign-in screen: Chabi emails a reset token (always `202`, so nobody learns whether an address has an account); the next screen takes the `chp_…` token, pasted as it is or as the whole link, and a new password. A reset signs out every session | `POST /api/v1/auth/password/forgot`, `/password/reset` |
 | Security | Account menu on the home screen (signed in only). Two-step verification: turn on with the password, then a QR code of the `otpauth://` URI (`qr_flutter`) for an authenticator on another device and the setup key to copy into one on this phone, then a code; the ten recovery codes are shown once. New recovery codes and turning it off need the password and a code. Change password (signs out the other devices). App lock switch. Sign out | `GET /api/v1/users/me/mfa`, `POST .../mfa/totp`, `.../mfa/totp/confirm`, `.../mfa/recovery-codes`, `.../mfa/disable`, `POST /api/v1/users/me/password` |
 | App lock | Opt-in (Security screen, signed in only): asks for biometrics, falling back to the device PIN, pattern or password (`local_auth`), when the app opens and when it comes back after `APP_LOCK_AFTER_MINUTES` in the background. The app stays underneath, hidden; a device setting, kept across sign-out | none |
@@ -158,7 +158,7 @@ the Android debug build on Linux on every push, both on Flutter 3.44.0. The unsi
 ## Known limits
 
 - Password login (Chabi's direct login for the public client) with TOTP or a recovery code as the second step; no
-  PKCE browser flow, no "remember this device" (`device_token`), no security keys (WebAuthn) as the second factor.
+  PKCE browser flow, no security keys (WebAuthn) as the second factor.
 - **No passkeys on mobile.** Chabi's passkeys are for browser apps; its docs say native Android, iOS and Flutter
   passkeys are a later stage and nothing says they work there. They would also need `assetlinks.json` and
   `apple-app-site-association` on a real domain. The app does not offer them until Chabi does.

@@ -10,20 +10,23 @@ import 'package:wallet_mobile/features/auth/data/auth_repository.dart';
 import 'package:wallet_mobile/features/auth/data/chabi_auth_api.dart';
 import 'package:wallet_mobile/features/auth/domain/mfa.dart';
 
-http.Response _tokens(String access, String refresh, {int expiresIn = 900}) => http.Response(
-  jsonEncode({
-    'data': {
-      'access_token': access,
-      'token_type': 'Bearer',
-      'expires_in': expiresIn,
-      'refresh_token': refresh,
-      'refresh_expires_in': 2592000,
-      'session_id': 's1',
-    },
-    'meta': {'request_id': 'r1'},
-  }),
-  200,
-);
+/// [device]: Chabi's `device` of an application that tracks devices (`{"id", "token"}`, the token only for a new one).
+http.Response _tokens(String access, String refresh, {int expiresIn = 900, Map<String, String>? device}) =>
+    http.Response(
+      jsonEncode({
+        'data': {
+          'access_token': access,
+          'token_type': 'Bearer',
+          'expires_in': expiresIn,
+          'refresh_token': refresh,
+          'refresh_expires_in': 2592000,
+          'session_id': 's1',
+          'device': ?device,
+        },
+        'meta': {'request_id': 'r1'},
+      }),
+      200,
+    );
 
 /// Chabi's `401 mfa_required` (service/mfa.go: `details` holds `mfa_token` and `expires_in` as strings).
 http.Response _mfaRequired() => http.Response(
@@ -269,6 +272,112 @@ void main() {
       expect(error.details['mfa_token'], 'mfa-secret-token');
       expect(error.fieldErrors, isEmpty);
       expect(error.message, isNot(contains('mfa-secret-token')));
+    });
+  });
+
+  group('known devices', () {
+    Map<String, dynamic> sent(String path) =>
+        jsonDecode(requests.lastWhere((r) => r.url.path == path).body) as Map<String, dynamic>;
+
+    test('keeps the device token of the first sign-in and sends it the next time', () async {
+      var signIns = 0;
+      final repo = repository((request) async {
+        if (request.url.path.endsWith('/logout')) return http.Response('', 204);
+        signIns++;
+        return signIns == 1
+            ? _tokens('a1', 'r1', device: {'id': 'd1', 'token': 'chd_first'})
+            : _tokens('a2', 'r2', device: {'id': 'd1'});
+      });
+
+      await repo.signIn('ada@example.com', 'dev-password-1');
+      expect(sent('/api/v1/auth/login'), isNot(contains('device_token')));
+      expect(await store.read(StoreKeys.deviceToken), 'chd_first');
+
+      await repo.signOut();
+      expect(await store.read(StoreKeys.deviceToken), 'chd_first', reason: 'it names the device, not the session');
+      expect(await store.read(StoreKeys.session), isNull);
+
+      await repo.signIn('ada@example.com', 'dev-password-1');
+      expect(sent('/api/v1/auth/login')['device_token'], 'chd_first');
+      expect(await store.read(StoreKeys.deviceToken), 'chd_first', reason: 'a known device gets no token');
+    });
+
+    test('a new token from Chabi (the old one unknown or removed) replaces the stored one', () async {
+      await store.write(StoreKeys.deviceToken, 'chd_removed');
+      final repo = repository((_) async => _tokens('a1', 'r1', device: {'id': 'd2', 'token': 'chd_second'}));
+
+      await repo.signIn('ada@example.com', 'dev-password-1');
+
+      expect(sent('/api/v1/auth/login')['device_token'], 'chd_removed');
+      expect(await store.read(StoreKeys.deviceToken), 'chd_second');
+    });
+
+    test('register, then sign in, keeps the token of the new device', () async {
+      final repo = repository(
+        (request) async => request.url.path.endsWith('/register')
+            ? http.Response('{"data":{"id":"u1"}}', 201)
+            : _tokens('a1', 'r1', device: {'id': 'd1', 'token': 'chd_new'}),
+      );
+
+      await repo.register('ada@example.com', 'dev-password-1');
+
+      expect(await store.read(StoreKeys.deviceToken), 'chd_new');
+    });
+
+    test('the MFA step sends the device token and remember_device, and keeps a new token', () async {
+      await store.write(StoreKeys.deviceToken, 'chd_known');
+      final repo = repository(
+        (request) async => request.url.path == '/api/v1/auth/login/mfa'
+            ? _tokens('a1', 'r1', device: {'id': 'd3', 'token': 'chd_after_mfa'})
+            : _mfaRequired(),
+      );
+      MfaChallenge? challenge;
+      try {
+        await repo.signIn('ada@example.com', 'dev-password-1');
+      } on MfaChallenge catch (c) {
+        challenge = c;
+      }
+      expect(sent('/api/v1/auth/login')['device_token'], 'chd_known');
+
+      await repo.completeMfa(challenge!, '123456', rememberDevice: true);
+
+      expect(sent('/api/v1/auth/login/mfa'), {
+        'client_id': 'app_1',
+        'mfa_token': 'mfa-secret-token',
+        'mfa_code': '123456',
+        'device_token': 'chd_known',
+        'remember_device': true,
+      });
+      expect(await store.read(StoreKeys.deviceToken), 'chd_after_mfa');
+    });
+
+    test('without remember_device the MFA step does not ask for it', () async {
+      final repo = repository((_) async => _tokens('a1', 'r1', device: {'id': 'd1', 'token': 'chd_mfa'}));
+      final challenge = MfaChallenge(
+        mfaToken: 't',
+        email: 'ada@example.com',
+        expiresAt: now.add(const Duration(minutes: 5)),
+      );
+
+      await repo.completeMfa(challenge, '123456');
+
+      expect(sent('/api/v1/auth/login/mfa'), isNot(contains('remember_device')));
+      expect(sent('/api/v1/auth/login/mfa'), isNot(contains('device_token')));
+      expect(await store.read(StoreKeys.deviceToken), 'chd_mfa');
+    });
+
+    test('a refused refresh keeps the device token', () async {
+      await store.write(StoreKeys.deviceToken, 'chd_known');
+      final repo = repository(
+        (request) async => request.url.path.endsWith('/refresh')
+            ? http.Response('{"error":{"code":"invalid_refresh_token","message":"expired"}}', 401)
+            : _tokens('a1', 'r1'),
+      );
+      await repo.signIn('ada@example.com', 'dev-password-1');
+
+      expect(await repo.refresh(), isFalse);
+
+      expect(store.values, {StoreKeys.deviceToken: 'chd_known'});
     });
   });
 
