@@ -12,6 +12,7 @@ API, but the web and mobile clients do not call it yet (they call KYC and Wallet
 | # | Diagram | Kind | Shows |
 |---|---|---|---|
 | 0 | [System landscape](system-landscape.svg) | Overview with tool logos | Every service, its runtimes and data stores, the edge, Kafka and observability at a glance |
+| 0b | [How work and data flow](system-flows.svg) | Flows, in clusters | Who publishes and consumes each topic, the six core cases as step chains, and the data paths inside KYC and Screening |
 | 1 | [System architecture](system-architecture.svg) ([interactive](system-architecture.html)) | Architecture | Clients, Chabi, the gateway, Realtime, every service and data store, Kafka, CDC, observability |
 | 2 | [Event-driven backbone](event-backbone.svg) ([interactive](event-backbone.html)) | Data flow | Outbox, relay, topics, inbox, dead letters, Audit, Analytics and Realtime; CDC kept apart |
 | 3 | [P2P transfer saga](transfer-saga.svg) ([interactive](transfer-saga.html)) | Sequence | Hold, screening request, cleared → capture, flagged → compensate, emails, journal entries |
@@ -28,14 +29,27 @@ in [`docs/diagrams`](../diagrams).
 
 ![System landscape: every service with its tools and data stores](system-landscape.svg)
 
-A one-picture overview in the style of [dotnet/eShop](https://github.com/dotnet/eShop)'s: clients, the edge, the
-services with their data stores, the Kafka event bus with its main topics underneath, and two bottom bands for
-observability and for the platform (Docker Compose, GitHub Actions, PgBouncer, Debezium, k6). Inside each service an
+A one-picture overview in the style of [dotnet/eShop](https://github.com/dotnet/eShop)'s, top to bottom: the clients
+and the edge (gateway, identity), the services with their data stores, the Kafka event bus with its main topics, and
+two bands for observability and for the platform (Docker Compose, GitHub Actions, PgBouncer, Debezium, k6). Inside each service an
 icon marks the role of each part (HTTP API, background worker) and a logo marks each data store or partner; the legend
 at the top explains both. Logos are [Simple Icons](https://simpleicons.org) (CC0); Redis (the classic stacked mark),
 Debezium, Loki, PgBouncer, the fake partners and the role icons are drawn glyphs. It is not an Archify diagram: `system-landscape.gen.js` writes the
 SVG (`npm install simple-icons`, then `node system-landscape.gen.js system-landscape.svg`). The clients are drawn
 behind the gateway; today they still call KYC and Wallet directly (diagram 1 has the edge as built).
+
+## 0b. How work and data flow
+
+![How work and data flow: event map, workflows and data paths](system-flows.svg)
+
+The landscape's companion, in the same style and drawn as clusters. **Event flow** is a metro map: the services,
+clustered by domain (onboarding, money movement, engagement, insight), are columns and the six domain topics are lanes;
+a filled mark means the service publishes to the topic, a ring means it consumes from it, and the small labels say which
+events a consumer keeps (from [docs/events.md](../events.md)). **Workflows** draws the six core cases of
+[docs/wallet/README.md](../wallet/README.md) as step chains, each hop labelled HTTP or with its topic. **Data flow inside
+the services** shows KYC's event-sourced write path to its projections, its cache-aside read path, and Screening's
+search index fed by change data capture. `system-flows.gen.js` writes it with the same drawing kit as the landscape
+(`diagram-kit.js`): `node system-flows.gen.js system-flows.svg`.
 
 ## 1. System architecture
 
