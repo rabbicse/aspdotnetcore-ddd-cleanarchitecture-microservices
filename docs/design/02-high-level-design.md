@@ -258,7 +258,7 @@ Details: [manual 8](../manual/08-observability.md), [10-operations-and-maintenan
 | Name in `kyc.customer-created/updated.v1` | Personal data on the bus (7-day retention) | Only Screening stores it, normalised, erased after 30 days; Audit and Analytics never decode it. *Not built:* erasure on delete |
 | Payouts with unknown outcomes | A payout the bank never answers keeps the hold open | `PayoutsStuckPending` alert; resolution is manual (no review state) |
 | Notification crash window | An email can be sent twice | Stable `Message-ID`; business-key log |
-| Single-node Kafka, replication factor 1, broker without a volume | Messages lost when the broker container is recreated; not production-grade | Outbox remains the source for unpublished events; a real cluster would use 3 replicas with `min.insync.replicas=2` |
+| Single-node Kafka, replication factor 1 (data on the volume `kyc-kafka-data`) | Messages lost if that one disk or volume is lost (`down --volumes`); not production-grade | Outbox remains the source for unpublished events; a real cluster would use 3 replicas with `min.insync.replicas=2` |
 | Auth off by default in compose | Anyone on the host can call the APIs | Ports bound to `127.0.0.1`; `identity` overlay for real use |
 | Gateway not used by the clients | Edge policies (rate limits, CORS) do not apply to client traffic yet | Configuration switch for the web client; planned |
 | Audit API without auth | Envelope data readable by anyone who reaches it | No payload or personal data stored; host port bound to `127.0.0.1` |

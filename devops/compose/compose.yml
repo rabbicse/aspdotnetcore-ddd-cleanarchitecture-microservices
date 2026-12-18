@@ -98,6 +98,14 @@ services:
         condition: service_started
       kafka-init:
         condition: service_completed_successfully
+    healthcheck:
+      # Liveness only (cheap, no dependency calls), so a slow dependency never marks the worker unhealthy. Its
+      # /health/ready (write database, event store, MongoDB, Kafka, cache) answers inside the network on :8080.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
   mongo:
@@ -151,8 +159,15 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-    # No volume: topics are disposable in dev/CI, and the image's non-root user cannot write to a fresh
-    # root-owned named volume without an extra chown step.
+      # The data directory lives on the named volume below, so topics, unconsumed messages, dead letters, consumer
+      # offsets, Kafka Connect's offsets and the compacted realtime.owners survive `down` and a recreated container
+      # (`down --volumes` deletes them). /var/lib/kafka/data exists in the image owned by its non-root user, and Docker
+      # copies that ownership into a new, empty named volume, so no chown step is needed. The cluster id is pinned so
+      # the formatted storage (meta.properties) always matches the broker that mounts it.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+    volumes:
+      - kyc-kafka-data:/var/lib/kafka/data
 
   # One-shot: creates every topic of docs/events.md (list: devops/kafka/topics.txt) with its partition count and
   # retention, including the dead-letter topics. Runs on every start and is idempotent. Services that publish or
@@ -196,3 +211,5 @@ volumes:
     name: kyc-mongo-data
   kyc-eventstore-data:
     name: kyc-eventstore-data
+  kyc-kafka-data:
+    name: kyc-kafka-data

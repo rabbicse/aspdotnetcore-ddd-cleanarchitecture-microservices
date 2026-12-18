@@ -15,8 +15,8 @@ Host ports are bound to `127.0.0.1` and configurable in `devops/.env`. All .NET 
 
 | Compose service | Overlay | Host port | Health endpoints | Docker health probe |
 |---|---|---|---|---|
-| `api` (KYC.API) | base | 8080 | `/health/live`, `/health/ready` (write database, cache, job store) | TCP connect only |
-| `worker` (KYC.Worker) | base | none | none | none |
+| `api` (KYC.API) | base | 8080 | `/health/live`, `/health/ready` (write database, job store, event store, MongoDB, Kafka, cache; 5 s timeout per check) | TCP connect only |
+| `worker` (KYC.Worker) | base | none (8080 in network) | `/health/live`, `/health/ready` (write database, event store, MongoDB, Kafka, cache) | `/health/live` |
 | `wallet-api`, `wallet-worker` | wallet | 18081 (API) | `/health/live`, `/health/ready` (database) | API: `/health/ready`; worker: `/health/live` |
 | `screening-api`, `screening-worker` | screening | 18082 (API) | same; the worker's ready check includes `sanctions-index` | API: `/health/ready`; worker: `/health/live` |
 | `kafka-connect` (Debezium) | screening | 18084 | `GET /connectors`, `/connectors/screening-cdc/status` | `GET /connectors` |
@@ -35,8 +35,10 @@ Infrastructure: PostgreSQL 15432, PgBouncer 16432, MongoDB 27117, DistCache 1637
 29092 (host listener), EventStoreDB 12113, Elasticsearch 19200, ClickHouse 18123/19000, MinIO 19900/19901, SQL Server
 11433 (`mssql`), and the observability backends below. Full table: [`devops/README.md`](../../devops/README.md#ports).
 
-Gaps worth knowing: KYC.Worker has no health endpoint, and no `/health/ready` checks EventStoreDB, Kafka (except
-Realtime's) or MongoDB, so an outage of those does not turn readiness red.
+Fixed gap: KYC.Worker used to have no health endpoint, and KYC's `/health/ready` did not check EventStoreDB, Kafka or
+MongoDB. Both KYC hosts now check them (`KYC.Hosting` `AddKycReadinessChecks`, each check bounded by a 5 s timeout);
+the container probes stay on the cheap liveness (or TCP) so a slow dependency never restarts a container. The other
+.NET services' `/health/ready` still check only their database (and Screening.Worker its sanctions index).
 
 ## 10.2 Observability
 
@@ -110,7 +112,8 @@ Procedure (inspect with headers `dlq-error`, `dlq-error-type`, `dlq-source-topic
 causes per topic: [manual 11.4](../manual/11-operations.md#114-dead-letters-and-replay). Additions:
 
 - DLQ topics keep messages **30 days**; an unread dead letter is deleted after that. Check them at least weekly.
-- The broker has no volume: recreating the `kafka` container also deletes the dead letters. Copy them out first.
+- The broker's data lives in the volume `kyc-kafka-data`, so recreating the `kafka` container keeps the dead letters;
+  `down --volumes` deletes them. Copy them out before that.
 - Replaying is safe only to the `dlq-source-topic` with the original `event-id`, because the inboxes deduplicate by
   event id; a replay under a new id is a new event to every consumer.
 - A dead-lettered **outbox** row (`outbox.messages.dead_lettered.current` > 0) is a different thing: the producer
@@ -138,7 +141,7 @@ answers is manual.
 ### 10.4.5 EventStoreDB down
 
 - **Symptom**: KYC writes (`POST/PUT/DELETE /api/customers…`, verify/reject, screening results) fail; reads still
-  work from MongoDB and the cache. KYC's `/health/ready` stays green (it does not check the event store).
+  work from MongoDB and the cache. KYC's `/health/ready` (API and worker) is red (check `eventstore`).
 - **Confirm**: `up.sh all -- ps eventstore`, its log, the UI on 12113.
 - **Act**: restart `eventstore`. Nothing is lost on the KYC side: the publisher resumes from its checkpoint in the
   write database (retry delay 5 s, single holder by lease) and publishes everything appended since. Screening results
@@ -165,10 +168,11 @@ answers is manual.
 - **What holds**: every producer writes to its outbox in the same transaction as the change, so APIs keep accepting
   writes and the relays publish the backlog when the broker returns (in order per key, with backoff). KYC's publisher
   keeps its checkpoint. Realtime pushes stop; clients fall back to re-reading.
-- **Act**: restart `kafka` (`up.sh all -- up -d kafka`). Do **not** run `down`: the broker has no volume, so a new
-  container starts empty and `kafka-init` recreates the topics; every message not yet consumed, the dead letters,
-  Kafka Connect's offsets and `realtime.owners` are lost. A Debezium connector without offsets behaves as new
-  (`snapshot.mode: initial`); Realtime rebuilds its owner index from the retained `kyc.customers`.
+- **Act**: restart `kafka` (`up.sh all -- up -d kafka`). Its data directory is the volume `kyc-kafka-data`, so a
+  recreated container (and `down`) keeps the topics, unconsumed messages, dead letters, consumer offsets, Kafka
+  Connect's offsets and `realtime.owners`. Do **not** run `down --volumes`: that deletes the volume, the new broker
+  starts empty and `kafka-init` recreates the topics; a Debezium connector without offsets then behaves as new
+  (`snapshot.mode: initial`), and Realtime rebuilds its owner index from the retained `kyc.customers`.
 - Watch for outbox rows reaching `MaxAttempts` (10) during a long outage: they become dead-lettered rows (10.4.2).
 
 ### 10.4.8 ClickHouse down
@@ -203,7 +207,7 @@ answers is manual.
 | Elasticsearch (`kyc-elasticsearch-data`) | `kyc-customers`; `screening-sanctions`, `screening-checks` | KYC index: derived, no reindex tool. Screening indexes: rebuildable by a fresh CDC snapshot |
 | ClickHouse `audit` | Audit envelopes | **Yes** for history older than Kafka's 7 days |
 | ClickHouse `analytics` / `analytics_daily` / `kyc` | Facts; daily aggregates; KYC analytics | Facts: source for history beyond 7 days; aggregates: derived (full rebuild); `kyc`: derived, best effort |
-| Kafka | Topics | No volume: disposable in this stack; outboxes hold what is unpublished |
+| Kafka (`kyc-kafka-data`) | Topics, offsets, dead letters, `realtime.owners` | Kept across `down`; 7 days of history (30 for DLQs); outboxes hold what is unpublished |
 | DistCache / Redis | Cache | Disposable |
 | Prometheus, Loki, Grafana | Telemetry (7 days), Grafana settings | Disposable; dashboards are provisioned from the repository |
 

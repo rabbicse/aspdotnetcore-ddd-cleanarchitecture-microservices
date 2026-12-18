@@ -323,8 +323,11 @@ Every service has its own database on the one PostgreSQL server; no service read
 `kafka-init` (base file, same `apache/kafka` image as the broker) creates every topic in `kafka/topics.txt` before
 the services start; the contract behind them (keys, events, producers, consumers, headers) is
 [`docs/events.md`](../docs/events.md). It runs on every start; a topic that exists is left as it is (it warns if one has
-fewer partitions than the file asks for, rather than repartitioning it). The broker has no volume, so in practice the
-topics are recreated with each new `kafka` container.
+fewer partitions than the file asks for, rather than repartitioning it). The broker keeps its data directory
+(`/var/lib/kafka/data`, `KAFKA_LOG_DIRS`) in the named volume `kyc-kafka-data`, so topics, unconsumed messages, dead
+letters, consumer group offsets, Kafka Connect's offsets and the compacted `realtime.owners` survive `down` and a
+recreated `kafka` container; `down --volumes` deletes them with the other volumes. The KRaft cluster id is pinned in
+`compose.yml` (`CLUSTER_ID`) so the formatted storage always matches the broker.
 
 | Topic | Partitions | Retention | Status |
 |---|---|---|---|

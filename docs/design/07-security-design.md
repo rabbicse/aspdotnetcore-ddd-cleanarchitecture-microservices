@@ -191,7 +191,7 @@ ownership rules in the handlers.
 | Screening | `/api/sanctions` (GET list, search, by id; POST, PUT, DELETE) | `screening:admin` |
 | Payout | `GET /api/payouts`, `GET /api/payouts/{id}` | `payout:read` (beneficiary reference masked to the last four characters) |
 | Accounting | `GET /api/accounts`, `accounts/{code}/balance`, `balances`, `trial-balance`, `reconciliation`, `journal-entries`, `journal-entries/{id}` | `accounting:read` |
-| Accounting | `POST /api/journal-entries/{id}/reversal` | `accounting:adjust`, and `accounting:read` through the controller-level attribute (both policies apply) |
+| Accounting | `POST /api/journal-entries/{id}/reversal` | `accounting:adjust` only (its own `JournalAdjustmentsController`; fixed: it used to need `accounting:read` too through the ledger controller's attribute) |
 | Wallet, Screening, Payout, Accounting | `GET /api/me` | Auth; echoes `sub`, `client_id`, `tid`, roles, permissions |
 | Analytics (Go) | `GET /api/analytics/*` | `analytics:read`, only when its auth is configured (identity overlay) |
 | Realtime (Go) | `GET /ws` | Customer: own events only (`owner:<sub>`, through the customer → owner index); `realtime:read`: everything or filtered by `customerId` / `walletId`; filters without the permission are `403`. Auth off: anyone, filters allowed |
@@ -199,7 +199,7 @@ ownership rules in the handlers.
 | Gateway | every route | With `Auth:Enabled`: a valid access token (same checks as the APIs), except `/health/*` and the `Anonymous` route `/realtime` (browsers cannot send headers on a WebSocket; Realtime checks its own token). Permissions and ownership stay with the services |
 | All .NET APIs | `/health/live`, `/health/ready`, `/openapi` (outside Production) | Anonymous |
 
-`screening:review` is granted to `operator` but no endpoint uses it.
+`screening:review` is no longer granted (fixed): no endpoint checked it, so `identity-init` dropped it from `operator`.
 
 | Caller | KYC | Wallet reads | Wallet money movements |
 |---|---|---|---|
@@ -322,8 +322,9 @@ No personal data in logs: ids, statuses and reason codes only. Name-carrying typ
 
 - **Event-sourced personal data is not erasable.** A soft delete removes the customer from the read models, but the
   stream `customer-{id}` keeps every name and address change; there is no crypto-shredding or stream scavenging.
-- **Screening does not yet erase on deletion.** Consuming `kyc.customer-deleted.v1` to erase the name immediately is
-  listed under "Not done yet" in `microservices/Screening/README.md`; until then the 30-day purge applies.
+- **Screening erases on deletion (fixed).** Screening.Worker consumes `kyc.customer-deleted.v1` and erases the stored
+  name of that customer's checks at once, behind the inbox; the 30-day purge stays as the backstop. The event stream
+  limitation above is KYC review finding 14 (options: crypto-shredding, stream truncation and scavenge).
 - **History contains old development passwords** (review finding, Fixed table): rotate wherever they were used.
 
 ## 7.7 Secrets management
@@ -410,5 +411,5 @@ and service docs.
 | LS-1 | Local stack runs Kafka `PLAINTEXT` without ACLs, Elasticsearch without security, EventStoreDB insecure, MongoDB without credentials, no TLS | Accepted for the local stack; must change for any shared deployment |
 | LS-2 | Auth off by default (`Development`, `Docker`); `identity` is opt-in | Accepted: E2E and k6 rely on it; never expose such a stack |
 | LS-3 | Audit API has no authentication; Analytics and Realtime auth are optional | Open |
-| PR-1 | Event-sourced personal data cannot be erased; Screening does not erase on `kyc.customer-deleted.v1` | Open |
+| PR-1 | Event-sourced personal data cannot be erased (KYC review finding 14); Screening now erases on `kyc.customer-deleted.v1` (fixed) | Open (event stream only) |
 | SC-1 | Dependabot covers only KYC and Actions; no vulnerability or image scanning | Open |

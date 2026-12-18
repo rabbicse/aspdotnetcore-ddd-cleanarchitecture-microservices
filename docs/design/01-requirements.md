@@ -31,7 +31,7 @@ and mobile).
 - Identity management inside this repository: users, passwords and roles belong to Chabi, an external identity
   provider.
 
-**Known gaps** (planned, not built): Screening does not yet erase the stored name on `kyc.customer-deleted.v1`; a
+**Known gaps** (planned, not built): a
 payout the bank never answers definitively has no manual review state; Prometheus alerts are not routed (no
 Alertmanager); there is no k6 scenario for transfers; the clients do not use the gateway; the Audit API has no
 authentication.
@@ -72,7 +72,7 @@ integrate only through Kafka; clients call the service APIs over HTTP. Chabi iss
 | Customer | Human | Registers, uploads documents, owns one customer record and one wallet, tops up, transfers, withdraws, reads their own notifications | Chabi access token of application `wallet-app` without operator permissions; access decided by ownership (`sub`) |
 | KYC reviewer | Human (operator) | Lists and searches customers, verifies, rejects, deletes | Permissions `kyc:read`, `kyc:review` |
 | Wallet operator | Human (operator) | Reads any wallet, ledger, transfer or withdrawal; moves money on any wallet | `wallet:read`, `wallet:operate` |
-| Compliance officer | Human (operator) | Reads screening checks, manages the sanctions list | `screening:read`, `screening:admin` (`screening:review` is granted but unused) |
+| Compliance officer | Human (operator) | Reads screening checks, manages the sanctions list | `screening:read`, `screening:admin` (`screening:review` no longer granted: no endpoint used it) |
 | Payments operator | Human (operator) | Reads payouts | `payout:read` |
 | Accountant | Human (operator) | Reads the ledger, balances, trial balance, reconciliation; reverses entries | `accounting:read`, `accounting:adjust` |
 | Analyst | Human (operator) | Reads business analytics, live event stream | `analytics:read`, `realtime:read` |
@@ -338,7 +338,7 @@ Alternate flows:
 | FR-SCR-04 | Customer screening does not decide while the sanctions index is behind the table or Elasticsearch is down; it throws so the consumer retries (10 attempts), then dead-letters. |
 | FR-SCR-05 | `GET /api/screenings?customerId=` or `?transferId=`, `GET /api/screenings/{id}` and `GET /api/screenings/search` (`screening:read`) return checks without the name. |
 | FR-SCR-06 | `/api/sanctions` (`screening:admin`) lists, reads, searches, creates (`POST`, `Idempotency-Key` required), updates and soft-deletes sanctions entries. |
-| FR-SCR-07 | The normalised name is erased (`NULL`) 30 days after the check (`ScreenedNamePurgeService`). *Not built:* erasure on `kyc.customer-deleted.v1`. |
+| FR-SCR-07 | The normalised name is erased (`NULL`) 30 days after the check (`ScreenedNamePurgeService`), and at once on `kyc.customer-deleted.v1` (`ForgetCustomerNameCommand`, behind the inbox). |
 | FR-SCR-08 | Debezium streams `sanctions_entries` and `screening_checks` to internal `screening.cdc.*` topics; Screening.Worker indexes them with the LSN as external version, so stale changes are refused. |
 
 ### 4.3 Wallet

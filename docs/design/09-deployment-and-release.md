@@ -50,8 +50,9 @@ Two deployment targets are in use:
   `LISTEN/NOTIFY`) and Debezium's replication connection.
 - **Named resources.** Volumes are named `kyc-*-data` and the network `kyc-net`, independent of the checkout
   directory. A new checkout of the repository therefore drives the same project and the same data; this is what makes
-  the staged-copy deployment below work. The Kafka broker has **no volume**: removing its container (`down`) drops
-  every topic and every message not yet consumed.
+  the staged-copy deployment below work. The Kafka broker keeps its data directory in `kyc-kafka-data` (fixed: it
+  used to have no volume, so `down` dropped every topic and every message not yet consumed); only `down --volumes`
+  deletes it.
 
 ## 9.3 Build
 

@@ -128,7 +128,7 @@ accepts the token in the subprotocol or the query string). Details: [docs/identi
 | `screening:admin` | | | sanctions list (read, search, create, update, delete) | | | | |
 | `payout:read` | | | | payouts | | | |
 | `accounting:read` | | | | | every endpoint | | |
-| `accounting:adjust` | | | | | `POST .../reversal` (with `accounting:read`) | | |
+| `accounting:adjust` | | | | | `POST .../reversal` (alone; no `accounting:read` needed) | | |
 | `analytics:read` | | | | | | every endpoint (when `ANALYTICS_AUTH_ENABLED`) | |
 | `realtime:read` | | | | | | | every event, optionally filtered |
 
