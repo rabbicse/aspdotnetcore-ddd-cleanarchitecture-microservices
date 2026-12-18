@@ -8,6 +8,7 @@ import 'package:wallet_mobile/core/http/api_exception.dart';
 import 'package:wallet_mobile/core/storage/key_value_store.dart';
 import 'package:wallet_mobile/features/auth/data/auth_repository.dart';
 import 'package:wallet_mobile/features/auth/data/chabi_auth_api.dart';
+import 'package:wallet_mobile/features/auth/domain/mfa.dart';
 
 http.Response _tokens(String access, String refresh, {int expiresIn = 900}) => http.Response(
   jsonEncode({
@@ -22,6 +23,19 @@ http.Response _tokens(String access, String refresh, {int expiresIn = 900}) => h
     'meta': {'request_id': 'r1'},
   }),
   200,
+);
+
+/// Chabi's `401 mfa_required` (service/mfa.go: `details` holds `mfa_token` and `expires_in` as strings).
+http.Response _mfaRequired() => http.Response(
+  jsonEncode({
+    'error': {
+      'code': 'mfa_required',
+      'message': 'a second step is required; send the mfa_token with a code',
+      'details': {'mfa_token': 'mfa-secret-token', 'expires_in': '300'},
+    },
+    'meta': {'request_id': 'r1'},
+  }),
+  401,
 );
 
 void main() {
@@ -165,5 +179,141 @@ void main() {
     expect(jsonDecode(requests.last.body)['refresh_token'], 'r1');
     expect(store.values, isEmpty);
     expect(await repo.accessToken(), isNull);
+  });
+
+  group('MFA at sign-in', () {
+    test('the right password of an MFA account throws a challenge and opens no session', () async {
+      final repo = repository((_) async => _mfaRequired());
+
+      final error = await repo
+          .signIn('ada@example.com', 'dev-password-1')
+          .then<Object?>((_) => null, onError: (Object e) => e);
+
+      expect(error, isA<MfaChallenge>());
+      final challenge = error! as MfaChallenge;
+      expect(challenge.mfaToken, 'mfa-secret-token');
+      expect(challenge.email, 'ada@example.com');
+      expect(challenge.expiresAt, now.add(const Duration(minutes: 5)));
+      expect(challenge.toString(), isNot(contains('mfa-secret-token')));
+      expect(repo.session, isNull);
+      expect(store.values, isEmpty);
+    });
+
+    test('a code finishes the sign-in through /auth/login/mfa', () async {
+      final repo = repository(
+        (request) async => request.url.path == '/api/v1/auth/login/mfa' ? _tokens('a1', 'r1') : _mfaRequired(),
+      );
+      MfaChallenge? challenge;
+      try {
+        await repo.signIn('ada@example.com', 'dev-password-1');
+      } on MfaChallenge catch (c) {
+        challenge = c;
+      }
+
+      final session = await repo.completeMfa(challenge!, ' 123456 ');
+
+      expect(jsonDecode(requests.last.body), {
+        'client_id': 'app_1',
+        'mfa_token': 'mfa-secret-token',
+        'mfa_code': '123456',
+      });
+      expect(session.email, 'ada@example.com');
+      expect(await repo.accessToken(), 'a1');
+      expect(await store.read(StoreKeys.session), isNotNull);
+    });
+
+    test('a recovery code is sent as it is typed (Chabi ignores case, spaces and dashes)', () async {
+      final repo = repository((_) async => _tokens('a1', 'r1'));
+      final challenge = MfaChallenge(
+        mfaToken: 't',
+        email: 'ada@example.com',
+        expiresAt: now.add(const Duration(minutes: 5)),
+      );
+
+      await repo.completeMfa(challenge, 'abcd-efgh-ijkl-mnop');
+
+      expect(jsonDecode(requests.single.body)['mfa_code'], 'abcd-efgh-ijkl-mnop');
+    });
+
+    test('a wrong code keeps the challenge usable; the error is not refreshed or retried', () async {
+      final repo = repository(
+        (_) async => http.Response('{"error":{"code":"invalid_mfa_code","message":"the code is incorrect"}}', 401),
+      );
+      final challenge = MfaChallenge(
+        mfaToken: 't',
+        email: 'ada@example.com',
+        expiresAt: now.add(const Duration(minutes: 5)),
+      );
+
+      await expectLater(
+        repo.completeMfa(challenge, '000000'),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'invalid_mfa_code')),
+      );
+      expect(requests, hasLength(1));
+      expect(repo.session, isNull);
+    });
+
+    test('an expired challenge is not sent', () async {
+      final repo = repository((_) async => _tokens('a1', 'r1'));
+      final challenge = MfaChallenge(mfaToken: 't', email: 'ada@example.com', expiresAt: now);
+
+      await expectLater(
+        repo.completeMfa(challenge, '123456'),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'invalid_mfa_token')),
+      );
+      expect(requests, isEmpty);
+    });
+
+    test('the mfa_token never shows up in an error message', () {
+      final error = ApiException.fromResponse(401, _mfaRequired().body);
+      expect(error.details['mfa_token'], 'mfa-secret-token');
+      expect(error.fieldErrors, isEmpty);
+      expect(error.message, isNot(contains('mfa-secret-token')));
+    });
+  });
+
+  group('password reset', () {
+    test('forgot password posts the email with the client id', () async {
+      final repo = repository((_) async => http.Response('', 202));
+
+      await repo.forgotPassword(' ada@example.com ');
+
+      expect(requests.single.url.path, '/api/v1/auth/password/forgot');
+      expect(jsonDecode(requests.single.body), {'client_id': 'app_1', 'email': 'ada@example.com'});
+    });
+
+    test('reset takes the token as pasted, or out of the link in the email', () async {
+      final repo = repository((_) async => http.Response('', 204));
+
+      await repo.resetPassword(' chp_abc123 ', 'new-password-1');
+      await repo.resetPassword('https://wallet.example/reset-password?token=chp_xyz789', 'new-password-1');
+
+      expect(requests.map((r) => r.url.path), everyElement('/api/v1/auth/password/reset'));
+      expect(requests.map((r) => jsonDecode(r.body)), [
+        {'token': 'chp_abc123', 'new_password': 'new-password-1'},
+        {'token': 'chp_xyz789', 'new_password': 'new-password-1'},
+      ]);
+    });
+
+    test('an invalid reset token is reported as Chabi names it', () async {
+      final repo = repository(
+        (_) async => http.Response(
+          '{"error":{"code":"invalid_verification_token","message":"verification token is invalid or expired"}}',
+          400,
+        ),
+      );
+
+      await expectLater(
+        repo.resetPassword('chp_used', 'new-password-1'),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'invalid_verification_token')),
+      );
+    });
+
+    test('extractResetToken', () {
+      expect(extractResetToken('chp_abc'), 'chp_abc');
+      expect(extractResetToken('Your token: chp_a-b_c.'), 'chp_a-b_c');
+      expect(extractResetToken('http://localhost:13080/reset?token=chp_q'), 'chp_q');
+      expect(extractResetToken('  plain  '), 'plain');
+    });
   });
 }

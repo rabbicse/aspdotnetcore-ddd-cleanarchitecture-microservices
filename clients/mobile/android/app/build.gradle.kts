@@ -43,3 +43,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // The AppCompat themes in res/values*/styles.xml (local_auth's biometric dialog).
+    implementation("androidx.appcompat:appcompat:1.7.1")
+}

@@ -6,6 +6,7 @@ import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/onboarding/application/onboarding_providers.dart';
 import '../features/onboarding/presentation/documents_screen.dart';
 import '../features/onboarding/presentation/kyc_status_view.dart';
+import '../features/security/presentation/security_screen.dart';
 import '../features/wallet/presentation/wallet_view.dart';
 import 'providers.dart';
 
@@ -63,11 +64,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: Text(title),
         actions: [
-          IconButton(
-            tooltip: requiresLogin ? 'Sign out' : 'Start over',
-            icon: Icon(requiresLogin ? Icons.logout : Icons.restart_alt),
-            onPressed: _leave,
-          ),
+          if (requiresLogin)
+            PopupMenuButton<_MenuItem>(
+              key: const Key('accountMenu'),
+              tooltip: 'Account',
+              icon: const Icon(Icons.account_circle_outlined),
+              onSelected: (item) => switch (item) {
+                _MenuItem.security => Navigator.of(
+                  context,
+                ).push<void>(MaterialPageRoute(builder: (_) => const SecurityScreen())),
+                _MenuItem.signOut => _leave(),
+              },
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  value: _MenuItem.security,
+                  child: ListTile(leading: Icon(Icons.security), title: Text('Security')),
+                ),
+                PopupMenuItem(
+                  value: _MenuItem.signOut,
+                  child: ListTile(leading: Icon(Icons.logout), title: Text('Sign out')),
+                ),
+              ],
+            )
+          else
+            IconButton(tooltip: 'Start over', icon: const Icon(Icons.restart_alt), onPressed: _leave),
         ],
       ),
       body: SafeArea(child: body),
@@ -83,3 +103,5 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 }
+
+enum _MenuItem { security, signOut }

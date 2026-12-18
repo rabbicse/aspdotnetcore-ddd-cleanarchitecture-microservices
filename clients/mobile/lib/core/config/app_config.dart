@@ -26,6 +26,7 @@ class AppConfig {
     required this.clientId,
     this.realtimeUrl,
     this.pollInterval = const Duration(seconds: 3),
+    this.appLockAfter = const Duration(minutes: 2),
   });
 
   /// Derives the service URLs from the gateway's base URL. [kycApiUrl] and [walletApiUrl] override one service
@@ -39,6 +40,7 @@ class AppConfig {
     Uri? kycApiUrl,
     Uri? walletApiUrl,
     String? realtimeUrl,
+    Duration appLockAfter = const Duration(minutes: 2),
   }) {
     return AppConfig(
       authMode: authMode,
@@ -48,6 +50,7 @@ class AppConfig {
       chabiUrl: chabiUrl,
       clientId: clientId,
       realtimeUrl: realtimeUrl == null ? gatewaySocket(gatewayUrl) : _optionalUri(realtimeUrl),
+      appLockAfter: appLockAfter,
     );
   }
 
@@ -64,6 +67,7 @@ class AppConfig {
       sandboxUrl: Uri.parse(const String.fromEnvironment('SANDBOX_URL', defaultValue: 'http://10.0.2.2:18099')),
       chabiUrl: Uri.parse(const String.fromEnvironment('CHABI_URL', defaultValue: 'http://10.0.2.2:18080')),
       clientId: const String.fromEnvironment('CLIENT_ID'),
+      appLockAfter: const Duration(minutes: int.fromEnvironment('APP_LOCK_AFTER_MINUTES', defaultValue: 2)),
     );
   }
 
@@ -82,6 +86,9 @@ class AppConfig {
 
   /// How often the app asks for state that changes asynchronously (KYC status, wallet, sagas).
   final Duration pollInterval;
+
+  /// With the app lock on, how long the app may stay in the background before it asks again.
+  final Duration appLockAfter;
 
   bool get requiresLogin => authMode == AuthMode.chabi;
 }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../domain/auth_session.dart';
+import '../domain/mfa.dart';
 
 /// The signed-in session (`null` = signed out). Always `null` when the app runs without login.
 final authControllerProvider = AsyncNotifierProvider<AuthController, AuthSession?>(AuthController.new);
@@ -16,9 +17,15 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return repository.restore();
   }
 
-  /// Throws an `ApiException` (wrong password, ...) for the form to show; the state changes only on success.
+  /// Throws an `ApiException` (wrong password, ...) for the form to show, or an [MfaChallenge] when a code is
+  /// needed next ([completeMfa]); the state changes only on success.
   Future<void> signIn(String email, String password) async {
     final session = await ref.read(authRepositoryProvider)!.signIn(email, password);
+    state = AsyncData(session);
+  }
+
+  Future<void> completeMfa(MfaChallenge challenge, String code) async {
+    final session = await ref.read(authRepositoryProvider)!.completeMfa(challenge, code);
     state = AsyncData(session);
   }
 

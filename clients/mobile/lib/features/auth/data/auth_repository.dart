@@ -5,6 +5,7 @@ import '../../../core/http/api_client.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/storage/key_value_store.dart';
 import '../domain/auth_session.dart';
+import '../domain/mfa.dart';
 import 'chabi_auth_api.dart';
 
 /// Owns the signed-in session: signs in and out, keeps the tokens in secure storage and refreshes them.
@@ -40,10 +41,38 @@ class AuthRepository implements AccessTokenSource {
     }
   }
 
+  /// Signs in with the password. Throws [MfaChallenge] when the account has MFA on: finish with [completeMfa].
   Future<AuthSession> signIn(String email, String password) async {
-    final tokens = await _api.login(email: email, password: password);
+    final Map<String, dynamic> tokens;
+    try {
+      tokens = await _api.login(email: email, password: password);
+    } on ApiException catch (e) {
+      final mfaToken = e.details['mfa_token'];
+      if (e.code != 'mfa_required' || mfaToken == null || mfaToken.isEmpty) rethrow;
+      final seconds = int.tryParse(e.details['expires_in'] ?? '') ?? 300;
+      throw MfaChallenge(
+        mfaToken: mfaToken,
+        email: email,
+        expiresAt: _clock().add(Duration(seconds: seconds)),
+      );
+    }
     return _save(AuthSession.fromTokens(tokens, email: email, now: _clock()));
   }
+
+  /// The second step: a six-digit code from the authenticator app or a recovery code. An expired challenge is
+  /// not sent (Chabi would answer `invalid_mfa_token`); the caller starts again with the password.
+  Future<AuthSession> completeMfa(MfaChallenge challenge, String code) async {
+    if (challenge.isExpired(_clock())) throw const ApiException(401, code: 'invalid_mfa_token');
+    final tokens = await _api.loginMfa(mfaToken: challenge.mfaToken, code: code.trim());
+    return _save(AuthSession.fromTokens(tokens, email: challenge.email, now: _clock()));
+  }
+
+  /// Asks Chabi to email a reset token. Succeeds whether or not the address has an account.
+  Future<void> forgotPassword(String email) => _api.forgotPassword(email.trim());
+
+  /// Sets a new password with the token from the reset email (bare or as the link that carries it).
+  Future<void> resetPassword(String pastedToken, String newPassword) =>
+      _api.resetPassword(token: extractResetToken(pastedToken), newPassword: newPassword);
 
   Future<AuthSession> register(String email, String password, {String? name}) async {
     await _api.register(email: email, password: password, name: name);

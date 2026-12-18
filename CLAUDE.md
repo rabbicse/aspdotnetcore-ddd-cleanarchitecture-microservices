@@ -116,7 +116,9 @@ the gateway (`GATEWAY_URL`), sandbox direct; overlay `web` depends on `gateway` 
 `E2E_WEB_URL=http://localhost:13080 npm run test:e2e`, skips if unset, accessible locators only; `web-e2e.yml`). `clients/mobile` is a Flutter app (Riverpod,
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
 `flutter build apk --debug`, `flutter build ios --debug --no-codesign` on macOS; `GATEWAY_URL` (default `http://10.0.2.2:18090`), `SANDBOX_URL`, `CHABI_URL` and `AUTH_MODE`/`CLIENT_ID`
-via `--dart-define`; `mobile-ci.yml`, whose iOS job runs only on a manual dispatch). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
+via `--dart-define`; `mobile-ci.yml`, whose iOS job runs only on a manual dispatch; with `AUTH_MODE=chabi` it has the
+MFA step at sign-in (TOTP or recovery code), forgot/reset password and a Security screen (TOTP enrolment, recovery
+codes, change password, opt-in `local_auth` app lock behind `DeviceAuthenticator`); no mobile passkeys). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
 `tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres search wallet screening payout partners notification accounting`).
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
 topics up front from `devops/kafka/topics.txt`. Each service has its own PostgreSQL database and role (`wallet`,

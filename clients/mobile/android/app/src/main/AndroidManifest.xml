@@ -1,6 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- The app lock (local_auth): fingerprint or face, falling back to the device credential. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- No Auto Backup: the tokens in secure storage are encrypted with a Keystore key that never leaves this
+         device, so a restored copy could not be read (flutter_secure_storage's advice). -->
     <application
+        android:allowBackup="false"
+        android:fullBackupContent="false"
         android:label="Wallet"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

@@ -300,11 +300,14 @@ it (`CHABI_MFA_KEY` unset, `CHABI_MAILER=log`, wallet-app has no `webauthn_*`, `
   verification.
 - [ ] Web: route protection on the server (`middleware.ts`) with `returnTo`; a refused refresh mid-use sends the user to
   sign-in; sign-out clears the per-user `localStorage`; the operator link and page only for operators.
-- [ ] Mobile: MFA challenge at sign-in, TOTP enrolment with recovery codes, forgot password, change password; a
-  biometric app lock (`local_auth`); secure-storage options (Android encrypted prefs, iOS first-unlock keychain).
+- [x] Mobile: MFA challenge at sign-in, TOTP enrolment with recovery codes, forgot password, change password; a
+  biometric app lock (`local_auth`); secure-storage options (Android: the package's default Keystore ciphers, since
+  `encryptedSharedPreferences` is deprecated in flutter_secure_storage 10+, and no Auto Backup; iOS first-unlock
+  this-device keychain). Branch `feature/mobile-auth-mfa`; see `clients/mobile/README.md`.
 - [ ] Mobile passkeys: wait for Chabi (its docs disclaim native passkey sign-in); needs `assetlinks.json` and
-  `apple-app-site-association` on a real domain.
+  `apple-app-site-association` on a real domain. Documented under "Known limits" in `clients/mobile/README.md`.
 - [ ] Playwright and Flutter tests for the new auth screens (Chabi mode: sign-up, sign-in with TOTP, sign-out).
+  Flutter done (faked HTTP and biometrics: MFA step, forgot/reset, Security screen, app lock); Playwright open.
 
 **Sign-in style.** Both clients use Chabi's direct login, not authorization code + PKCE. With Chabi API-only (no hosted
 login page) the password is typed into our own UI either way, so PKCE adds no protection here; revisit when Chabi gains
