@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Payout database (payout, PostgreSQL)",
+    "locale": "en",
+    "output": "docs/design/05-data/payout.erd.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "payouts",
+      "label": "payouts",
+      "tag": "payouts",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "amount",
+          "type": "bigint"
+        },
+        {
+          "name": "attempts",
+          "type": "integer"
+        },
+        {
+          "name": "bank_reference",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "beneficiary_ref",
+          "type": "varchar(128)"
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "failure_reason",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "last_error",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "lease_token",
+          "type": "uuid"
+        },
+        {
+          "name": "locked_by",
+          "type": "varchar(128)"
+        },
+        {
+          "name": "locked_until",
+          "type": "timestamptz"
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "outcome_unknown",
+          "type": "boolean"
+        },
+        {
+          "name": "status",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid"
+        },
+        {
+          "name": "withdrawal_id",
+          "type": "uuid",
+          "key": "uk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Payout/src/Infrastructures/Payout.Infrastructure/Persistence/Migrations/PayoutDbContextModelSnapshot.cs",
+          "line": 115,
+          "end_line": 214
+        }
+      ]
+    },
+    {
+      "id": "fake_bank_payments",
+      "label": "fake_bank.payments",
+      "tag": "fake bank",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "idempotency_key",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "amount",
+          "type": "bigint"
+        },
+        {
+          "name": "answered_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "bank_reference",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "calls",
+          "type": "integer"
+        },
+        {
+          "name": "code",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "first_call_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "outcome",
+          "type": "varchar(16)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Payout/src/Infrastructures/Payout.Infrastructure/Persistence/Migrations/PayoutDbContextModelSnapshot.cs",
+          "line": 217,
+          "end_line": 262
+        }
+      ]
+    },
+    {
+      "id": "outbox_messages",
+      "label": "outbox_messages",
+      "tag": "messaging",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Attempts",
+          "type": "integer"
+        },
+        {
+          "name": "DeadLetteredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "Key",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "LastError",
+          "type": "varchar(2000)"
+        },
+        {
+          "name": "LockId",
+          "type": "uuid"
+        },
+        {
+          "name": "LockedUntilUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "NextAttemptOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "OccurredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Payload",
+          "type": "text"
+        },
+        {
+          "name": "PublishedOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Topic",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "TraceParent",
+          "type": "varchar(55)"
+        },
+        {
+          "name": "TraceState",
+          "type": "varchar(512)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Payout/src/Infrastructures/Payout.Infrastructure/Persistence/Migrations/PayoutDbContextModelSnapshot.cs",
+          "line": 49,
+          "end_line": 112
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "tag": "messaging",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "EventId",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Consumer",
+          "type": "varchar(200)",
+          "key": "pk"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "ProcessedOnUtc",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Payout/src/Infrastructures/Payout.Infrastructure/Persistence/Migrations/PayoutDbContextModelSnapshot.cs",
+          "line": 25,
+          "end_line": 46
+        }
+      ]
+    }
+  ],
+  "relationships": [],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Keys and constraints",
+      "items": [
+        "payouts.withdrawal_id is unique (ux_payouts_withdrawal_id): a repeated request is ignored.",
+        "payouts.lease_token is a concurrency token for SKIP LOCKED claims with leases.",
+        "fake_bank.payments is keyed by the idempotency key the payout sends, so a repeated call is answered from the row."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Indexes",
+      "items": [
+        "ix_payouts_due on next_attempt_at WHERE status = 'Pending'.",
+        "No foreign keys: the fake bank lives in its own schema and is reached only through the bank client."
+      ]
+    }
+  ]
+}

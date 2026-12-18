@@ -1,0 +1,354 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Screening database (screening, PostgreSQL)",
+    "locale": "en",
+    "output": "docs/design/05-data/screening.erd.html",
+    "quality_profile": "standard",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "sanctions_entries",
+      "label": "sanctions_entries",
+      "tag": "screening",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "added_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "aliases",
+          "type": "text[]"
+        },
+        {
+          "name": "full_name",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "is_active",
+          "type": "boolean"
+        },
+        {
+          "name": "list_source",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "normalised_name",
+          "type": "varchar(250)"
+        },
+        {
+          "name": "program",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "removed_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "version",
+          "type": "bigint"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Screening/src/Infrastructures/Screening.Infrastructure/Persistence/Migrations/ScreeningDbContextModelSnapshot.cs",
+          "line": 156,
+          "end_line": 216
+        }
+      ]
+    },
+    {
+      "id": "screening_checks",
+      "label": "screening_checks",
+      "tag": "screening",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "amount",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "key": "uk"
+        },
+        {
+          "name": "kind",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "match_score",
+          "type": "float8"
+        },
+        {
+          "name": "matched_sanctions_entry_id",
+          "type": "uuid"
+        },
+        {
+          "name": "name_erased_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "reason_code",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "recipient_customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "requested_on_utc",
+          "type": "timestamptz",
+          "key": "uk"
+        },
+        {
+          "name": "screened_name",
+          "type": "varchar(250)"
+        },
+        {
+          "name": "screened_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "sender_customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "source_event_id",
+          "type": "uuid",
+          "key": "uk"
+        },
+        {
+          "name": "status",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "transfer_id",
+          "type": "uuid",
+          "key": "uk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Screening/src/Infrastructures/Screening.Infrastructure/Persistence/Migrations/ScreeningDbContextModelSnapshot.cs",
+          "line": 286,
+          "end_line": 383
+        }
+      ]
+    },
+    {
+      "id": "idempotency_keys",
+      "label": "idempotency_keys",
+      "tag": "requests and messaging",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "key",
+          "type": "varchar(400)",
+          "key": "pk"
+        },
+        {
+          "name": "created_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "expires_on_utc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "request_hash",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "resource_id",
+          "type": "uuid"
+        },
+        {
+          "name": "response_body",
+          "type": "text"
+        },
+        {
+          "name": "status_code",
+          "type": "integer"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Screening/src/Infrastructures/Screening.Infrastructure/Persistence/Migrations/ScreeningDbContextModelSnapshot.cs",
+          "line": 115,
+          "end_line": 153
+        }
+      ]
+    },
+    {
+      "id": "outbox_messages",
+      "label": "outbox_messages",
+      "tag": "requests and messaging",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Attempts",
+          "type": "integer"
+        },
+        {
+          "name": "DeadLetteredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "Key",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "LastError",
+          "type": "varchar(2000)"
+        },
+        {
+          "name": "LockId",
+          "type": "uuid"
+        },
+        {
+          "name": "LockedUntilUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "NextAttemptOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "OccurredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Payload",
+          "type": "text"
+        },
+        {
+          "name": "PublishedOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Topic",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "TraceParent",
+          "type": "varchar(55)"
+        },
+        {
+          "name": "TraceState",
+          "type": "varchar(512)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Screening/src/Infrastructures/Screening.Infrastructure/Persistence/Migrations/ScreeningDbContextModelSnapshot.cs",
+          "line": 49,
+          "end_line": 112
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "tag": "requests and messaging",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "EventId",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Consumer",
+          "type": "varchar(200)",
+          "key": "pk"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "ProcessedOnUtc",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Screening/src/Infrastructures/Screening.Infrastructure/Persistence/Migrations/ScreeningDbContextModelSnapshot.cs",
+          "line": 25,
+          "end_line": 46
+        }
+      ]
+    }
+  ],
+  "relationships": [],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Keys and constraints",
+      "items": [
+        "screening_checks.source_event_id is unique; transfer_id is unique where not null.",
+        "(customer_id, requested_on_utc) is unique where customer_id is not null: one check per customer details version.",
+        "sanctions_entries.version is a concurrency token; rows are soft deleted (is_active, removed_on_utc)."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Personal data",
+      "items": [
+        "screened_name holds the normalised name; it is set to NULL 30 days after the check (name_erased_on_utc).",
+        "ix_screening_checks_name_retention on screened_on_utc WHERE screened_name IS NOT NULL drives the purge."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Not foreign keys",
+      "items": [
+        "matched_sanctions_entry_id refers to sanctions_entries.id by value only.",
+        "Publication screening_cdc covers sanctions_entries and screening_checks for Debezium."
+      ]
+    }
+  ]
+}

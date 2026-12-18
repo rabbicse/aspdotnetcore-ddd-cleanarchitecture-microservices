@@ -1,0 +1,348 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Accounting database (accounting, PostgreSQL)",
+    "locale": "en",
+    "output": "docs/design/05-data/accounting.erd.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "accounts",
+      "label": "accounts",
+      "tag": "general ledger",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "code",
+          "type": "varchar(32)",
+          "key": "pk"
+        },
+        {
+          "name": "description",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "name",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "number",
+          "type": "integer",
+          "key": "uk"
+        },
+        {
+          "name": "type",
+          "type": "varchar(16)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Infrastructures/Accounting.Infrastructure/Persistence/Migrations/AccountingDbContextModelSnapshot.cs",
+          "line": 25,
+          "end_line": 60
+        }
+      ]
+    },
+    {
+      "id": "journal_entries",
+      "label": "journal_entries",
+      "tag": "general ledger",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "amount",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "description",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "effective_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "kind",
+          "type": "varchar(32)",
+          "key": "uk"
+        },
+        {
+          "name": "posted_by",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "recorded_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "reverses_entry_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "journal_entries.id"
+        },
+        {
+          "name": "source_event",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "source_event_id",
+          "type": "uuid"
+        },
+        {
+          "name": "source_id",
+          "type": "uuid",
+          "key": "uk"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Infrastructures/Accounting.Infrastructure/Persistence/Migrations/AccountingDbContextModelSnapshot.cs",
+          "line": 105,
+          "end_line": 179
+        }
+      ]
+    },
+    {
+      "id": "journal_lines",
+      "label": "journal_lines",
+      "tag": "general ledger",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "entry_id",
+          "type": "uuid",
+          "key": [
+            "pk",
+            "fk"
+          ],
+          "references": "journal_entries.id"
+        },
+        {
+          "name": "line_number",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "account_code",
+          "type": "varchar(32)",
+          "key": "fk",
+          "references": "accounts.code"
+        },
+        {
+          "name": "amount",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "effective_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "side",
+          "type": "varchar(8)"
+        },
+        {
+          "name": "source_id",
+          "type": "uuid"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Infrastructures/Accounting.Infrastructure/Persistence/Migrations/AccountingDbContextModelSnapshot.cs",
+          "line": 185,
+          "end_line": 240
+        }
+      ]
+    },
+    {
+      "id": "payout_outcomes",
+      "label": "payout_outcomes",
+      "tag": "settlements",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "withdrawal_id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "event_id",
+          "type": "uuid"
+        },
+        {
+          "name": "occurred_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "payout_id",
+          "type": "uuid"
+        },
+        {
+          "name": "reason_code",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "recorded_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "succeeded",
+          "type": "boolean"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Infrastructures/Accounting.Infrastructure/Persistence/Migrations/AccountingDbContextModelSnapshot.cs",
+          "line": 248,
+          "end_line": 281
+        }
+      ]
+    },
+    {
+      "id": "wallet_balance_reports",
+      "label": "wallet_balance_reports",
+      "tag": "settlements",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "top_up_id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "as_of",
+          "type": "timestamptz"
+        },
+        {
+          "name": "balance",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Infrastructures/Accounting.Infrastructure/Persistence/Migrations/AccountingDbContextModelSnapshot.cs",
+          "line": 284,
+          "end_line": 313
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "tag": "messaging",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "EventId",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Consumer",
+          "type": "varchar(200)",
+          "key": "pk"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "ProcessedOnUtc",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Infrastructures/Accounting.Infrastructure/Persistence/Migrations/AccountingDbContextModelSnapshot.cs",
+          "line": 316,
+          "end_line": 337
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "journal_lines__account_code",
+      "from": "journal_lines",
+      "to": "accounts",
+      "label": "account_code",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "journal_lines__entry_id",
+      "from": "journal_lines",
+      "to": "journal_entries",
+      "label": "entry_id",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Keys and constraints",
+      "items": [
+        "journal_entries (kind, source_id) is unique (ux_journal_entries_business_key): one entry per source fact.",
+        "CHECK amount > 0 on entries and lines; CHECK side IN ('Debit', 'Credit') on lines.",
+        "accounts.number is unique; the migration seeds the five accounts."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Triggers (PostgreSQL)",
+      "items": [
+        "journal_entries, journal_lines, payout_outcomes and wallet_balance_reports reject UPDATE, DELETE and TRUNCATE.",
+        "Deferred constraint triggers check at commit that each entry has two or more lines and debits = credits = amount."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Foreign keys and messaging",
+      "items": [
+        "journal_lines.entry_id and journal_lines.account_code, and journal_entries.reverses_entry_id (a reversal), are ON DELETE RESTRICT foreign keys.",
+        "There is no outbox: Accounting publishes nothing; inbox_messages deduplicates consumed events."
+      ]
+    }
+  ]
+}
