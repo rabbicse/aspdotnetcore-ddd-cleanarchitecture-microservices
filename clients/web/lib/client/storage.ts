@@ -22,7 +22,7 @@ export function writeJson(key: string, value: unknown): void {
 
 /**
  * Removes every key that starts with one of the prefixes: what one signed-in user left in this browser (their
- * customer id, their wallet's operations), so the next user of the browser does not see it.
+ * customer id, and what older versions kept), so the next user of the browser does not see it.
  */
 export function removeByPrefix(...prefixes: string[]): void {
   try {
