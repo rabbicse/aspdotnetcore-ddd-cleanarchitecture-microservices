@@ -91,6 +91,45 @@ public class MongoCustomerProjectionTests
     }
 
     [Fact]
+    public async Task A_pending_customer_records_since_when_it_has_been_pending()
+    {
+        var customer = AnalyticsTestData.Register(_clock);
+        customer.Verify(_clock);
+        _clock.Now = AnalyticsTestData.RegisteredAt.AddHours(2);
+        AnalyticsTestData.Rename(customer, "Augusta", _clock); // new details: Pending again, since now
+
+        await ProjectLastAsync(customer);
+
+        await _readDb.Received(1).UpsertAsync(
+            Arg.Is<CustomerQueryModel>(model =>
+                model.Status == "Pending" && model.PendingSince == AnalyticsTestData.RegisteredAt.AddHours(2).UtcDateTime),
+            Arg.Any<Expression<Func<CustomerQueryModel, bool>>>());
+    }
+
+    [Fact]
+    public async Task A_decided_customer_is_no_longer_pending_since_anything()
+    {
+        var customer = AnalyticsTestData.Register(_clock);
+        customer.Reject("Document expired", _clock);
+
+        await ProjectLastAsync(customer);
+
+        await _readDb.Received(1).UpsertAsync(
+            Arg.Is<CustomerQueryModel>(model => model.Status == "Rejected" && model.PendingSince == null),
+            Arg.Any<Expression<Func<CustomerQueryModel, bool>>>());
+    }
+
+    [Fact]
+    public void Pending_since_is_not_part_of_the_http_responses()
+    {
+        var model = new CustomerQueryModel(Guid.NewGuid(), "Ada", "Lovelace", DateTime.UtcNow) { PendingSince = DateTime.UtcNow };
+
+        var json = System.Text.Json.JsonSerializer.Serialize(model);
+
+        Assert.DoesNotContain("PendingSince", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task A_deleted_customer_is_removed_from_the_read_model()
     {
         var customer = AnalyticsTestData.Register(_clock);

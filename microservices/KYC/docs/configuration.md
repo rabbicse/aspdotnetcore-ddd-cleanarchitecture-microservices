@@ -89,6 +89,9 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Messaging:ScreeningConsumer:GroupId` | Its consumer group (offsets and inbox rows are kept under it) | `kyc-screening` |
 | `Messaging:ScreeningConsumer:Topics` | What it reads | `[ "screening.results" ]` |
 | `Messaging:ScreeningConsumer:DeadLetterTopic` | Where results that kept failing go | `kyc.dlq` |
+| `Monitoring:PendingCustomers:Enabled` | KYC.Worker counts the Pending customers for the `kyc.customers.pending.*` gauges ([observability](observability.md#metrics), alert `CustomersStuckPending`) | `true` |
+| `Monitoring:PendingCustomers:Interval` | How often it counts | `00:00:30` |
+| `Monitoring:PendingCustomers:StuckAfter` | A customer Pending longer than this counts as stuck (`KYC_PENDING_STUCK_AFTER` in compose) | `00:15:00` |
 | `Messaging:ScreeningConsumer:*` | Any other consumer setting (`MaxAttempts`, `InitialBackoff`, `CreateMissingTopics`, ...); unset ones are taken from `Messaging:Consumer` | |
 
 KYC.Worker reads the same keys as the API for the write database, MongoDB, the cache, Elasticsearch (optional there:

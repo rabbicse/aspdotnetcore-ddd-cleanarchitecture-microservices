@@ -1,4 +1,6 @@
+using KYC.Application.UseCases.Customers.Monitoring;
 using KYC.Application.UseCases.Customers.Projections;
+using KYC.Read.Mongo.Infrastructure.Monitoring;
 using KYC.Application.UseCases.Customers.Repositories;
 using KYC.Read.Mongo.Infrastructure.Projections;
 using KYC.Read.Mongo.Infrastructure.Repositories;
@@ -32,6 +34,8 @@ public static class DependencyInjection
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
 
         services.AddScoped<ICustomerProjection, MongoCustomerProjection>();
+        // KYC.Worker's stuck-onboarding count (PendingCustomerMonitor) reads the Pending customers here.
+        services.AddSingleton<IPendingCustomerStatisticsReader, PendingCustomerStatisticsReader>();
 
         return services
             .AddReadDbContext(connectionString)

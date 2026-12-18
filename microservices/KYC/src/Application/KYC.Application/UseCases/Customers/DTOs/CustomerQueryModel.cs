@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Mehedi.Core.SharedKernel;
 
 namespace KYC.Application.UseCases.Customers.DTOs;
@@ -47,11 +48,25 @@ public class CustomerQueryModel : IQueryModel<Guid>
     /// <summary>The customer's uploaded documents (metadata only; download one through its download URL).</summary>
     public IReadOnlyList<CustomerDocumentQueryModel> Documents { get; init; } = [];
 
+    /// <summary>
+    /// While <see cref="Status"/> is <c>Pending</c>: since when (UTC), i.e. when the details now on file were
+    /// submitted; null otherwise, and for customers registered before this was recorded. Read by KYC.Worker's
+    /// stuck-onboarding count (<c>kyc.customers.pending.*</c>, alert <c>CustomersStuckPending</c>); not part of the
+    /// HTTP responses.
+    /// </summary>
+    [JsonIgnore]
+    public DateTime? PendingSince { get; init; }
+
     public string FullName => (FirstName + " " + LastName).Trim();
 
     /// <summary>A copy with a new verification outcome.</summary>
     public CustomerQueryModel WithStatus(string status, string? rejectionReason = null) =>
-        new(Id, FirstName, LastName, Dob, status) { RejectionReason = rejectionReason, Documents = Documents, OwnerId = OwnerId };
+        new(Id, FirstName, LastName, Dob, status) {
+            RejectionReason = rejectionReason,
+            Documents = Documents,
+            OwnerId = OwnerId,
+            PendingSince = status == Pending ? PendingSince : null,
+        };
 }
 
 /// <summary>An uploaded customer document on the read side.</summary>

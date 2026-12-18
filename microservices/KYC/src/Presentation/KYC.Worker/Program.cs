@@ -47,6 +47,9 @@ builder.Services.AddEventDrivenInfrastructureServices(configuration)
     .AddKycConsumers(configuration); // kyc-projections on kyc.customers, kyc-screening on screening.results
 
 builder.AddObservability();
+// Counts the Pending customers in the read model every Monitoring:PendingCustomers:Interval; the stuck count drives the
+// CustomersStuckPending alert (devops/observability/alerts/kyc.rules.yml). Off in Testing.
+builder.Services.AddPendingCustomerMonitor(configuration);
 
 // ---- Health checks -----------------------------------------------------------------------------
 // /health/ready: the write database (inbox), the event store, MongoDB, Kafka and the cache; each check times out

@@ -70,6 +70,7 @@ runnable [`KYC.API.http`](src/Presentation/KYC.API/KYC.API.http) file.
 | [Architecture](docs/architecture.md) | Layers, the write and read flows, events, consistency trade-offs, data stores |
 | [API reference](docs/api.md) | Every endpoint with request/response examples and the error format |
 | [Configuration](docs/configuration.md) | Every setting, environment-variable mapping, secrets handling |
+| [Observability](docs/observability.md) | Traces, metrics (including the stuck-onboarding gauges `kyc.customers.pending.*` behind the alert `CustomersStuckPending`), logs |
 | [Testing](docs/testing.md) | The test pyramid, how to run each kind, how to write new tests, load testing |
 | [Code review findings](docs/review-findings.md) | What the review found, what was fixed, what is still open |
 | [Upgrading to .NET 10](docs/upgrading-to-net10.md) | What changed, breaking changes, migration checklist |

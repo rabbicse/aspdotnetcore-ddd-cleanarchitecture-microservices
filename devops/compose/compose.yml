@@ -83,6 +83,9 @@ services:
       ConnectionStrings__CacheConnection: "distcache:6379,password=${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env},abortConnect=false"
       ConnectionStrings__EventStoreDbConnection: "esdb://eventstore:2113?tls=false"
       ConnectionStrings__Kafka: "kafka:9092"
+      # A customer Pending longer than this counts as stuck (gauge kyc.customers.pending.stuck.count, alert
+      # CustomersStuckPending).
+      Monitoring__PendingCustomers__StuckAfter: "${KYC_PENDING_STUCK_AFTER:-00:15:00}"
       # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
       Observability__Enabled: "false"
     depends_on:

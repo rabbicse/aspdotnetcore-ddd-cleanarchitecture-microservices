@@ -36,6 +36,7 @@ public sealed class MongoCustomerProjection(IReadDbContext readDb) : ICustomerPr
             customer.Status)
         {
             OwnerId = customer.OwnerId,
+            PendingSince = customer.Status == CustomerQueryModel.Pending ? customer.DetailsChangedAt : null,
             Documents = customer.Documents
                 .Select(d => new CustomerDocumentQueryModel(d.DocumentId, d.Kind, d.ContentType, d.Size, d.UploadedAt))
                 .ToList(),
