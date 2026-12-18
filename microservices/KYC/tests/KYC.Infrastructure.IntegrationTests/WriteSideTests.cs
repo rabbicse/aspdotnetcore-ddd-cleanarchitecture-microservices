@@ -110,10 +110,23 @@ public abstract class WriteSideTests(IWriteStoreFixture sql, EventStoreDbFixture
     private static async Task<List<string>> EventTypesAsync(ServiceProvider provider, Guid id) =>
         (await StreamAsync(provider, CustomerStreams.Customer(id))).Select(e => e.EventType).ToList();
 
-    /// <summary>Hands every event of the customer's stream to the publisher, as its subscription would.</summary>
+    /// <summary>
+    /// Hands every event of the customer's stream to the publisher, as its subscription would, once it holds the lease.
+    /// </summary>
     private static async Task PublishStreamAsync(ServiceProvider provider, Guid id)
     {
         var publisher = provider.GetRequiredService<CustomerEventPublisher>();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var name = new EventSourcingOptions().Publisher.SubscriptionName;
+            await CustomerEventPublisher.EnsureCheckpointAsync(
+                db, provider.GetRequiredService<IEventStreamStore>(), name, TimeProvider.System, default);
+            await db.SubscriptionCheckpoints.Where(c => c.Name == name).ExecuteUpdateAsync(set => set
+                .SetProperty(c => c.LeaseOwner, publisher.LeaseOwner)
+                .SetProperty(c => c.LeaseUntil, DateTime.UtcNow.AddHours(1)));
+        }
+
         foreach (var stored in await StreamAsync(provider, CustomerStreams.Customer(id)))
         {
             await publisher.PublishAsync(stored, default);
@@ -614,15 +627,20 @@ public abstract class WriteSideTests(IWriteStoreFixture sql, EventStoreDbFixture
     // The table names are the tests' own constants, the values parameters.
 #pragma warning disable EF1002
     private static async Task InsertLegacyCustomerAsync(
-        ApplicationDbContext context, string table, Guid id, string status, string? owner, bool deleted = false) =>
+        ApplicationDbContext context, string table, Guid id, string status, string? owner, bool deleted = false)
+    {
+        // A null goes in as a NULL literal: raw SQL parameters need a CLR type the provider maps.
+        var reason = status == "Rejected" ? "{3}" : "NULL";
+        var ownerValue = owner is null ? "NULL" : "{5}";
         await context.Database.ExecuteSqlRawAsync(
             $$"""
-             INSERT INTO "{{table}}" ("Id", "FirstName", "LastName", "Dob", "Address_Street", "Address_City", "Address_State",
-               "Address_Country", "Address_ZipCode", "Status", "RejectionReason", "IsDeleted", "OwnerId", "DetailsChangedAt")
-             VALUES ({0}, 'Ada', 'Legacy', {1}, '1 Main St', 'London', '', 'UK', 'N1', {2}, {3}, {4}, {5}, {6})
-             """,
-            id, new DateOnly(1990, 5, 17), status, status == "Rejected" ? "Blurry" : DBNull.Value, deleted,
-            (object?)owner ?? DBNull.Value, new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc));
+              INSERT INTO "{{table}}" ("Id", "FirstName", "LastName", "Dob", "Address_Street", "Address_City", "Address_State",
+                "Address_Country", "Address_ZipCode", "Status", "RejectionReason", "IsDeleted", "OwnerId", "DetailsChangedAt")
+              VALUES ({0}, 'Ada', 'Legacy', {1}, '1 Main St', 'London', '', 'UK', 'N1', {2}, {{reason}}, {4}, {{ownerValue}}, {6})
+              """,
+            id, new DateOnly(1990, 5, 17), status, "Blurry", deleted, owner ?? string.Empty,
+            new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc));
+    }
 
     private static async Task InsertLegacyDocumentAsync(ApplicationDbContext context, string table, Guid id, Guid customerId) =>
         await context.Database.ExecuteSqlRawAsync(
