@@ -118,12 +118,12 @@ input[type="file"]::file-selector-button {
 /* The saga line: the current station waits with a slow pulse; the train travels to the next station. */
 @keyframes station-pulse {
   0% {
-    transform: translate(-50%, -50%) scale(1);
+    transform: scale(1);
     opacity: 0.55;
   }
   70%,
   100% {
-    transform: translate(-50%, -50%) scale(2.1);
+    transform: scale(2.1);
     opacity: 0;
   }
 }

@@ -67,7 +67,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 function StationRail() {
   const { visible, isActive } = useLinks();
   return (
-    <div className="sticky top-0 hidden h-screen w-[15.5rem] shrink-0 flex-col border-r border-rule bg-panel lg:flex">
+    <div className="hidden w-[15.5rem] shrink-0 border-r border-rule bg-panel lg:block">
+    <div className="sticky top-0 flex h-screen flex-col">
       <div className="px-6 pb-6 pt-7">
         <Wordmark />
       </div>
@@ -109,6 +110,7 @@ function StationRail() {
       </nav>
       <ServiceStatus />
     </div>
+    </div>
   );
 }
 
@@ -149,11 +151,13 @@ function TopBar({ devOpen, onToggleDev }: { devOpen: boolean; onToggleDev: () =>
           <Wordmark compact />
         </div>
         <div className="hidden lg:block" />
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="lg:hidden">
+        <div className="contents lg:flex lg:flex-wrap lg:items-center lg:gap-3">
+          <span className="order-2 ml-auto lg:hidden">
             <ServiceStatus compact />
           </span>
-          <IdentityControls />
+          <div className="order-4 w-full lg:order-none lg:w-auto">
+            <IdentityControls />
+          </div>
           <button
             type="button"
             onClick={onToggleDev}
@@ -161,12 +165,12 @@ function TopBar({ devOpen, onToggleDev }: { devOpen: boolean; onToggleDev: () =>
             aria-controls="dev-panel"
             title="Developer panel (`)"
             className={cx(
-              "signage inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-[0.75rem] font-bold transition-colors duration-150",
+              "signage order-3 inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-[0.75rem] font-bold transition-colors duration-150 lg:order-none",
               devOpen ? "border-porcelain bg-panel-raised text-porcelain" : "border-rule-strong text-porcelain-2 hover:border-porcelain-3 hover:text-porcelain",
             )}
           >
             <TerminalIcon className="size-4" />
-            Developer
+            <span className="max-sm:sr-only">Developer</span>
             <kbd aria-hidden className="hidden rounded border border-rule-strong px-1.5 font-mono text-[0.6875rem] normal-case text-porcelain-3 sm:inline">
               `
             </kbd>
@@ -241,13 +245,13 @@ function IdentityControls() {
 
   // Auth off: pick which demo customer this browser is acting as.
   return (
-    <div className="flex items-center gap-2.5 text-sm">
+    <div className="flex w-full items-center gap-2.5 text-sm lg:w-auto">
       <label htmlFor="demo-customer" className="signage whitespace-nowrap text-[0.6875rem] font-bold text-porcelain-3">
         Acting as
       </label>
       <Select
         id="demo-customer"
-        className="w-44 sm:w-52"
+        className="min-w-0 flex-1 sm:w-52 sm:flex-none"
         value={identity.customerId ?? ""}
         onChange={(event) => {
           const value = event.target.value;

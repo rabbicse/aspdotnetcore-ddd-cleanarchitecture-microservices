@@ -173,7 +173,7 @@ const stateLabels: Record<StepState, string> = { done: "done", current: "in prog
 function StepMarker({ index, state }: { index: number; state: StepState }) {
   return (
     <span className="relative grid size-[26px] shrink-0 place-items-center">
-      {state === "current" && <span aria-hidden className="station-pulse absolute left-1/2 top-1/2 size-[26px] rounded-full border-2 border-porcelain" />}
+      {state === "current" && <span aria-hidden className="station-pulse absolute inset-0 rounded-full border-2 border-porcelain" />}
       <span
         aria-hidden
         className={cx(

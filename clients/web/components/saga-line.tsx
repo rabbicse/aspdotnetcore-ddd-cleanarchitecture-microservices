@@ -20,7 +20,7 @@ export function SagaLine({ saga, size = "full", className }: { saga: Saga; size?
 const PAD = 7; // % kept free at each end, so the first and last labels fit
 const ROW1 = 30; // px: the main line
 const ROW2 = 74; // px: the failure branch
-const BRANCH = 34; // px: the 45 degree leg of the branch, as wide as it is deep
+const BRANCH = ROW2 - ROW1; // px: the 45 degree leg of the branch, as wide as it is deep
 
 function FullLine({ saga, className }: { saga: Saga; className?: string }) {
   const n = saga.stations.length;
@@ -90,11 +90,14 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
       )}
 
       {/* The train. */}
-      <span aria-hidden className="train pointer-events-none absolute left-0 top-0 z-20 h-0 w-full" style={train}>
-        <span
-          className="absolute left-0 top-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-midnight"
-          style={{ background: failed ? "var(--alert)" : ink }}
-        />
+      {/* Clipped (with a margin for the dot), so the carriage never widens the page. */}
+      <span aria-hidden className="pointer-events-none absolute inset-0 z-20" style={{ overflow: "clip", overflowClipMargin: "12px" }}>
+        <span className="train absolute left-0 top-0 h-0 w-full" style={train}>
+          <span
+            className="absolute left-0 top-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-midnight"
+            style={{ background: failed ? "var(--alert)" : ink }}
+          />
+        </span>
       </span>
     </div>
   );
@@ -134,7 +137,7 @@ function Station({
   return (
     <>
       {state === "current" && (
-        <span aria-hidden className="station-pulse absolute z-0 size-[22px] rounded-full border-2 border-porcelain" style={{ left: `${left}%`, top }} />
+        <span aria-hidden className="station-pulse absolute z-0 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-porcelain" style={{ left: `${left}%`, top }} />
       )}
       <span
         aria-hidden

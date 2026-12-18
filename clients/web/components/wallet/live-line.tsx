@@ -59,7 +59,7 @@ export function LiveLine({
         {train && <Badge tone={train.saga.outcome === "failed" ? "bad" : train.saga.outcome === "arrived" ? "ok" : "warn"}>{outcomeWord(train.saga.outcome)}</Badge>}
       </div>
       {train ? (
-        <div className="mt-5 flex flex-1 flex-col justify-between gap-6">
+        <div className="mt-5 flex flex-1 flex-col gap-6">
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
             <p className="flex items-center gap-3 text-lg font-bold">
               <LineChip line={train.saga.line} className="w-6" />
@@ -70,7 +70,9 @@ export function LiveLine({
               <span className="ml-3 tabular-nums">{formatClock(train.at)}</span>
             </p>
           </div>
-          <SagaLine key={train.key} saga={train.saga} />
+          <div className="flex flex-1 items-center">
+            <SagaLine key={train.key} saga={train.saga} />
+          </div>
           {train.reason && (
             <p className="text-sm text-porcelain-2">
               Stopped by <code className="font-mono text-alert-text">{train.reason}</code>

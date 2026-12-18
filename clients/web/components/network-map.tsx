@@ -140,7 +140,7 @@ export function NetworkMap({ here }: { here: Position | null }) {
         {terminus(W.x, 80, dim("top-up"))}
         {station(W.x, 165, dim("top-up"))}
         {label("Requested", W.x + 22, 84, "start", dim("top-up"))}
-        {label("Charging", W.x + 22, 169, "start", dim("top-up"))}
+        {label("Charging", W.x - 20, 169, "end", dim("top-up"))}
 
         {station(720, 170, dim("transfer"))}
         {station(820, 170, dim("transfer"))}
@@ -157,7 +157,7 @@ export function NetworkMap({ here }: { here: Position | null }) {
         {label("Paid", 980, 360, "middle", dim("withdrawal"))}
 
         <circle cx={900} cy={250} r={9} fill="var(--midnight)" stroke="var(--alert)" strokeWidth={3.5} strokeDasharray="4 3" style={{ opacity: dim("failure") }} />
-        {label("Released", 900, 282, "middle", dim("failure"))}
+        {label("Released", 926, 292, "start", dim("failure"))}
 
         {/* The wallet: the interchange every line meets at. */}
         <circle cx={W.x} cy={W.y} r={20} fill="var(--midnight)" stroke="var(--porcelain)" strokeWidth={6} />
