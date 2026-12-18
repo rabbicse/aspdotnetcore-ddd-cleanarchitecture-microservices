@@ -29,9 +29,11 @@ in [`docs/diagrams`](../diagrams).
 ![System landscape: every service with its tools and data stores](system-landscape.svg)
 
 A one-picture overview in the style of [dotnet/eShop](https://github.com/dotnet/eShop)'s: clients, the edge, the
-services with their data stores, Kafka, and two bottom bands for observability and for the platform (Docker Compose,
-GitHub Actions, PgBouncer, Debezium, k6). Logos are [Simple Icons](https://simpleicons.org) (CC0); Debezium, Loki,
-PgBouncer and the fake partners are drawn glyphs. It is not an Archify diagram: `system-landscape.gen.js` writes the
+services with their data stores, the Kafka event bus with its main topics underneath, and two bottom bands for
+observability and for the platform (Docker Compose, GitHub Actions, PgBouncer, Debezium, k6). Inside each service an
+icon marks the role of each part (HTTP API, background worker) and a logo marks each data store or partner; the legend
+at the top explains both. Logos are [Simple Icons](https://simpleicons.org) (CC0); Redis (the classic stacked mark),
+Debezium, Loki, PgBouncer, the fake partners and the role icons are drawn glyphs. It is not an Archify diagram: `system-landscape.gen.js` writes the
 SVG (`npm install simple-icons`, then `node system-landscape.gen.js system-landscape.svg`). The clients are drawn
 behind the gateway; today they still call KYC and Wallet directly (diagram 1 has the edge as built).
 
