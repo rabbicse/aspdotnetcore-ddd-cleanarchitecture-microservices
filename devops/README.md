@@ -336,6 +336,12 @@ letters, consumer group offsets, Kafka Connect's offsets and the compacted `real
 recreated `kafka` container; `down --volumes` deletes them with the other volumes. The KRaft cluster id is pinned in
 `compose.yml` (`CLUSTER_ID`) so the formatted storage always matches the broker.
 
+Upgrading a stack that ran before the volume existed: the first start formats a new, empty cluster, so stop the stack
+first (`up.sh all down`, without `--volumes`) and then start it. An in-place `up` leaves the containers it doesn't
+recreate (Notification, Accounting, Kafka Connect, ...) holding the old cluster's metadata: consumers log
+`UnknownTopicOrPart` and Kafka Connect may auto-create `screening-connect.offsets` without `cleanup.policy=compact`
+and refuse to start (delete the three `screening-connect.*` topics and restart `kafka-connect`; Debezium re-snapshots).
+
 | Topic | Partitions | Retention | Status |
 |---|---|---|---|
 | `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results`, `partners.card-charge-requests`, `partners.card-charge-results`, `partners.bank-payment-requests`, `partners.bank-payment-results` | 3 | 7 days | in use |
