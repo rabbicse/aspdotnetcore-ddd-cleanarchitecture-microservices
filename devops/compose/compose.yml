@@ -55,8 +55,9 @@ services:
       # otherwise the broker would auto-create it with one partition.
       kafka-init:
         condition: service_completed_successfully
+      # The customers live in their EventStoreDB streams (ADR 0006): the API reads and appends them on every write.
       eventstore:
-        condition: service_started
+        condition: service_healthy
     healthcheck:
       # The runtime image has no curl; bash can open a TCP connection.
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
@@ -66,7 +67,7 @@ services:
       start_period: 20s
 
   # KYC.Worker: consumes kyc.customers through the inbox and keeps the read side (MongoDB, search, analytics, cache)
-  # in step with the write model. Same image build as the API, other target. Starts once the API is up, because the
+  # in step with the write model (it rebuilds each customer from its EventStoreDB stream). Same image build as the API, other target. Starts once the API is up, because the
   # API applies the migrations (the inbox table among them).
   worker:
     build:
@@ -80,11 +81,14 @@ services:
       # The write store (Database__Provider and its connection string) comes from compose.postgres.yml / compose.mssql.yml.
       ConnectionStrings__NoSqlConnection: "mongodb://mongo:27017"
       ConnectionStrings__CacheConnection: "distcache:6379,password=${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env},abortConnect=false"
+      ConnectionStrings__EventStoreDbConnection: "esdb://eventstore:2113?tls=false"
       ConnectionStrings__Kafka: "kafka:9092"
       # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
       Observability__Enabled: "false"
     depends_on:
       api:
+        condition: service_healthy
+      eventstore:
         condition: service_healthy
       mongo:
         condition: service_healthy
@@ -170,6 +174,9 @@ services:
         condition: service_started
     restart: "no"
 
+  # The KYC write model: one stream per customer (customer-{id}) and per owner (customerowner-{ownerId}); KYC.API's
+  # publisher follows $all with a server-side prefix filter, so no system projection is needed. The image has its own
+  # health check (/health/live).
   eventstore:
     image: eventstore/eventstore:24.10.17
     networks: [kyc-net]
