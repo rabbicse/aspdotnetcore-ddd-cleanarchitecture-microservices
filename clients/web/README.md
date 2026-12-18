@@ -146,7 +146,53 @@ and `WEB_GATEWAY_URL` / `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` / `WEB_SANDBOX_
 | `npm test` | Vitest: API client, money, idempotency, proxy and token helpers |
 | `npm run build` | Production build (standalone output) |
 
-CI: [`.github/workflows/web-ci.yml`](../../.github/workflows/web-ci.yml) runs all four, then builds the image.
+| `npm run test:e2e` | Playwright browser tests against a running stack (below); skipped unless `E2E_WEB_URL` is set |
+
+CI: [`.github/workflows/web-ci.yml`](../../.github/workflows/web-ci.yml) runs the first four, then builds the image.
+
+## Browser end-to-end tests (Playwright)
+
+[`e2e/`](e2e) drives this UI in Chromium through the six core wallet cases on the full compose stack, the way the
+cross-service [Storyline tests](../../tests/Storyline.EndToEndTests) drive the APIs: the web app (`:13080`) reaches every
+service through the gateway, and the tests only click, type and read the pages (accessible locators: roles, labels,
+text).
+
+| Spec | Case |
+|---|---|
+| `onboarding.spec.ts` | 1: register on `/onboarding`, Verified, the wallet open on `/` and `/wallet`, the welcome email on `/notifications`. 2: "Ivan Sanctioned" (Screening's fictional sanctions list) is Rejected, no wallet, the rejection email |
+| `top-up.spec.ts` | 3: the first answer of a top-up is lost on the way back (the test aborts the response after Wallet got the request); "The outcome is unknown", submit again, "Already applied", one credit in the balance and the ledger |
+| `transfers.spec.ts` | 4: two customers in two browser contexts; a transfer by customer id is cleared, both balances and ledgers move, "You sent" / "You received" emails. 5: over ৳50,000.00 the transfer is Rejected (`amount-over-limit`) and the hold released |
+| `withdrawals.spec.ts` | 6: an `OK-` bank reference is paid out, a `FAIL-` one fails and its hold is released; balances, ledger and emails |
+| `smoke.spec.ts` | Every page loads for a new visitor without console errors; the wallet screen's WebSocket to Realtime connects and gets its `hello` |
+
+Every run registers new customers (names unique to the run), so the suite can run again and again on a long-lived
+stack. The tests wait with `expect(...).toPass()` and the Storyline budgets (onboarding 120 s, sagas 60 s, payouts
+240 s, emails 90 s), never fixed sleeps for an outcome. Run it against a stack **without** the `identity` overlay
+(`AUTH_MODE=none`): the tests play customers through the header's demo-customer picker, not Chabi.
+
+```bash
+# from the repository root: the stack, with the web app, the gateway and Realtime
+cp devops/.env.example devops/.env
+devops/scripts/up.sh postgres search wallet screening payout partners notification accounting web realtime gateway \
+  -- up --build --detach --wait            # or: devops/scripts/up.sh all
+
+cd clients/web
+npm ci
+npx playwright install chromium            # once; add --with-deps on a fresh Linux machine
+E2E_WEB_URL=http://localhost:13080 npm run test:e2e
+E2E_WEB_URL=http://localhost:13080 npx playwright test e2e/transfers.spec.ts --headed   # one spec, watching
+```
+
+`E2E_WEB_URL` is the web app's address; unset, every test is skipped (so `npm run test:e2e` is harmless without a
+stack). The dev server works too (`npm run dev`, then `E2E_WEB_URL=http://localhost:3000`). Chromium only; two
+workers, since the stack is shared; one retry on CI.
+
+**Debugging.** A failed test keeps its trace, screenshot and video in `test-results/`, and the HTML report in
+`playwright-report/`: `npx playwright show-report` opens the report, and
+`npx playwright show-trace test-results/<test>/trace.zip` the trace viewer (every action, DOM snapshots, console,
+network). `npx playwright test --ui` runs the tests interactively, `--debug` steps through one with the inspector.
+In CI, [`.github/workflows/web-e2e.yml`](../../.github/workflows/web-e2e.yml) starts the stack, runs the suite and,
+on failure, uploads the report, the traces and the compose logs as the `web-e2e-results` artifact.
 
 ## Layout
 

@@ -3,7 +3,7 @@
 ## 9.1 The test pyramid
 
 ```text
-            ▲  few, slow     k6 load tests · end-to-end (KYC E2E, Audit E2E, storyline E2E on the compose stack)
+            ▲  few, slow     k6 load tests · end-to-end (KYC E2E, Audit E2E, storyline E2E, web Playwright E2E on the compose stack)
            ╱ ╲
           ╱   ╲              Integration (real PostgreSQL, SQL Server, MongoDB, DistCache, Redis, Elasticsearch,
          ╱     ╲             ClickHouse, Kafka, Mailpit via Testcontainers)
@@ -38,7 +38,7 @@ Conventions across the .NET services:
 | Gateway | `Gateway.API.Tests`: the real gateway on Kestrel in front of fake services (routing, headers, `502`, `413`, `429`, CORS, WebSockets, edge auth) | — |
 | Audit, Analytics, Realtime (Go) | `go test ./...` | `go test -tags integration ./internal/...` (ClickHouse and/or Kafka) |
 | Message sandbox (Go) | `go test ./...` | `go test -tags integration ./...` (PostgreSQL store, SMTP + HTTP in process) |
-| Web client | `npm test` (Vitest: API client, money, idempotency, proxy, tokens) | — |
+| Web client | `npm test` (Vitest: API client, money, idempotency, proxy, tokens) | — (browser E2E with Playwright on the stack: 9.3) |
 | Mobile client | `flutter test` (unit + widget tests, HTTP faked) | — |
 
 Commands, from each service's folder:
@@ -101,6 +101,28 @@ STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTest
 | `STORYLINE_PAYOUT_URL` | `http://localhost:18083` |
 | `STORYLINE_SANDBOX_URL` | `http://localhost:18099` |
 | `STORYLINE_ACCOUNTING_URL` | `http://localhost:18087` |
+
+**Web browser E2E** (`clients/web/e2e`, Playwright, Chromium) drives the same six cases through the web client, the
+way a customer would: the web app (`:13080`) reaches every API through the gateway, and the tests only click, type and
+read the pages (accessible locators). Two customers in two browser contexts play both sides of a transfer.
+
+| Spec | Case | Checks |
+|---|---|---|
+| `onboarding.spec.ts` | 1, 2 | Verified on `/onboarding`, the wallet open on `/` and `/wallet`, welcome email on `/notifications`; *Ivan Sanctioned* rejected, no wallet, "could not verify" email |
+| `top-up.spec.ts` | 3 | The first response is dropped after Wallet got the request: "The outcome is unknown", submit again (same `Idempotency-Key`), "Already applied", one credit in balance and ledger |
+| `transfers.spec.ts` | 4, 5 | Cleared: both balances and ledgers move, "sent"/"received" emails; over ৳50,000.00: `Rejected` / `amount-over-limit`, hold released |
+| `withdrawals.spec.ts` | 6 | `OK-` paid out, `FAIL-` failed and released; balance, ledger, emails |
+| `smoke.spec.ts` | — | Every page loads without console errors; the Realtime WebSocket connects and says `hello` |
+
+It waits with the Storyline budgets (onboarding 120 s, sagas 60 s, payouts 240 s, emails 90 s) and skips unless
+`E2E_WEB_URL` is set:
+
+```bash
+devops/scripts/up.sh all                       # or the web-e2e.yml overlay list
+cd clients/web && npm ci && npx playwright install chromium
+E2E_WEB_URL=http://localhost:13080 npm run test:e2e
+npx playwright show-report                     # after a failure: report, then show-trace for a trace
+```
 
 Run every E2E suite on a stack **without** the `identity` overlay.
 

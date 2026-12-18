@@ -112,7 +112,8 @@ message sandbox (a dev tool) and Chabi stay direct; `KYC_API_URL` / `WALLET_API_
 
 Clients and tools: `clients/web` is a Next.js app (server-side proxy `/backend/{kyc,wallet,sandbox}`: kyc and wallet to
 the gateway (`GATEWAY_URL`), sandbox direct; overlay `web` depends on `gateway` and the scripts add it; `AUTH_MODE` `none|chabi`;
-`npm run lint` / `typecheck` / `test` / `build`; `web-ci.yml`). `clients/mobile` is a Flutter app (Riverpod,
+`npm run lint` / `typecheck` / `test` / `build`; `web-ci.yml`; Playwright browser E2E of the six cases in `e2e/`,
+`E2E_WEB_URL=http://localhost:13080 npm run test:e2e`, skips if unset, accessible locators only; `web-e2e.yml`). `clients/mobile` is a Flutter app (Riverpod,
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
 `flutter build apk --debug`, `flutter build ios --debug --no-codesign` on macOS; `GATEWAY_URL` (default `http://10.0.2.2:18090`), `SANDBOX_URL`, `CHABI_URL` and `AUTH_MODE`/`CLIENT_ID`
 via `--dart-define`; `mobile-ci.yml`, whose iOS job runs only on a manual dispatch). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.

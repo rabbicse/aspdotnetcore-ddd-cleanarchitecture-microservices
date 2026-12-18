@@ -42,5 +42,7 @@ yarn-error.log*
 next-env.d.ts
 
 # playwright
-/e2e-results
-/playwright-report
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/

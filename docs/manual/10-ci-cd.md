@@ -24,6 +24,7 @@ pushes to `master` and `feature/**` branches, on pull requests, and on demand (`
 | `web-ci.yml` | `clients/web/**`, `devops/compose/compose.web.yml` | `npm ci`, lint, typecheck, Vitest, production build, image |
 | `mobile-ci.yml` | `clients/mobile/**` | Flutter 3.44.0 on Linux: format check, analyze, tests, Android debug APK; the unsigned iOS build on `macos-latest` runs **only on manual dispatch** |
 | `storyline-e2e.yml` | `microservices/**`, `tools/message-sandbox/**`, `devops/**`, `tests/Storyline.EndToEndTests/**` (pushes to `master` only, and on demand) | Start `postgres search wallet screening payout partners notification accounting`, run the six-case storyline, upload `compose ps` and every container's log on failure |
+| `web-e2e.yml` | `clients/web/**`, `microservices/**`, `tools/message-sandbox/**`, `devops/**` (pushes to `master` only, and on demand) | Start the storyline stack plus `web realtime gateway`, install Chromium, run the Playwright suite (`clients/web/e2e`); on failure upload the HTML report, traces and compose logs |
 
 Shared pieces:
 
