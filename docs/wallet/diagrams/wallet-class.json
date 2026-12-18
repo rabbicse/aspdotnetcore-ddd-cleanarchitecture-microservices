@@ -19,8 +19,16 @@
       "row": 0,
       "col": 1,
       "attributes": [
-        { "name": "Id", "type": "TId", "visibility": "public" },
-        { "name": "DomainEvents", "type": "IReadOnlyCollection<IDomainEvent>", "visibility": "public" }
+        {
+          "name": "Id",
+          "type": "TId",
+          "visibility": "public"
+        },
+        {
+          "name": "DomainEvents",
+          "type": "IReadOnlyCollection<IDomainEvent>",
+          "visibility": "public"
+        }
       ]
     },
     {
@@ -31,15 +39,52 @@
       "row": 1,
       "col": 0,
       "attributes": [
-        { "name": "FromWalletId", "type": "Guid", "visibility": "public" },
-        { "name": "ToWalletId", "type": "Guid", "visibility": "public" },
-        { "name": "Amount", "type": "Money", "visibility": "public" },
-        { "name": "Status", "type": "TransferStatus", "visibility": "public" }
+        {
+          "name": "FromWalletId",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "ToWalletId",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "Amount",
+          "type": "Money",
+          "visibility": "public"
+        },
+        {
+          "name": "Status",
+          "type": "TransferStatus",
+          "visibility": "public"
+        }
       ],
       "methods": [
-        { "name": "Request", "parameters": "from, to, amount", "returns": "Transfer", "visibility": "public", "static": true },
-        { "name": "Complete", "returns": "void", "visibility": "public" },
-        { "name": "Reject", "parameters": "reason: string", "returns": "void", "visibility": "public" }
+        {
+          "name": "Request",
+          "parameters": "from, to, amount",
+          "returns": "Transfer",
+          "visibility": "public",
+          "static": true
+        },
+        {
+          "name": "Complete",
+          "returns": "void",
+          "visibility": "public"
+        },
+        {
+          "name": "Reject",
+          "parameters": "reason: string",
+          "returns": "void",
+          "visibility": "public"
+        },
+        {
+          "name": "Expire",
+          "parameters": "sender",
+          "returns": "void",
+          "visibility": "public"
+        }
       ]
     },
     {
@@ -50,18 +95,64 @@
       "row": 1,
       "col": 1,
       "attributes": [
-        { "name": "CustomerId", "type": "Guid", "visibility": "public" },
-        { "name": "Balance", "type": "Money", "visibility": "public" },
-        { "name": "AvailableBalance", "type": "Money", "visibility": "public" },
-        { "name": "Holds", "type": "IReadOnlyList<Hold>", "visibility": "public" },
-        { "name": "Version", "type": "int", "visibility": "public" }
+        {
+          "name": "CustomerId",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "Balance",
+          "type": "Money",
+          "visibility": "public"
+        },
+        {
+          "name": "AvailableBalance",
+          "type": "Money",
+          "visibility": "public"
+        },
+        {
+          "name": "Holds",
+          "type": "IReadOnlyList<Hold>",
+          "visibility": "public"
+        },
+        {
+          "name": "Version",
+          "type": "int",
+          "visibility": "public"
+        }
       ],
       "methods": [
-        { "name": "Open", "parameters": "customerId: Guid", "returns": "Wallet", "visibility": "public", "static": true },
-        { "name": "Credit", "parameters": "amount: Money", "returns": "void", "visibility": "public" },
-        { "name": "PlaceHold", "parameters": "amount, reason, reasonId", "returns": "Hold", "visibility": "public" },
-        { "name": "CaptureHold", "parameters": "holdId: Guid", "returns": "void", "visibility": "public" },
-        { "name": "ReleaseHold", "parameters": "holdId: Guid", "returns": "void", "visibility": "public" }
+        {
+          "name": "Open",
+          "parameters": "customerId: Guid",
+          "returns": "Wallet",
+          "visibility": "public",
+          "static": true
+        },
+        {
+          "name": "Credit",
+          "parameters": "amount: Money",
+          "returns": "void",
+          "visibility": "public"
+        },
+        {
+          "name": "PlaceHold",
+          "parameters": "amount, reason, reasonId",
+          "returns": "Hold",
+          "visibility": "public"
+        },
+        {
+          "name": "CaptureHold",
+          "parameters": "holdId: Guid",
+          "returns": "void",
+          "visibility": "public"
+        },
+        {
+          "name": "ReleaseHold",
+          "parameters": "holdId: Guid",
+          "returns": "void",
+          "visibility": "public"
+        }
       ]
     },
     {
@@ -72,15 +163,46 @@
       "row": 1,
       "col": 2,
       "attributes": [
-        { "name": "WalletId", "type": "Guid", "visibility": "public" },
-        { "name": "Amount", "type": "Money", "visibility": "public" },
-        { "name": "BankAccountRef", "type": "string", "visibility": "public" },
-        { "name": "Status", "type": "WithdrawalStatus", "visibility": "public" }
+        {
+          "name": "WalletId",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "Amount",
+          "type": "Money",
+          "visibility": "public"
+        },
+        {
+          "name": "BankAccountRef",
+          "type": "string",
+          "visibility": "public"
+        },
+        {
+          "name": "Status",
+          "type": "WithdrawalStatus",
+          "visibility": "public"
+        }
       ],
       "methods": [
-        { "name": "Request", "parameters": "walletId, amount, bankAccountRef", "returns": "Withdrawal", "visibility": "public", "static": true },
-        { "name": "Complete", "returns": "void", "visibility": "public" },
-        { "name": "Fail", "parameters": "reason: string", "returns": "void", "visibility": "public" }
+        {
+          "name": "Request",
+          "parameters": "walletId, amount, bankAccountRef",
+          "returns": "Withdrawal",
+          "visibility": "public",
+          "static": true
+        },
+        {
+          "name": "Complete",
+          "returns": "void",
+          "visibility": "public"
+        },
+        {
+          "name": "Fail",
+          "parameters": "reason: string",
+          "returns": "void",
+          "visibility": "public"
+        }
       ]
     },
     {
@@ -90,9 +212,15 @@
       "row": 2,
       "col": 0,
       "attributes": [
-        { "name": "Screening" },
-        { "name": "Completed" },
-        { "name": "Rejected" }
+        {
+          "name": "Screening"
+        },
+        {
+          "name": "Completed"
+        },
+        {
+          "name": "Rejected"
+        }
       ]
     },
     {
@@ -103,11 +231,31 @@
       "row": 2,
       "col": 1,
       "attributes": [
-        { "name": "Id", "type": "Guid", "visibility": "public" },
-        { "name": "Amount", "type": "Money", "visibility": "public" },
-        { "name": "Reason", "type": "Transfer | Withdrawal", "visibility": "public" },
-        { "name": "ReasonId", "type": "Guid", "visibility": "public" },
-        { "name": "Status", "type": "Open | Captured | Released", "visibility": "public" }
+        {
+          "name": "Id",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "Amount",
+          "type": "Money",
+          "visibility": "public"
+        },
+        {
+          "name": "Reason",
+          "type": "Transfer | Withdrawal",
+          "visibility": "public"
+        },
+        {
+          "name": "ReasonId",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "Status",
+          "type": "Open | Captured | Released",
+          "visibility": "public"
+        }
       ]
     },
     {
@@ -117,9 +265,15 @@
       "row": 2,
       "col": 2,
       "attributes": [
-        { "name": "PayoutPending" },
-        { "name": "Completed" },
-        { "name": "Failed" }
+        {
+          "name": "PayoutPending"
+        },
+        {
+          "name": "Completed"
+        },
+        {
+          "name": "Failed"
+        }
       ]
     },
     {
@@ -130,12 +284,41 @@
       "row": 3,
       "col": 0,
       "attributes": [
-        { "name": "Id", "type": "Guid", "visibility": "public" },
-        { "name": "WalletId", "type": "Guid", "visibility": "public" },
-        { "name": "PostingId", "type": "Guid", "visibility": "public" },
-        { "name": "Amount", "type": "long (signed, minor units)", "visibility": "public" },
-        { "name": "Kind", "type": "TopUp | TransferOut | TransferIn | Withdrawal", "visibility": "public" },
-        { "name": "CreatedOn", "type": "DateTime", "visibility": "public" }
+        {
+          "name": "Id",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "PostingId",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "Kind",
+          "type": "TopUp | Transfer | Withdrawal",
+          "visibility": "public"
+        },
+        {
+          "name": "Account",
+          "type": "Wallet | CardGateway | Bank",
+          "visibility": "public"
+        },
+        {
+          "name": "WalletId",
+          "type": "Guid?",
+          "visibility": "public"
+        },
+        {
+          "name": "AmountMinor",
+          "type": "long (signed)",
+          "visibility": "public"
+        },
+        {
+          "name": "CreatedOn",
+          "type": "DateTime",
+          "visibility": "public"
+        }
       ]
     },
     {
@@ -146,26 +329,188 @@
       "row": 3,
       "col": 2,
       "attributes": [
-        { "name": "AmountMinor", "type": "long", "visibility": "public" },
-        { "name": "Currency", "type": "string = \"BDT\"", "visibility": "public" }
+        {
+          "name": "AmountMinor",
+          "type": "long",
+          "visibility": "public"
+        },
+        {
+          "name": "Currency",
+          "type": "string = \"BDT\"",
+          "visibility": "public"
+        }
       ],
       "methods": [
-        { "name": "Add", "parameters": "other: Money", "returns": "Money", "visibility": "public" },
-        { "name": "Subtract", "parameters": "other: Money", "returns": "Money", "visibility": "public" }
+        {
+          "name": "Add",
+          "parameters": "other: Money",
+          "returns": "Money",
+          "visibility": "public"
+        },
+        {
+          "name": "Subtract",
+          "parameters": "other: Money",
+          "returns": "Money",
+          "visibility": "public"
+        }
+      ]
+    },
+    {
+      "id": "top_up",
+      "label": "TopUp",
+      "kind": "class",
+      "sublabel": "Aggregate and top-up state (async card charge)",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "WalletId",
+          "type": "Guid",
+          "visibility": "public"
+        },
+        {
+          "name": "Amount",
+          "type": "Money",
+          "visibility": "public"
+        },
+        {
+          "name": "Status",
+          "type": "TopUpStatus",
+          "visibility": "public"
+        },
+        {
+          "name": "CardReference",
+          "type": "string?",
+          "visibility": "public"
+        },
+        {
+          "name": "DeclineReason",
+          "type": "string?",
+          "visibility": "public"
+        }
+      ],
+      "methods": [
+        {
+          "name": "Request",
+          "parameters": "topUpId, wallet, amount",
+          "returns": "TopUp",
+          "visibility": "public",
+          "static": true
+        },
+        {
+          "name": "Complete",
+          "parameters": "wallet, cardReference",
+          "returns": "Posting",
+          "visibility": "public"
+        },
+        {
+          "name": "Decline",
+          "parameters": "reasonCode: string",
+          "returns": "void",
+          "visibility": "public"
+        }
+      ]
+    },
+    {
+      "id": "top_up_status",
+      "label": "TopUpStatus",
+      "kind": "enum",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "Pending"
+        },
+        {
+          "name": "Completed"
+        },
+        {
+          "name": "Declined"
+        }
       ]
     }
   ],
   "relationships": [
-    { "id": "wallet_is_root", "from": "wallet", "to": "aggregate_root", "kind": "inheritance" },
-    { "id": "transfer_is_root", "from": "transfer", "to": "aggregate_root", "kind": "inheritance" },
-    { "id": "withdrawal_is_root", "from": "withdrawal", "to": "aggregate_root", "kind": "inheritance" },
-    { "id": "wallet_owns_holds", "from": "wallet", "to": "hold", "kind": "composition", "label": "0..* holds" },
-    { "id": "transfer_status_of", "from": "transfer", "to": "transfer_status", "kind": "association", "label": "status" },
-    { "id": "withdrawal_status_of", "from": "withdrawal", "to": "withdrawal_status", "kind": "association", "label": "status" },
-    { "id": "transfer_moves_between", "from": "transfer", "to": "wallet", "kind": "dependency", "label": "from / to (by id)" },
-    { "id": "withdrawal_draws_from", "from": "withdrawal", "to": "wallet", "kind": "dependency", "label": "draws from (by id)" },
-    { "id": "ledger_posts_to", "from": "ledger_entry", "to": "wallet", "kind": "association", "label": "posted to" },
-    { "id": "amounts_in_money", "from": "hold", "to": "money", "kind": "association", "label": "amount" }
+    {
+      "id": "wallet_is_root",
+      "from": "wallet",
+      "to": "aggregate_root",
+      "kind": "inheritance"
+    },
+    {
+      "id": "transfer_is_root",
+      "from": "transfer",
+      "to": "aggregate_root",
+      "kind": "inheritance"
+    },
+    {
+      "id": "withdrawal_is_root",
+      "from": "withdrawal",
+      "to": "aggregate_root",
+      "kind": "inheritance"
+    },
+    {
+      "id": "wallet_owns_holds",
+      "from": "wallet",
+      "to": "hold",
+      "kind": "composition",
+      "label": "0..* holds"
+    },
+    {
+      "id": "transfer_status_of",
+      "from": "transfer",
+      "to": "transfer_status",
+      "kind": "association",
+      "label": "status"
+    },
+    {
+      "id": "withdrawal_status_of",
+      "from": "withdrawal",
+      "to": "withdrawal_status",
+      "kind": "association",
+      "label": "status"
+    },
+    {
+      "id": "transfer_moves_between",
+      "from": "transfer",
+      "to": "wallet",
+      "kind": "dependency",
+      "label": "from / to (by id)"
+    },
+    {
+      "id": "withdrawal_draws_from",
+      "from": "withdrawal",
+      "to": "wallet",
+      "kind": "dependency",
+      "label": "draws from (by id)"
+    },
+    {
+      "id": "ledger_posts_to",
+      "from": "ledger_entry",
+      "to": "wallet",
+      "kind": "association",
+      "label": "posted to"
+    },
+    {
+      "id": "amounts_in_money",
+      "from": "hold",
+      "to": "money",
+      "kind": "association",
+      "label": "amount"
+    },
+    {
+      "id": "top_up_is_root",
+      "from": "top_up",
+      "to": "aggregate_root",
+      "kind": "inheritance"
+    },
+    {
+      "id": "top_up_status_of",
+      "from": "top_up",
+      "to": "top_up_status",
+      "kind": "association",
+      "label": "status"
+    }
   ],
   "cards": [
     {
@@ -181,8 +526,9 @@
       "dot": "violet",
       "title": "One transaction per saga step",
       "items": [
+        "Approved top-up: credit the wallet, one posting (wallet +, card gateway -)",
         "Cleared transfer: capture sender hold, credit recipient, two ledger entries",
-        "Flagged transfer or failed payout: release the hold (compensation)"
+        "Flagged or timed-out transfer, failed payout: release the hold (compensation)"
       ]
     }
   ]

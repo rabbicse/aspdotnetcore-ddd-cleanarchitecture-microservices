@@ -1,7 +1,7 @@
 // Writes system-landscape.svg: a one-picture overview of the Digital Wallet System with the tools' logos.
 // Regenerate: npm install simple-icons (in this folder or any parent), then
 //   node system-landscape.gen.js system-landscape.svg
-// Logos: Simple Icons (CC0). Debezium, Loki, PgBouncer and the fake partners are drawn glyphs, and so are the role
+// Logos: Simple Icons (CC0). Debezium, Loki, PgBouncer and the fake partners (in the Partners service) are drawn glyphs, and so are the role
 // icons of the components (API, worker, gateway routing, WebSocket hub, identity key).
 const fs = require("fs");
 const { C, F, P, add, role, logo, text, line, both, frame, card, apiPill, storePill, cardTitle, service, tool } = require("./diagram-kit");
@@ -56,7 +56,7 @@ add(text(L + CAW + 60, TY + TH / 2 - 16, "HTTPS", { size: 19, fill: C.muted }));
 
 // Microservices: the services grid, then the event bus
 const MY = 630, GX = L + 50, G = 22, CW = (FW - 100 - 2 * G) / 3;
-const rowsH = [300, 250, 250];
+const rowsH = [300, 300, 250];
 const GY = MY + 72;
 const PX = GX - 20, PY = GY - 20, PW = 3 * CW + 2 * G + 40, PHt = rowsH.reduce((a, b) => a + b) + 2 * G + 40;
 const KY = PY + PHt + 64, KH = 130;
@@ -68,14 +68,17 @@ add(text(IDX + IDW / 2 + 12, MY - 24, "JWKS", { size: 19, fill: C.muted, anchor:
 add(`<rect x="${PX}" y="${PY}" width="${PW}" height="${PHt}" rx="18" fill="${C.panel}"/>`);
 const rowY = (r) => GY + rowsH.slice(0, r).reduce((a, b) => a + b, 0) + r * G;
 const at = (c, r) => [GX + c * (CW + G), rowY(r)];
+// The middle row holds four services: Payout beside Partners, the partners it reaches over Kafka.
+const CW4 = (3 * CW - G) / 4, at4 = (c, r) => [GX + c * (CW4 + G), rowY(r)];
 service(...at(0, 0), 2 * CW + G, rowsH[0], {
   title: "KYC", tech: "dotnet", apis: ["API", "Worker"], cols: 3,
   stores: [["pg", "PostgreSQL"], ["esdb", "EventStoreDB"], ["mongo", "MongoDB"], ["es", "Elasticsearch"], ["redis", "Redis"], ["ch", "ClickHouse"], ["minio", "MinIO"]],
 });
-service(...at(2, 0), CW, rowsH[0], { title: "Wallet", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"], ["card", "Card gateway"]] });
-service(...at(0, 1), CW, rowsH[1], { title: "Payout", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"], ["bank", "Bank (fake)"]] });
-service(...at(1, 1), CW, rowsH[1], { title: "Screening", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"], ["es", "Elasticsearch"]] });
-service(...at(2, 1), CW, rowsH[1], { title: "Accounting", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"]] });
+service(...at(2, 0), CW, rowsH[0], { title: "Wallet", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"]] });
+service(...at4(0, 1), CW4, rowsH[1], { title: "Payout", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"]], apiW: 150, storeW: 200 });
+service(...at4(1, 1), CW4, rowsH[1], { title: "Partners", tech: "dotnet", apis: ["Worker"], stores: [["pg", "PostgreSQL"], ["card", "Card (fake)"], ["bank", "Bank (fake)"]], apiW: 150, storeW: 200 });
+service(...at4(2, 1), CW4, rowsH[1], { title: "Screening", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"], ["es", "Elasticsearch"]], apiW: 146, storeW: 212 });
+service(...at4(3, 1), CW4, rowsH[1], { title: "Accounting", tech: "dotnet", apis: ["API", "Worker"], stores: [["pg", "PostgreSQL"]], apiW: 150, storeW: 200 });
 service(...at(0, 2), CW, rowsH[2], { title: "Notification", tech: "dotnet", apis: ["Worker"], stores: [["pg", "PostgreSQL"], ["mail", "SMTP sandbox"]] });
 service(...at(1, 2), CW, rowsH[2], { title: "Realtime", tech: "go", apis: [["hub", "WebSocket"]], stores: [["kafka", "Owners topic"]], apiW: 196 });
 service(...at(2, 2), CW, rowsH[2], { title: "Audit & Analytics", tech: "go", apis: [["worker", "Audit"], ["api", "Analytics"]], stores: [["ch", "ClickHouse"]], apiW: 186 });
@@ -86,10 +89,10 @@ add(logo("kafka", PX + 72, KY + KH / 2, 44));
 add(text(PX + 140, KY + 56, "Event Bus · Apache Kafka", { size: 30, weight: 700, anchor: "start" }));
 add(text(PX + 140, KY + 94, "outbox → relay · inbox per consumer · keyed by aggregate id · DLQ per service", { size: 21, fill: C.muted, anchor: "start" }));
 {
-  const topics = ["kyc.customers", "wallet.events", "screening.requests · results", "payout.requests · results"];
+  const topics = ["kyc.customers", "wallet.events", "partners.* requests · results", "screening.requests · results", "payout.requests · results"];
   const ws = topics.map((t) => t.length * 11 + 38);
-  // two rows of two chips, right-aligned
-  [[0, 1], [2, 3]].forEach((pair, row) => {
+  // two rows of chips, right-aligned
+  [[0, 1, 2], [3, 4]].forEach((pair, row) => {
     let tx = PX + PW - 24 - pair.reduce((a, i) => a + ws[i], 0) - 12;
     pair.forEach((i) => {
       const y = KY + 16 + row * 52;

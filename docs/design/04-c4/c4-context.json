@@ -9,19 +9,31 @@
     "repository": {
       "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
       "provider": "github",
-      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+      "revision": "bae53f30b7ecd2243d65ab977c8742c852fdcb0c"
     },
     "legend": {
       "entries": {
-        "frontend": { "label": "Person" },
-        "backend": { "label": "The system in scope" },
-        "security": { "label": "Identity provider (separate system)" },
-        "external": { "label": "Partner system (simulated here)" },
-        "cloud": { "label": "Build and test service" }
+        "frontend": {
+          "label": "Person"
+        },
+        "backend": {
+          "label": "The system in scope"
+        },
+        "security": {
+          "label": "Identity provider (separate system)"
+        },
+        "external": {
+          "label": "Partner system (simulated here)"
+        },
+        "cloud": {
+          "label": "Build and test service"
+        }
       }
     }
   },
-  "layout": { "mode": "auto" },
+  "layout": {
+    "mode": "auto"
+  },
   "components": [
     {
       "id": "customer",
@@ -31,7 +43,12 @@
       "sublabel": "onboards, tops up, transfers, withdraws",
       "explanation": "Any user signed in through the public Chabi application wallet-app, with no role. Reaches only their own customer record, documents, jobs and wallet: the APIs compare the token's sub with the owner of the resource.",
       "sources": [
-        { "path": "docs/identity.md", "line": 40, "end_line": 51, "label": "roles and ownership" }
+        {
+          "path": "docs/identity.md",
+          "line": 40,
+          "end_line": 51,
+          "label": "roles and ownership"
+        }
       ]
     },
     {
@@ -42,8 +59,18 @@
       "sublabel": "role operator: review KYC, read reports",
       "explanation": "Back-office user with the Chabi role operator: kyc:read, kyc:review (verify, reject), screening:read, wallet:read, wallet:operate, payout:read, analytics:read. Uses the web app's operator page and the read APIs; Grafana when the observability overlay runs.",
       "sources": [
-        { "path": "docs/identity.md", "line": 40, "end_line": 51, "label": "operator permissions" },
-        { "path": "clients/web/app/operator/page.tsx", "line": 1, "end_line": 8, "label": "operator page" }
+        {
+          "path": "docs/identity.md",
+          "line": 40,
+          "end_line": 51,
+          "label": "operator permissions"
+        },
+        {
+          "path": "clients/web/app/operator/page.tsx",
+          "line": 1,
+          "end_line": 8,
+          "label": "operator page"
+        }
       ]
     },
     {
@@ -52,12 +79,21 @@
       "label": "Digital Wallet System",
       "sublabel": "clients, .NET and Go services, Kafka, stores",
       "emphasis": true,
-      "explanation": "Everything in this repository: the Next.js and Flutter clients, the .NET services (KYC, Wallet, Screening, Payout, Notification, Accounting, the YARP gateway), the Go services (Audit, Analytics, Realtime), Kafka and the data stores. Services talk to each other only over Kafka. Level 2 opens this box.",
+      "explanation": "Everything in this repository: the Next.js and Flutter clients, the .NET services (KYC, Wallet, Screening, Payout, Notification, Accounting, Partners, the YARP gateway), the Go services (Audit, Analytics, Realtime), Kafka and the data stores. The clients reach the APIs only through the gateway; services talk to each other only over Kafka. Level 2 opens this box.",
       "href": "c4-container.html",
       "sources": [
-        { "path": "microservices" },
-        { "path": "clients" },
-        { "path": "docs/events.md", "line": 1, "end_line": 20, "label": "event contract" }
+        {
+          "path": "microservices"
+        },
+        {
+          "path": "clients"
+        },
+        {
+          "path": "docs/events.md",
+          "line": 1,
+          "end_line": 20,
+          "label": "event contract"
+        }
       ]
     },
     {
@@ -67,28 +103,60 @@
       "sublabel": "Go, separate repo; RS512 JWT, JWKS",
       "explanation": "github.com/rabbicse/chabi, built from source at a pinned commit by the opt-in compose overlay identity. The clients sign users in and refresh tokens with its REST API (/api/v1/auth/login, /auth/refresh); every API verifies the RS512 access tokens locally against its cached JWKS. Without the overlay, auth is off.",
       "sources": [
-        { "path": "devops/compose/compose.identity.yml", "line": 1, "end_line": 51, "label": "Chabi container" },
-        { "path": "docs/identity.md", "line": 20, "end_line": 30, "label": "token flow" }
+        {
+          "path": "devops/compose/compose.identity.yml",
+          "line": 1,
+          "end_line": 51,
+          "label": "Chabi container"
+        },
+        {
+          "path": "docs/identity.md",
+          "line": 20,
+          "end_line": 30,
+          "label": "token flow"
+        }
       ]
     },
     {
       "id": "card",
       "type": "external",
       "label": "Card payment gateway",
-      "sublabel": "simulated: FakeCardGateway inside Wallet",
-      "explanation": "No real gateway is called. Wallet's FakeCardGateway approves every charge in process and is idempotent by top-up id, the way a real gateway is by its idempotency key.",
+      "sublabel": "simulated: Partners service, over Kafka",
+      "explanation": "No real gateway is called. The Partners service's fake card gateway answers Wallet's charge requests (partners.card-charge-requests) on partners.card-charge-results, keyed by the top-up id; it approves by default (DeclineRate 0) and is idempotent by top-up id in its own database (fake_card.charges).",
       "sources": [
-        { "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Payments/FakeCardGateway.cs", "line": 6, "end_line": 21, "label": "FakeCardGateway" }
+        {
+          "path": "microservices/Partners/README.md",
+          "line": 36,
+          "end_line": 52,
+          "label": "fake card gateway"
+        },
+        {
+          "path": "microservices/Partners/src/Core/Partners.Domain/CardCharges/CardCharge.cs",
+          "line": 1,
+          "end_line": 154,
+          "label": "CardCharge"
+        }
       ]
     },
     {
       "id": "bank",
       "type": "external",
       "label": "Partner bank",
-      "sublabel": "simulated: FakeBank inside Payout",
-      "explanation": "No real bank is called. Payout's FakeBank decides by beneficiary prefix (FAIL-, FLAKY-, OK-) or a failure rate, and keeps its idempotency durable in the payout database (fake_bank.payments).",
+      "sublabel": "simulated: Partners service, over Kafka",
+      "explanation": "No real bank is called. The Partners service's fake bank answers Payout's payment requests (partners.bank-payment-requests) on partners.bank-payment-results, keyed by the payout id. It decides by beneficiary prefix (FAIL-, FLAKY-, OK-) or a failure rate, may lose an answer (a timeout), and keeps its idempotency durable in the partners database (fake_bank.payments).",
       "sources": [
-        { "path": "microservices/Payout/src/Infrastructures/Payout.Infrastructure/Bank/FakeBank.cs", "line": 8, "end_line": 35, "label": "FakeBank" }
+        {
+          "path": "microservices/Partners/README.md",
+          "line": 53,
+          "end_line": 84,
+          "label": "fake bank"
+        },
+        {
+          "path": "microservices/Partners/src/Core/Partners.Domain/BankPayments/FakeBankRules.cs",
+          "line": 1,
+          "end_line": 67,
+          "label": "FakeBankRules"
+        }
       ]
     },
     {
@@ -98,8 +166,18 @@
       "sublabel": "fake SMTP + SMS provider, inbox API",
       "explanation": "tools/message-sandbox (Go), compose overlay notification. Accepts every email over SMTP and every SMS over HTTP and delivers nothing. Notification sends its emails here; the clients read a customer's inbox from GET /api/messages?to=.",
       "sources": [
-        { "path": "tools/message-sandbox/README.md", "line": 1, "end_line": 22, "label": "sandbox" },
-        { "path": "devops/compose/compose.notification.yml", "line": 51, "end_line": 58, "label": "container" }
+        {
+          "path": "tools/message-sandbox/README.md",
+          "line": 1,
+          "end_line": 22,
+          "label": "sandbox"
+        },
+        {
+          "path": "devops/compose/compose.notification.yml",
+          "line": 51,
+          "end_line": 58,
+          "label": "container"
+        }
       ]
     },
     {
@@ -109,22 +187,85 @@
       "sublabel": "one CI workflow per service and client",
       "explanation": "Each service, client and tool has its own workflow (build, unit and integration tests); kyc-ci.yml and storyline-e2e.yml also start the compose stack and run end-to-end tests. No workflow deploys.",
       "sources": [
-        { "path": ".github/workflows" }
+        {
+          "path": ".github/workflows"
+        }
       ]
     }
   ],
   "connections": [
-    { "id": "customer-system", "from": "customer", "to": "system", "label": "uses (HTTPS JSON, WebSocket)", "variant": "emphasis" },
-    { "id": "operator-system", "from": "operator", "to": "system", "label": "reviews, reads (HTTPS JSON)" },
-    { "id": "system-chabi", "from": "system", "to": "chabi", "label": "sign-in, refresh; JWKS (REST)", "variant": "security" },
-    { "id": "system-card", "from": "system", "to": "card", "label": "charge card (in process)", "variant": "dashed" },
-    { "id": "system-bank", "from": "system", "to": "bank", "label": "pay out (in process, fixed key)", "variant": "dashed" },
-    { "id": "system-sandbox", "from": "system", "to": "sandbox", "label": "email (SMTP); inbox (HTTP)" },
-    { "id": "ci-system", "from": "ci", "to": "system", "label": "build, test, compose E2E", "variant": "dashed" }
+    {
+      "id": "customer-system",
+      "from": "customer",
+      "to": "system",
+      "label": "uses (HTTPS JSON, WebSocket)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "operator-system",
+      "from": "operator",
+      "to": "system",
+      "label": "reviews, reads (HTTPS JSON)"
+    },
+    {
+      "id": "system-chabi",
+      "from": "system",
+      "to": "chabi",
+      "label": "sign-in, refresh; JWKS (REST)",
+      "variant": "security"
+    },
+    {
+      "id": "system-card",
+      "from": "system",
+      "to": "card",
+      "label": "charge card (Kafka request, result)",
+      "variant": "dashed"
+    },
+    {
+      "id": "system-bank",
+      "from": "system",
+      "to": "bank",
+      "label": "pay out (Kafka request, result; fixed key)",
+      "variant": "dashed"
+    },
+    {
+      "id": "system-sandbox",
+      "from": "system",
+      "to": "sandbox",
+      "label": "email (SMTP); inbox (HTTP)"
+    },
+    {
+      "id": "ci-system",
+      "from": "ci",
+      "to": "system",
+      "label": "build, test, compose E2E",
+      "variant": "dashed"
+    }
   ],
   "cards": [
-    { "dot": "cyan", "title": "Scope", "items": ["One software system: everything in this repository, clients included", "Chabi is a separate repository, run by the opt-in overlay identity; without it auth is off"] },
-    { "dot": "amber", "title": "Simulated partners", "items": ["The card gateway and the bank are in-process fakes inside Wallet and Payout, drawn here where a real partner would sit", "The message sandbox is a real container that delivers nothing"] },
-    { "dot": "slate", "title": "Left out", "items": ["Observability (OpenTelemetry, Jaeger, Prometheus, Loki, Grafana) runs inside the system boundary", "No service calls another over HTTP; Kafka links them (level 2)"] }
+    {
+      "dot": "cyan",
+      "title": "Scope",
+      "items": [
+        "One software system: everything in this repository, clients included",
+        "Chabi is a separate repository, run by the opt-in overlay identity; without it auth is off"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Simulated partners",
+      "items": [
+        "The card gateway and the bank are fakes in the Partners service, reached only over Kafka, drawn here where a real partner would sit",
+        "The message sandbox is a real container that delivers nothing"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Left out",
+      "items": [
+        "Observability (OpenTelemetry, Jaeger, Prometheus, Loki, Grafana) runs inside the system boundary",
+        "No service calls another over HTTP; Kafka links them, partners included (level 2)"
+      ]
+    }
   ]
 }

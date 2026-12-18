@@ -50,14 +50,6 @@
       "row": 2
     },
     {
-      "id": "audit-out",
-      "type": "backend",
-      "label": "Audit",
-      "sublabel": "dead letters",
-      "stage": 0,
-      "row": 3
-    },
-    {
       "id": "notification-out",
       "type": "backend",
       "label": "Notification",
@@ -88,14 +80,6 @@
       "sublabel": "key: withdrawalId",
       "stage": 1,
       "row": 2
-    },
-    {
-      "id": "t-audit-dlq",
-      "type": "messagebus",
-      "label": "audit.dlq",
-      "sublabel": "key: original key",
-      "stage": 1,
-      "row": 3
     },
     {
       "id": "t-dlq",
@@ -174,7 +158,7 @@
       "id": "audit-in",
       "type": "backend",
       "label": "Audit (Go)",
-      "sublabel": "every topic",
+      "sublabel": "every topic → ClickHouse",
       "stage": 4,
       "row": 2
     },
@@ -187,10 +171,34 @@
       "row": 3
     },
     {
-      "id": "audit-store",
-      "type": "database",
-      "label": "ClickHouse",
-      "sublabel": "audit.audit_events_v2",
+      "id": "partners-out",
+      "type": "backend",
+      "label": "Partners",
+      "sublabel": "card gateway",
+      "stage": 0,
+      "row": 3
+    },
+    {
+      "id": "t-card-res",
+      "type": "messagebus",
+      "label": "card-charge-results",
+      "sublabel": "partners.* · topUpId",
+      "stage": 1,
+      "row": 3
+    },
+    {
+      "id": "t-card-req",
+      "type": "messagebus",
+      "label": "card-charge-requests",
+      "sublabel": "partners.* · topUpId",
+      "stage": 3,
+      "row": 4
+    },
+    {
+      "id": "partners-in",
+      "type": "backend",
+      "label": "Partners",
+      "sublabel": "card gateway",
       "stage": 4,
       "row": 4
     }
@@ -213,12 +221,6 @@
       "from": "payout-out",
       "to": "t-payout-res",
       "label": "succeeded/failed"
-    },
-    {
-      "id": "audit-pub-dlq",
-      "from": "audit-out",
-      "to": "t-audit-dlq",
-      "label": "unstorable msg"
     },
     {
       "id": "notification-pub-dlq",
@@ -255,12 +257,6 @@
     {
       "id": "dlq-to-ops",
       "from": "t-dlq",
-      "to": "ops",
-      "label": "inspect"
-    },
-    {
-      "id": "audit-dlq-to-ops",
-      "from": "t-audit-dlq",
       "to": "ops",
       "label": "inspect"
     },
@@ -321,10 +317,30 @@
       "label": "all, envelope only"
     },
     {
-      "id": "audit-write",
-      "from": "audit-in",
-      "to": "audit-store",
-      "label": "append only"
+      "id": "partners-pub-card",
+      "from": "partners-out",
+      "to": "t-card-res",
+      "label": "approved/declined"
+    },
+    {
+      "id": "card-res-to-wallet",
+      "from": "t-card-res",
+      "to": "wallet",
+      "label": "charge result",
+      "variant": "emphasis"
+    },
+    {
+      "id": "wallet-pub-card",
+      "from": "wallet",
+      "to": "t-card-req",
+      "label": "charge card",
+      "variant": "emphasis"
+    },
+    {
+      "id": "card-req-to-partners",
+      "from": "t-card-req",
+      "to": "partners-in",
+      "label": "charge request"
     }
   ],
   "cards": [
@@ -340,21 +356,22 @@
       "dot": "emerald",
       "title": "Wallet events",
       "items": [
-        "wallet.opened.v1 (triggers the welcome email), topped-up, transfer-completed, transfer-rejected, withdrawal-completed, withdrawal-failed"
+        "wallet.opened.v1 (triggers the welcome email), topped-up, top-up-declined, transfer-completed, transfer-rejected, withdrawal-completed, withdrawal-failed"
       ]
     },
     {
       "dot": "amber",
       "title": "Saga traffic (bold)",
       "items": [
-        "Wallet sends commands on screening.requests and payout.requests; the replies come back on screening.results and payout.results"
+        "Wallet sends requests on screening.requests, payout.requests and partners.card-charge-requests; the replies come back on screening.results, payout.results and partners.card-charge-results",
+        "Payout, in turn, asks the fake bank in Partners on partners.bank-payment-requests (same key, the payout id, every attempt) and reads partners.bank-payment-results; Partners has no HTTP API"
       ]
     },
     {
       "dot": "violet",
       "title": "Audit trail (Go)",
       "items": [
-        "Consumes every domain topic (kyc.customers today; each wallet topic is added as its service lands) and stores the envelope only: event id, name, key, times, trace id, never the payload",
+        "Consumes every domain topic and stores the envelope only in ClickHouse: event id, name, key, times, trace id, never the payload",
         "Read through GET /api/audit; a message it can never store goes to audit.dlq"
       ]
     }

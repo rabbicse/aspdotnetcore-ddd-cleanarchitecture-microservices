@@ -15,7 +15,14 @@
       "id": "clients",
       "type": "frontend",
       "label": "Web and mobile clients",
-      "sublabel": "REST, idempotency keys"
+      "sublabel": "REST, idempotency keys, WebSocket"
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway (YARP)",
+      "sublabel": "one entry: /kyc, /wallet, /realtime",
+      "tag": "done"
     },
     {
       "id": "kyc-api",
@@ -93,7 +100,14 @@
       "id": "payout",
       "type": "backend",
       "label": "Payout",
-      "sublabel": "fake bank, retries, same key",
+      "sublabel": "bank over Kafka, retries, same key",
+      "tag": "done"
+    },
+    {
+      "id": "partners",
+      "type": "backend",
+      "label": "Partners",
+      "sublabel": "fake card gateway, fake bank",
       "tag": "done"
     },
     {
@@ -126,17 +140,24 @@
   ],
   "connections": [
     {
-      "id": "clients-kyc",
+      "id": "clients-gateway",
       "from": "clients",
-      "to": "kyc-api",
-      "label": "REST",
+      "to": "gateway",
+      "label": "HTTPS",
       "variant": "emphasis"
     },
     {
-      "id": "clients-wallet",
-      "from": "clients",
+      "id": "gateway-kyc",
+      "from": "gateway",
+      "to": "kyc-api",
+      "label": "/kyc",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gateway-wallet",
+      "from": "gateway",
       "to": "wallet",
-      "label": "REST"
+      "label": "/wallet"
     },
     {
       "id": "kyc-write",
@@ -221,7 +242,21 @@
       "id": "kafka-payout",
       "from": "kafka",
       "to": "payout",
-      "label": "payout requests",
+      "label": "payout requests, bank results",
+      "variant": "dashed"
+    },
+    {
+      "id": "kafka-partners",
+      "from": "kafka",
+      "to": "partners",
+      "label": "card and bank requests",
+      "variant": "dashed"
+    },
+    {
+      "id": "partners-kafka",
+      "from": "partners",
+      "to": "kafka",
+      "label": "results (outbox)",
       "variant": "dashed"
     },
     {
@@ -285,7 +320,7 @@
       "dot": "amber",
       "title": "Between services",
       "items": [
-        "Kafka is the only link; every service has its own database, outbox and inbox",
+        "Kafka is the only link, partners included; every service has its own database, outbox and inbox",
         "Consumers retry with backoff, then park the message on <service>.dlq"
       ]
     },
@@ -294,7 +329,8 @@
       "title": "Also",
       "items": [
         "Async jobs: PostgreSQL queue with SKIP LOCKED and LISTEN/NOTIFY",
-        "OpenTelemetry traces cross Kafka in W3C headers"
+        "OpenTelemetry traces cross Kafka in W3C headers",
+        "Web and mobile reach the APIs only through the gateway"
       ]
     }
   ]

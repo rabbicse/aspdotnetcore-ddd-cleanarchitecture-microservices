@@ -12,7 +12,13 @@
       "id": "app",
       "type": "frontend",
       "label": "Customer app",
-      "sublabel": "withdraws"
+      "sublabel": "web / mobile"
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "YARP, /wallet"
     },
     {
       "id": "wallet",
@@ -30,40 +36,40 @@
       "id": "payout",
       "type": "backend",
       "label": "Payout",
-      "sublabel": "partner calls"
+      "sublabel": "retries, same key"
     },
     {
-      "id": "bank",
-      "type": "external",
-      "label": "Fake bank",
-      "sublabel": "fails ~1 in 5"
+      "id": "partners",
+      "type": "backend",
+      "label": "Partners",
+      "sublabel": "fake bank"
     },
     {
       "id": "notification",
       "type": "backend",
       "label": "Notification",
-      "sublabel": "email to the message sandbox"
+      "sublabel": "email"
     }
   ],
   "segments": [
     {
       "from": 152,
-      "to": 320,
+      "to": 387,
       "label": "Request and hold"
     },
     {
-      "from": 332,
-      "to": 566,
-      "label": "Pay out"
+      "from": 399,
+      "to": 900,
+      "label": "Pay out over Kafka"
     },
     {
-      "from": 578,
-      "to": 778,
+      "from": 912,
+      "to": 1090,
       "label": "Succeeded"
     },
     {
-      "from": 790,
-      "to": 958,
+      "from": 1102,
+      "to": 1286,
       "label": "Failed (compensation)"
     }
   ],
@@ -71,116 +77,143 @@
     {
       "id": "request",
       "from": "app",
-      "to": "wallet",
-      "y": 170,
-      "label": "POST /api/withdrawals + Idempotency-Key",
+      "to": "gateway",
+      "label": "POST /wallet/api/withdrawals",
       "variant": "emphasis",
-      "note": "one tx: hold, Withdrawal = PayoutPending, outbox row"
+      "note": "Idempotency-Key",
+      "y": 170
+    },
+    {
+      "id": "forward",
+      "from": "gateway",
+      "to": "wallet",
+      "label": "POST /api/withdrawals",
+      "note": "one tx: hold, PayoutPending, outbox row",
+      "y": 221
     },
     {
       "id": "accepted",
       "from": "wallet",
       "to": "app",
-      "y": 236,
       "label": "202 Accepted (withdrawalId)",
-      "variant": "return"
+      "variant": "return",
+      "y": 289
     },
     {
       "id": "publish-request",
       "from": "wallet",
       "to": "kafka",
-      "y": 270,
       "label": "wallet.payout-requested.v1",
       "variant": "dashed",
-      "note": "topic payout.requests"
+      "note": "topic payout.requests",
+      "y": 329
     },
     {
       "id": "consume-request",
       "from": "kafka",
       "to": "payout",
-      "y": 350,
       "label": "payout-requested",
       "variant": "dashed",
-      "note": "Payout keyed by withdrawalId; duplicate ignored"
+      "note": "Payout keyed by withdrawalId; duplicate ignored",
+      "y": 417
     },
     {
-      "id": "bank-call",
+      "id": "bank-request",
       "from": "payout",
-      "to": "bank",
-      "y": 416,
-      "label": "pay out, key = payoutId",
-      "variant": "emphasis",
-      "note": "5 attempts, backoff; timeout: ask again"
+      "to": "kafka",
+      "label": "payout.bank-payment-requested.v1",
+      "variant": "dashed",
+      "note": "each attempt, key = payoutId; topic partners.bank-payment-requests",
+      "y": 502
     },
     {
-      "id": "bank-reply",
-      "from": "bank",
+      "id": "bank-consume",
+      "from": "kafka",
+      "to": "partners",
+      "label": "bank payment request",
+      "variant": "dashed",
+      "note": "first definitive answer per key is kept and re-sent",
+      "y": 604
+    },
+    {
+      "id": "bank-answer",
+      "from": "partners",
+      "to": "kafka",
+      "label": "accepted | declined | unavailable",
+      "variant": "dashed",
+      "note": "topic partners.bank-payment-results",
+      "y": 689
+    },
+    {
+      "id": "answer-consume",
+      "from": "kafka",
       "to": "payout",
-      "y": 482,
-      "label": "accepted | 503 | declined | timeout",
-      "variant": "return"
+      "label": "bank answer",
+      "variant": "dashed",
+      "note": "503: retry with backoff; no answer by BankTimeout: unknown, ask again",
+      "y": 757
     },
     {
       "id": "publish-result",
       "from": "payout",
       "to": "kafka",
-      "y": 516,
       "label": "payout.succeeded | payout.failed.v1",
       "variant": "dashed",
-      "note": "topic payout.results"
+      "note": "topic payout.results",
+      "y": 859
     },
     {
       "id": "consume-succeeded",
       "from": "kafka",
       "to": "wallet",
-      "y": 596,
       "label": "payout.succeeded.v1",
       "variant": "dashed",
-      "note": "one tx: capture hold, ledger entry, Completed"
+      "note": "one tx: capture hold, ledger, Completed",
+      "y": 930
     },
     {
       "id": "publish-completed",
       "from": "wallet",
       "to": "kafka",
-      "y": 662,
       "label": "wallet.withdrawal-completed.v1",
       "variant": "dashed",
-      "note": "topic wallet.events"
+      "note": "topic wallet.events",
+      "y": 998
     },
     {
       "id": "notify-completed",
       "from": "kafka",
       "to": "notification",
-      "y": 728,
       "label": "withdrawal-completed",
       "variant": "dashed",
-      "note": "email customer"
+      "note": "email customer",
+      "y": 1049
     },
     {
       "id": "consume-failed",
       "from": "kafka",
       "to": "wallet",
-      "y": 808,
       "label": "payout.failed.v1",
       "variant": "dashed",
-      "note": "one tx: release hold, Withdrawal = Failed"
+      "note": "one tx: release hold, Failed",
+      "y": 1120
     },
     {
       "id": "publish-failed",
       "from": "wallet",
       "to": "kafka",
-      "y": 874,
       "label": "wallet.withdrawal-failed.v1",
-      "variant": "dashed"
+      "variant": "dashed",
+      "y": 1188
     },
     {
       "id": "notify-failed",
       "from": "kafka",
       "to": "notification",
-      "y": 908,
       "label": "withdrawal-failed",
       "variant": "dashed",
-      "note": "email: funds returned"
+      "note": "email: funds returned",
+      "y": 1228
     }
   ],
   "cards": [
@@ -188,9 +221,9 @@
       "dot": "orange",
       "title": "Unreliable partner",
       "items": [
-        "The fake bank times out or fails about 1 call in 5",
-        "503s are retried, up to 5 attempts with backoff; a timeout is an unknown outcome, asked again with the same key",
-        "Out of attempts or declined: payout.failed.v1"
+        "The fake bank in Partners declines, answers 503 or loses its answer about 1 request in 5 (FAIL-, FLAKY-, OK- prefixes force an outcome)",
+        "A 503 is retried with backoff, 5 attempts in all; a missing answer by Payout:Processor:BankTimeout is an unknown outcome, asked again with the same key and never failed",
+        "Declined or out of attempts: payout.failed.v1"
       ]
     },
     {
@@ -206,7 +239,7 @@
       "title": "Idempotency",
       "items": [
         "Idempotency-Key on the API request",
-        "Payout is keyed by withdrawalId, so a redelivered request pays once"
+        "Payout is keyed by withdrawalId; the bank by payoutId, so a redelivered or repeated request pays once"
       ]
     }
   ]

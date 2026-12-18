@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Partners database (partners, PostgreSQL)",
+    "locale": "en",
+    "output": "docs/design/05-data/partners.erd.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "bae53f30b7ecd2243d65ab977c8742c852fdcb0c"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "fake_card_charges",
+      "label": "fake_card.charges",
+      "tag": "card gateway",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "top_up_id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid"
+        },
+        {
+          "name": "amount",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "outcome",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "reference",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "reason_code",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "requests",
+          "type": "integer"
+        },
+        {
+          "name": "first_requested_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "answered_at",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Partners/src/Infrastructures/Partners.Infrastructure/Persistence/Migrations/PartnersDbContextModelSnapshot.cs",
+          "line": 167,
+          "end_line": 217
+        }
+      ]
+    },
+    {
+      "id": "fake_bank_payments",
+      "label": "fake_bank.payments",
+      "tag": "bank",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "idempotency_key",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "amount",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "varchar(3)"
+        },
+        {
+          "name": "calls",
+          "type": "integer"
+        },
+        {
+          "name": "outcome",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "bank_reference",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "code",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "answered_attempt",
+          "type": "integer"
+        },
+        {
+          "name": "first_call_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "answered_at",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Partners/src/Infrastructures/Partners.Infrastructure/Persistence/Migrations/PartnersDbContextModelSnapshot.cs",
+          "line": 115,
+          "end_line": 164
+        }
+      ]
+    },
+    {
+      "id": "outbox_messages",
+      "label": "outbox_messages",
+      "tag": "messaging",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Attempts",
+          "type": "integer"
+        },
+        {
+          "name": "DeadLetteredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "Key",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "LastError",
+          "type": "varchar(2000)"
+        },
+        {
+          "name": "LockId",
+          "type": "uuid"
+        },
+        {
+          "name": "LockedUntilUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "NextAttemptOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "OccurredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Payload",
+          "type": "text"
+        },
+        {
+          "name": "PublishedOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Topic",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "TraceParent",
+          "type": "varchar(55)"
+        },
+        {
+          "name": "TraceState",
+          "type": "varchar(512)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Partners/src/Infrastructures/Partners.Infrastructure/Persistence/Migrations/PartnersDbContextModelSnapshot.cs",
+          "line": 49,
+          "end_line": 112
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "tag": "messaging",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "EventId",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Consumer",
+          "type": "varchar(200)",
+          "key": "pk"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "ProcessedOnUtc",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Partners/src/Infrastructures/Partners.Infrastructure/Persistence/Migrations/PartnersDbContextModelSnapshot.cs",
+          "line": 25,
+          "end_line": 46
+        }
+      ]
+    }
+  ],
+  "relationships": [],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Keys and constraints",
+      "items": [
+        "fake_card.charges is keyed by the top-up id (Wallet's key): a repeated request re-sends the stored answer, nothing is charged twice.",
+        "fake_bank.payments is keyed by the payout id: the first definitive answer (accepted or declined) holds for every later attempt.",
+        "inbox_messages (EventId, Consumer) drops a redelivered request in the same transaction as the fake's row and the answer's outbox row."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Not stored",
+      "items": [
+        "A 503 (unavailable) and an idempotency-key mismatch are not remembered; the beneficiary reference is never stored.",
+        "No foreign keys: wallet_id and the keys are ids from Wallet and Payout, which reach Partners only through Kafka."
+      ]
+    }
+  ]
+}

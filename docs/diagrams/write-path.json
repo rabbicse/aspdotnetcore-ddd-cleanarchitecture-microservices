@@ -15,6 +15,12 @@
       "sublabel": "REST"
     },
     {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Gateway",
+      "sublabel": "YARP, /kyc prefix"
+    },
+    {
       "id": "api",
       "type": "backend",
       "label": "KYC.API",
@@ -60,17 +66,17 @@
   "segments": [
     {
       "from": 150,
-      "to": 290,
-      "label": "Request (synchronous)"
+      "to": 355,
+      "label": "Request (synchronous, through the gateway)"
     },
     {
-      "from": 300,
-      "to": 505,
+      "from": 370,
+      "to": 575,
       "label": "Publish (publisher, outbox relay)"
     },
     {
-      "from": 515,
-      "to": 765,
+      "from": 585,
+      "to": 835,
       "label": "Consume (inbox, rebuild, projection)"
     }
   ],
@@ -78,17 +84,24 @@
     {
       "id": "post",
       "from": "client",
-      "to": "api",
+      "to": "gateway",
       "y": 165,
-      "label": "POST command",
-      "variant": "emphasis",
+      "label": "POST /kyc/api/... command",
+      "variant": "emphasis"
+    },
+    {
+      "id": "post-fwd",
+      "from": "gateway",
+      "to": "api",
+      "y": 200,
+      "label": "POST /api/... (prefix stripped)",
       "note": "validation failure: 400 problem details"
     },
     {
       "id": "append",
       "from": "api",
       "to": "esdb",
-      "y": 220,
+      "y": 255,
       "label": "append new events",
       "variant": "emphasis",
       "note": "expected revision = Version; a concurrent change: 409"
@@ -96,16 +109,24 @@
     {
       "id": "reply",
       "from": "api",
-      "to": "client",
-      "y": 270,
+      "to": "gateway",
+      "y": 300,
       "label": "201 Created",
+      "variant": "return"
+    },
+    {
+      "id": "reply-out",
+      "from": "gateway",
+      "to": "client",
+      "y": 335,
+      "label": "201, Location under /kyc",
       "variant": "return"
     },
     {
       "id": "follow",
       "from": "esdb",
       "to": "relay",
-      "y": 320,
+      "y": 390,
       "label": "catch-up on $all (prefix customer-)",
       "variant": "dashed"
     },
@@ -113,7 +134,7 @@
       "id": "stage",
       "from": "relay",
       "to": "db",
-      "y": 370,
+      "y": 440,
       "label": "outbox row + checkpoint",
       "variant": "emphasis",
       "note": "one tx; outbox id = event id"
@@ -122,7 +143,7 @@
       "id": "claim",
       "from": "relay",
       "to": "db",
-      "y": 425,
+      "y": 495,
       "label": "claim pending rows",
       "note": "lease: one relay per row"
     },
@@ -130,7 +151,7 @@
       "id": "publish",
       "from": "relay",
       "to": "kafka",
-      "y": 480,
+      "y": 550,
       "label": "publish, key = customer id",
       "variant": "dashed",
       "note": "headers: event-name, event-id, trace context"
@@ -139,7 +160,7 @@
       "id": "deliver",
       "from": "kafka",
       "to": "worker",
-      "y": 535,
+      "y": 605,
       "label": "deliver to each group",
       "variant": "dashed"
     },
@@ -147,7 +168,7 @@
       "id": "inbox",
       "from": "worker",
       "to": "db",
-      "y": 580,
+      "y": 650,
       "label": "inbox check",
       "note": "seen before: skip"
     },
@@ -155,7 +176,7 @@
       "id": "rebuild",
       "from": "worker",
       "to": "esdb",
-      "y": 630,
+      "y": 700,
       "label": "rebuild the customer",
       "note": "events carry ids, so state comes from the stream"
     },
@@ -163,7 +184,7 @@
       "id": "project",
       "from": "worker",
       "to": "read",
-      "y": 685,
+      "y": 755,
       "label": "upsert projections, evict cache",
       "variant": "emphasis",
       "note": "idempotent; failure retries, then kyc.customers.dlq"
@@ -172,7 +193,7 @@
       "id": "inbox-row",
       "from": "worker",
       "to": "db",
-      "y": 740,
+      "y": 810,
       "label": "inbox row, commit offset"
     }
   ],

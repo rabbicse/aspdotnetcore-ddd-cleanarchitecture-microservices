@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 936 326" data-reader-fit="intrinsic-height" data-reader-fit-cards="" data-lifecycle-layout="main-path-v3" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="walk" style="--flow-cycle: 4.543s; width: 936px; height: 326px; min-width: 0px;" width="936" height="326" xmlns="http://www.w3.org/2000/svg"><style>
+<svg viewBox="0 0 936 344" data-reader-fit="intrinsic-height" data-reader-fit-cards="" data-lifecycle-layout="main-path-v3" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="walk" style="--flow-cycle: 4.543s; width: 936px; height: 344px; min-width: 0px;" width="936" height="344" xmlns="http://www.w3.org/2000/svg"><style>
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
 These fixed bytes are shared by the viewer and its SVG/raster exports.
@@ -490,7 +490,7 @@ svg[data-preset="editorial"] { --flow-halo-peak: 0.07; --flow-glow-peak: 0.28; -
 svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 svg[data-theme="dark"] { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 rect.c-bg-rect { fill: var(--bg); }
-</style><rect x="0" y="0" width="936" height="326" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
+</style><rect x="0" y="0" width="936" height="344" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
 Archify
 Copyright (c) 2026 tt-a1i (Archify)
 Copyright (c) 2025 Cocoon AI
@@ -893,16 +893,16 @@ opened. The complete license is preserved in
           <path data-edge-from="payout_pending" data-edge-to="completed" data-edge-label="CaptureHold" data-edge-key="1" data-edge-id="pending-completed" data-composition-points="538,60;679,60" data-composition-crossover="halo" data-composition-independent="true" d="M 538 60 L 679 60" class="a-emphasis" data-animate="edge" style="--step: 1;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 415 92 L 415 184" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="payout_pending" data-edge-to="bank_call" data-edge-label="Payout calls bank" data-edge-key="2" data-edge-id="pending-bank" data-composition-points="415,92;415,184" data-composition-crossover="halo" data-composition-independent="true" d="M 415 92 L 415 184" class="a-dashed" data-animate="edge" style="--step: 2;" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 439.5 92 L 439.5 114 Q 439.5 126 427.5 126 L 369.5 126 Q 357.5 126 357.5 138 L 357.5 202" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="payout_pending" data-edge-to="bank_call" data-edge-label="payout.requests" data-edge-key="2" data-edge-id="pending-bank" data-composition-points="439.5,92;439.5,126;357.5,126;357.5,202" data-composition-crossover="halo" data-composition-independent="true" d="M 439.5 92 L 439.5 114 Q 439.5 126 427.5 126 L 369.5 126 Q 357.5 126 357.5 138 L 357.5 202" class="a-dashed" data-animate="edge" style="--step: 2;" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 441 184 L 441 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="bank_call" data-edge-to="payout_pending" data-edge-label="result" data-edge-key="3" data-edge-id="bank-pending" data-composition-points="441,184;441,92" data-composition-crossover="halo" data-composition-independent="true" d="M 441 184 L 441 92" class="a-dashed" data-animate="edge" style="--step: 3;" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 383.5 202 L 383.5 156 Q 383.5 144 395.5 144 L 453.5 144 Q 465.5 144 465.5 132 L 465.5 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="bank_call" data-edge-to="payout_pending" data-edge-label="payout.results" data-edge-key="3" data-edge-id="bank-pending" data-composition-points="383.5,202;383.5,144;465.5,144;465.5,92" data-composition-crossover="halo" data-composition-independent="true" d="M 383.5 202 L 383.5 156 Q 383.5 144 395.5 144 L 453.5 144 Q 465.5 144 465.5 132 L 465.5 92" class="a-dashed" data-animate="edge" style="--step: 3;" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 516 92 L 516 118 Q 516 126 524 126 L 524 126 Q 532 126 532 134 L 532 184" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="payout_pending" data-edge-to="failed" data-edge-label="ReleaseHold" data-edge-key="4" data-edge-id="pending-failed" data-composition-points="516,92;516,126;532,126;532,184" data-composition-crossover="halo" data-composition-independent="true" d="M 516 92 L 516 118 Q 516 126 524 126 L 524 126 Q 532 126 532 134 L 532 184" class="a-security" data-animate="edge" style="--step: 4;" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 491.5 92 L 491.5 114 Q 491.5 126 503.5 126 L 570.5 126 Q 582.5 126 582.5 138 L 582.5 202" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="payout_pending" data-edge-to="failed" data-edge-label="ReleaseHold" data-edge-key="4" data-edge-id="pending-failed" data-composition-points="491.5,92;491.5,126;582.5,126;582.5,202" data-composition-crossover="halo" data-composition-independent="true" d="M 491.5 92 L 491.5 114 Q 491.5 126 503.5 126 L 570.5 126 Q 582.5 126 582.5 138 L 582.5 202" class="a-security" data-animate="edge" style="--step: 4;" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
         </g>
 
 
@@ -932,17 +932,17 @@ opened. The complete license is preserved in
           <text x="465.5" y="83" class="t-cloud" font-size="8" text-anchor="middle">awaiting bank</text>
         </g>
 
-        <g id="node-bank_call" data-node-id="bank_call" data-node-label="Bank Call" tabindex="0" role="button" aria-label="Focus Bank Call, Payout service · fake bank, Lifecycle state" aria-pressed="false" data-node-kind="external" data-node-sublabel="Payout service · fake bank" data-node-tag="fails ~1 in 5" data-node-context="Lifecycle state">
-          <title>Bank Call · Payout service · fake bank · Lifecycle state · fails ~1 in 5</title>
-          <rect x="280.75" y="184" width="185" height="64" rx="8" class="c-mask"/>
-          <rect x="280.75" y="184" width="185" height="64" rx="8" class="c-external" data-animate="node" style="--step: 3;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(286.75 190) scale(0.6875)">
+        <g id="node-bank_call" data-node-id="bank_call" data-node-label="Bank Payment" tabindex="0" role="button" aria-label="Focus Bank Payment, Payout → Partners over Kafka, Lifecycle state" aria-pressed="false" data-node-kind="external" data-node-sublabel="Payout → Partners over Kafka" data-node-tag="fails ~1 in 5" data-node-context="Lifecycle state">
+          <title>Bank Payment · Payout → Partners over Kafka · Lifecycle state · fails ~1 in 5</title>
+          <rect x="272.5" y="202" width="196" height="64" rx="8" class="c-mask"/>
+          <rect x="272.5" y="202" width="196" height="64" rx="8" class="c-external" data-animate="node" style="--step: 3;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(278.5 208) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" x="373.25" y="207" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Bank Call</text>
-          <text x="373.25" y="224" class="t-muted" font-size="9" text-anchor="middle">Payout service · fake bank</text>
-          <text x="373.25" y="239" class="t-muted" font-size="8" text-anchor="middle">fails ~1 in 5</text>
+          <text data-node-label="" x="370.5" y="225" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Bank Payment</text>
+          <text x="370.5" y="242" class="t-muted" font-size="9" text-anchor="middle">Payout → Partners over Kafka</text>
+          <text x="370.5" y="257" class="t-muted" font-size="8" text-anchor="middle">fails ~1 in 5</text>
         </g>
 
         <g id="node-completed" data-node-id="completed" data-node-label="Completed" tabindex="0" role="button" aria-label="Focus Completed, hold captured · ledger posted, Lifecycle state" aria-pressed="false" data-node-kind="success" data-node-sublabel="hold captured · ledger posted" data-node-tag="terminal" data-node-context="Lifecycle state">
@@ -962,16 +962,16 @@ opened. The complete license is preserved in
 
         <g id="node-failed" data-node-id="failed" data-node-label="Failed" tabindex="0" role="button" aria-label="Focus Failed, hold released, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="hold released" data-node-tag="terminal" data-node-context="Lifecycle state">
           <title>Failed · hold released · Lifecycle state · terminal</title>
-          <rect x="509.75" y="184" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="509.75" y="184" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step: 5;" stroke-width="1.5"/>
-          <rect x="512.75" y="187" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(515.75 190) scale(0.6875)">
+          <rect x="512.5" y="202" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="512.5" y="202" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step: 5;" stroke-width="1.5"/>
+          <rect x="515.5" y="205" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
+          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(518.5 208) scale(0.6875)">
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6"/>
           </g>
-          <text data-node-label="" x="579.75" y="207" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Failed</text>
-          <text x="579.75" y="224" class="t-muted" font-size="9" text-anchor="middle">hold released</text>
-          <text x="579.75" y="239" class="t-security" font-size="8" text-anchor="middle">terminal</text>
+          <text data-node-label="" x="582.5" y="225" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Failed</text>
+          <text x="582.5" y="242" class="t-muted" font-size="9" text-anchor="middle">hold released</text>
+          <text x="582.5" y="257" class="t-security" font-size="8" text-anchor="middle">terminal</text>
         </g>
 
         <!-- Transition labels -->
@@ -985,46 +985,46 @@ opened. The complete license is preserved in
           <text x="608.5" y="37.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">CaptureHold</text>
           <text x="608.5" y="49.5" class="t-muted" font-size="9" text-anchor="middle">payout.succeeded.v1</text>
         </g>
-        <g data-edge-from="payout_pending" data-edge-to="bank_call" data-edge-label="Payout calls bank" data-edge-key="2" data-edge-id="pending-bank">
-          <rect x="295" y="130" width="114" height="16" rx="4" class="c-mask"/>
-          <text x="352" y="141.5" class="t-edge-dashed" font-size="10" text-anchor="middle">Payout calls bank</text>
+        <g data-edge-from="payout_pending" data-edge-to="bank_call" data-edge-label="payout.requests" data-edge-key="2" data-edge-id="pending-bank">
+          <rect x="249.5" y="156" width="102" height="16" rx="4" class="c-mask"/>
+          <text x="300.5" y="167.5" class="t-edge-dashed" font-size="10" text-anchor="middle">payout.requests</text>
         </g>
-        <g data-edge-from="bank_call" data-edge-to="payout_pending" data-edge-label="result" data-edge-key="3" data-edge-id="bank-pending">
-          <rect x="447" y="130" width="48" height="16" rx="4" class="c-mask"/>
-          <text x="471" y="141.5" class="t-edge-dashed" font-size="10" text-anchor="middle">result</text>
+        <g data-edge-from="bank_call" data-edge-to="payout_pending" data-edge-label="payout.results" data-edge-key="3" data-edge-id="bank-pending">
+          <rect x="389.5" y="165" width="96" height="16" rx="4" class="c-mask"/>
+          <text x="437.5" y="176.5" class="t-edge-dashed" font-size="10" text-anchor="middle">payout.results</text>
         </g>
         <g data-edge-from="payout_pending" data-edge-to="failed" data-edge-label="ReleaseHold" data-edge-key="4" data-edge-id="pending-failed">
-          <rect x="538" y="141" width="99" height="28" rx="4" class="c-mask"/>
-          <text x="587.5" y="152.5" class="t-edge-security" font-size="10" text-anchor="middle">ReleaseHold</text>
-          <text x="587.5" y="164.5" class="t-muted" font-size="9" text-anchor="middle">payout.failed.v1</text>
+          <rect x="588.5" y="150" width="99" height="28" rx="4" class="c-mask"/>
+          <text x="638" y="161.5" class="t-edge-security" font-size="10" text-anchor="middle">ReleaseHold</text>
+          <text x="638" y="173.5" class="t-muted" font-size="9" text-anchor="middle">payout.failed.v1</text>
         </g>
 
         <!-- Legend -->
         <g data-legend="">
-          <text x="40" y="274" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="start" data-legend-x="40" data-legend-baseline="294" data-legend-width="136">
-            <circle cx="44.5" cy="290.5" r="4.5" style="fill: var(--arrow-emphasis)"/><path d="M 49 290.5 L 58 290.5" class="a-emphasis" stroke-width="1.4"/><path d="M 57 287 L 64 290.5 L 57 294 Z" style="fill: var(--arrow-emphasis)"/>
-            <text x="74" y="294" class="t-muted" font-size="10" font-weight="500">initial state</text>
+          <text x="40" y="292" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="start" data-legend-x="40" data-legend-baseline="312" data-legend-width="136">
+            <circle cx="44.5" cy="308.5" r="4.5" style="fill: var(--arrow-emphasis)"/><path d="M 49 308.5 L 58 308.5" class="a-emphasis" stroke-width="1.4"/><path d="M 57 305 L 64 308.5 L 57 312 Z" style="fill: var(--arrow-emphasis)"/>
+            <text x="74" y="312" class="t-muted" font-size="10" font-weight="500">initial state</text>
           </g>
-          <g data-legend-semantic-kind="waiting" data-legend-x="198" data-legend-baseline="294" data-legend-width="87">
-            <rect x="198" y="286" width="14" height="9" rx="2" class="c-cloud" stroke-width="1"/>
-            <text x="220" y="294" class="t-muted" font-size="10" font-weight="500">waiting</text>
+          <g data-legend-semantic-kind="waiting" data-legend-x="198" data-legend-baseline="312" data-legend-width="87">
+            <rect x="198" y="304" width="14" height="9" rx="2" class="c-cloud" stroke-width="1"/>
+            <text x="220" y="312" class="t-muted" font-size="10" font-weight="500">waiting</text>
           </g>
-          <g data-legend-semantic-kind="success" data-legend-x="307" data-legend-baseline="294" data-legend-width="87">
-            <rect x="307" y="286" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
-            <text x="329" y="294" class="t-muted" font-size="10" font-weight="500">success</text>
+          <g data-legend-semantic-kind="success" data-legend-x="307" data-legend-baseline="312" data-legend-width="87">
+            <rect x="307" y="304" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
+            <text x="329" y="312" class="t-muted" font-size="10" font-weight="500">success</text>
           </g>
-          <g data-legend-semantic-kind="failure" data-legend-x="416" data-legend-baseline="294" data-legend-width="130">
-            <rect x="416" y="286" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
-            <text x="438" y="294" class="t-muted" font-size="10" font-weight="500">failure / exit</text>
+          <g data-legend-semantic-kind="failure" data-legend-x="416" data-legend-baseline="312" data-legend-width="130">
+            <rect x="416" y="304" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
+            <text x="438" y="312" class="t-muted" font-size="10" font-weight="500">failure / exit</text>
           </g>
-          <g data-legend-semantic-kind="external" data-legend-x="568" data-legend-baseline="294" data-legend-width="93">
-            <rect x="568" y="286" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
-            <text x="590" y="294" class="t-muted" font-size="10" font-weight="500">external</text>
+          <g data-legend-semantic-kind="external" data-legend-x="568" data-legend-baseline="312" data-legend-width="93">
+            <rect x="568" y="304" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
+            <text x="590" y="312" class="t-muted" font-size="10" font-weight="500">external</text>
           </g>
-          <g data-legend-semantic-kind="final" data-legend-x="683" data-legend-baseline="294" data-legend-width="93">
-            <rect x="683" y="286" width="14" height="9" rx="2" class="c-external" stroke-width="1"/><rect x="685.5" y="288.5" width="9" height="4" rx="1" class="c-external" style="fill: none" stroke-width="0.8"/>
-            <text x="707" y="294" class="t-muted" font-size="10" font-weight="500">final state</text>
+          <g data-legend-semantic-kind="final" data-legend-x="683" data-legend-baseline="312" data-legend-width="93">
+            <rect x="683" y="304" width="14" height="9" rx="2" class="c-external" stroke-width="1"/><rect x="685.5" y="306.5" width="9" height="4" rx="1" class="c-external" style="fill: none" stroke-width="0.8"/>
+            <text x="707" y="312" class="t-muted" font-size="10" font-weight="500">final state</text>
           </g>
         </g>
       </svg>

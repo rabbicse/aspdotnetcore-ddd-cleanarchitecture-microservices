@@ -21,6 +21,12 @@
       "sublabel": "identity (Go)"
     },
     {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "YARP :18090"
+    },
+    {
       "id": "kyc",
       "type": "backend",
       "label": "KYC",
@@ -54,27 +60,27 @@
   "segments": [
     {
       "from": 152,
-      "to": 252,
+      "to": 280,
       "label": "1. Sign in"
     },
     {
-      "from": 264,
-      "to": 528,
+      "from": 292,
+      "to": 676,
       "label": "2. Register (owner = token sub)"
     },
     {
-      "from": 540,
-      "to": 888,
+      "from": 688,
+      "to": 1072,
       "label": "3. Screening loop (choreography)"
     },
     {
-      "from": 900,
-      "to": 1248,
+      "from": 1084,
+      "to": 1468,
       "label": "4. Wallet and emails"
     },
     {
-      "from": 1260,
-      "to": 1386,
+      "from": 1480,
+      "to": 1726,
       "label": "5. Read your own"
     }
   ],
@@ -93,16 +99,25 @@
       "to": "client",
       "label": "RS512 access token (sub)",
       "variant": "return",
-      "y": 214
+      "y": 266
     },
     {
       "id": "register",
       "from": "client",
+      "to": "gateway",
+      "label": "POST /kyc/api/customers + Bearer",
+      "variant": "emphasis",
+      "note": "Chabi sign-in stays direct; the API calls go through the gateway",
+      "y": 322
+    },
+    {
+      "id": "forward-register",
+      "from": "gateway",
       "to": "kyc",
-      "label": "POST /api/customers + Bearer",
+      "label": "POST /api/customers",
       "variant": "emphasis",
       "note": "OwnerId = sub; one customer per user (409)",
-      "y": 282
+      "y": 418
     },
     {
       "id": "created",
@@ -110,8 +125,8 @@
       "to": "client",
       "label": "201 Created (Pending)",
       "variant": "return",
-      "note": "events appended to stream customer-{id}",
-      "y": 366
+      "note": "via the gateway; events appended to stream customer-{id}",
+      "y": 514
     },
     {
       "id": "publish-created",
@@ -120,7 +135,7 @@
       "label": "kyc.customer-created.v1",
       "variant": "dashed",
       "note": "publisher + outbox relay; only this and -updated carry the name",
-      "y": 450
+      "y": 610
     },
     {
       "id": "screen",
@@ -129,7 +144,7 @@
       "label": "kyc.customers",
       "variant": "dashed",
       "note": "Elasticsearch candidates + domain rule",
-      "y": 558
+      "y": 718
     },
     {
       "id": "result",
@@ -138,7 +153,7 @@
       "label": "customer-cleared | -flagged.v1",
       "variant": "dashed",
       "note": "screening.results, reason code only",
-      "y": 642
+      "y": 814
     },
     {
       "id": "decide",
@@ -147,7 +162,7 @@
       "label": "screening.results",
       "variant": "dashed",
       "note": "Worker: Verify or Reject; stale results ignored",
-      "y": 726
+      "y": 910
     },
     {
       "id": "verified",
@@ -156,7 +171,7 @@
       "label": "kyc.customer-verified | -rejected.v1",
       "variant": "dashed",
       "note": "verified carries ownerId (the sub)",
-      "y": 810
+      "y": 1006
     },
     {
       "id": "open",
@@ -165,7 +180,7 @@
       "label": "customer-verified",
       "variant": "dashed",
       "note": "one wallet per customer, owned by ownerId",
-      "y": 918
+      "y": 1114
     },
     {
       "id": "opened",
@@ -174,7 +189,7 @@
       "label": "wallet.opened.v1",
       "variant": "dashed",
       "note": "topic wallet.events",
-      "y": 1002
+      "y": 1210
     },
     {
       "id": "welcome",
@@ -183,7 +198,7 @@
       "label": "wallet.opened.v1",
       "variant": "dashed",
       "note": "Welcome email",
-      "y": 1086
+      "y": 1306
     },
     {
       "id": "rejected",
@@ -192,16 +207,25 @@
       "label": "kyc.customer-rejected.v1",
       "variant": "dashed",
       "note": "flagged: KycRejected email",
-      "y": 1170
+      "y": 1402
     },
     {
       "id": "me",
       "from": "client",
+      "to": "gateway",
+      "label": "GET /wallet/api/wallets/me",
+      "variant": "emphasis",
+      "note": "prefix stripped by the gateway",
+      "y": 1510
+    },
+    {
+      "id": "forward-me",
+      "from": "gateway",
       "to": "wallet",
       "label": "GET /api/wallets/me",
       "variant": "emphasis",
       "note": "token sub must own it, else 403",
-      "y": 1278
+      "y": 1606
     },
     {
       "id": "me-reply",
@@ -209,7 +233,7 @@
       "to": "client",
       "label": "200 the caller's wallet",
       "variant": "return",
-      "y": 1362
+      "y": 1702
     }
   ],
   "cards": [
