@@ -149,84 +149,88 @@ class _TotpSetupScreenState extends ConsumerState<TotpSetupScreen> {
     final setup = widget.setup;
     return Scaffold(
       appBar: AppBar(title: const Text('Authenticator app')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  '1. Scan this code with an authenticator app on another device, or copy the key below into an '
-                  'app on this phone.',
-                ),
-                const SizedBox(height: 16),
-                Center(
-                  child: Container(
-                    key: const Key('totpQr'),
-                    decoration: BoxDecoration(color: TransitColors.porcelain, borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.all(14),
-                    child: QrImageView(
-                      data: setup.otpauthUri,
-                      size: 200,
-                      backgroundColor: TransitColors.porcelain,
-                      semanticsLabel: 'QR code for your authenticator app',
-                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: TransitColors.page),
-                      dataModuleStyle: const QrDataModuleStyle(
-                        dataModuleShape: QrDataModuleShape.square,
-                        color: TransitColors.page,
+      body: ContentWidth(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '1. Scan this code with an authenticator app on another device, or copy the key below into an '
+                    'app on this phone.',
+                  ),
+                  const SizedBox(height: 16),
+                  Center(
+                    child: Container(
+                      key: const Key('totpQr'),
+                      decoration: BoxDecoration(color: TransitColors.porcelain, borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.all(14),
+                      child: QrImageView(
+                        data: setup.otpauthUri,
+                        size: 200,
+                        backgroundColor: TransitColors.porcelain,
+                        semanticsLabel: 'QR code for your authenticator app',
+                        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: TransitColors.page),
+                        dataModuleStyle: const QrDataModuleStyle(
+                          dataModuleShape: QrDataModuleShape.square,
+                          color: TransitColors.page,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(stationCase('Setup key'), style: TransitText.station),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SelectableText(
-                        _grouped(setup.secret),
-                        key: const Key('totpSecret'),
-                        style: TransitText.mono.copyWith(fontSize: 17, color: TransitColors.porcelain),
+                  const SizedBox(height: 16),
+                  Text(stationCase('Setup key'), style: TransitText.station),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SelectableText(
+                          _grouped(setup.secret),
+                          key: const Key('totpSecret'),
+                          style: TransitText.mono.copyWith(fontSize: 17, color: TransitColors.porcelain),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      key: const Key('copySecret'),
-                      tooltip: 'Copy key',
-                      icon: const Icon(Icons.copy),
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: setup.secret));
-                        if (context.mounted) showMessage(context, 'Key copied. Paste it into your authenticator app.');
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Time-based, 6 digits. Finish within ${setup.expiresIn.inMinutes} minutes.',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 24),
-                const Text('2. Enter the 6-digit code the app shows.'),
-                const SizedBox(height: 8),
-                TextFormField(
-                  key: const Key('totpCode'),
-                  controller: _code,
-                  decoration: const InputDecoration(labelText: 'Code'),
-                  keyboardType: TextInputType.number,
-                  autofillHints: const [AutofillHints.oneTimeCode],
-                  onFieldSubmitted: (_) => _confirm(),
-                  validator: (v) => v != null && RegExp(r'^\d{6}$').hasMatch(v.trim()) ? null : 'Enter the 6 digits.',
-                ),
-                if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('confirmTotp'),
-                  onPressed: _busy ? null : _confirm,
-                  child: const Text('Turn on'),
-                ),
-              ],
+                      IconButton(
+                        key: const Key('copySecret'),
+                        tooltip: 'Copy key',
+                        icon: const Icon(Icons.copy),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: setup.secret));
+                          if (context.mounted) {
+                            showMessage(context, 'Key copied. Paste it into your authenticator app.');
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Time-based, 6 digits. Finish within ${setup.expiresIn.inMinutes} minutes.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 24),
+                  const Text('2. Enter the 6-digit code the app shows.'),
+                  const SizedBox(height: 8),
+                  TextFormField(
+                    key: const Key('totpCode'),
+                    controller: _code,
+                    decoration: const InputDecoration(labelText: 'Code'),
+                    keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    onFieldSubmitted: (_) => _confirm(),
+                    validator: (v) => v != null && RegExp(r'^\d{6}$').hasMatch(v.trim()) ? null : 'Enter the 6 digits.',
+                  ),
+                  if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    key: const Key('confirmTotp'),
+                    onPressed: _busy ? null : _confirm,
+                    child: const Text('Turn on'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -247,43 +251,45 @@ class RecoveryCodesScreen extends StatelessWidget {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Recovery codes')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            if (justEnabled) ...[
-              Text('Two-step verification is on.', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 8),
-            ],
-            const Text(
-              'Keep these codes somewhere safe. Each one signs you in once if you lose your authenticator app. '
-              'They are shown only now.',
-            ),
-            const SizedBox(height: 16),
-            Panel(
-              child: SelectableText(
-                codes.join('\n'),
-                key: const Key('recoveryCodes'),
-                style: TransitText.mono.copyWith(fontSize: 16, height: 1.7, color: TransitColors.porcelain),
+      body: ContentWidth(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              if (justEnabled) ...[
+                Text('Two-step verification is on.', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+              ],
+              const Text(
+                'Keep these codes somewhere safe. Each one signs you in once if you lose your authenticator app. '
+                'They are shown only now.',
               ),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              key: const Key('copyRecoveryCodes'),
-              icon: const Icon(Icons.copy),
-              label: const Text('Copy all'),
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: codes.join('\n')));
-                if (context.mounted) showMessage(context, 'Recovery codes copied.');
-              },
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              key: const Key('recoveryCodesDone'),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('I saved them'),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Panel(
+                child: SelectableText(
+                  codes.join('\n'),
+                  key: const Key('recoveryCodes'),
+                  style: TransitText.mono.copyWith(fontSize: 16, height: 1.7, color: TransitColors.porcelain),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                key: const Key('copyRecoveryCodes'),
+                icon: const Icon(Icons.copy),
+                label: const Text('Copy all'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: codes.join('\n')));
+                  if (context.mounted) showMessage(context, 'Recovery codes copied.');
+                },
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                key: const Key('recoveryCodesDone'),
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('I saved them'),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -12,6 +12,7 @@ import '../features/security/presentation/security_screen.dart';
 import '../features/wallet/presentation/wallet_view.dart';
 import 'developer_panel.dart';
 import 'providers.dart';
+import '../core/ui/common_widgets.dart';
 
 /// The registered customer's home: wallet (or KYC status until verified), identity (KYC and documents) and inbox.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -99,7 +100,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: SafeArea(bottom: false, child: body),
+      body: ContentWidth(child: SafeArea(bottom: false, child: body)),
       bottomNavigationBar: StationTabBar(tabs: _tabs, selectedIndex: _tab, onSelected: (i) => setState(() => _tab = i)),
     );
   }

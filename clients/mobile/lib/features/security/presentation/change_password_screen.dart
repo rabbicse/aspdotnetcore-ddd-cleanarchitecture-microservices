@@ -54,34 +54,39 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Change password')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Your other devices are signed out; this one stays signed in.', style: theme.textTheme.bodyLarge),
-                const SizedBox(height: 20),
-                TextFormField(
-                  key: const Key('currentPassword'),
-                  controller: _current,
-                  decoration: const InputDecoration(labelText: 'Current password'),
-                  obscureText: true,
-                  autofillHints: const [AutofillHints.password],
-                  validator: (v) => v != null && v.isNotEmpty ? null : 'Enter your current password.',
-                ),
-                const SizedBox(height: 12),
-                NewPasswordFields(password: _password, confirm: _confirm),
-                if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('savePassword'),
-                  onPressed: _busy ? null : _change,
-                  child: const Text('Change password'),
-                ),
-              ],
+      body: ContentWidth(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Your other devices are signed out; this one stays signed in.',
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                  const SizedBox(height: 20),
+                  TextFormField(
+                    key: const Key('currentPassword'),
+                    controller: _current,
+                    decoration: const InputDecoration(labelText: 'Current password'),
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    validator: (v) => v != null && v.isNotEmpty ? null : 'Enter your current password.',
+                  ),
+                  const SizedBox(height: 12),
+                  NewPasswordFields(password: _password, confirm: _confirm),
+                  if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    key: const Key('savePassword'),
+                    onPressed: _busy ? null : _change,
+                    child: const Text('Change password'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

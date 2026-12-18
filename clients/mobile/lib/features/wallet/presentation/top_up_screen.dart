@@ -102,36 +102,38 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Top up')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-          children: [
-            Text('Add money from your card.', style: Theme.of(context).textTheme.bodyLarge),
-            const SizedBox(height: 16),
-            const RoutePreview(
-              saga: plannedTopUp,
-              title: 'Top-up route',
-              note: 'The card gateway answers over Kafka; the balance changes only once it is credited.',
-            ),
-            const SizedBox(height: 24),
-            AmountField(controller: _amount),
-            if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
-            const SizedBox(height: 28),
-            FilledButton(
-              key: const Key('submit'),
-              onPressed: _busy ? null : _submit,
-              child: Text(_error == null ? 'Top up' : 'Try again'),
-            ),
-            if (_busy) ...[
+      body: ContentWidth(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            children: [
+              Text('Add money from your card.', style: Theme.of(context).textTheme.bodyLarge),
               const SizedBox(height: 16),
-              Text(
-                'Waiting for the card gateway…',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall,
+              const RoutePreview(
+                saga: plannedTopUp,
+                title: 'Top-up route',
+                note: 'The card gateway answers over Kafka; the balance changes only once it is credited.',
               ),
+              const SizedBox(height: 24),
+              AmountField(controller: _amount),
+              if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
+              const SizedBox(height: 28),
+              FilledButton(
+                key: const Key('submit'),
+                onPressed: _busy ? null : _submit,
+                child: Text(_error == null ? 'Top up' : 'Try again'),
+              ),
+              if (_busy) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Waiting for the card gateway…',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

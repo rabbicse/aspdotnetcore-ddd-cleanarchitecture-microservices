@@ -72,6 +72,8 @@ No gradients, glass or glow; motion honours the system's reduce-motion setting (
   line and, for a failure, a scarlet service alert with the reason code.
 - **Navigation.** A station-tick bottom bar (Wallet, Identity, Inbox); the top bar carries the wordmark, the
   developer button and the account menu.
+- **Tablets** (iPad and Android tablets are supported): every screen's content stops at 720 dp wide and is centred
+  (`ContentWidth`); the bars keep the full width and bottom sheets stop at Material's 640 dp.
 
 ## Developer panel
 
