@@ -40,7 +40,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 1. Land KYC
 
 - [x] PR #29: merged into `master` (CI still waits for the packages in section 0).
-- [ ] Tear down the test stack on 192.168.0.50 (project `kyc`) and remove `~/work/kyc` and `~/work/kycfeed`.
+- [ ] Tear down the test stack on the test server (project `kyc`) and remove `~/work/kyc` and `~/work/kycfeed`.
 - [x] Fix a doc contradiction. CLAUDE.md says "never put personal data in an integration event", but `kyc.customer-created.v1` and `-updated.v1` carry the name on purpose, for Screening. State the exception in CLAUDE.md, ADR 0005 and the wiki.
 - [x] KYC open review findings:
   - #3: page `GET /api/customers` (skip/take, `pageSize` 1..100, default 20).
@@ -200,7 +200,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Least-privilege users `analytics_writer` / `analytics_reader` (`devops/clickhouse/analytics-init.sh`); facts append only.
 - [x] Read-only API `/api/analytics/*` with optional Chabi verification (`analytics:read`, granted to `operator`).
 - [x] Grafana: ClickHouse plugin and the *Wallet business* dashboard with the observability overlay.
-- [x] Unit and Testcontainers tests, `analytics-ci.yml`; verified on 192.168.0.50 with the storyline E2E.
+- [x] Unit and Testcontainers tests, `analytics-ci.yml`; verified on the test server with the storyline E2E.
 - [ ] Archify diagrams: add Analytics to the system and events diagrams.
 - [x] At scale: the refreshable views rewrite only the last `ANALYTICS_RECENT_DAYS` (7) days every 30 s, reading twice that many days of facts, into versioned `daily_*_versions` tables; a full rebuild (daily and on start) covers later outcomes (branch `feature/analytics-incremental`).
 - [ ] An Analytics page for operators in the web client.
@@ -211,7 +211,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Balanced, append-only journal: a deferred constraint trigger checks debits = credits per entry, triggers refuse UPDATE/DELETE/TRUNCATE; corrections are reversals (`accounting:adjust`).
 - [x] Idempotency: inbox by event id plus one entry per `(kind, source id)` with a stable id; any arrival order posts the same ledger.
 - [x] Read API `/api/*` (accounts, balances as of, journal entries, trial balance, reconciliation) behind `accounting:read`; unit, API, worker and Testcontainers tests, `accounting-ci.yml`; a storyline check.
-- [x] Run the Testcontainers tests and the storyline with `accounting` on 192.168.0.50 (13 integration tests; storyline 9/9 with the trial balance balanced).
+- [x] Run the Testcontainers tests and the storyline with `accounting` on the test server (13 integration tests; storyline 9/9 with the trial balance balanced).
 - [ ] Contract: an optional `amount` + `currency` on `payout.succeeded.v1` (additive) so a payout settles without waiting for Wallet's event; a card settlement event to clear `card-clearing`.
 - [ ] Daily close (lock a period, carry balances forward) and a runtime database role that cannot run DDL or disable the triggers.
 - [ ] Archify diagrams: add Accounting to the system and events diagrams.
