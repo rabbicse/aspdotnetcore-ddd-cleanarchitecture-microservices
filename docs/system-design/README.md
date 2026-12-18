@@ -32,13 +32,26 @@ in [`docs/diagrams`](../diagrams).
 ![System landscape: every service with its tools and data stores](system-landscape.svg)
 
 A one-picture overview in the style of [dotnet/eShop](https://github.com/dotnet/eShop)'s, top to bottom: the clients
-and the edge (gateway, identity), the services with their data stores, the Kafka event bus with its main topics, and
-two bands for observability and for the platform (Docker Compose, GitHub Actions, PgBouncer, Debezium, k6). Inside each service an
-icon marks the role of each part (HTTP API, background worker) and a logo marks each data store or partner; the legend
-at the top explains both. Logos are [Simple Icons](https://simpleicons.org) (CC0); Redis (the classic stacked mark),
-Debezium, Loki, PgBouncer, the fake partners and the role icons are drawn glyphs. It is not an Archify diagram: `system-landscape.gen.js` writes the
-SVG (`npm install simple-icons`, then `node system-landscape.gen.js system-landscape.svg`). The clients are drawn
-behind the gateway, which is how they are built now.
+and the edge (gateway with its routes, identity), the services, the Kafka event bus, and two bands for observability and
+for the platform (Docker Compose, GitHub Actions, PgBouncer, Kafka Connect with Debezium, k6).
+
+Services never call each other, so the only lines between them go through the Kafka band: each service has one
+orange arrow when it publishes and one blue arrow when it consumes, and its card lists the exact topics on each side
+(from [docs/events.md](../events.md)). The services that publish (KYC, Wallet, Screening, Payout, Partners) sit above
+the band; the ones that only consume (Accounting, Notification, Realtime, Audit, Analytics) sit below it. Realtime
+also writes its own compacted `realtime.owners` index. The band lists the ten domain topics, plus the internal ones
+(`realtime.owners`, Screening's `screening.cdc.*` change data capture, Kafka Connect's offsets) and the dead letters,
+one `<service>.dlq` per consumer group. Each service publishes through an outbox in its own database and consumes
+behind an inbox.
+
+Inside each card an icon marks the role of each part (HTTP API, background worker) and a logo marks each data store or
+fake partner; the legend at the top explains the icons and the line styles. The gateway routes `/kyc`, `/wallet`,
+`/screening`, `/payout`, `/accounting`, `/analytics` and the `/realtime` WebSocket; Partners, Notification and Audit
+have no route. Outside the gateway the clients reach only Chabi (sign-in), MinIO (presigned document uploads) and,
+in development, the mail sandbox page. Logos are [Simple Icons](https://simpleicons.org) (CC0); DistCache, Debezium,
+Loki, PgBouncer, the fake partners and the role icons are drawn glyphs. It is not an Archify diagram:
+`system-landscape.gen.js` writes the SVG (`npm install simple-icons`, then
+`node system-landscape.gen.js system-landscape.svg`).
 
 ## 0b. How work and data flow
 

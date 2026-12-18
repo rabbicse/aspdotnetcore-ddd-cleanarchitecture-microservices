@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/system-design/README.md#0-system-landscape"><img src="docs/system-design/system-landscape.svg" width="100%" alt="Digital Wallet reference architecture: Next.js and Flutter clients; the YARP API gateway and Chabi identity; KYC, Wallet, Payout, Partners, Screening, Accounting and Notification on .NET 10 and Realtime, Audit and Analytics in Go, each with its data stores; Apache Kafka as the event bus; observability with OpenTelemetry, Jaeger, Prometheus, Loki and Grafana; platform with Docker Compose, GitHub Actions, PgBouncer, Debezium and k6"></a>
+  <a href="docs/system-design/README.md#0-system-landscape"><img src="docs/system-design/system-landscape.svg" width="100%" alt="Digital Wallet reference architecture: Next.js and Flutter clients; the YARP API gateway and Chabi identity; KYC, Wallet, Screening, Payout and Partners publish to and consume from Apache Kafka, the only link between services, and Accounting, Notification, Realtime, Audit and Analytics consume from it, each card listing its topics and data stores; observability with OpenTelemetry, Jaeger, Prometheus, Loki and Grafana; platform with Docker Compose, GitHub Actions, PgBouncer, Debezium and k6"></a>
 </p>
 
 ## ✨ What's inside
