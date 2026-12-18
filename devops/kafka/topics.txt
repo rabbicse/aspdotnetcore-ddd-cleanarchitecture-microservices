@@ -9,6 +9,10 @@ screening.results        3           604800000      # in use: Screening -> KYC (
 wallet.events            3           604800000      # in use: Wallet -> Notification, Accounting
 payout.requests          3           604800000      # in use: Wallet -> Payout
 payout.results           3           604800000      # in use: Payout -> Wallet
+partners.card-charge-requests  3     604800000      # in use: Wallet -> Partners (fake card gateway)
+partners.card-charge-results   3     604800000      # in use: Partners -> Wallet
+partners.bank-payment-requests 3     604800000      # in use: Payout -> Partners (fake bank)
+partners.bank-payment-results  3     604800000      # in use: Partners -> Payout
 # Dead-letter topics: one per consuming service, 1 partition (no ordering to keep), 30 days to inspect them.
 kyc.customers.dlq        1           2592000000     # in use: KYC.Worker today (EventBus default "{topic}.dlq")
 kyc.dlq                  1           2592000000     # in use: KYC.Worker screening results (group kyc-screening)
@@ -19,6 +23,7 @@ notification.dlq         1           2592000000     # in use: Notification
 audit.dlq                1           2592000000     # in use: Audit
 analytics.dlq            1           2592000000     # in use: Analytics
 accounting.dlq           1           2592000000     # in use: Accounting
+partners.dlq             1           2592000000     # in use: Partners
 # Change data capture (Screening's Debezium connector, compose.screening.yml). Internal to Screening: row images of its
 # own tables, read only by Screening.Worker's indexer (group screening-indexer). Not part of the event contract in
 # docs/events.md, and the Audit service does not consume them.
