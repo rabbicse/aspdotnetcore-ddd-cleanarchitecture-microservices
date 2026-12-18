@@ -263,7 +263,7 @@ appended after the commit, best effort, never read back). Now the stream is the 
 - [ ] The manual PDF (`docs/manual/digital-wallet-manual.pdf`) needs rebuilding for the changed chapters.
 - [ ] Later: a migration that drops `legacy_customers` / `legacy_customer_documents` once every deployment has run
   the import (both providers).
-- [ ] Deploy to the server (`~/work/kyc`): the import runs at the API's start; the worker needs
+- [x] Deploy to the server (`~/work/kyc`): the import runs at the API's start; the worker needs
   `ConnectionStrings__EventStoreDbConnection` (in `devops/compose/compose.yml` now).
 
 ## Mehedi.\* package change list (for you)

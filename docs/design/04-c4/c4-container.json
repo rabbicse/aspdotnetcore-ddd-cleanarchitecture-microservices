@@ -1,0 +1,1265 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "C4 level 2: containers of the Digital Wallet System",
+    "output": "docs/design/04-c4/c4-container.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "parentHref": "c4-context.html",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Person or client app"
+        },
+        "backend": {
+          "label": "Service container (.NET 10 or Go)"
+        },
+        "database": {
+          "label": "Data store"
+        },
+        "messagebus": {
+          "label": "Kafka / Kafka Connect"
+        },
+        "security": {
+          "label": "Identity and edge"
+        },
+        "external": {
+          "label": "Fake provider (dev tool)"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "customer",
+      "type": "frontend",
+      "icon": "person",
+      "label": "Customer",
+      "sublabel": "signed in through wallet-app",
+      "pos": [
+        700,
+        30
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "operator",
+      "type": "frontend",
+      "icon": "person",
+      "label": "Operator",
+      "sublabel": "role operator",
+      "pos": [
+        1300,
+        30
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "Web app",
+      "sublabel": "Next.js :13080, BFF proxy",
+      "explanation": "clients/web. The browser calls the Next.js server, which proxies /backend/{kyc,wallet,sandbox} to KYC.API, Wallet.API and the message sandbox, and signs users in with Chabi when AUTH_MODE=chabi. The browser opens the Realtime WebSocket itself (URL from /api/realtime) and PUTs documents straight to MinIO with presigned URLs. It does not use the gateway.",
+      "sources": [
+        {
+          "path": "clients/web/lib/server/config.ts",
+          "line": 8,
+          "end_line": 39,
+          "label": "backend URLs"
+        },
+        {
+          "path": "devops/compose/compose.web.yml",
+          "line": 13,
+          "end_line": 35,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        1080,
+        130
+      ],
+      "size": [
+        220,
+        56
+      ]
+    },
+    {
+      "id": "mobile",
+      "type": "frontend",
+      "label": "Mobile app",
+      "sublabel": "Flutter, URLs via --dart-define",
+      "explanation": "clients/mobile. Calls KYC.API, Wallet.API, the message sandbox, Chabi and the Realtime WebSocket directly; the base URLs come from --dart-define (KYC_API_URL, WALLET_API_URL, SANDBOX_URL, CHABI_URL, REALTIME_URL). It does not use the gateway.",
+      "sources": [
+        {
+          "path": "clients/mobile/lib/core/config/app_config.dart",
+          "line": 30,
+          "end_line": 35,
+          "label": "base URLs"
+        }
+      ],
+      "pos": [
+        400,
+        130
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "API gateway",
+      "sublabel": "YARP :18090; clients do not use it yet",
+      "explanation": "microservices/Gateway, overlay gateway. Routes /kyc, /wallet, /screening, /payout, /analytics, /accounting and /realtime (WebSockets), strips the prefix, adds correlation id, trace context, rate limits, CORS and a body limit, and forwards Authorization and Idempotency-* unchanged. Only two of its routes are drawn.",
+      "sources": [
+        {
+          "path": "devops/compose/compose.gateway.yml",
+          "line": 19,
+          "end_line": 26,
+          "label": "container"
+        },
+        {
+          "path": "microservices/Gateway/src/Gateway.API"
+        }
+      ],
+      "pos": [
+        1500,
+        130
+      ],
+      "size": [
+        240,
+        56
+      ]
+    },
+    {
+      "id": "chabi",
+      "type": "security",
+      "label": "Chabi",
+      "sublabel": "Go IdP :18080, opt-in",
+      "explanation": "Separate repository, built from source by compose.identity.yml. Issues RS512 access tokens; every API, Realtime and the gateway verify them locally against its JWKS (those edges are not drawn). Stores users in database identity through PgBouncer.",
+      "sources": [
+        {
+          "path": "devops/compose/compose.identity.yml",
+          "line": 29,
+          "end_line": 51,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        40,
+        130
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "kyc-api",
+      "type": "backend",
+      "label": "KYC.API",
+      "sublabel": "ASP.NET Core :8080",
+      "emphasis": true,
+      "explanation": "Customer commands and queries, documents (presigned MinIO URLs), async jobs, search and KYC analytics. Appends customer events to EventStoreDB; CustomerEventPublisher stages them in the outbox and the relay sends them to kyc.customers. Reads the Mongo read model through the cache, searches Elasticsearch and queries ClickHouse (not drawn). Runs the PostgreSQL job worker.",
+      "href": "c4-component-kyc.html",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Presentation/KYC.API/Program.cs",
+          "line": 35,
+          "end_line": 59,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        380,
+        260
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "kyc-worker",
+      "type": "backend",
+      "label": "KYC.Worker",
+      "sublabel": "projections, results",
+      "explanation": "Consumes kyc.customers (group kyc-projections: rebuilds the Mongo, Elasticsearch and ClickHouse projections from the stream, then invalidates the cache) and screening.results (group kyc-screening: verify or reject, appended to EventStoreDB). Its relay is off; the API publishes its outbox rows.",
+      "href": "c4-component-kyc.html",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Presentation/KYC.Worker/Program.cs",
+          "line": 14,
+          "end_line": 50,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        380,
+        500
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "kyc-db",
+      "type": "database",
+      "label": "kyc DB",
+      "sublabel": "outbox, inbox, jobs",
+      "explanation": "Database kyc: outbox_messages, inbox_messages, idempotency_keys, event_subscription_checkpoints and the jobs schema. Reached through PgBouncer (transaction mode), except the job store, which connects straight to postgres:5432 because LISTEN/NOTIFY needs a session. SQL Server replaces the write part with the mssql overlay.",
+      "sources": [
+        {
+          "path": "devops/compose/compose.postgres.yml",
+          "line": 16,
+          "end_line": 36,
+          "label": "connection strings"
+        }
+      ],
+      "pos": [
+        506,
+        380
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "eventstore",
+      "type": "database",
+      "label": "EventStoreDB",
+      "sublabel": "customer streams",
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 180,
+          "end_line": 190,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        344,
+        380
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "mongo",
+      "type": "database",
+      "label": "MongoDB",
+      "sublabel": "read model",
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 103,
+          "end_line": 107,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        668,
+        380
+      ],
+      "size": [
+        122,
+        56
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "DistCache / Redis",
+      "sublabel": "KYC read cache",
+      "explanation": "DistCache by default; the redis overlay switches KYC to Redis (Cache:Provider).",
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 118,
+          "end_line": 123,
+          "label": "DistCache"
+        },
+        {
+          "path": "devops/compose/compose.redis.yml",
+          "line": 1,
+          "end_line": 28,
+          "label": "Redis overlay"
+        }
+      ],
+      "pos": [
+        172,
+        380
+      ],
+      "size": [
+        160,
+        56
+      ]
+    },
+    {
+      "id": "minio",
+      "type": "database",
+      "label": "MinIO",
+      "sublabel": "kyc-documents",
+      "sources": [
+        {
+          "path": "devops/compose/compose.minio.yml",
+          "line": 26,
+          "end_line": 40,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        40,
+        380
+      ],
+      "size": [
+        120,
+        56
+      ]
+    },
+    {
+      "id": "elasticsearch",
+      "type": "database",
+      "label": "Elasticsearch",
+      "sublabel": "search, sanctions",
+      "sources": [
+        {
+          "path": "devops/compose/compose.search.yml",
+          "line": 1,
+          "end_line": 33,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        40,
+        730
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "clickhouse",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "kyc, audit, analytics",
+      "sources": [
+        {
+          "path": "devops/compose/compose.clickhouse.yml",
+          "line": 6,
+          "end_line": 18,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        380,
+        860
+      ],
+      "size": [
+        160,
+        100
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "event backbone",
+      "emphasis": true,
+      "explanation": "Topics come from devops/kafka/topics.txt (kafka-init). Domain topics: kyc.customers, wallet.events, screening.requests, screening.results, payout.requests, payout.results; one <service>.dlq each; the compacted realtime.owners; Debezium's internal screening.cdc.*.",
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 136,
+          "end_line": 170,
+          "label": "broker, kafka-init"
+        },
+        {
+          "path": "devops/kafka/topics.txt"
+        }
+      ],
+      "pos": [
+        820,
+        260
+      ],
+      "size": [
+        120,
+        740
+      ]
+    },
+    {
+      "id": "wallet-api",
+      "type": "backend",
+      "label": "Wallet.API",
+      "sublabel": ":18081, outbox relay",
+      "emphasis": true,
+      "href": "c4-component-wallet.html",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Presentation/Wallet.API/Program.cs",
+          "line": 9,
+          "end_line": 22,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        1020,
+        260
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "wallet-worker",
+      "type": "backend",
+      "label": "Wallet.Worker",
+      "sublabel": "opens wallets, sagas",
+      "href": "c4-component-wallet.html",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Presentation/Wallet.Worker/Program.cs",
+          "line": 6,
+          "end_line": 17,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        1020,
+        360
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "wallet-db",
+      "type": "database",
+      "label": "wallet DB",
+      "sublabel": "PostgreSQL",
+      "sources": [
+        {
+          "path": "devops/compose/compose.wallet.yml",
+          "line": 15,
+          "end_line": 28,
+          "label": "connection"
+        }
+      ],
+      "pos": [
+        1300,
+        285
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "screening-api",
+      "type": "backend",
+      "label": "Screening.API",
+      "sublabel": ":18082, outbox relay",
+      "sources": [
+        {
+          "path": "microservices/Screening/src/Presentation/Screening.API/Program.cs",
+          "line": 10,
+          "end_line": 25,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        560,
+        610
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "screening-worker",
+      "type": "backend",
+      "label": "Screening.Worker",
+      "sublabel": "screening, CDC indexer",
+      "sources": [
+        {
+          "path": "microservices/Screening/src/Presentation/Screening.Worker/Program.cs",
+          "line": 7,
+          "end_line": 24,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        560,
+        710
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "screening-db",
+      "type": "database",
+      "label": "screening DB",
+      "sublabel": "PostgreSQL",
+      "sources": [
+        {
+          "path": "devops/compose/compose.screening.yml",
+          "line": 28,
+          "end_line": 32,
+          "label": "connection"
+        }
+      ],
+      "pos": [
+        280,
+        640
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "connect",
+      "type": "messagebus",
+      "label": "Kafka Connect",
+      "sublabel": "Debezium :18084",
+      "explanation": "Streams sanctions_entries and screening_checks to the internal topics screening.cdc.* over logical replication, connecting straight to postgres:5432 (role screening_cdc), not through PgBouncer.",
+      "sources": [
+        {
+          "path": "devops/compose/compose.screening.yml",
+          "line": 108,
+          "end_line": 139,
+          "label": "kafka-connect"
+        }
+      ],
+      "pos": [
+        280,
+        760
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "payout-api",
+      "type": "backend",
+      "label": "Payout.API",
+      "sublabel": ":18083, outbox relay",
+      "sources": [
+        {
+          "path": "microservices/Payout/src/Presentation/Payout.API/Program.cs",
+          "line": 9,
+          "end_line": 20,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        1020,
+        460
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "payout-worker",
+      "type": "backend",
+      "label": "Payout.Worker",
+      "sublabel": "SKIP LOCKED, fake bank",
+      "sources": [
+        {
+          "path": "microservices/Payout/src/Presentation/Payout.Worker/Program.cs",
+          "line": 6,
+          "end_line": 22,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        1020,
+        560
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "payout-db",
+      "type": "database",
+      "label": "payout DB",
+      "sublabel": "PostgreSQL",
+      "sources": [
+        {
+          "path": "devops/compose/compose.payout.yml",
+          "line": 15,
+          "end_line": 28,
+          "label": "connection"
+        }
+      ],
+      "pos": [
+        1300,
+        485
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "notification-worker",
+      "type": "backend",
+      "label": "Notification.Worker",
+      "sublabel": "emails over SMTP",
+      "sources": [
+        {
+          "path": "microservices/Notification/src/Presentation/Notification.Worker/Program.cs",
+          "line": 7,
+          "end_line": 18,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        1020,
+        860
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "notification-db",
+      "type": "database",
+      "label": "notification DB",
+      "sublabel": "PostgreSQL",
+      "sources": [
+        {
+          "path": "devops/compose/compose.notification.yml",
+          "line": 19,
+          "end_line": 30,
+          "label": "connection"
+        }
+      ],
+      "pos": [
+        1020,
+        950
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "accounting-api",
+      "type": "backend",
+      "label": "Accounting.API",
+      "sublabel": ":18087, ledger reads",
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Presentation/Accounting.API/Program.cs",
+          "line": 1,
+          "end_line": 12,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        1020,
+        660
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "accounting-worker",
+      "type": "backend",
+      "label": "Accounting.Worker",
+      "sublabel": "journal entries",
+      "sources": [
+        {
+          "path": "microservices/Accounting/src/Presentation/Accounting.Worker/Program.cs",
+          "line": 6,
+          "end_line": 17,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        1020,
+        760
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "accounting-db",
+      "type": "database",
+      "label": "accounting DB",
+      "sublabel": "PostgreSQL",
+      "sources": [
+        {
+          "path": "devops/compose/compose.accounting.yml",
+          "line": 13,
+          "end_line": 26,
+          "label": "connection"
+        }
+      ],
+      "pos": [
+        1300,
+        685
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "audit",
+      "type": "backend",
+      "label": "Audit",
+      "sublabel": "Go: consumer + API :8090",
+      "explanation": "Records every integration event's envelope (key and event-* headers, never the payload) in ClickHouse database audit.",
+      "sources": [
+        {
+          "path": "microservices/Audit/cmd"
+        },
+        {
+          "path": "devops/compose/compose.audit.yml",
+          "line": 26,
+          "end_line": 61,
+          "label": "containers"
+        }
+      ],
+      "pos": [
+        580,
+        850
+      ],
+      "size": [
+        160,
+        56
+      ]
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "Analytics",
+      "sublabel": "Go: consumer + API :18085",
+      "explanation": "Group analytics reads every domain topic's payload, drops personal fields, stores facts in ClickHouse database analytics and recomputes daily aggregates with refreshable materialized views.",
+      "sources": [
+        {
+          "path": "microservices/Analytics/cmd"
+        },
+        {
+          "path": "devops/compose/compose.analytics.yml",
+          "line": 49,
+          "end_line": 87,
+          "label": "containers"
+        }
+      ],
+      "pos": [
+        580,
+        935
+      ],
+      "size": [
+        160,
+        56
+      ]
+    },
+    {
+      "id": "realtime",
+      "type": "backend",
+      "label": "Realtime",
+      "sublabel": "Go WebSocket :18086",
+      "explanation": "Pushes ids and statuses of a user's own KYC and wallet events. Keeps its customer to owner index in the compacted topic realtime.owners; reads kyc.customers and wallet.events from the end.",
+      "sources": [
+        {
+          "path": "microservices/Realtime/cmd/realtime"
+        },
+        {
+          "path": "devops/compose/compose.realtime.yml",
+          "line": 14,
+          "end_line": 26,
+          "label": "container"
+        }
+      ],
+      "pos": [
+        790,
+        130
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "sandbox",
+      "type": "external",
+      "label": "Message sandbox",
+      "sublabel": "Go, SMTP :11025",
+      "sources": [
+        {
+          "path": "devops/compose/compose.notification.yml",
+          "line": 51,
+          "end_line": 58,
+          "label": "container"
+        },
+        {
+          "path": "tools/message-sandbox/README.md",
+          "line": 1,
+          "end_line": 22,
+          "label": "sandbox"
+        }
+      ],
+      "pos": [
+        1300,
+        860
+      ],
+      "size": [
+        200,
+        56
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "KYC",
+      "wraps": [
+        "kyc-api",
+        "kyc-worker",
+        "kyc-db",
+        "eventstore",
+        "mongo",
+        "cache",
+        "minio"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Wallet",
+      "wraps": [
+        "wallet-api",
+        "wallet-worker",
+        "wallet-db"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Screening",
+      "wraps": [
+        "screening-api",
+        "screening-worker",
+        "screening-db",
+        "connect"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Payout",
+      "wraps": [
+        "payout-api",
+        "payout-worker",
+        "payout-db"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Notification",
+      "wraps": [
+        "notification-worker",
+        "notification-db"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Accounting",
+      "wraps": [
+        "accounting-api",
+        "accounting-worker",
+        "accounting-db"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "c-web",
+      "from": "customer",
+      "to": "web",
+      "label": "browser",
+      "variant": "emphasis"
+    },
+    {
+      "id": "c-mobile",
+      "from": "customer",
+      "to": "mobile",
+      "label": "app"
+    },
+    {
+      "id": "o-web",
+      "from": "operator",
+      "to": "web",
+      "label": "operator page"
+    },
+    {
+      "id": "web-kyc",
+      "from": "web",
+      "to": "kyc-api",
+      "label": "REST via /backend",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-wallet",
+      "from": "web",
+      "to": "wallet-api",
+      "label": "REST via /backend",
+      "variant": "emphasis"
+    },
+    {
+      "id": "mobile-kyc",
+      "from": "mobile",
+      "to": "kyc-api",
+      "label": "REST"
+    },
+    {
+      "id": "mobile-wallet",
+      "from": "mobile",
+      "to": "wallet-api",
+      "label": "REST"
+    },
+    {
+      "id": "web-chabi",
+      "from": "web",
+      "to": "chabi",
+      "label": "sign-in",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "top",
+      "via": [
+        [
+          1190,
+          12
+        ],
+        [
+          140,
+          12
+        ]
+      ]
+    },
+    {
+      "id": "mobile-chabi",
+      "from": "mobile",
+      "to": "chabi",
+      "label": "sign-in",
+      "variant": "security"
+    },
+    {
+      "id": "web-realtime",
+      "from": "web",
+      "to": "realtime",
+      "label": "WebSocket"
+    },
+    {
+      "id": "mobile-realtime",
+      "from": "mobile",
+      "to": "realtime",
+      "label": "WebSocket"
+    },
+    {
+      "id": "gw-wallet",
+      "from": "gateway",
+      "to": "wallet-api",
+      "label": "routes all APIs; unused",
+      "variant": "dashed"
+    },
+    {
+      "id": "kyc-api-es",
+      "from": "kyc-api",
+      "to": "eventstore",
+      "label": "append",
+      "variant": "emphasis"
+    },
+    {
+      "id": "kyc-worker-es",
+      "from": "kyc-worker",
+      "to": "eventstore",
+      "label": "read"
+    },
+    {
+      "id": "kyc-api-db",
+      "from": "kyc-api",
+      "to": "kyc-db",
+      "label": "outbox, jobs"
+    },
+    {
+      "id": "kyc-worker-db",
+      "from": "kyc-worker",
+      "to": "kyc-db",
+      "label": "inbox"
+    },
+    {
+      "id": "kyc-worker-mongo",
+      "from": "kyc-worker",
+      "to": "mongo",
+      "label": "project"
+    },
+    {
+      "id": "kyc-api-cache",
+      "from": "kyc-api",
+      "to": "cache",
+      "label": "cache-aside"
+    },
+    {
+      "id": "kyc-api-minio",
+      "from": "kyc-api",
+      "to": "minio",
+      "label": "presign"
+    },
+    {
+      "id": "kyc-worker-search",
+      "from": "kyc-worker",
+      "to": "elasticsearch",
+      "label": "index"
+    },
+    {
+      "id": "kyc-worker-ch",
+      "from": "kyc-worker",
+      "to": "clickhouse",
+      "label": "feed"
+    },
+    {
+      "id": "kyc-api-kafka",
+      "from": "kyc-api",
+      "to": "kafka",
+      "label": "relay",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "kafka-kyc-worker",
+      "from": "kafka",
+      "to": "kyc-worker",
+      "label": "consume"
+    },
+    {
+      "id": "wallet-api-db",
+      "from": "wallet-api",
+      "to": "wallet-db",
+      "label": "SQL"
+    },
+    {
+      "id": "wallet-worker-db",
+      "from": "wallet-worker",
+      "to": "wallet-db",
+      "label": "SQL"
+    },
+    {
+      "id": "wallet-api-kafka",
+      "from": "wallet-api",
+      "to": "kafka",
+      "label": "relay",
+      "variant": "emphasis",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "kafka-wallet-worker",
+      "from": "kafka",
+      "to": "wallet-worker",
+      "label": "consume"
+    },
+    {
+      "id": "screening-api-db",
+      "from": "screening-api",
+      "to": "screening-db",
+      "label": "SQL"
+    },
+    {
+      "id": "screening-worker-db",
+      "from": "screening-worker",
+      "to": "screening-db",
+      "label": "SQL"
+    },
+    {
+      "id": "screening-worker-search",
+      "from": "screening-worker",
+      "to": "elasticsearch",
+      "label": "match, index"
+    },
+    {
+      "id": "connect-db",
+      "from": "connect",
+      "to": "screening-db",
+      "label": "replication",
+      "labelDy": -22
+    },
+    {
+      "id": "connect-kafka",
+      "from": "connect",
+      "to": "kafka",
+      "label": "screening.cdc.*"
+    },
+    {
+      "id": "screening-api-kafka",
+      "from": "screening-api",
+      "to": "kafka",
+      "label": "relay"
+    },
+    {
+      "id": "kafka-screening-worker",
+      "from": "kafka",
+      "to": "screening-worker",
+      "label": "consume"
+    },
+    {
+      "id": "payout-api-db",
+      "from": "payout-api",
+      "to": "payout-db",
+      "label": "SQL"
+    },
+    {
+      "id": "payout-worker-db",
+      "from": "payout-worker",
+      "to": "payout-db",
+      "label": "SQL"
+    },
+    {
+      "id": "payout-api-kafka",
+      "from": "payout-api",
+      "to": "kafka",
+      "label": "relay"
+    },
+    {
+      "id": "kafka-payout-worker",
+      "from": "kafka",
+      "to": "payout-worker",
+      "label": "consume"
+    },
+    {
+      "id": "kafka-notification",
+      "from": "kafka",
+      "to": "notification-worker",
+      "label": "consume"
+    },
+    {
+      "id": "notification-db-edge",
+      "from": "notification-worker",
+      "to": "notification-db",
+      "label": "SQL"
+    },
+    {
+      "id": "notification-sandbox",
+      "from": "notification-worker",
+      "to": "sandbox",
+      "label": "SMTP"
+    },
+    {
+      "id": "accounting-api-db",
+      "from": "accounting-api",
+      "to": "accounting-db",
+      "label": "SQL"
+    },
+    {
+      "id": "accounting-worker-db",
+      "from": "accounting-worker",
+      "to": "accounting-db",
+      "label": "SQL"
+    },
+    {
+      "id": "kafka-accounting",
+      "from": "kafka",
+      "to": "accounting-worker",
+      "label": "consume"
+    },
+    {
+      "id": "kafka-audit",
+      "from": "kafka",
+      "to": "audit",
+      "label": "envelopes"
+    },
+    {
+      "id": "audit-ch",
+      "from": "audit",
+      "to": "clickhouse",
+      "label": "write"
+    },
+    {
+      "id": "kafka-analytics",
+      "from": "kafka",
+      "to": "analytics",
+      "label": "payloads"
+    },
+    {
+      "id": "analytics-ch",
+      "from": "analytics",
+      "to": "clickhouse",
+      "label": "write"
+    },
+    {
+      "id": "kafka-realtime",
+      "from": "kafka",
+      "to": "realtime",
+      "label": "from the end"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Edge as built",
+      "items": [
+        "The web and mobile apps call KYC.API and Wallet.API directly; the YARP gateway routes every API but no client uses it yet",
+        "Chabi signs users in; every API, Realtime and the gateway verify its RS512 tokens locally against the JWKS (not drawn)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Between services",
+      "items": [
+        "Kafka is the only link: no service calls another over HTTP",
+        "Each API runs its service's outbox relay; each Worker consumes behind an inbox and dead-letters to <service>.dlq"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Data ownership",
+      "items": [
+        "One PostgreSQL database per service (kyc, wallet, screening, payout, notification, accounting, identity) on one server, through PgBouncer in transaction mode",
+        "Exceptions: KYC's job store and Debezium connect to postgres:5432 directly"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Not drawn",
+      "items": [
+        "Chabi's identity database, PgBouncer as a separate box, the OpenTelemetry collector, Jaeger, Prometheus, Loki and Grafana (deployment view)",
+        "Screening, Payout, Accounting, Analytics and Audit read APIs called by operators"
+      ]
+    }
+  ]
+}

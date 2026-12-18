@@ -143,7 +143,7 @@ gateway would get `POST /charges` with `Idempotency-Key: wallet-top-up-{topUpId}
 than the lease, retries on timeouts, connection errors and 5xx with the same key, and no retry on a decline. A top-up
 left in flight for longer than the gateway keeps its keys needs reconciliation against the gateway's report (not built).
 
-## Sagas and consistency## Sagas and consistency
+## Sagas and consistency
 
 `POST /api/transfers` and `POST /api/withdrawals` answer `202` once the hold is placed and the request is in the
 outbox; the outcome arrives later (Screening, then Payout, through Kafka). Poll `GET /api/transfers/{id}` or

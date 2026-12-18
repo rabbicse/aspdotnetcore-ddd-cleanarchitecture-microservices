@@ -1,0 +1,963 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "C4 level 3: components of KYC.API and KYC.Worker",
+    "output": "docs/design/04-c4/c4-component-kyc.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "parentHref": "c4-container.html",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Caller outside KYC"
+        },
+        "backend": {
+          "label": "Component (class or group of classes)"
+        },
+        "security": {
+          "label": "Domain model"
+        },
+        "database": {
+          "label": "Data store (container)"
+        },
+        "messagebus": {
+          "label": "Kafka (container)"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "clients",
+      "type": "frontend",
+      "label": "Web and mobile apps",
+      "sublabel": "HTTP JSON, Idempotency-Key",
+      "sources": [
+        {
+          "path": "clients/web/lib/api/kyc.ts",
+          "line": 85,
+          "end_line": 95,
+          "label": "KYC client"
+        }
+      ],
+      "pos": [
+        40,
+        30
+      ],
+      "size": [
+        200,
+        56
+      ]
+    },
+    {
+      "id": "controllers",
+      "type": "backend",
+      "label": "Controllers",
+      "sublabel": "5 controllers, /api/*",
+      "explanation": "CustomersController (/api/customers: POST, POST async, GET me, GET by id, GET list, PUT, verify, reject, DELETE), CustomerDocumentsController (/api/customers/{id}/documents), JobsController (/api/jobs/{id}), SearchController (/api/customers/search), AnalyticsController (/api/analytics/*). They send commands and queries through IMediator and map Result<T> to HTTP (ResultExtensions); GlobalExceptionHandler turns validation failures into 400 problems.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Presentation/KYC.API/Controllers/CustomersController.cs",
+          "line": 24,
+          "end_line": 25,
+          "label": "CustomersController"
+        },
+        {
+          "path": "microservices/KYC/src/Presentation/KYC.API/Controllers"
+        }
+      ],
+      "pos": [
+        40,
+        150
+      ],
+      "size": [
+        210,
+        56
+      ]
+    },
+    {
+      "id": "pipeline",
+      "type": "backend",
+      "label": "Mehedi.Mediator pipeline",
+      "sublabel": "LoggingBehavior, ValidationBehavior",
+      "explanation": "AddApplications registers the handlers, the FluentValidation validators and two open behaviors in order: LoggingBehavior wraps ValidationBehavior, which wraps the handler.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/DependencyInjection.cs",
+          "line": 27,
+          "end_line": 49,
+          "label": "AddApplications"
+        },
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/Behaviors/ValidationBehavior.cs",
+          "line": 1,
+          "end_line": 44
+        }
+      ],
+      "pos": [
+        300,
+        150
+      ],
+      "size": [
+        230,
+        56
+      ]
+    },
+    {
+      "id": "commands",
+      "type": "backend",
+      "label": "Command handlers",
+      "sublabel": "customers, documents",
+      "explanation": "CreateCustomerCommandHandler, UpdateCustomerCommandHandler, VerifyCustomerCommandHandler, RejectCustomerCommandHandler, DeleteCustomerCommandHandler, RequestDocumentUploadCommandHandler, CompleteDocumentUploadCommandHandler and GetDocumentDownloadUrlQueryHandler. They load or build the Customer, call its behavior, and commit through IUnitOfWork; ownership is checked through ICurrentCaller.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/UseCases/Customers/Commands/CreateCustomerCommandHandler.cs",
+          "line": 30,
+          "end_line": 37
+        },
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/UseCases/Customers/Documents/RequestDocumentUploadCommand.cs",
+          "line": 67,
+          "end_line": 74
+        }
+      ],
+      "pos": [
+        900,
+        150
+      ],
+      "size": [
+        210,
+        56
+      ]
+    },
+    {
+      "id": "aggregate",
+      "type": "security",
+      "label": "Customer aggregate",
+      "sublabel": "KYC.Domain, raises events",
+      "explanation": "The sole authority on validity: Register, UpdateDetails, Verify, Reject, Delete and its documents. Every state change raises a domain event; broken rules throw DomainException (409). The Domain has no package dependencies.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Core/KYC.Domain/Aggregates/CustomerAggregate/Customer.cs",
+          "line": 21,
+          "end_line": 21,
+          "label": "Customer"
+        }
+      ],
+      "pos": [
+        900,
+        30
+      ],
+      "size": [
+        210,
+        56
+      ]
+    },
+    {
+      "id": "repouow",
+      "type": "backend",
+      "label": "Repository + unit of work",
+      "sublabel": "EventSourced*, expected revision",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Infrastructure/EventSourcing/EventSourcedCustomerRepository.cs",
+          "line": 1,
+          "end_line": 50
+        },
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Infrastructure/EventSourcing/EventSourcedUnitOfWork.cs",
+          "line": 30,
+          "end_line": 157
+        }
+      ],
+      "explanation": "EventSourcedCustomerRepository rehydrates the Customer from customer-{id}; EventSourcedUnitOfWork appends its new events with the aggregate Version as expected revision (a concurrent change is ConcurrencyConflictException, 409), reserves customerowner-{ownerId} for a new owned customer, then dispatches DomainEventNotification<T> in process.",
+      "pos": [
+        880,
+        270
+      ],
+      "size": [
+        250,
+        56
+      ]
+    },
+    {
+      "id": "idem",
+      "type": "backend",
+      "label": "EventSourcedIdempotencyStore",
+      "sublabel": "Idempotency-Key, 24 h",
+      "explanation": "Stores each Idempotency-Key with the change (index table idempotency_keys in the write database); IdempotencyKeyCleanup, hosted in the API, deletes expired keys.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Infrastructure/EventSourcing/EventSourcedIdempotencyStore.cs",
+          "line": 1,
+          "end_line": 68
+        },
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Infrastructure/Persistence/IdempotencyKeyCleanup.cs",
+          "line": 1,
+          "end_line": 70
+        }
+      ],
+      "pos": [
+        1400,
+        270
+      ],
+      "size": [
+        220,
+        56
+      ]
+    },
+    {
+      "id": "streamstore",
+      "type": "backend",
+      "label": "KurrentEventStreamStore",
+      "sublabel": "IEventStreamStore",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Infrastructure/EventSourcing/IEventStreamStore.cs",
+          "line": 1,
+          "end_line": 102
+        },
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.EventStore.EventStoreDB.Infrastructure/KurrentEventStreamStore.cs",
+          "line": 12,
+          "end_line": 116
+        }
+      ],
+      "pos": [
+        1040,
+        390
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "docs",
+      "type": "backend",
+      "label": "S3DocumentStorage",
+      "sublabel": "IDocumentStorage, presigned URLs",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Documents.S3.Infrastructure/S3DocumentStorage.cs",
+          "line": 15,
+          "end_line": 76
+        }
+      ],
+      "pos": [
+        1170,
+        150
+      ],
+      "size": [
+        220,
+        56
+      ]
+    },
+    {
+      "id": "jobs",
+      "type": "backend",
+      "label": "PostgresJobScheduler + JobWorker",
+      "sublabel": "IJobScheduler, SKIP LOCKED",
+      "explanation": "POST /api/customers/async enqueues a CreateCustomerJob through IJobScheduler into the jobs schema (SKIP LOCKED claims, LISTEN/NOTIFY wake-ups, leases, retries). JobWorker, hosted in the API, runs CreateCustomerJobHandler, which sends CreateCustomerCommand through the mediator.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.BackgroundJobs.Infrastructure/DependencyInjection.cs",
+          "line": 60,
+          "end_line": 79
+        },
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/UseCases/Customers/Jobs/CreateCustomerJobHandler.cs"
+        }
+      ],
+      "pos": [
+        40,
+        270
+      ],
+      "size": [
+        210,
+        56
+      ]
+    },
+    {
+      "id": "queries",
+      "type": "backend",
+      "label": "Query handlers",
+      "sublabel": "by id, list, me, search, analytics",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/UseCases/Customers/Queries/GetCustomerByIdQueryHandler.cs",
+          "line": 10,
+          "end_line": 38
+        },
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/UseCases/Analytics/Queries/AnalyticsQueryHandlers.cs",
+          "line": 12,
+          "end_line": 29
+        }
+      ],
+      "pos": [
+        440,
+        270
+      ],
+      "size": [
+        380,
+        56
+      ]
+    },
+    {
+      "id": "cachesvc",
+      "type": "backend",
+      "label": "DistributedCacheService",
+      "sublabel": "ICacheService, cache-aside",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Cache.Infrastructure/Services/DistributedCacheService.cs",
+          "line": 10,
+          "end_line": 87
+        }
+      ],
+      "pos": [
+        250,
+        390
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "readrepo",
+      "type": "backend",
+      "label": "CustomerQueryRepository",
+      "sublabel": "ICustomerQueryRepository",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Read.Mongo.Infrastructure/Repositories/CustomerQueryRepository.cs",
+          "line": 14,
+          "end_line": 82
+        }
+      ],
+      "pos": [
+        440,
+        390
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "search",
+      "type": "backend",
+      "label": "ElasticsearchCustomerSearch",
+      "sublabel": "ICustomerSearch",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Search.Elasticsearch.Infrastructure/Index/ElasticsearchCustomerSearch.cs",
+          "line": 16,
+          "end_line": 217
+        }
+      ],
+      "pos": [
+        640,
+        390
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "ClickHouseKycAnalytics",
+      "sublabel": "IKycAnalytics",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Analytics.ClickHouse.Infrastructure/Storage/ClickHouseKycAnalytics.cs",
+          "line": 18,
+          "end_line": 155
+        }
+      ],
+      "pos": [
+        840,
+        390
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "publisher",
+      "type": "backend",
+      "label": "CustomerEventPublisher",
+      "sublabel": "in API; follows $all",
+      "explanation": "Hosted in the API, one replica by lease. Subscribes to the store from its checkpoint (stream prefix customer-), maps each event with IIntegrationEventMapper to topic, key and integration event, and adds it to the outbox in one transaction with the checkpoint.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Infrastructure/EventSourcing/Publishing/CustomerEventPublisher.cs",
+          "line": 24,
+          "end_line": 140
+        }
+      ],
+      "pos": [
+        1300,
+        390
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "relay",
+      "type": "backend",
+      "label": "Outbox relay",
+      "sublabel": "Mehedi.EventBus.Outbox, in API",
+      "explanation": "Registered by AddWriteStore (AddOutbox<ApplicationDbContext>); publishes outbox_messages to Kafka through Mehedi.EventBus.Kafka with leases, ordering and backoff. Messaging:Outbox:RelayEnabled is false in KYC.Worker.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Infrastructure/DependencyInjection.cs",
+          "line": 37,
+          "end_line": 43
+        },
+        {
+          "path": "microservices/KYC/src/Presentation/KYC.Worker/appsettings.json",
+          "line": 25,
+          "end_line": 25,
+          "label": "RelayEnabled false"
+        }
+      ],
+      "pos": [
+        1440,
+        650
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "consumers",
+      "type": "backend",
+      "label": "Kafka consumers + inbox",
+      "sublabel": "kyc-projections, kyc-screening",
+      "explanation": "Mehedi.EventBus.Kafka consumer groups kyc-projections (kyc.customers, dead letters kyc.customers.dlq) and kyc-screening (screening.results, dead letters kyc.dlq), behind the inbox filter on inbox_messages.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Presentation/KYC.Worker/ConsumerRegistration.cs",
+          "line": 10,
+          "end_line": 33
+        },
+        {
+          "path": "microservices/KYC/src/Presentation/KYC.Worker/Program.cs",
+          "line": 37,
+          "end_line": 43
+        }
+      ],
+      "pos": [
+        1040,
+        770
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "projection",
+      "type": "backend",
+      "label": "CustomerProjectionHandler",
+      "sublabel": "rebuild, invalidate cache",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/UseCases/Customers/Projections/CustomerProjectionHandler.cs",
+          "line": 18,
+          "end_line": 67
+        }
+      ],
+      "pos": [
+        440,
+        770
+      ],
+      "size": [
+        220,
+        56
+      ]
+    },
+    {
+      "id": "projections",
+      "type": "backend",
+      "label": "ICustomerProjection x3",
+      "sublabel": "Mongo, Search, Analytics",
+      "explanation": "MongoCustomerProjection (read model), SearchCustomerProjection (alias kyc-customers, only when Elasticsearch is configured) and AnalyticsCustomerProjection (buffered ClickHouse feed, only when Analytics:Enabled). Idempotent; they throw on failure so the consumer retries.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Read.Mongo.Infrastructure/Projections/MongoCustomerProjection.cs",
+          "line": 9,
+          "end_line": 46
+        },
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Search.Elasticsearch.Infrastructure/Projections/SearchCustomerProjection.cs",
+          "line": 8,
+          "end_line": 36
+        },
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Analytics.ClickHouse.Infrastructure/Feed/AnalyticsCustomerProjection.cs",
+          "line": 14,
+          "end_line": 31
+        }
+      ],
+      "pos": [
+        440,
+        650
+      ],
+      "size": [
+        400,
+        56
+      ]
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "ScreeningResultHandler",
+      "sublabel": "Verify or Reject",
+      "explanation": "Loads the customer through the repository and appends Verify or Reject through the unit of work (the same EventSourced classes, in the worker process). Results older than DetailsChangedAt are stale and ignored.",
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Application/KYC.Application/UseCases/Screening/ScreeningResultHandler.cs",
+          "line": 32,
+          "end_line": 130
+        }
+      ],
+      "pos": [
+        1040,
+        650
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "eventstore",
+      "type": "database",
+      "label": "EventStoreDB",
+      "sublabel": "customer-{id} streams",
+      "pos": [
+        1040,
+        520
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "kycdb",
+      "type": "database",
+      "label": "kyc DB (PgBouncer)",
+      "sublabel": "outbox, inbox, keys",
+      "pos": [
+        1300,
+        520
+      ],
+      "size": [
+        330,
+        56
+      ]
+    },
+    {
+      "id": "minio",
+      "type": "database",
+      "label": "MinIO",
+      "sublabel": "kyc-documents",
+      "pos": [
+        1450,
+        150
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "DistCache / Redis",
+      "sublabel": "Cache:Provider",
+      "pos": [
+        250,
+        520
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "mongo",
+      "type": "database",
+      "label": "MongoDB",
+      "sublabel": "read model",
+      "pos": [
+        440,
+        520
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "es",
+      "type": "database",
+      "label": "Elasticsearch",
+      "sublabel": "kyc-customers",
+      "pos": [
+        640,
+        520
+      ],
+      "size": [
+        180,
+        56
+      ]
+    },
+    {
+      "id": "clickhouse",
+      "type": "database",
+      "label": "ClickHouse",
+      "sublabel": "database kyc",
+      "pos": [
+        840,
+        520
+      ],
+      "size": [
+        170,
+        56
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "integration events",
+      "pos": [
+        1440,
+        770
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "jobsdb",
+      "type": "database",
+      "label": "kyc DB: jobs schema",
+      "sublabel": "direct :5432, LISTEN/NOTIFY",
+      "pos": [
+        40,
+        390
+      ],
+      "size": [
+        190,
+        56
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "KYC.Worker",
+      "wraps": [
+        "projections",
+        "screening",
+        "projection",
+        "consumers"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "k1",
+      "from": "clients",
+      "to": "controllers",
+      "label": "HTTP JSON",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k2",
+      "from": "controllers",
+      "to": "pipeline",
+      "label": "Send",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k3",
+      "from": "pipeline",
+      "to": "commands",
+      "label": "commands",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k4",
+      "from": "pipeline",
+      "to": "queries",
+      "label": "queries"
+    },
+    {
+      "id": "k5",
+      "from": "controllers",
+      "to": "jobs",
+      "label": "enqueue (async)"
+    },
+    {
+      "id": "k6",
+      "from": "jobs",
+      "to": "pipeline",
+      "label": "CreateCustomerCommand"
+    },
+    {
+      "id": "k7",
+      "from": "commands",
+      "to": "aggregate",
+      "label": "behavior"
+    },
+    {
+      "id": "k8",
+      "from": "commands",
+      "to": "repouow",
+      "label": "load, commit",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k10",
+      "from": "commands",
+      "to": "idem",
+      "label": "key"
+    },
+    {
+      "id": "k11",
+      "from": "commands",
+      "to": "docs",
+      "label": "presign"
+    },
+    {
+      "id": "k13",
+      "from": "repouow",
+      "to": "streamstore",
+      "label": "read, append",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k14",
+      "from": "streamstore",
+      "to": "eventstore",
+      "label": "gRPC",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k15",
+      "from": "idem",
+      "to": "kycdb",
+      "label": "idempotency_keys"
+    },
+    {
+      "id": "k16",
+      "from": "jobs",
+      "to": "jobsdb",
+      "label": "jobs schema"
+    },
+    {
+      "id": "k17",
+      "from": "docs",
+      "to": "minio",
+      "label": "presigned URL"
+    },
+    {
+      "id": "k18",
+      "from": "queries",
+      "to": "cachesvc",
+      "label": "get or create"
+    },
+    {
+      "id": "k19",
+      "from": "cachesvc",
+      "to": "cache",
+      "label": "Redis protocol"
+    },
+    {
+      "id": "k20",
+      "from": "queries",
+      "to": "readrepo",
+      "label": "on miss"
+    },
+    {
+      "id": "k21",
+      "from": "readrepo",
+      "to": "mongo",
+      "label": "find"
+    },
+    {
+      "id": "k22",
+      "from": "queries",
+      "to": "search",
+      "label": "search"
+    },
+    {
+      "id": "k23",
+      "from": "search",
+      "to": "es",
+      "label": "query"
+    },
+    {
+      "id": "k24",
+      "from": "queries",
+      "to": "analytics",
+      "label": "reports"
+    },
+    {
+      "id": "k25",
+      "from": "analytics",
+      "to": "clickhouse",
+      "label": "SQL"
+    },
+    {
+      "id": "k26",
+      "from": "publisher",
+      "to": "streamstore",
+      "label": "subscribe"
+    },
+    {
+      "id": "k27",
+      "from": "publisher",
+      "to": "kycdb",
+      "label": "outbox + checkpoint"
+    },
+    {
+      "id": "k28",
+      "from": "relay",
+      "to": "kycdb",
+      "label": "poll outbox"
+    },
+    {
+      "id": "k29",
+      "from": "relay",
+      "to": "kafka",
+      "label": "kyc.customers",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k30",
+      "from": "kafka",
+      "to": "consumers",
+      "label": "consume",
+      "variant": "emphasis"
+    },
+    {
+      "id": "k31",
+      "from": "consumers",
+      "to": "kycdb",
+      "label": "inbox"
+    },
+    {
+      "id": "k32",
+      "from": "consumers",
+      "to": "projection",
+      "label": "customer events"
+    },
+    {
+      "id": "k33",
+      "from": "consumers",
+      "to": "screening",
+      "label": "screening results"
+    },
+    {
+      "id": "k35",
+      "from": "projection",
+      "to": "projections",
+      "label": "run each"
+    },
+    {
+      "id": "k36",
+      "from": "projection",
+      "to": "cache",
+      "label": "invalidate"
+    },
+    {
+      "id": "k37",
+      "from": "projections",
+      "to": "mongo",
+      "label": "upsert"
+    },
+    {
+      "id": "k38",
+      "from": "projections",
+      "to": "es",
+      "label": "index"
+    },
+    {
+      "id": "k39",
+      "from": "projections",
+      "to": "clickhouse",
+      "label": "feed"
+    },
+    {
+      "id": "k40",
+      "from": "screening",
+      "to": "eventstore",
+      "label": "Verify / Reject"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "violet",
+      "title": "Where it runs",
+      "items": [
+        "Every component above the data stores runs in KYC.API, including CustomerEventPublisher and the outbox relay; the framed group below them runs in KYC.Worker",
+        "Both processes use the same repository, unit of work and IEventStreamStore classes"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Write path",
+      "items": [
+        "Controller → pipeline → command handler → Customer → unit of work appends to customer-{id} at the expected revision",
+        "CustomerEventPublisher turns stored events into outbox rows; the relay in KYC.API sends them to kyc.customers"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Read path",
+      "items": [
+        "Queries never touch the write database: cache-aside over MongoDB, plus Elasticsearch search and ClickHouse reports",
+        "Reads lag writes (eventual consistency, ADR 0005)"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "KYC.Worker",
+      "items": [
+        "Projections rebuild the customer from its stream (CustomerSnapshotReader), then invalidate the cache",
+        "Screening results append Verify or Reject through the same repository and unit of work classes, in the worker process"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Left out",
+      "items": [
+        "Auth (KYC.Identity.Infrastructure), OpenTelemetry, health checks, the legacy import, CustomerMetricsHandler",
+        "The SQL Server write-store variant (Database:Provider)"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,700 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "C4 level 3: components of Wallet.API and Wallet.Worker",
+    "output": "docs/design/04-c4/c4-component-wallet.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "parentHref": "c4-container.html",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Caller outside Wallet"
+        },
+        "backend": {
+          "label": "Component (class or group of classes)"
+        },
+        "security": {
+          "label": "Domain model"
+        },
+        "external": {
+          "label": "Simulated partner (in process)"
+        },
+        "database": {
+          "label": "Data store (container)"
+        },
+        "messagebus": {
+          "label": "Kafka (container)"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "clients",
+      "type": "frontend",
+      "label": "Web and mobile apps",
+      "sublabel": "HTTP JSON, Idempotency-Key",
+      "pos": [
+        40,
+        30
+      ],
+      "size": [
+        200,
+        56
+      ],
+      "sources": [
+        {
+          "path": "clients/web/lib/server/config.ts",
+          "line": 16,
+          "end_line": 18,
+          "label": "WALLET_API_URL"
+        }
+      ]
+    },
+    {
+      "id": "card",
+      "type": "external",
+      "label": "FakeCardGateway",
+      "sublabel": "ICardGateway, approves all",
+      "pos": [
+        660,
+        30
+      ],
+      "size": [
+        200,
+        56
+      ],
+      "explanation": "Stands in for a card gateway: approves every charge in process and is idempotent by top-up id (same id, same answer; same id with another amount is declined).",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Payments/FakeCardGateway.cs",
+          "line": 6,
+          "end_line": 45
+        }
+      ]
+    },
+    {
+      "id": "controllers",
+      "type": "backend",
+      "label": "Controllers",
+      "sublabel": "Wallets, Transfers, Withdrawals",
+      "pos": [
+        40,
+        150
+      ],
+      "size": [
+        220,
+        56
+      ],
+      "explanation": "WalletsController (/api/wallets: list by customer, me, by id, ledger, POST top-ups), TransfersController (/api/transfers), WithdrawalsController (/api/withdrawals), plus GET /api/me. Creating POSTs read the Idempotency-Key header; ownership is checked through ICurrentCaller (HttpCurrentCaller).",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Presentation/Wallet.API/Controllers/WalletsController.cs",
+          "line": 22,
+          "end_line": 137
+        },
+        {
+          "path": "microservices/Wallet/src/Presentation/Wallet.API/Program.cs",
+          "line": 54,
+          "end_line": 55
+        }
+      ]
+    },
+    {
+      "id": "pipeline",
+      "type": "backend",
+      "label": "Mehedi.Mediator pipeline",
+      "sublabel": "LoggingBehavior, ValidationBehavior",
+      "pos": [
+        320,
+        150
+      ],
+      "size": [
+        240,
+        56
+      ],
+      "explanation": "LoggingBehavior comes from Mehedi.Application.SharedKernel; ValidationBehavior (FluentValidation) is local. Added in that order with AddOpenBehavior.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/DependencyInjection.cs",
+          "line": 22,
+          "end_line": 48
+        }
+      ]
+    },
+    {
+      "id": "commands",
+      "type": "backend",
+      "label": "Command handlers",
+      "sublabel": "top-up, transfer, withdrawal",
+      "pos": [
+        640,
+        150
+      ],
+      "size": [
+        240,
+        56
+      ],
+      "explanation": "TopUpWalletCommandHandler (case 3: commit the key in flight with a top-up id, charge the card, then credit and post). RequestTransferCommandHandler starts the transfer saga (case 4): hold on the sender, Transfer in Screening, wallet.transfer-screening-requested.v1 to screening.requests. RequestWithdrawalCommandHandler starts the withdrawal saga (case 6): hold, Withdrawal, wallet.payout-requested to payout.requests.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Wallets/Commands/TopUpWalletCommand.cs",
+          "line": 18,
+          "end_line": 58
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Transfers/Commands/RequestTransferCommand.cs",
+          "line": 17,
+          "end_line": 52
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Withdrawals/Commands/RequestWithdrawalCommand.cs",
+          "line": 45,
+          "end_line": 53
+        }
+      ]
+    },
+    {
+      "id": "uow",
+      "type": "backend",
+      "label": "UnitOfWork",
+      "sublabel": "one transaction, IOutbox",
+      "pos": [
+        980,
+        150
+      ],
+      "size": [
+        200,
+        56
+      ],
+      "explanation": "Maps the aggregates' domain events (IIntegrationEventMapper) and stages them through IOutbox in the same SaveChanges. A stale wallets.version or a duplicate key becomes ConcurrencyConflictException (409 or a consumer retry). Used by both processes.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/UnitOfWork.cs",
+          "line": 10,
+          "end_line": 88
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/WalletIntegrationEventMapper.cs",
+          "line": 20,
+          "end_line": 66
+        }
+      ]
+    },
+    {
+      "id": "queries",
+      "type": "backend",
+      "label": "Query handlers",
+      "sublabel": "wallet, me, ledger, transfer",
+      "pos": [
+        300,
+        280
+      ],
+      "size": [
+        220,
+        56
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Wallets/Queries/WalletQueries.cs",
+          "line": 45,
+          "end_line": 49
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Transfers/Queries/GetTransferQuery.cs",
+          "line": 16,
+          "end_line": 16
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Withdrawals/Queries/GetWithdrawalQuery.cs",
+          "line": 13,
+          "end_line": 13
+        }
+      ]
+    },
+    {
+      "id": "persistence",
+      "type": "backend",
+      "label": "Repositories + EfLedger",
+      "sublabel": "wallets, transfers, ledger",
+      "pos": [
+        600,
+        280
+      ],
+      "size": [
+        210,
+        56
+      ],
+      "explanation": "WalletRepository, TransferRepository, WithdrawalRepository, VerifiedCustomerRepository and EfLedger (ILedger: double-entry ledger_entries, each posting sums to zero; (posting_id, wallet_id) is unique). Used by both processes.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Repositories.cs",
+          "line": 15,
+          "end_line": 79
+        }
+      ]
+    },
+    {
+      "id": "domain",
+      "type": "security",
+      "label": "Aggregates",
+      "sublabel": "WalletAccount, Transfer, Withdrawal",
+      "pos": [
+        850,
+        280
+      ],
+      "size": [
+        210,
+        56
+      ],
+      "explanation": "WalletAccount (balance, holds, version), Transfer and Withdrawal (saga state), LedgerEntry. Wallet.Domain depends only on Mehedi.Core.SharedKernel.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Core/Wallet.Domain/Wallets/WalletAccount.cs",
+          "line": 16,
+          "end_line": 182
+        },
+        {
+          "path": "microservices/Wallet/src/Core/Wallet.Domain/Transfers/Transfer.cs",
+          "line": 30,
+          "end_line": 184
+        },
+        {
+          "path": "microservices/Wallet/src/Core/Wallet.Domain/Withdrawals/Withdrawal.cs",
+          "line": 25,
+          "end_line": 167
+        }
+      ]
+    },
+    {
+      "id": "idem",
+      "type": "backend",
+      "label": "EfIdempotencyStore",
+      "sublabel": "keys per operation + wallet",
+      "pos": [
+        1220,
+        280
+      ],
+      "size": [
+        210,
+        56
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Repositories.cs",
+          "line": 80,
+          "end_line": 107
+        }
+      ]
+    },
+    {
+      "id": "cleanup",
+      "type": "backend",
+      "label": "IdempotencyKeyCleanupService",
+      "sublabel": "deletes keys after 24 h",
+      "pos": [
+        1470,
+        280
+      ],
+      "size": [
+        250,
+        56
+      ],
+      "explanation": "BackgroundService hosted by Wallet.API (Idempotency:Cleanup:Enabled); deletes expired keys in batches.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/IdempotencyKeyCleanupService.cs",
+          "line": 1,
+          "end_line": 87
+        },
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/DependencyInjection.cs",
+          "line": 92,
+          "end_line": 102
+        }
+      ]
+    },
+    {
+      "id": "walletdb",
+      "type": "database",
+      "label": "wallet DB (PgBouncer)",
+      "sublabel": "wallets, holds, ledger_entries, transfers, withdrawals, idempotency_keys, outbox, inbox",
+      "pos": [
+        600,
+        410
+      ],
+      "size": [
+        1120,
+        56
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Configurations/WalletConfigurations.cs",
+          "line": 13,
+          "end_line": 218
+        }
+      ]
+    },
+    {
+      "id": "relay",
+      "type": "backend",
+      "label": "Outbox relay",
+      "sublabel": "Mehedi.EventBus.Outbox, API only",
+      "pos": [
+        600,
+        540
+      ],
+      "size": [
+        220,
+        56
+      ],
+      "explanation": "Registered with AddOutbox<WalletDbContext>; RelayEnabled is true in Wallet.API and false in Wallet.Worker, so the API publishes the rows both processes stage.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/DependencyInjection.cs",
+          "line": 56,
+          "end_line": 68
+        },
+        {
+          "path": "microservices/Wallet/src/Presentation/Wallet.Worker/appsettings.json",
+          "line": 20,
+          "end_line": 20,
+          "label": "RelayEnabled false"
+        }
+      ]
+    },
+    {
+      "id": "openwallet",
+      "type": "backend",
+      "label": "OpenWalletCommandHandler",
+      "sublabel": "case 1, owner from ownerId",
+      "pos": [
+        900,
+        540
+      ],
+      "size": [
+        230,
+        56
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Wallets/Commands/OpenWalletCommand.cs",
+          "line": 30,
+          "end_line": 36
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/Consumed/WalletConsumers.cs",
+          "line": 17,
+          "end_line": 28
+        }
+      ]
+    },
+    {
+      "id": "transferresult",
+      "type": "backend",
+      "label": "TransferScreeningResultHandlers",
+      "sublabel": "cleared: capture; flagged: release",
+      "pos": [
+        1160,
+        540
+      ],
+      "size": [
+        260,
+        56
+      ],
+      "explanation": "Ends the transfer saga. Cleared: capture the hold, debit the sender, credit the recipient, post to the ledger, mark Completed. Flagged (compensation): release the hold, mark Rejected. A finished transfer ignores a late or repeated result.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Transfers/Commands/TransferScreeningResultCommands.cs",
+          "line": 13,
+          "end_line": 46
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/Consumed/WalletConsumers.cs",
+          "line": 30,
+          "end_line": 51
+        }
+      ]
+    },
+    {
+      "id": "payoutresult",
+      "type": "backend",
+      "label": "PayoutResultHandlers",
+      "sublabel": "succeeded: capture; failed: release",
+      "pos": [
+        1450,
+        540
+      ],
+      "size": [
+        250,
+        56
+      ],
+      "explanation": "Ends the withdrawal saga. payout.succeeded.v1: capture the hold, post (wallet minus, bank plus), mark Completed. payout.failed.v1 (compensation): release the hold, mark Failed.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/UseCases/Withdrawals/Commands/PayoutResultCommands.cs",
+          "line": 12,
+          "end_line": 45
+        },
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/Consumed/WalletConsumers.cs",
+          "line": 53,
+          "end_line": 74
+        }
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "wallet and saga topics",
+      "pos": [
+        600,
+        670
+      ],
+      "size": [
+        220,
+        56
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/WalletTopics.cs",
+          "line": 1,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "consumers",
+      "type": "backend",
+      "label": "Kafka consumer + inbox",
+      "sublabel": "kyc.customers, screening.results, payout.results",
+      "pos": [
+        900,
+        670
+      ],
+      "size": [
+        800,
+        56
+      ],
+      "explanation": "One consumer group behind the inbox (inbox_messages, same transaction as the change); failures retry with backoff, then go to wallet.dlq. Handlers are chosen by event name: CustomerVerifiedConsumer, TransferScreeningResultConsumer, PayoutResultConsumer.",
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/DependencyInjection.cs",
+          "line": 127,
+          "end_line": 142
+        },
+        {
+          "path": "microservices/Wallet/src/Presentation/Wallet.Worker/Program.cs",
+          "line": 14,
+          "end_line": 17
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Wallet.Worker",
+      "wraps": [
+        "openwallet",
+        "transferresult",
+        "payoutresult",
+        "consumers"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "w1",
+      "from": "clients",
+      "to": "controllers",
+      "label": "HTTP JSON",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w2",
+      "from": "controllers",
+      "to": "pipeline",
+      "label": "Send",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w3",
+      "from": "pipeline",
+      "to": "commands",
+      "label": "commands",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w4",
+      "from": "pipeline",
+      "to": "queries",
+      "label": "queries"
+    },
+    {
+      "id": "w5",
+      "from": "commands",
+      "to": "card",
+      "label": "charge"
+    },
+    {
+      "id": "w6",
+      "from": "commands",
+      "to": "uow",
+      "label": "commit",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w7",
+      "from": "commands",
+      "to": "persistence",
+      "label": "load"
+    },
+    {
+      "id": "w8",
+      "from": "commands",
+      "to": "domain",
+      "label": "hold, credit"
+    },
+    {
+      "id": "w9",
+      "from": "commands",
+      "to": "idem",
+      "label": "key"
+    },
+    {
+      "id": "w10",
+      "from": "queries",
+      "to": "persistence",
+      "label": "read"
+    },
+    {
+      "id": "w11",
+      "from": "persistence",
+      "to": "walletdb",
+      "label": "EF Core"
+    },
+    {
+      "id": "w12",
+      "from": "uow",
+      "to": "walletdb",
+      "label": "SaveChanges + outbox",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w13",
+      "from": "idem",
+      "to": "walletdb",
+      "label": "idempotency_keys"
+    },
+    {
+      "id": "w14",
+      "from": "cleanup",
+      "to": "walletdb",
+      "label": "delete expired"
+    },
+    {
+      "id": "w15",
+      "from": "relay",
+      "to": "walletdb",
+      "label": "poll outbox"
+    },
+    {
+      "id": "w16",
+      "from": "relay",
+      "to": "kafka",
+      "label": "publish",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w17",
+      "from": "kafka",
+      "to": "consumers",
+      "label": "consume",
+      "variant": "emphasis"
+    },
+    {
+      "id": "w18",
+      "from": "consumers",
+      "to": "openwallet",
+      "label": "verified"
+    },
+    {
+      "id": "w19",
+      "from": "consumers",
+      "to": "transferresult",
+      "label": "screening"
+    },
+    {
+      "id": "w20",
+      "from": "consumers",
+      "to": "payoutresult",
+      "label": "payout"
+    },
+    {
+      "id": "w21",
+      "from": "openwallet",
+      "to": "walletdb",
+      "label": "open wallet"
+    },
+    {
+      "id": "w22",
+      "from": "transferresult",
+      "to": "walletdb",
+      "label": "capture/release"
+    },
+    {
+      "id": "w23",
+      "from": "payoutresult",
+      "to": "walletdb",
+      "label": "capture/release"
+    },
+    {
+      "id": "w24",
+      "from": "consumers",
+      "to": "walletdb",
+      "label": "inbox"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "violet",
+      "title": "Where it runs",
+      "items": [
+        "Everything above wallet DB, and the outbox relay, runs in Wallet.API; the framed group runs in Wallet.Worker",
+        "Both processes use the same repositories, EfLedger and UnitOfWork classes (the worker handlers reach wallet DB through them)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Sagas",
+      "items": [
+        "Transfer: RequestTransfer holds and stages screening.requests; Screening answers on screening.results; TransferScreeningResultHandlers capture or release",
+        "Withdrawal: RequestWithdrawal holds and stages payout.requests; Payout answers on payout.results; PayoutResultHandlers capture or release"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Idempotency",
+      "items": [
+        "Idempotency-Key per operation and wallet, expires after 24 h; a top-up commits its key in flight before charging the card",
+        "Consumers: inbox plus state checks, so a repeated result changes nothing"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Left out",
+      "items": [
+        "Auth (Chabi JWT, ICurrentCaller), OpenTelemetry, health checks, migrations"
+      ]
+    }
+  ]
+}
