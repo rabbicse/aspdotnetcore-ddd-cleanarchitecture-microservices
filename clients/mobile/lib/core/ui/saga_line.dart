@@ -161,7 +161,7 @@ class _SagaPainter extends CustomPainter {
   bool get _hasBranch => _suspended && saga.branch != null;
 
   double get _pad => compact ? 5 : 10;
-  double get _branchSpan => compact ? 24 : 84;
+  double get _branchSpan => compact ? 24 : 68;
   double get _branchDrop => compact ? 7 : 22;
 
   /// Labels above the line, one or two lines each.
@@ -216,9 +216,13 @@ class _SagaPainter extends CustomPainter {
   }
 
   double _laidOutFor = -1;
+  List<double> _lefts = const [];
 
-  /// Lays the labels out for [width]; when long names would touch their neighbours, all of them step down a size
-  /// (to 80% at most) rather than break inside a word.
+  /// The clear space kept between two neighbouring station names.
+  static const _labelGap = 12.0;
+
+  /// Lays the labels out for [width]; when long names would crowd their neighbours, all of them step down a size
+  /// (to 80% at most) rather than break inside a word, and then any that still crowd are nudged apart.
   void _layoutLabels(double width) {
     if (_laidOutFor == width) return;
     _laidOutFor = width;
@@ -230,15 +234,31 @@ class _SagaPainter extends CustomPainter {
         label.textScaler = TextScaler.linear(base * factor);
         _fit(label, w);
       }
-      if (factor <= 0.8 || !_labelsCollide(xs, width)) return;
+      _lefts = _placeLabels(xs, width);
+      if (factor <= 0.8 || !_labelsCrowd(xs, width)) return;
     }
   }
 
-  bool _labelsCollide(List<double> xs, double width) {
+  bool _labelsCrowd(List<double> xs, double width) {
     for (var i = 1; i < _labels.length; i++) {
-      if (_labelLeft(i - 1, xs, width) + _labels[i - 1].width + 4 > _labelLeft(i, xs, width)) return true;
+      if (_labelLeft(i - 1, xs, width) + _labels[i - 1].width + _labelGap > _labelLeft(i, xs, width)) return true;
     }
     return false;
+  }
+
+  /// Where each label goes: its natural place, then pushed right past its left neighbour, then pulled back inside
+  /// the width (and left of its right neighbour), so neighbours keep [_labelGap] whenever the names fit at all.
+  List<double> _placeLabels(List<double> xs, double width) {
+    final n = _labels.length;
+    final lefts = [for (var i = 0; i < n; i++) _labelLeft(i, xs, width)];
+    for (var i = 1; i < n; i++) {
+      lefts[i] = math.max(lefts[i], lefts[i - 1] + _labels[i - 1].width + _labelGap);
+    }
+    for (var i = n - 1; i >= 0; i--) {
+      final limit = i == n - 1 ? width : lefts[i + 1] - _labelGap;
+      lefts[i] = math.max(0.0, math.min(lefts[i], limit - _labels[i].width));
+    }
+    return lefts;
   }
 
   /// The first label starts at its station, the last ends at it (unless a branch follows), the others are centred.
@@ -371,7 +391,7 @@ class _SagaPainter extends CustomPainter {
       _layoutLabels(size.width);
       for (var i = 0; i <= last; i++) {
         final label = _labels[i];
-        label.paint(canvas, Offset(_labelLeft(i, xs, size.width), y - 14 - label.height));
+        label.paint(canvas, Offset(_lefts[i], y - 14 - label.height));
       }
     }
   }

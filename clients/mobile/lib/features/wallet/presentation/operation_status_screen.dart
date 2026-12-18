@@ -44,18 +44,20 @@ class OperationStatusScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(title), actions: const [DeveloperButton(), SizedBox(width: 4)]),
-      body: switch (operation.value) {
-        final op? => _OperationView(operation: op, id: _id),
-        null when operation.hasError => ErrorView(
-          error: operation.error!,
-          onRetry: () => switch (_kind) {
-            _Kind.topUp => ref.invalidate(topUpStatusProvider(_id)),
-            _Kind.transfer => ref.invalidate(transferStatusProvider(_id)),
-            _Kind.withdrawal => ref.invalidate(withdrawalStatusProvider(_id)),
-          },
-        ),
-        null => const Center(child: CircularProgressIndicator()),
-      },
+      body: ContentWidth(
+        child: switch (operation.value) {
+          final op? => _OperationView(operation: op, id: _id),
+          null when operation.hasError => ErrorView(
+            error: operation.error!,
+            onRetry: () => switch (_kind) {
+              _Kind.topUp => ref.invalidate(topUpStatusProvider(_id)),
+              _Kind.transfer => ref.invalidate(transferStatusProvider(_id)),
+              _Kind.withdrawal => ref.invalidate(withdrawalStatusProvider(_id)),
+            },
+          ),
+          null => const Center(child: CircularProgressIndicator()),
+        },
+      ),
     );
   }
 }

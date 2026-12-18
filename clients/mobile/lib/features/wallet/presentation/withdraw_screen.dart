@@ -84,46 +84,48 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Withdraw')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-          children: [
-            Text('Pay out to a bank account.', style: Theme.of(context).textTheme.bodyLarge),
-            const SizedBox(height: 16),
-            const RoutePreview(
-              saga: plannedWithdrawal,
-              title: 'Withdrawal route',
-              note: 'The bank is retried with backoff; a failed payout releases the hold.',
-            ),
-            const SizedBox(height: 24),
-            TextFormField(
-              key: const Key('bankRef'),
-              controller: _bankRef,
-              decoration: const InputDecoration(
-                labelText: 'Bank account reference',
-                helperText: 'Demo bank: FAIL-… is declined, FLAKY-… succeeds after retries.',
+      body: ContentWidth(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            children: [
+              Text('Pay out to a bank account.', style: Theme.of(context).textTheme.bodyLarge),
+              const SizedBox(height: 16),
+              const RoutePreview(
+                saga: plannedWithdrawal,
+                title: 'Withdrawal route',
+                note: 'The bank is retried with backoff; a failed payout releases the hold.',
               ),
-              autocorrect: false,
-              enableSuggestions: false,
-              textCapitalization: TextCapitalization.characters,
-              style: const TextStyle(
-                fontFamily: TransitFonts.mono,
-                fontFeatures: TransitFonts.monoFeatures,
-                fontSize: 16,
+              const SizedBox(height: 24),
+              TextFormField(
+                key: const Key('bankRef'),
+                controller: _bankRef,
+                decoration: const InputDecoration(
+                  labelText: 'Bank account reference',
+                  helperText: 'Demo bank: FAIL-… is declined, FLAKY-… succeeds after retries.',
+                ),
+                autocorrect: false,
+                enableSuggestions: false,
+                textCapitalization: TextCapitalization.characters,
+                style: const TextStyle(
+                  fontFamily: TransitFonts.mono,
+                  fontFeatures: TransitFonts.monoFeatures,
+                  fontSize: 16,
+                ),
+                validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
               ),
-              validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
-            ),
-            const SizedBox(height: 14),
-            AmountField(controller: _amount, maxMinorUnits: widget.wallet.availableBalance),
-            if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
-            const SizedBox(height: 28),
-            FilledButton(
-              key: const Key('submit'),
-              onPressed: _busy ? null : _submit,
-              child: Text(_error == null ? 'Withdraw' : 'Try again'),
-            ),
-          ],
+              const SizedBox(height: 14),
+              AmountField(controller: _amount, maxMinorUnits: widget.wallet.availableBalance),
+              if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
+              const SizedBox(height: 28),
+              FilledButton(
+                key: const Key('submit'),
+                onPressed: _busy ? null : _submit,
+                child: Text(_error == null ? 'Withdraw' : 'Try again'),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -225,3 +225,23 @@ String formatTime(DateTime? value) {
 
 void showMessage(BuildContext context, String message) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+
+/// The widest a screen's content grows: on a tablet the content stays a readable column, centred.
+const maxContentWidth = 720.0;
+
+/// Limits [child] to [maxContentWidth], centred, with the full height; on a phone it changes nothing.
+class ContentWidth extends StatelessWidget {
+  const ContentWidth({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => constraints.maxWidth <= maxContentWidth
+        ? child
+        : Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(width: maxContentWidth, height: constraints.maxHeight, child: child),
+          ),
+  );
+}
