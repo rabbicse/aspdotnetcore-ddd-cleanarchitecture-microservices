@@ -28,4 +28,11 @@ public interface IPayoutClaimStore
 
     /// <summary>Ends the lease on the tracked payout; saved with the next unit of work.</summary>
     void Release(PayoutAggregate payout);
+
+    /// <summary>
+    /// Ends any lease on the tracked payout and gives it a new concurrency token, saved with the next unit of work: a
+    /// processor that holds a lease on it, and any other change made from the same earlier read, can no longer save.
+    /// For changes made outside a claim (the bank's answers).
+    /// </summary>
+    void Fence(PayoutAggregate payout);
 }

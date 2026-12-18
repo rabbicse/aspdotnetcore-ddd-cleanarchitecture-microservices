@@ -3,7 +3,7 @@ using Mehedi.Core.SharedKernel;
 namespace Payout.Domain.Payouts;
 
 // What happens to a payout. Every state change raises one; PayoutIntegrationEventMapper decides which leave the service
-// (only the two outcomes, on payout.results). OccurredOn comes from the aggregate's clock (TimeProvider).
+// (the two outcomes on payout.results, and each attempt's bank request on partners.bank-payment-requests). OccurredOn comes from the aggregate's clock (TimeProvider).
 
 /// <summary>A withdrawal was accepted for payout (first sight of the withdrawal id).</summary>
 public sealed record PayoutRequestedDomainEvent : BaseDomainEvent
@@ -19,6 +19,40 @@ public sealed record PayoutRequestedDomainEvent : BaseDomainEvent
     public Guid PayoutId { get; }
 
     public Guid WithdrawalId { get; }
+}
+
+/// <summary>
+/// An attempt started: the bank is asked to pay (topic <c>partners.bank-payment-requests</c>), with the payout id as
+/// its idempotency key, the same on every attempt.
+/// </summary>
+public sealed record PayoutBankPaymentRequestedDomainEvent : BaseDomainEvent
+{
+    public PayoutBankPaymentRequestedDomainEvent(
+        Guid payoutId, Guid withdrawalId, int attempt, long amount, string currency, string beneficiaryRef, DateTime occurredOn)
+        : base(nameof(PayoutBankPaymentRequestedDomainEvent), payoutId.ToString())
+    {
+        PayoutId = payoutId;
+        WithdrawalId = withdrawalId;
+        Attempt = attempt;
+        Amount = amount;
+        Currency = currency;
+        BeneficiaryRef = beneficiaryRef;
+        OccurredOn = occurredOn;
+    }
+
+    public Guid PayoutId { get; }
+
+    public Guid WithdrawalId { get; }
+
+    /// <summary>The attempt's number, 1 for the first.</summary>
+    public int Attempt { get; }
+
+    public long Amount { get; }
+
+    public string Currency { get; }
+
+    /// <summary>The opaque destination reference; never logged.</summary>
+    public string BeneficiaryRef { get; }
 }
 
 /// <summary>An attempt failed with a transient error; the payout is tried again at <see cref="NextAttemptAt"/>.</summary>

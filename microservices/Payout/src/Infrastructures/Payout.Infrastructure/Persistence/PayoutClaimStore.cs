@@ -64,6 +64,18 @@ internal sealed class PayoutClaimStore(PayoutDbContext dbContext) : IPayoutClaim
         entry.Property(PayoutConfiguration.LeaseToken).CurrentValue = null;
     }
 
+    public void Fence(PayoutAggregate payout)
+    {
+        ArgumentNullException.ThrowIfNull(payout);
+
+        // Unleased (locked_until null, so it can be claimed again), but with a token nobody holds: the save checks the
+        // token it read, so of two changes from the same read only the first commits.
+        var entry = dbContext.Entry(payout);
+        entry.Property(PayoutConfiguration.LockedBy).CurrentValue = null;
+        entry.Property(PayoutConfiguration.LockedUntil).CurrentValue = null;
+        entry.Property(PayoutConfiguration.LeaseToken).CurrentValue = Guid.NewGuid();
+    }
+
     private async Task<IReadOnlyList<PayoutClaim>> ClaimWithSkipLockedAsync(
         string processorId, int maxCount, DateTime now, DateTime lockedUntil, Guid token, CancellationToken cancellationToken)
     {

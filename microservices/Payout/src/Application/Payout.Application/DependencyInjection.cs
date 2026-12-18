@@ -2,6 +2,7 @@ using FluentValidation;
 using Payout.Application.Abstractions;
 using Payout.Application.Behaviors;
 using Payout.Application.IntegrationEvents;
+using Payout.Application.UseCases.Payouts.Processing;
 using Mehedi.Application.SharedKernel.Behaviors;
 using Mehedi.Mediator;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,9 @@ public static class DependencyInjection
 
         // Which domain events leave the service, and in what shape (the unit of work stages them in the outbox).
         services.TryAddSingleton<IIntegrationEventMapper, PayoutIntegrationEventMapper>();
+
+        // The retry jitter, used by the processor and by the bank's "try later" answers (tests swap in a fixed one).
+        services.TryAddSingleton<JitterSource>();
 
         return services
             .AddValidatorsFromAssembly(assembly)

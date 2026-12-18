@@ -68,7 +68,7 @@ public class PayoutsApiTests(PayoutAPIFactory factory) : IClassFixture<PayoutAPI
     private async Task<PayoutAggregate> SeedSucceededAsync(string beneficiaryRef)
     {
         var payout = PayoutAggregate.Request(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 12_345, "BDT", beneficiaryRef, Now);
-        payout.BeginAttempt(Now, PayoutRetryPolicy.Default);
+        payout.BeginAttempt(Now, PayoutRetryPolicy.Default, TimeSpan.FromSeconds(30));
         payout.Succeed("FB-API-1", Now);
 
         using var scope = factory.Services.CreateScope();

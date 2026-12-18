@@ -8,6 +8,7 @@ public class PayoutTests
 {
     private static readonly DateTime Now = new(2026, 12, 16, 10, 0, 0, DateTimeKind.Utc);
     private static readonly PayoutRetryPolicy Policy = new(3, TimeSpan.FromSeconds(2), TimeSpan.FromMinutes(1), jitter: 0);
+    private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(30);
 
     private static PayoutAggregate NewPayout(string beneficiaryRef = "OK-0001") =>
         PayoutAggregate.Request(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 50_000, "BDT", beneficiaryRef, Now);
@@ -51,7 +52,8 @@ public class PayoutTests
         var payout = NewPayout();
         payout.ClearDomainEvents();
 
-        Assert.True(payout.BeginAttempt(Now, Policy));
+        Assert.True(payout.BeginAttempt(Now, Policy, AnswerTimeout));
+        payout.ClearDomainEvents();
         payout.Succeed("FB-123", Now.AddSeconds(1));
 
         Assert.Equal(PayoutStatus.Succeeded, payout.Status);
@@ -71,7 +73,8 @@ public class PayoutTests
         var payout = NewPayout();
         payout.ClearDomainEvents();
 
-        payout.BeginAttempt(Now, Policy);
+        payout.BeginAttempt(Now, Policy, AnswerTimeout);
+        payout.ClearDomainEvents();
         payout.Decline("account-closed", Now);
 
         Assert.Equal(PayoutStatus.Failed, payout.Status);
@@ -88,7 +91,8 @@ public class PayoutTests
         var payout = NewPayout();
         payout.ClearDomainEvents();
 
-        payout.BeginAttempt(Now, Policy);
+        payout.BeginAttempt(Now, Policy, AnswerTimeout);
+        payout.ClearDomainEvents();
         payout.FailTransiently("timeout", Now, Policy, randomSample: 0);
 
         Assert.Equal(PayoutStatus.Pending, payout.Status);
@@ -110,7 +114,7 @@ public class PayoutTests
         for (var attempt = 1; attempt <= Policy.MaxAttempts; attempt++)
         {
             Assert.True(payout.IsDue(now));
-            Assert.True(payout.BeginAttempt(now, Policy));
+            Assert.True(payout.BeginAttempt(now, Policy, AnswerTimeout));
             payout.FailTransiently("unavailable", now, Policy, randomSample: 0);
             if (payout.NextAttemptAt is { } next)
             {
@@ -133,12 +137,13 @@ public class PayoutTests
         var payout = NewPayout();
         for (var attempt = 1; attempt <= Policy.MaxAttempts; attempt++)
         {
-            Assert.True(payout.BeginAttempt(Now, Policy)); // each one "crashed" before the bank answered
+            Assert.True(payout.BeginAttempt(Now, Policy, AnswerTimeout)); // each one got no answer in time
             Assert.True(payout.OutcomeUnknown);
+            payout.RecordUnknownOutcome("timeout", Now, Policy, 0);
         }
 
         // The bank may have paid on any of them: ask again (same key) instead of failing and releasing the hold.
-        Assert.True(payout.BeginAttempt(Now, Policy));
+        Assert.True(payout.BeginAttempt(Now, Policy, AnswerTimeout));
         Assert.Equal((PayoutStatus.Pending, Policy.MaxAttempts + 1), (payout.Status, payout.Attempts));
 
         // Its definitive answer decides: a 503 means nothing was paid, and the attempts are used up.
@@ -154,12 +159,12 @@ public class PayoutTests
         var now = Now;
         for (var attempt = 1; attempt < Policy.MaxAttempts; attempt++)
         {
-            payout.BeginAttempt(now, Policy);
+            payout.BeginAttempt(now, Policy, AnswerTimeout);
             payout.FailTransiently("unavailable", now, Policy, 0);
             now = payout.NextAttemptAt!.Value;
         }
 
-        Assert.True(payout.BeginAttempt(now, Policy));
+        Assert.True(payout.BeginAttempt(now, Policy, AnswerTimeout));
         payout.RecordUnknownOutcome("timeout", now, Policy, randomSample: 0);
 
         Assert.Equal((PayoutStatus.Pending, 3, "timeout", true),
@@ -169,7 +174,7 @@ public class PayoutTests
 
         // The resolving attempt learns the bank had paid.
         now = payout.NextAttemptAt!.Value;
-        Assert.True(payout.BeginAttempt(now, Policy));
+        Assert.True(payout.BeginAttempt(now, Policy, AnswerTimeout));
         payout.Succeed("FB-1", now);
         Assert.Equal((PayoutStatus.Succeeded, 4, false), (payout.Status, payout.Attempts, payout.OutcomeUnknown));
     }
@@ -178,11 +183,11 @@ public class PayoutTests
     public void A_definitive_answer_clears_the_unknown_outcome()
     {
         var payout = NewPayout();
-        payout.BeginAttempt(Now, Policy);
+        payout.BeginAttempt(Now, Policy, AnswerTimeout);
         payout.RecordUnknownOutcome("error", Now, Policy, 0);
         Assert.True(payout.OutcomeUnknown);
 
-        payout.BeginAttempt(payout.NextAttemptAt!.Value, Policy);
+        payout.BeginAttempt(payout.NextAttemptAt!.Value, Policy, AnswerTimeout);
         payout.FailTransiently("unavailable", Now, Policy, 0);
 
         Assert.False(payout.OutcomeUnknown);
@@ -192,10 +197,10 @@ public class PayoutTests
     public void A_final_payout_cannot_change()
     {
         var payout = NewPayout();
-        payout.BeginAttempt(Now, Policy);
+        payout.BeginAttempt(Now, Policy, AnswerTimeout);
         payout.Succeed("FB-1", Now);
 
-        Assert.Throws<DomainException>(() => payout.BeginAttempt(Now, Policy));
+        Assert.Throws<DomainException>(() => payout.BeginAttempt(Now, Policy, AnswerTimeout));
         Assert.Throws<DomainException>(() => payout.Decline("account-closed", Now));
         Assert.Throws<DomainException>(() => payout.FailTransiently("unavailable", Now, Policy, 0));
         Assert.Throws<DomainException>(() => payout.RecordUnknownOutcome("timeout", Now, Policy, 0));
@@ -210,5 +215,73 @@ public class PayoutTests
 
         Assert.Throws<DomainException>(() => payout.Succeed("FB-1", Now));
         Assert.Throws<DomainException>(() => payout.Decline("account-closed", Now));
+    }
+
+    [Fact]
+    public void An_attempt_asks_the_bank_with_the_payout_id_and_awaits_the_answer_until_the_deadline()
+    {
+        var payout = NewPayout();
+        payout.ClearDomainEvents();
+
+        Assert.True(payout.BeginAttempt(Now, Policy, AnswerTimeout));
+
+        Assert.Equal((1, true, true), (payout.Attempts, payout.OutcomeUnknown, payout.IsAwaitingAnswer));
+        Assert.Equal(Now + AnswerTimeout, payout.AnswerDueAt);
+        Assert.Equal(payout.AnswerDueAt, payout.NextAttemptAt); // due again at the deadline, to notice no answer
+        Assert.False(payout.IsDue(Now.AddSeconds(29)));
+        var requested = Assert.IsType<PayoutBankPaymentRequestedDomainEvent>(Assert.Single(payout.DomainEvents));
+        Assert.Equal((payout.Id, payout.WithdrawalId, 1, 50_000L, "BDT", "OK-0001", Now),
+            (requested.PayoutId, requested.WithdrawalId, requested.Attempt, requested.Amount, requested.Currency,
+                requested.BeneficiaryRef, requested.OccurredOn));
+        Assert.Throws<DomainException>(() => payout.BeginAttempt(Now, Policy, AnswerTimeout)); // one request out at a time
+    }
+
+    [Fact]
+    public void No_answer_by_the_deadline_is_an_unknown_outcome_retried_after_the_backoff()
+    {
+        var payout = NewPayout();
+        payout.BeginAttempt(Now, Policy, AnswerTimeout);
+        var deadline = payout.AnswerDueAt!.Value;
+
+        payout.RecordUnknownOutcome("timeout", deadline, Policy, 0);
+
+        Assert.Equal((PayoutStatus.Pending, true, false, "timeout"),
+            (payout.Status, payout.OutcomeUnknown, payout.IsAwaitingAnswer, payout.LastError));
+        Assert.Equal(deadline.AddSeconds(2), payout.NextAttemptAt);
+
+        Assert.True(payout.BeginAttempt(deadline.AddSeconds(2), Policy, AnswerTimeout));
+        var again = payout.DomainEvents.OfType<PayoutBankPaymentRequestedDomainEvent>().Last();
+        Assert.Equal((payout.Id, 2), (again.PayoutId, again.Attempt)); // same key, next attempt
+    }
+
+    [Fact]
+    public void A_503_counts_only_for_the_latest_attempt_whose_outcome_is_unknown()
+    {
+        var payout = NewPayout();
+        payout.BeginAttempt(Now, Policy, AnswerTimeout);
+        payout.RecordUnknownOutcome("timeout", Now.AddSeconds(30), Policy, 0);
+        payout.BeginAttempt(Now.AddSeconds(32), Policy, AnswerTimeout);
+
+        Assert.False(payout.ApplyUnavailable(1, "unavailable", Now.AddSeconds(33), Policy, 0)); // attempt 1: stale
+        Assert.True(payout.IsAwaitingAnswer);
+
+        Assert.True(payout.ApplyUnavailable(2, "unavailable", Now.AddSeconds(33), Policy, 0));
+        Assert.Equal((PayoutStatus.Pending, false, false, "unavailable"),
+            (payout.Status, payout.OutcomeUnknown, payout.IsAwaitingAnswer, payout.LastError));
+        Assert.Equal(Now.AddSeconds(37), payout.NextAttemptAt); // 4 s after the second failed attempt
+
+        Assert.False(payout.ApplyUnavailable(2, "unavailable", Now.AddSeconds(34), Policy, 0)); // a repeat: no longer unknown
+    }
+
+    [Fact]
+    public void A_definitive_answer_after_the_deadline_still_finishes_the_payout()
+    {
+        var payout = NewPayout();
+        payout.BeginAttempt(Now, Policy, AnswerTimeout);
+        payout.RecordUnknownOutcome("timeout", Now.AddSeconds(30), Policy, 0);
+
+        payout.Succeed("FB-late", Now.AddSeconds(31));
+
+        Assert.Equal((PayoutStatus.Succeeded, false, (DateTime?)null), (payout.Status, payout.IsAwaitingAnswer, payout.NextAttemptAt));
     }
 }

@@ -5,13 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents;
 using Payout.Application.UseCases.Payouts.Monitoring;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Application.UseCases.Payouts.Queries;
 using Payout.Domain.Payouts;
-using Payout.Infrastructure.Bank;
 using Payout.Infrastructure.Messaging;
 using Payout.Infrastructure.Monitoring;
 using Payout.Infrastructure.Persistence;
@@ -76,9 +74,10 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers Payout.Worker's durable payout processor (<see cref="PayoutProcessor"/>, settings
-    /// <c>Payout:Processor</c>) and the bank it calls: the <see cref="FakeBank"/> (<c>Payout:FakeBank</c>), which fails
-    /// about one call in five. <c>Payout:Processor:Enabled=false</c> registers everything but runs no processor
-    /// (Testing, where tests drive <see cref="PayoutProcessor.ProcessDueAsync"/> themselves).
+    /// <c>Payout:Processor</c>): it starts attempts (each one's request to the bank leaves through the outbox, on
+    /// <c>partners.bank-payment-requests</c>) and records the attempts whose answer did not come in time.
+    /// <c>Payout:Processor:Enabled=false</c> registers everything but runs no processor (Testing, where tests drive
+    /// <see cref="PayoutProcessor.ProcessDueAsync"/> themselves).
     /// </summary>
     public static IServiceCollection AddPayoutProcessor(this IServiceCollection services, IConfiguration configuration)
     {
@@ -92,20 +91,11 @@ public static class DependencyInjection
                 "Payout:Processor:BaseDelay must be positive and MaxDelay at least BaseDelay.")
             .Validate(options => options.Jitter is >= 0 and <= 1, "Payout:Processor:Jitter must be between 0 and 1.")
             .Validate(options => options.BatchSize >= 1, "Payout:Processor:BatchSize must be at least 1.")
-            .Validate(options => options.BankTimeout > TimeSpan.Zero && options.Lease > options.BankTimeout * 2,
-                "Payout:Processor:Lease must be more than twice the BankTimeout (it covers the call and both saves).")
-            .ValidateOnStart();
-        services.AddOptions<FakeBankOptions>()
-            .Bind(configuration.GetSection(FakeBankOptions.SectionName))
-            .Validate(options => options.FailureRate is >= 0 and <= 1 && options.DeclineShare is >= 0 and <= 1,
-                "Payout:FakeBank:FailureRate and DeclineShare must be between 0 and 1.")
+            .Validate(options => options.BankTimeout > TimeSpan.Zero && options.Lease > TimeSpan.Zero,
+                "Payout:Processor:BankTimeout and Lease must be positive.")
             .ValidateOnStart();
 
-        // The fake bank keeps its idempotency memory in the database (fake_bank.payments), written in scopes of its own.
-        services.TryAddSingleton<FakeBankLedger>();
-        services.TryAddSingleton<IBankClient, FakeBank>();
-
-        // One attempt of one claimed payout, run per payout in a scope of its own.
+        // One round of one claimed payout, run per payout in a scope of its own.
         services.TryAddSingleton<JitterSource>();
         services.TryAddScoped<PayoutAttemptRunner>();
         services.TryAddSingleton<PayoutProcessor>();

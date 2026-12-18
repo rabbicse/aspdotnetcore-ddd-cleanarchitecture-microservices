@@ -18,9 +18,10 @@ public static class ConsumerSettings
     /// <summary>The consumer group. Its offsets, and its inbox rows, are kept under this name.</summary>
     public const string DefaultGroupId = "payout";
 
-    /// <summary>The topics Payout reads (docs/payout/README.md); it skips the events on them it has no handler for.</summary>
+    /// <summary>The topics Payout reads (microservices/Payout/README.md): Wallet's payout requests and the bank's
+    /// answers; it skips the events on them it has no handler for.</summary>
     public static IReadOnlyList<string> DefaultTopics { get; } =
-        [PayoutTopics.PayoutRequests];
+        [PayoutTopics.PayoutRequests, PayoutTopics.BankPaymentResults];
 
     public static void Apply(IConfiguration configuration, KafkaConsumerOptions options)
     {

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents.Consumed;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Domain.Payouts;
@@ -20,56 +21,74 @@ public sealed class PayoutOutboxTests(PostgresFixture database) : IAsyncLifetime
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task The_outcome_and_its_outbox_row_are_committed_together()
+    public async Task The_attempt_and_its_bank_request_then_the_outcome_and_its_result_are_committed_together()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         var withdrawalId = Guid.NewGuid();
         var requested = await harness.RequestAsync(withdrawalId: withdrawalId);
 
-        Assert.Equal([PayoutAttemptOutcome.Succeeded], await harness.Processor("processor-a").ProcessDueAsync(CancellationToken.None));
+        Assert.Equal([PayoutAttemptOutcome.Requested], await harness.Processor("processor-a").ProcessDueAsync(CancellationToken.None));
+        var request = Assert.Single(await harness.OutboxAsync());
+        Assert.Equal(("partners.bank-payment-requests", requested.PayoutId.ToString(), "payout.bank-payment-requested.v1"),
+            (request.Topic, request.Key, request.EventName));
+        Assert.Equal(1, (await harness.LoadAsync(requested.PayoutId)).Attempts);
+
+        await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted);
 
         var payout = await harness.LoadAsync(requested.PayoutId);
         Assert.Equal((PayoutStatus.Succeeded, 1), (payout.Status, payout.Attempts));
-        var message = Assert.Single(await harness.OutboxAsync());
-        Assert.Equal(("payout.results", withdrawalId.ToString(), "payout.succeeded.v1"), (message.Topic, message.Key, message.EventName));
+        var message = Assert.Single(await harness.OutboxAsync(), m => m.Topic == "payout.results");
+        Assert.Equal((withdrawalId.ToString(), "payout.succeeded.v1"), (message.Key, message.EventName));
         Assert.Contains(requested.PayoutId.ToString(), message.Payload, StringComparison.Ordinal);
 
-        // The lease is released with the outcome.
+        // No processor holds a lease once the answer is recorded.
         await using var dbContext = database.CreateDbContext();
         var lease = await dbContext.Database
             .SqlQuery<Guid?>($"SELECT lease_token AS \"Value\" FROM payouts WHERE id = {requested.PayoutId}")
             .SingleAsync();
-        Assert.Null(lease);
+        Assert.NotNull(lease); // fenced: a new token no processor holds
+        var lockedUntil = await dbContext.Database
+            .SqlQuery<DateTime?>($"SELECT locked_until AS \"Value\" FROM payouts WHERE id = {requested.PayoutId}")
+            .SingleAsync();
+        Assert.Null(lockedUntil);
     }
 
     [Fact]
-    public async Task When_the_lease_is_lost_neither_the_outcome_nor_its_event_is_saved()
+    public async Task When_the_lease_is_lost_neither_the_attempt_nor_its_request_is_saved()
     {
-        // While the bank call is in flight, another processor takes the payout over (its lease token replaces ours).
-        var bank = new HookedBank(async request =>
+        await using var harness = new PostgresHarness(database);
+        var requested = await harness.RequestAsync();
+        var claim = Assert.Single(await harness.ClaimAsync("processor-a", 10));
+
+        await using var scope = harness.Services.CreateAsyncScope();
+        var claims = scope.ServiceProvider.GetRequiredService<IPayoutClaimStore>();
+        var payout = await claims.LoadClaimedAsync(claim, CancellationToken.None);
+        Assert.NotNull(payout);
+
+        // Meanwhile another processor takes the payout over (its lease token replaces ours).
+        await using (var connection = new NpgsqlConnection(database.ConnectionString))
         {
-            await using var connection = new NpgsqlConnection(database.ConnectionString);
             await connection.OpenAsync();
             await using var command = new NpgsqlCommand(
                 "UPDATE payouts SET lease_token = gen_random_uuid(), locked_by = 'processor-b' WHERE id = @id", connection);
-            command.Parameters.AddWithValue("id", request.IdempotencyKey);
+            command.Parameters.AddWithValue("id", requested.PayoutId);
             await command.ExecuteNonQueryAsync();
-        });
-        await using var harness = new PostgresHarness(database, bank);
-        var requested = await harness.RequestAsync();
+        }
 
-        var outcomes = await harness.Processor("processor-a").ProcessDueAsync(CancellationToken.None);
+        Assert.True(payout.BeginAttempt(harness.Now, PayoutRetryPolicy.Default, TimeSpan.FromSeconds(30)));
+        claims.Release(payout);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            scope.ServiceProvider.GetRequiredService<Mehedi.Core.SharedKernel.IUnitOfWork>().SaveChangesAsync());
 
-        Assert.Equal([PayoutAttemptOutcome.LeaseLost], outcomes);
-        var payout = await harness.LoadAsync(requested.PayoutId);
-        Assert.Equal((PayoutStatus.Pending, 1, (string?)null), (payout.Status, payout.Attempts, payout.BankReference));
-        Assert.Empty(await harness.OutboxAsync()); // rolled back with the status change
+        var stored = await harness.LoadAsync(requested.PayoutId);
+        Assert.Equal((PayoutStatus.Pending, 0), (stored.Status, stored.Attempts));
+        Assert.Empty(await harness.OutboxAsync()); // rolled back with the attempt
     }
 
     [Fact]
     public async Task A_consumed_request_is_stored_in_the_inbox_transaction_and_is_idempotent_on_the_withdrawal()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         var withdrawalId = Guid.NewGuid();
         var first = new PayoutRequestedIntegrationEvent(withdrawalId, Guid.NewGuid(), 10_000, "BDT", "OK-inbox");
         var duplicate = new PayoutRequestedIntegrationEvent(withdrawalId, Guid.NewGuid(), 10_000, "BDT", "OK-inbox");
@@ -87,7 +106,7 @@ public sealed class PayoutOutboxTests(PostgresFixture database) : IAsyncLifetime
     [Fact]
     public async Task The_database_refuses_a_second_payout_for_a_withdrawal()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         var withdrawalId = Guid.NewGuid();
         await harness.RequestAsync(withdrawalId: withdrawalId);
 
