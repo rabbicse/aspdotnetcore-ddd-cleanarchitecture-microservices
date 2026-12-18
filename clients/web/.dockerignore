@@ -1,7 +1,12 @@
 node_modules
 .next
 coverage
-e2e-results
+test-results
+playwright-report
+blob-report
+# browser end-to-end tests: not part of the image
+e2e
+playwright.config.ts
 .env*
 !.env.example
 Dockerfile

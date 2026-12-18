@@ -1,0 +1,99 @@
+name: Web E2E
+
+# The six core wallet cases driven through the web client in a real browser (Playwright, clients/web/e2e): the web app
+# from the compose stack (:13080) reaches every API through the YARP gateway, as a customer's browser would.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "clients/web/**"
+      - "microservices/**"
+      - "tools/message-sandbox/**"
+      - "devops/**"
+      - ".github/workflows/web-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WEB_DIR: clients/web
+  NEXT_TELEMETRY_DISABLED: "1"
+  # Storyline's stack plus the web app, the gateway in front of the APIs and Realtime (the wallet screen's live
+  # updates). Passed to every compose command (the same list each time, so ps/logs/down see every service). No
+  # identity overlay: the web app runs with AUTH_MODE=none and the APIs with auth off.
+  WEB_E2E_OVERLAYS: postgres search wallet screening payout partners notification accounting web realtime gateway
+
+jobs:
+  web-e2e:
+    name: Browser E2E (six core cases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ env.WEB_DIR }}/package-lock.json
+
+      # Install and type check the tests first: an error fails in a minute instead of after the stack has started.
+      - name: Install dependencies
+        working-directory: ${{ env.WEB_DIR }}
+        run: npm ci
+
+      - name: Type check
+        working-directory: ${{ env.WEB_DIR }}
+        run: npm run typecheck
+
+      - name: Install Chromium
+        working-directory: ${{ env.WEB_DIR }}
+        run: npx playwright install --with-deps chromium
+
+      - name: Create devops/.env from the template
+        run: cp devops/.env.example devops/.env
+
+      - name: Validate the compose configuration
+        run: devops/scripts/up.sh $WEB_E2E_OVERLAYS -- config --quiet
+
+      - name: Start the stack
+        run: devops/scripts/up.sh $WEB_E2E_OVERLAYS -- up --build --detach --wait --wait-timeout 900
+
+      - name: Browser tests
+        working-directory: ${{ env.WEB_DIR }}
+        env:
+          E2E_WEB_URL: http://localhost:13080
+        run: npm run test:e2e
+
+      - name: Collect container state and logs
+        if: failure()
+        run: |
+          devops/scripts/up.sh $WEB_E2E_OVERLAYS -- ps --all > "$WEB_DIR/compose-ps.log" 2>&1 || true
+          devops/scripts/up.sh $WEB_E2E_OVERLAYS -- logs --no-color --timestamps > "$WEB_DIR/compose.log" 2>&1 || true
+
+      # The HTML report embeds the traces, screenshots and videos of failed tests: download it and open
+      # "npx playwright show-report playwright-report" (or a trace with "npx playwright show-trace <trace.zip>").
+      - name: Upload the report, traces and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-e2e-results
+          path: |
+            ${{ env.WEB_DIR }}/playwright-report
+            ${{ env.WEB_DIR }}/test-results
+            ${{ env.WEB_DIR }}/compose.log
+            ${{ env.WEB_DIR }}/compose-ps.log
+          if-no-files-found: ignore
+
+      - name: Stop the stack
+        if: always()
+        run: devops/scripts/up.sh $WEB_E2E_OVERLAYS -- down --volumes
