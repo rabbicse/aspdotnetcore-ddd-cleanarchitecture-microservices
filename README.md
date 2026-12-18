@@ -131,6 +131,7 @@ More (idempotency layers, KYC onboarding, Clean Architecture inside a service, d
 ## 📚 Documentation
 
 - 📘 **[Manual](docs/manual/README.md)** ([PDF](docs/manual/digital-wallet-manual.pdf)): the whole system in one place.
+- 📐 **[Design documents](docs/design/README.md):** requirements, high-level and low-level design per service, C4 diagrams, data (ERDs) and API design, security, test plan, deployment and operations.
 - 🧭 **[Wiki](docs/wiki/Home.md):** getting started, concepts, a page per service, roadmap.
 - 📨 **[Event contract](docs/events.md)** · 🔑 **[Idempotency](docs/idempotency.md)** · 🪪 **[Identity](docs/identity.md)** · 🐳 **[DevOps](devops/README.md)**
 - 🏛 **KYC deep dive:** [architecture](microservices/KYC/docs/architecture.md), [API](microservices/KYC/docs/api.md), [testing](microservices/KYC/docs/testing.md), [decisions](microservices/KYC/docs/adr).
