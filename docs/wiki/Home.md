@@ -18,13 +18,29 @@ design walkthroughs and answers to the questions people ask most.
 | Follow an event from the aggregate to Kafka | [[Events and Messaging]] |
 | Know how the code is tested | [[Testing Strategy]] |
 | Reuse the building blocks in your own project | [[Mehedi Packages]] |
-| See what is coming next | [[Roadmap]] |
+| Read about one service | the [service pages](#the-services) below |
+| See what is done and what is next | [[Roadmap]] |
 | Get a quick answer | [[FAQ]] |
 
 ## The services
 
-- **KYC** (complete): customer registration and verification, the reference implementation of every pattern here.
-- **Screening, Wallet, Payout, Notification** (planned): a small digital wallet around KYC: AML screening, top-up,
-  P2P transfers and withdrawals as sagas, and customer notifications. See the
-  [wallet storyline](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/wallet/README.md).
-- **Identity**: [Chabi](https://github.com/rabbicse/chabi) is the identity provider (compose overlay `identity`); the APIs verify its JWTs. See [identity.md](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/identity.md).
+One page per service, linking to its README and docs:
+
+| Service | What it does | Built with |
+|---|---|---|
+| [[KYC Service]] | Customer registration and verification; the reference service | C#, PostgreSQL / SQL Server, EventStoreDB, MongoDB, Elasticsearch, ClickHouse, MinIO |
+| [[Screening Service]] | AML screening of names and transfers, fuzzy matching fed by CDC | C#, PostgreSQL, Elasticsearch, Debezium |
+| [[Wallet Service]] | Wallets, top-ups, transfer and withdrawal sagas, double-entry ledger | C#, PostgreSQL |
+| [[Payout Service]] | Withdrawals to a fake, unreliable bank: retries, durable partner idempotency | C#, PostgreSQL |
+| [[Notification Service]] | Emails customers about onboarding and money (worker only) | C#, PostgreSQL, SMTP |
+| [[Accounting Service]] | General ledger built from the events | C#, PostgreSQL |
+| [[API Gateway]] | One entry point: routes, rate limits, edge auth | C#, YARP |
+| [[Audit Service]] | Envelope-only audit trail of every event | Go, ClickHouse |
+| [[Analytics Service]] | Cross-service business analytics | Go, ClickHouse |
+| [[Realtime Service]] | WebSocket push of a user's own events | Go |
+
+- **Identity**: [Chabi](https://github.com/rabbicse/chabi) is the identity provider (compose overlay `identity`); the
+  APIs verify its JWTs. See [identity.md](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/identity.md).
+- **Clients and tools**: a Next.js web app (`clients/web`), a Flutter app (`clients/mobile`) and a Go message sandbox
+  (`tools/message-sandbox`, fake SMTP and SMS). The [wallet design](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/wallet/README.md)
+  tells the story they walk through.
