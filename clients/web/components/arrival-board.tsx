@@ -7,10 +7,11 @@ import { SagaLine } from "./saga-line";
 import { Badge, LineChip, Money, cx } from "./ui";
 
 /**
- * The status panel of one operation, from the moment it is sent to its terminus. At the terminus one outcome owns
- * the panel: the headline, the amount at display size, the whole line and, on a failure, the reason code as a
- * service alert. One live region (status, or alert for a refusal the user must notice), nothing nested in it that
- * announces on its own.
+ * The status of one operation, from the moment it is sent to its terminus. It has no frame of its own: it sits in
+ * the panel that hosts it, and at the terminus it is that panel's whole content (one outcome owns the panel: the
+ * headline, the amount at display size, the whole line and, on a failure, the reason code as a service alert; the
+ * host draws its border scarlet then). One live region (status, or alert for a refusal the user must notice),
+ * nothing nested in it that announces on its own.
  */
 export function ArrivalBoard({
   saga,
@@ -35,14 +36,7 @@ export function ArrivalBoard({
   const failed = saga.outcome === "failed";
   const arrived = saga.outcome === "arrived";
   return (
-    <div
-      role={role}
-      className={cx(
-        "board-in rounded-xl border bg-midnight px-5 py-5 sm:px-7 sm:py-6",
-        failed ? "border-alert/70" : arrived ? "border-porcelain/50" : "border-rule-strong",
-        className,
-      )}
-    >
+    <div role={role} className={cx("board-in", className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <p className={cx("font-extrabold leading-none tracking-tight", arrived || failed ? "text-[2rem] sm:text-[2.5rem]" : "text-[1.5rem]", failed && "text-alert-text")}>
           {headline}

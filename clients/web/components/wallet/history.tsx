@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { LedgerEntry, Transfer, Withdrawal } from "@/lib/api/wallet";
 import { isSentBy } from "@/lib/api/wallet";
 import type { History } from "@/lib/client/use-history";
+import { useWalletNames } from "@/lib/client/use-wallet-names";
 import type { Line } from "@/lib/devbus";
 import { transferSaga, withdrawalSaga, type Saga } from "@/lib/saga";
 import { AlertIcon } from "../icons";
@@ -17,13 +18,14 @@ import { Button, Card, ErrorNotice, LineChip, Money, ShortId, StatusBadge, cx, f
  */
 
 export function TransfersCard({ walletId, history }: { walletId: string; history: History<Transfer> }) {
+  const names = useWalletNames();
   return (
     <Card title="Transfers" actions={<span className="text-[0.8125rem] text-porcelain-3">Sent and received, newest first</span>}>
       <HistoryBody history={history} what="transfers" empty="No transfers yet. Send money from the Send tab.">
         {(items) => (
           <ul aria-label="Transfers" className="divide-y divide-rule">
             {items.map((transfer) => (
-              <TransferRow key={transfer.transferId} transfer={transfer} walletId={walletId} />
+              <TransferRow key={transfer.transferId} transfer={transfer} walletId={walletId} names={names} />
             ))}
           </ul>
         )}
@@ -32,15 +34,24 @@ export function TransfersCard({ walletId, history }: { walletId: string; history
   );
 }
 
-function TransferRow({ transfer, walletId }: { transfer: Transfer; walletId: string }) {
+function TransferRow({ transfer, walletId, names }: { transfer: Transfer; walletId: string; names: ReadonlyMap<string, string> }) {
   const sent = isSentBy(transfer, walletId);
+  const other = sent ? transfer.toWalletId : transfer.fromWalletId;
+  const name = names.get(other);
   return (
     <DepartureRow
       line={sent ? "out" : "in"}
       label={sent ? "Transfer sent" : "Transfer received"}
       counterpart={
         <>
-          {sent ? "to" : "from"} <ShortId value={sent ? transfer.toWalletId : transfer.fromWalletId} />
+          {sent ? "to" : "from"}{" "}
+          {name ? (
+            <span title={other} className="font-semibold text-porcelain-2">
+              {name}
+            </span>
+          ) : (
+            <ShortId value={other} />
+          )}
         </>
       }
       amount={transfer.amount}

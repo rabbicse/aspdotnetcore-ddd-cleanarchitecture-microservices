@@ -17,17 +17,21 @@ interface Train {
 /**
  * The live line: the newest operation still in flight (or, when none is, the newest one at its terminus), drawn
  * with its stations. It moves as the history lists re-read the operation and as the top-up form reports its steps.
+ * The operation the Move money board already shows (`hide`) is left out, so the same line is never drawn twice.
  */
 export function LiveLine({
   walletId,
   topUp,
   transfers,
   withdrawals,
+  hide,
 }: {
   walletId: string;
   topUp: TopUpTrack | null;
   transfers: Transfer[] | undefined;
   withdrawals: Withdrawal[] | undefined;
+  /** A train key (`transfer:{id}`), or a kind's wildcard (`top-up:*`). */
+  hide?: string | null;
 }) {
   const trains: Train[] = [
     ...(topUp ? [{ key: `top-up:${topUp.topUpId ?? "new"}`, saga: topUpSaga(topUp.phase), amount: topUp.amount, at: topUp.startedAt }] : []),
@@ -45,30 +49,27 @@ export function LiveLine({
       at: withdrawal.createdOn,
       reason: withdrawal.failureReason,
     })),
-  ];
+  ].filter((train) => !hide || (hide.endsWith(":*") ? !train.key.startsWith(hide.slice(0, -1)) : train.key !== hide));
   const newestFirst = (a: Train, b: Train) => Date.parse(b.at) - Date.parse(a.at);
   const running = trains.filter((train) => train.saga.outcome === "running").sort(newestFirst);
   const train = running[0] ?? [...trains].sort(newestFirst)[0];
 
   return (
-    <section data-card aria-labelledby="live-line-title" className="flex flex-col rounded-xl border border-rule bg-panel p-6 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="live-line-title" className="signage text-sm font-bold">
-          Live line
-        </h2>
-        {train && <Badge tone={train.saga.outcome === "failed" ? "bad" : train.saga.outcome === "arrived" ? "ok" : "warn"}>{outcomeWord(train.saga.outcome)}</Badge>}
-      </div>
+    <section data-card aria-label="Live line" className="flex flex-col rounded-xl border border-rule bg-panel p-6 sm:p-7">
       {train ? (
-        <div className="mt-5 flex flex-1 flex-col gap-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-            <p className="flex items-center gap-3 text-lg font-bold">
-              <LineChip line={train.saga.line} className="w-6" />
-              {train.saga.name}
-            </p>
-            <p className="text-[0.95rem] text-porcelain-2">
-              <Money minor={train.amount} className="text-2xl font-bold text-porcelain" />
-              <span className="ml-3 tabular-nums">{formatClock(train.at)}</span>
-            </p>
+        <div className="flex flex-1 flex-col gap-6">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div>
+              <h2 className="flex items-center gap-3 text-xl font-bold leading-tight">
+                <LineChip line={train.saga.line} className="w-6" />
+                {train.saga.name}
+              </h2>
+              <p className="mt-2 text-[0.95rem] text-porcelain-2">
+                <Money minor={train.amount} className="text-2xl font-bold text-porcelain" />
+                <span className="ml-3 tabular-nums">{formatClock(train.at)}</span>
+              </p>
+            </div>
+            <Badge tone={train.saga.outcome === "failed" ? "bad" : train.saga.outcome === "arrived" ? "ok" : "warn"}>{outcomeWord(train.saga.outcome)}</Badge>
           </div>
           <div className="flex flex-1 items-center">
             <SagaLine key={train.key} saga={train.saga} />
@@ -80,11 +81,13 @@ export function LiveLine({
           )}
         </div>
       ) : (
-        <div className="mt-5 flex flex-1 flex-col justify-center gap-4">
+        <div className="flex flex-1 flex-col justify-center gap-4">
+          <h2 className="text-xl font-bold leading-tight">{hide ? "On the board below" : "Nothing on the line yet"}</h2>
           <EmptyLine />
           <p className="max-w-[52ch] text-sm leading-relaxed text-porcelain-2">
-            No operation on the line yet. Top up, send or withdraw below: each one runs here station by station, as the
-            backend reports it.
+            {hide
+              ? "The operation you just sent runs on the Move money board. Earlier ones come back here."
+              : "Top up, send or withdraw below: each operation runs here station by station, as the backend reports it."}
           </p>
         </div>
       )}

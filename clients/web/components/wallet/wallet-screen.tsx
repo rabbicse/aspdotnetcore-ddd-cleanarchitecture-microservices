@@ -10,10 +10,10 @@ import { useRealtime } from "@/lib/client/use-realtime";
 import { usePoll } from "@/lib/client/use-poll";
 import { IdempotencyKeys } from "@/lib/idempotency";
 import { CustomerGate } from "../customer-gate";
-import { Card, ErrorNotice, Money, Notice, PageHeader, Spinner, formatTime } from "../ui";
+import { Card, ErrorNotice, Money, Notice, PageHeader, ShortId, Spinner, formatTime } from "../ui";
 import { LiveLine } from "./live-line";
 import { MoveMoney } from "./move-money";
-import { TopUpForm, TransferForm, WithdrawForm, type TopUpTrack } from "./money-forms";
+import { TopUpForm, TransferForm, WithdrawForm, type BoardState, type TopUpTrack } from "./money-forms";
 import { LedgerCard, TransfersCard, WithdrawalsCard } from "./history";
 
 export function WalletScreen() {
@@ -101,6 +101,8 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
   const [keys] = useState(() => new IdempotencyKeys());
   // The top-up this page sent last, for the live line (top-ups have no history list of their own).
   const [topUp, setTopUp] = useState<TopUpTrack | null>(null);
+  // The operation the Move money board shows: the live line leaves it out, the panel turns scarlet on a refusal.
+  const [board, setBoard] = useState<BoardState | null>(null);
 
   const refreshTransfers = transfers.refresh;
   const refreshWithdrawals = withdrawals.refresh;
@@ -126,16 +128,16 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
               <Money minor={current.availableBalance} />
             </p>
           </div>
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-rule bg-rule">
-            <div className="bg-panel px-4 py-3">
+          <dl className="grid grid-cols-2">
+            <div className="pr-5">
               <dt className="text-[0.8125rem] text-porcelain-3">Balance</dt>
-              <dd className="mt-1 text-xl font-bold">
+              <dd className="mt-1 text-xl font-bold tabular-nums">
                 <Money minor={current.balance} />
               </dd>
             </div>
-            <div className="bg-panel px-4 py-3">
+            <div className="border-l border-rule pl-5">
               <dt className="text-[0.8125rem] text-porcelain-3">On hold</dt>
-              <dd className="mt-1 text-xl font-bold">
+              <dd className="mt-1 text-xl font-bold tabular-nums">
                 <Money minor={held} />
               </dd>
               <dd className="mt-0.5 text-[0.75rem] text-porcelain-3">Transfers and withdrawals in flight</dd>
@@ -143,22 +145,21 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
           </dl>
           <p className="flex flex-wrap items-baseline gap-x-2 text-[0.8125rem] text-porcelain-3">
             <span>Wallet</span>
-            <span title={walletId} className="font-mono text-porcelain-2">
-              {walletId.slice(0, 8)}…
-            </span>
+            <ShortId value={walletId} className="text-[0.8125rem] text-porcelain-2" />
             <span aria-hidden="true">·</span>
             <span>opened {formatTime(current.openedOn)}</span>
           </p>
         </section>
-        <LiveLine walletId={walletId} topUp={topUp} transfers={transfers.items} withdrawals={withdrawals.items} />
+        <LiveLine walletId={walletId} topUp={topUp} transfers={transfers.items} withdrawals={withdrawals.items} hide={board?.key} />
       </div>
 
       {wallet.error && <ErrorNotice error={wallet.error} />}
 
       <MoveMoney
-        topUp={<TopUpForm walletId={walletId} keys={keys} onDone={refresh} onTrack={setTopUp} />}
-        send={<TransferForm wallet={current} keys={keys} onStarted={refresh} follow={transfers.items} />}
-        withdraw={<WithdrawForm wallet={current} keys={keys} onStarted={refresh} follow={withdrawals.items} />}
+        alert={board?.outcome === "failed"}
+        topUp={<TopUpForm walletId={walletId} keys={keys} onDone={refresh} onTrack={setTopUp} onBoard={setBoard} />}
+        send={<TransferForm wallet={current} keys={keys} onStarted={refresh} follow={transfers.items} onBoard={setBoard} />}
+        withdraw={<WithdrawForm wallet={current} keys={keys} onStarted={refresh} follow={withdrawals.items} onBoard={setBoard} />}
       />
 
       <TransfersCard walletId={walletId} history={transfers} />

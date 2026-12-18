@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { Line } from "@/lib/devbus";
 import { cx, lineInk } from "../ui";
 
@@ -14,10 +14,13 @@ const tabs: { id: Tab; label: string; line: Line }[] = [
 
 /**
  * Move money: three porcelain-outlined tabs, each carrying its line's ink (green in, amber out, cobalt to the bank).
- * Arrow keys move between tabs (WAI-ARIA tabs pattern); only the chosen form is mounted, as before.
+ * Arrow keys move between tabs (WAI-ARIA tabs pattern); only the chosen form is mounted. Choosing a tab, even the one
+ * already open, starts afresh with an empty form (a finished operation's board gives way to it). `alert` draws the
+ * panel's hairline scarlet: the operation on its board was refused.
  */
-export function MoveMoney({ topUp, send, withdraw }: { topUp: ReactNode; send: ReactNode; withdraw: ReactNode }) {
+export function MoveMoney({ topUp, send, withdraw, alert = false }: { topUp: ReactNode; send: ReactNode; withdraw: ReactNode; alert?: boolean }) {
   const [tab, setTab] = useState<Tab>("top-up");
+  const [round, setRound] = useState(0);
   const refs = useRef<Record<Tab, HTMLButtonElement | null>>({ "top-up": null, send: null, withdraw: null });
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -27,11 +30,16 @@ export function MoveMoney({ topUp, send, withdraw }: { topUp: ReactNode; send: R
     if (next < 0) return;
     event.preventDefault();
     setTab(tabs[next].id);
+    setRound((count) => count + 1);
     refs.current[tabs[next].id]?.focus();
   }
 
   return (
-    <section data-card aria-labelledby="move-money-title" className="rounded-xl border border-rule bg-panel p-5 sm:p-6">
+    <section
+      data-card
+      aria-labelledby="move-money-title"
+      className={cx("rounded-xl border bg-panel p-5 transition-colors duration-200 sm:p-6", alert ? "border-alert" : "border-rule")}
+    >
       <h2 id="move-money-title" className="signage mb-4 text-sm font-bold">
         Move money
       </h2>
@@ -50,7 +58,10 @@ export function MoveMoney({ topUp, send, withdraw }: { topUp: ReactNode; send: R
               aria-selected={selected}
               aria-controls={`panel-${item.id}`}
               tabIndex={selected ? 0 : -1}
-              onClick={() => setTab(item.id)}
+              onClick={() => {
+                setTab(item.id);
+                setRound((count) => count + 1);
+              }}
               className={cx(
                 "signage relative flex min-h-11 flex-col items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-md border px-2 py-2 text-[0.8125rem] font-bold transition-colors duration-150 sm:min-w-36 sm:flex-row sm:gap-2.5 sm:px-4 sm:py-0",
                 selected ? "border-porcelain bg-panel-raised text-porcelain" : "border-rule-strong text-porcelain-2 hover:border-porcelain-3 hover:text-porcelain",
@@ -64,9 +75,11 @@ export function MoveMoney({ topUp, send, withdraw }: { topUp: ReactNode; send: R
         })}
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === "top-up" && topUp}
-        {tab === "send" && send}
-        {tab === "withdraw" && withdraw}
+        <Fragment key={round}>
+          {tab === "top-up" && topUp}
+          {tab === "send" && send}
+          {tab === "withdraw" && withdraw}
+        </Fragment>
       </div>
     </section>
   );
