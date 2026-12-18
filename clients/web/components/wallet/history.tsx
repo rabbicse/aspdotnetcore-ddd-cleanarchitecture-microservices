@@ -154,9 +154,9 @@ export function LedgerCard({ history }: { history: History<LedgerEntry> }) {
               <tbody className="divide-y divide-rule border-t border-rule">
                 {items.map((entry) => (
                   <tr key={entry.entryId} className="transition-colors hover:bg-panel-raised">
-                    <td className="whitespace-nowrap px-2 py-2.5 tabular-nums text-porcelain-3">{formatTime(entry.createdOn)}</td>
+                    <td className="px-2 py-2.5 tabular-nums text-porcelain-3 sm:whitespace-nowrap">{formatTime(entry.createdOn)}</td>
                     <td className="px-2 py-2.5">
-                      <span className="inline-flex items-center gap-2.5">
+                      <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
                         <LineChip line={ledgerLine(entry)} className="w-4" />
                         {humanize(entry.kind)}
                       </span>
