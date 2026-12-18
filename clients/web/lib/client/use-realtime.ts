@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { devBus } from "@/lib/devbus";
 import {
   buildSocketUrl,
   concerns,
@@ -43,27 +44,38 @@ export function useRealtime(target: { walletId?: string | null; customerId?: str
 
     async function connect() {
       let config: RealtimeConfig;
+      // Journalled (path and status only: the answer holds the access token for the handshake).
+      const journal = devBus.startHttp({ method: "GET", url: "/api/realtime" });
       try {
         const response = await fetch("/api/realtime", { cache: "no-store" });
+        journal(response);
         if (!response.ok) return retry(); // signed out, or the server is busy
         config = (await response.json()) as RealtimeConfig;
       } catch {
+        journal(null);
         return retry();
       }
       if (stopped || !config.url) return; // live updates are off: polling only
 
       const url = buildSocketUrl(config.url, window.location.href, { walletId, customerId }, config.token !== null);
-      socket = new WebSocket(url, socketProtocols(config.token));
-      socket.onmessage = (message) => {
+      const opened = new WebSocket(url, socketProtocols(config.token));
+      socket = opened;
+      // The developer panel's journal: socket open and close (host and path only) and every push that concerns us.
+      opened.onopen = () => devBus.recordSocket("open", url);
+      opened.onmessage = (message) => {
         const push = parsePush(message.data);
         if (!push || !concerns(push, { walletId, customerId })) return;
+        devBus.recordPush({ ...push });
         if (push.type === "hello") {
           attempt = 0;
           setLive(true);
+          devBus.setRealtime("live");
         }
         setPushes((count) => count + 1);
       };
-      socket.onclose = () => {
+      opened.onclose = () => {
+        devBus.recordSocket("closed", url);
+        devBus.setRealtime("polling");
         socket = null;
         setLive(false);
         retry();
@@ -75,6 +87,7 @@ export function useRealtime(target: { walletId?: string | null; customerId?: str
       stopped = true;
       clearTimeout(timer);
       socket?.close(1000);
+      devBus.setRealtime("polling");
       setLive(false);
     };
   }, [walletId, customerId]);

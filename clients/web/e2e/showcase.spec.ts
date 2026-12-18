@@ -26,7 +26,7 @@ import {
 const outDir = process.env.SHOWCASE_DIR;
 
 const test = base.extend({});
-test.use({ viewport: { width: 1280, height: 860 }, colorScheme: "light" });
+test.use({ viewport: { width: 1280, height: 860 }, colorScheme: "dark" });
 
 async function shot(target: Page | Locator, name: string, fullPage = false): Promise<void> {
   const file = path.resolve(outDir!, `${name}.png`);
@@ -34,8 +34,8 @@ async function shot(target: Page | Locator, name: string, fullPage = false): Pro
   else await target.screenshot({ path: file, animations: "disabled" });
 }
 
-/** The card around a tab panel or a list: the closest ancestor with the card's border. */
-const card = (inner: Locator) => inner.locator("xpath=ancestor::*[contains(@class,'rounded-2xl')][1]");
+/** The panel around a tab panel or a list: the closest ancestor marked `data-card` (components/ui.tsx). */
+const card = (inner: Locator) => inner.locator("xpath=ancestor::*[@data-card][1]");
 
 async function actAs(page: Page, name: string): Promise<void> {
   await page.getByLabel("Acting as").selectOption({ label: name });
@@ -121,7 +121,7 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
   await chooseTab(page, "Top up");
   await page.mouse.move(0, 0);
   await shot(page, "06-wallet");
-  await shot(card(page.getByRole("list", { name: "Transfers" })).locator("xpath=.."), "10-history");
+  await shot(card(page.getByRole("list", { name: "Transfers" })), "10-history");
   await shot(card(page.getByRole("table", { name: "Ledger entries, newest first" })), "11-ledger");
   await shot(page, "12-wallet-full", true);
 

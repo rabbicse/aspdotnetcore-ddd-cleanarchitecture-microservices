@@ -1,3 +1,4 @@
+import { devBus } from "../devbus";
 import { ApiError, type HttpClient } from "./http";
 
 /** KYC API (microservices/KYC/docs/api.md). */
@@ -116,12 +117,16 @@ export type KycApi = ReturnType<typeof kycApi>;
  * the headers KYC returned (the content type is part of the signature). This one does not go through our proxy.
  */
 export async function uploadToPresignedUrl(upload: DocumentUpload, file: Blob, fetchImpl: typeof fetch = fetch) {
+  // Journalled without the query string: it carries the presigned signature.
+  const journal = devBus.startHttp({ method: "PUT", url: upload.uploadUrl });
   let response: Response;
   try {
     response = await fetchImpl(upload.uploadUrl, { method: "PUT", headers: upload.headers, body: file });
   } catch {
+    journal(null);
     throw new ApiError(0, { title: "Upload failed", detail: "Document storage could not be reached." });
   }
+  journal(response);
   if (!response.ok) {
     throw new ApiError(response.status, { title: "Upload failed", detail: `Storage answered ${response.status}.` });
   }

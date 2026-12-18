@@ -90,12 +90,12 @@ export function SecurityScreen() {
 function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
-      <h2 id={id} className="text-base font-semibold">
+    <section aria-labelledby={id} data-card className="rounded-xl border border-rule bg-panel p-5 sm:p-6">
+      <h2 id={id} className="signage text-sm font-bold">
         {title}
       </h2>
-      {description && <p className="mt-1 text-sm text-muted">{description}</p>}
-      <div className="mt-4">{children}</div>
+      {description && <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-porcelain-3">{description}</p>}
+      <div className="mt-5 border-t border-rule pt-5">{children}</div>
     </section>
   );
 }
@@ -131,12 +131,12 @@ function ProfileSection({ profile, error }: { profile: Profile | undefined; erro
       {profile && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p>
-            <span className="text-muted">Email</span> <span className="font-medium">{profile.email}</span>{" "}
+            <span className="text-porcelain-3">Email</span> <span className="font-medium">{profile.email}</span>{" "}
             {profile.email_verified ? <Badge tone="ok">Verified</Badge> : <Badge tone="warn">Not verified</Badge>}
           </p>
           {!profile.email_verified &&
             (sent ? (
-              <span className="text-muted">A new link is on its way.</span>
+              <span className="text-porcelain-3">A new link is on its way.</span>
             ) : (
               <Button
                 variant="secondary"
@@ -168,7 +168,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
       </Notice>
       <ul aria-label="Recovery codes" className="grid grid-cols-2 gap-2 font-mono text-sm sm:grid-cols-3">
         {codes.map((code) => (
-          <li key={code} className="rounded-lg bg-surface-muted px-3 py-2">
+          <li key={code} className="rounded-md border border-rule bg-midnight px-3 py-2">
             {code}
           </li>
         ))}
@@ -246,15 +246,15 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
                   alt="QR code for your authenticator app"
                   width={176}
                   height={176}
-                  className="rounded-lg bg-white p-2"
+                  className="rounded-md bg-porcelain p-2"
                 />
               )}
               <div className="flex min-w-0 flex-col gap-1 text-sm">
-                <span className="text-muted">Or type this setup key:</span>
+                <span className="text-porcelain-3">Or type this setup key:</span>
                 <code aria-label="Setup key" className="break-all font-mono">
                   {setup.secret}
                 </code>
-                <span className="text-xs text-muted">Valid for {Math.round(setup.expires_in / 60)} minutes.</span>
+                <span className="text-xs text-porcelain-3">Valid for {Math.round(setup.expires_in / 60)} minutes.</span>
               </div>
             </div>
             <form onSubmit={confirm} className="flex flex-wrap items-end gap-3">
@@ -286,7 +286,7 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
         <div className="flex flex-col gap-4">
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <Badge tone="ok">On</Badge>
-            {status.enabled_at && <span className="text-muted">since {formatTime(status.enabled_at)}</span>}
+            {status.enabled_at && <span className="text-porcelain-3">since {formatTime(status.enabled_at)}</span>}
             <span>· {status.recovery_codes_left} recovery codes left</span>
           </p>
           <form onSubmit={manage} className="flex flex-wrap items-end gap-3">
@@ -373,15 +373,15 @@ function CredentialList({
     <div className="flex flex-col gap-4">
       {list.loading && <Spinner label="Loading…" />}
       {list.error && <ErrorNotice error={list.error} />}
-      {list.data && keys.length === 0 && <p className="text-sm text-muted">None yet.</p>}
+      {list.data && keys.length === 0 && <p className="text-sm text-porcelain-3">None yet.</p>}
       {keys.length > 0 && (
-        <ul aria-label={kind === "passkey" ? "Your passkeys" : "Your security keys"} className="divide-y divide-border">
+        <ul aria-label={kind === "passkey" ? "Your passkeys" : "Your security keys"} className="divide-y divide-rule">
           {keys.map((key) => (
             <li key={key.id} className="flex flex-col gap-2 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>
                   <span className="font-medium">{key.name}</span>{" "}
-                  <span className="text-muted">
+                  <span className="text-porcelain-3">
                     added {formatTime(key.created_at)}
                     {key.last_used_at ? `, last used ${formatTime(key.last_used_at)}` : ", never used"}
                     {key.backed_up ? ", synced" : ""}
@@ -535,13 +535,13 @@ function SessionsSection() {
       {sessions.loading && <Spinner label="Loading…" />}
       {sessions.error && <ErrorNotice error={sessions.error} />}
       {active.length > 0 && (
-        <ul aria-label="Sessions" className="divide-y divide-border">
+        <ul aria-label="Sessions" className="divide-y divide-rule">
           {active.map((session) => (
             <li key={session.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
               <span className="min-w-0">
                 <span className="font-medium">{describeAgent(session.user_agent)}</span>{" "}
                 {session.id === identity.user?.sessionId && <Badge tone="accent">This browser</Badge>}
-                <span className="block text-muted">
+                <span className="block text-porcelain-3">
                   Signed in {formatTime(session.created_at)}
                   {session.last_used_at ? `, last active ${formatTime(session.last_used_at)}` : ""}
                 </span>

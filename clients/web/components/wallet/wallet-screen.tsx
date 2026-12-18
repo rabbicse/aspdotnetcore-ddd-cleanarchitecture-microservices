@@ -10,8 +10,10 @@ import { useRealtime } from "@/lib/client/use-realtime";
 import { usePoll } from "@/lib/client/use-poll";
 import { IdempotencyKeys } from "@/lib/idempotency";
 import { CustomerGate } from "../customer-gate";
-import { Card, ErrorNotice, Money, Notice, PageHeader, Spinner, cx, formatTime } from "../ui";
-import { TopUpForm, TransferForm, WithdrawForm } from "./money-forms";
+import { Card, ErrorNotice, Money, Notice, PageHeader, Spinner, formatTime } from "../ui";
+import { LiveLine } from "./live-line";
+import { MoveMoney } from "./move-money";
+import { TopUpForm, TransferForm, WithdrawForm, type TopUpTrack } from "./money-forms";
 import { LedgerCard, TransfersCard, WithdrawalsCard } from "./history";
 
 export function WalletScreen() {
@@ -57,14 +59,6 @@ function WalletLoader({ customerId }: { customerId: string }) {
   return <WalletDashboard initial={wallet.data} />;
 }
 
-type Tab = "top-up" | "send" | "withdraw";
-
-const tabs: { id: Tab; label: string }[] = [
-  { id: "top-up", label: "Top up" },
-  { id: "send", label: "Send" },
-  { id: "withdraw", label: "Withdraw" },
-];
-
 function WalletDashboard({ initial }: { initial: Wallet }) {
   const walletId = initial.walletId;
   // Live updates re-read balance, history and ledger on each push; polling stays as the (slower) fallback.
@@ -105,7 +99,8 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
 
   // One key store for the page: a retry after an unknown outcome reuses its key (lib/idempotency.ts).
   const [keys] = useState(() => new IdempotencyKeys());
-  const [tab, setTab] = useState<Tab>("top-up");
+  // The top-up this page sent last, for the live line (top-ups have no history list of their own).
+  const [topUp, setTopUp] = useState<TopUpTrack | null>(null);
 
   const refreshTransfers = transfers.refresh;
   const refreshWithdrawals = withdrawals.refresh;
@@ -123,63 +118,50 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
 
   return (
     <div className="grid gap-6">
-      <section aria-label="Balance" className="grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl bg-accent p-5 text-accent-text sm:col-span-2 sm:p-6">
-          <p className="text-sm opacity-80">Available balance</p>
-          <p className="mt-1 text-4xl font-semibold tracking-tight">
-            <Money minor={current.availableBalance} />
-          </p>
-          <p className="mt-3 text-xs opacity-80">
-            Wallet <span title={walletId} className="font-mono">{walletId.slice(0, 8)}…</span> · opened {formatTime(current.openedOn)}
-          </p>
-        </div>
-        <div className="flex flex-col justify-center gap-3 rounded-2xl border border-border bg-surface p-5">
+      <div className="grid gap-6 @[60rem]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        <section aria-label="Balance" data-card className="flex flex-col justify-between gap-6 rounded-xl border border-rule bg-panel p-6 sm:p-7">
           <div>
-            <p className="text-xs text-muted">Balance</p>
-            <p className="text-lg font-semibold"><Money minor={current.balance} /></p>
+            <p className="text-[0.95rem] font-semibold text-porcelain-2">Available balance</p>
+            <p className="mt-2 text-[3rem] font-extrabold leading-none tracking-tight sm:text-[3.75rem]">
+              <Money minor={current.availableBalance} />
+            </p>
           </div>
-          <div>
-            <p className="text-xs text-muted">On hold</p>
-            <p className="text-lg font-semibold"><Money minor={held} /></p>
-            <p className="text-xs text-muted">Transfers and withdrawals in flight</p>
-          </div>
-        </div>
-      </section>
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-rule bg-rule">
+            <div className="bg-panel px-4 py-3">
+              <dt className="text-[0.8125rem] text-porcelain-3">Balance</dt>
+              <dd className="mt-1 text-xl font-bold">
+                <Money minor={current.balance} />
+              </dd>
+            </div>
+            <div className="bg-panel px-4 py-3">
+              <dt className="text-[0.8125rem] text-porcelain-3">On hold</dt>
+              <dd className="mt-1 text-xl font-bold">
+                <Money minor={held} />
+              </dd>
+              <dd className="mt-0.5 text-[0.75rem] text-porcelain-3">Transfers and withdrawals in flight</dd>
+            </div>
+          </dl>
+          <p className="text-[0.8125rem] text-porcelain-3">
+            Wallet{" "}
+            <span title={walletId} className="font-mono text-porcelain-2">
+              {walletId.slice(0, 8)}…
+            </span>{" "}
+            · opened {formatTime(current.openedOn)}
+          </p>
+        </section>
+        <LiveLine walletId={walletId} topUp={topUp} transfers={transfers.items} withdrawals={withdrawals.items} />
+      </div>
 
       {wallet.error && <ErrorNotice error={wallet.error} />}
 
-      <Card>
-        <div role="tablist" aria-label="Move money" className="mb-5 flex gap-1 rounded-lg bg-surface-muted p-1">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              id={`tab-${item.id}`}
-              role="tab"
-              type="button"
-              aria-selected={tab === item.id}
-              aria-controls={`panel-${item.id}`}
-              onClick={() => setTab(item.id)}
-              className={cx(
-                "flex-1 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                tab === item.id ? "bg-surface text-text shadow-sm" : "text-muted hover:text-text",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-          {tab === "top-up" && <TopUpForm walletId={walletId} keys={keys} onDone={refresh} />}
-          {tab === "send" && <TransferForm wallet={current} keys={keys} onStarted={refresh} />}
-          {tab === "withdraw" && <WithdrawForm wallet={current} keys={keys} onStarted={refresh} />}
-        </div>
-      </Card>
+      <MoveMoney
+        topUp={<TopUpForm walletId={walletId} keys={keys} onDone={refresh} onTrack={setTopUp} />}
+        send={<TransferForm wallet={current} keys={keys} onStarted={refresh} follow={transfers.items} />}
+        withdraw={<WithdrawForm wallet={current} keys={keys} onStarted={refresh} follow={withdrawals.items} />}
+      />
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <TransfersCard walletId={walletId} history={transfers} />
-        <WithdrawalsCard history={withdrawals} />
-      </div>
-
+      <TransfersCard walletId={walletId} history={transfers} />
+      <WithdrawalsCard history={withdrawals} />
       <LedgerCard history={ledger} />
     </div>
   );

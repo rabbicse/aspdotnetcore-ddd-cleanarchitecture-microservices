@@ -4,6 +4,8 @@
  * Errors from the services are RFC 9457 problem details; they become an ApiError.
  */
 
+import { devBus } from "../devbus";
+
 export type Service = "kyc" | "wallet" | "sandbox";
 
 /**
@@ -92,19 +94,24 @@ export function createHttpClient(fetchImpl?: Fetch, baseUrl = ""): HttpClient {
         body = JSON.stringify(options.body);
       }
 
+      const method = options.method ?? "GET";
+      // The developer panel's journal (lib/devbus.ts): method, path, status, time and the trace headers only.
+      const journal = devBus.startHttp({ method, url: `/backend/${service}${path}`, headers });
       let response: Response;
       try {
         response = await (fetchImpl ?? fetch)(`${baseUrl}/backend/${service}${path}`, {
-          method: options.method ?? "GET",
+          method,
           headers,
           body,
           signal: options.signal,
           cache: "no-store",
         });
       } catch (error) {
+        journal(null);
         if (error instanceof DOMException && error.name === "AbortError") throw error;
         throw new ApiError(0, { title: "Network error", detail: `The ${service} service could not be reached.` });
       }
+      journal(response);
 
       const data = await readBody(response);
       if (response.status === 401 && response.headers.get("x-session") === "expired") notifySessionExpired();

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { post } from "@/lib/client/session-api";
+import { AuthFrame } from "./auth-frame";
 import { Button, Card, ErrorNotice, Field, Input, Notice } from "./ui";
 
 /**
@@ -13,16 +14,14 @@ import { Button, Card, ErrorNotice, Field, Input, Notice } from "./ui";
 
 function Frame({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
-    <div className="mx-auto max-w-md">
-      <h1 className="mb-1 text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="mb-6 text-sm text-muted">{description}</p>
+    <AuthFrame title={title} description={description}>
       <Card>{children}</Card>
-      <p className="mt-4 text-center text-sm">
-        <Link href="/sign-in" className="font-medium text-accent hover:underline">
+      <p className="mt-5 text-center text-sm">
+        <Link href="/sign-in" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
           Back to sign-in
         </Link>
       </p>
-    </div>
+    </AuthFrame>
   );
 }
 
@@ -152,7 +151,7 @@ export function VerifyEmail({ token }: { token: string }) {
           ))}
         {(!token || confirm.error !== null) && (
           <form onSubmit={onResend} className="flex flex-col gap-4">
-            <p className="text-sm text-muted">Link expired or lost? We send a new one (it works for 24 hours).</p>
+            <p className="text-sm text-porcelain-3">Link expired or lost? We send a new one (it works for 24 hours).</p>
             <Field label="Email">{(props) => <Input {...props} name="email" type="email" autoComplete="email" required />}</Field>
             <ErrorNotice error={resend.error} />
             {resend.done && <Notice tone="ok">If the address has an unverified account, a new link is on its way.</Notice>}
