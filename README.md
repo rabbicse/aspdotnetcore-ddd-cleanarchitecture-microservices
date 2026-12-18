@@ -136,14 +136,27 @@ More (idempotency layers, KYC onboarding, Clean Architecture inside a service, d
 - 🏛 **KYC deep dive:** [architecture](microservices/KYC/docs/architecture.md), [API](microservices/KYC/docs/api.md), [testing](microservices/KYC/docs/testing.md), [decisions](microservices/KYC/docs/adr).
 - 🗺 **What's next:** [development to-do](docs/development-todo.md).
 
-## 📦 Built on Mehedi.* packages
+## 📦 Built on my open-source packages and projects
 
-Shared building blocks published as open-source NuGet packages:
-[Mehedi.Core.SharedKernel](https://www.nuget.org/packages/Mehedi.Core.SharedKernel) ·
-[Mehedi.Application.SharedKernel](https://www.nuget.org/packages/Mehedi.Application.SharedKernel) ·
-[Mehedi.Mediator](https://www.nuget.org/packages/Mehedi.Mediator) ·
-[Mehedi.EventBus.Kafka](https://www.nuget.org/packages/Mehedi.EventBus.Kafka) ·
-[Mehedi.EventBus.Outbox](https://www.nuget.org/packages/Mehedi.EventBus.Outbox)
+**NuGet packages used here**
+
+- [Mehedi.Core.SharedKernel](https://www.nuget.org/packages/Mehedi.Core.SharedKernel): domain-layer building blocks (entities, aggregates, value objects, query-side repository ports). [Source](https://github.com/rabbicse/mehedi.core.sharedkernel)
+- [Mehedi.Application.SharedKernel](https://www.nuget.org/packages/Mehedi.Application.SharedKernel): application-layer building blocks (`Result<T>`, pipeline behaviors such as logging). [Source](https://github.com/rabbicse/mehedi.application.sharedkernel)
+- [Mehedi.Mediator](https://www.nuget.org/packages/Mehedi.Mediator): a small, fast in-process mediator (requests, notifications, streams, pipeline behaviors); used by every .NET service instead of MediatR. [Source](https://github.com/rabbicse/mehedi.mediator)
+- [Mehedi.EventBus.Abstractions](https://www.nuget.org/packages/Mehedi.EventBus.Abstractions): integration events, versioned event names and the event bus contracts. [Source](https://github.com/rabbicse/mehedi.eventbus.abstractions)
+- [Mehedi.EventBus.Kafka](https://www.nuget.org/packages/Mehedi.EventBus.Kafka): the Apache Kafka producer and consumers of the .NET services. [Source](https://github.com/rabbicse/mehedi.eventbus.kafka)
+- [Mehedi.EventBus.Outbox](https://www.nuget.org/packages/Mehedi.EventBus.Outbox): transactional outbox and idempotent inbox on EF Core, with the relay. [Source](https://github.com/rabbicse/mehedi.eventbus.outbox)
+
+**Projects used here**
+
+- [Chabi](https://github.com/rabbicse/chabi): a lightweight identity and authentication platform in Go; issues the RS512 JWTs every API verifies.
+- [DistCache](https://github.com/rabbicse/distcache): a Redis-compatible in-memory server in Go that runs commands on all CPU cores; KYC's default cache.
+
+**More packages**
+
+- [Mehedi.Write.Rdbms.Infrastructure.Abstractions](https://www.nuget.org/packages/Mehedi.Write.Rdbms.Infrastructure.Abstractions): base classes for a relational write side. [Source](https://github.com/rabbicse/mehedi.write.rdbms.infrastructure.abstructions)
+- [Mehedi.Read.NoSql.Infrastructure.Abstractions](https://www.nuget.org/packages/Mehedi.Read.NoSql.Infrastructure.Abstractions): base classes for a NoSQL read side. [Source](https://github.com/rabbicse/mehedi.read.nosql.infrastructure.abstractions)
+- [mehedi-cleanarch-template](https://github.com/rabbicse/mehedi-cleanarch-template): a .NET Clean Architecture template with DDD, CQRS and event-driven parts.
 
 <details>
 <summary><b>Build status</b></summary>
