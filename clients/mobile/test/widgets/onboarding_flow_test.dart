@@ -61,6 +61,7 @@ void main() {
     await tester.tap(find.byKey(const Key('register')));
 
     await pumpUntilFound(tester, find.byKey(const Key('availableBalance')));
+    await pumpUntilFound(tester, find.text('+৳1,234.50')); // the history loads on its own
     expect(find.text('৳1,234.50'), findsWidgets);
     expect(find.text('+৳1,234.50'), findsOneWidget);
     expect(find.text('Activity'), findsOneWidget);

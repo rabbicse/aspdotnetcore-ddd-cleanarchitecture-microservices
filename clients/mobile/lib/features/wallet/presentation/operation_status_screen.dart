@@ -6,23 +6,36 @@ import '../../../core/ui/common_widgets.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_models.dart';
 
-/// Follows a transfer or withdrawal saga until it completes or fails.
+enum _Kind { topUp, transfer, withdrawal }
+
+/// Follows a top-up, transfer or withdrawal until it completes or fails.
 class OperationStatusScreen extends ConsumerWidget {
-  const OperationStatusScreen.transfer({super.key, required String transferId}) : _id = transferId, _isTransfer = true;
+  /// A top-up the card gateway has not answered yet (e.g. after the top-up screen stopped waiting).
+  const OperationStatusScreen.topUp({super.key, required String topUpId}) : _id = topUpId, _kind = _Kind.topUp;
+
+  const OperationStatusScreen.transfer({super.key, required String transferId})
+    : _id = transferId,
+      _kind = _Kind.transfer;
 
   const OperationStatusScreen.withdrawal({super.key, required String withdrawalId})
     : _id = withdrawalId,
-      _isTransfer = false;
+      _kind = _Kind.withdrawal;
 
   final String _id;
-  final bool _isTransfer;
+  final _Kind _kind;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<_Operation> operation = _isTransfer
-        ? ref.watch(transferStatusProvider(_id)).whenData(_Operation.fromTransfer)
-        : ref.watch(withdrawalStatusProvider(_id)).whenData(_Operation.fromWithdrawal);
-    final title = _isTransfer ? 'Transfer' : 'Withdrawal';
+    final AsyncValue<_Operation> operation = switch (_kind) {
+      _Kind.topUp => ref.watch(topUpStatusProvider(_id)).whenData(_Operation.fromTopUp),
+      _Kind.transfer => ref.watch(transferStatusProvider(_id)).whenData(_Operation.fromTransfer),
+      _Kind.withdrawal => ref.watch(withdrawalStatusProvider(_id)).whenData(_Operation.fromWithdrawal),
+    };
+    final title = switch (_kind) {
+      _Kind.topUp => 'Top-up',
+      _Kind.transfer => 'Transfer',
+      _Kind.withdrawal => 'Withdrawal',
+    };
 
     return Scaffold(
       appBar: AppBar(title: Text(title)),
@@ -30,8 +43,11 @@ class OperationStatusScreen extends ConsumerWidget {
         final op? => _OperationView(operation: op),
         null when operation.hasError => ErrorView(
           error: operation.error!,
-          onRetry: () =>
-              _isTransfer ? ref.invalidate(transferStatusProvider(_id)) : ref.invalidate(withdrawalStatusProvider(_id)),
+          onRetry: () => switch (_kind) {
+            _Kind.topUp => ref.invalidate(topUpStatusProvider(_id)),
+            _Kind.transfer => ref.invalidate(transferStatusProvider(_id)),
+            _Kind.withdrawal => ref.invalidate(withdrawalStatusProvider(_id)),
+          },
         ),
         null => const Center(child: CircularProgressIndicator()),
       },
@@ -39,7 +55,7 @@ class OperationStatusScreen extends ConsumerWidget {
   }
 }
 
-/// What the screen shows, the same for both sagas.
+/// What the screen shows, the same for every operation.
 class _Operation {
   const _Operation({
     required this.amount,
@@ -48,6 +64,23 @@ class _Operation {
     required this.explanation,
     this.updatedOn,
   });
+
+  factory _Operation.fromTopUp(TopUp t) => _Operation(
+    amount: t.amount,
+    outcome: t.outcome,
+    updatedOn: t.updatedOn,
+    headline: switch (t.outcome) {
+      OperationStatus.inProgress => 'Waiting for the card',
+      OperationStatus.completed => 'Topped up',
+      OperationStatus.failed => 'Card declined',
+    },
+    explanation: switch (t.outcome) {
+      OperationStatus.inProgress =>
+        'The card gateway has not answered yet. The balance updates once it does; you can leave this screen.',
+      OperationStatus.completed => 'The money is in your wallet.',
+      OperationStatus.failed => '${t.declineReason ?? 'The card was declined.'} Nothing was added to your wallet.',
+    },
+  );
 
   factory _Operation.fromTransfer(Transfer t) => _Operation(
     amount: t.amount,

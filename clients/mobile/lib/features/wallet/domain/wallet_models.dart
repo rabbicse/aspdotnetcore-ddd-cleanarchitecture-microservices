@@ -122,7 +122,11 @@ class TopUp {
   };
 }
 
-/// Where a transfer or withdrawal saga stands.
+/// The most one transfer may move: Screening rejects a larger one (`amount-over-limit`) and the hold is released.
+/// ৳50,000.00 in minor units, the same limit the web client shows.
+const transferLimitMinorUnits = 5000000;
+
+/// Where a top-up, transfer or withdrawal stands.
 enum OperationStatus {
   inProgress,
   completed,
@@ -140,6 +144,7 @@ class Transfer {
     required this.amount,
     required this.status,
     this.rejectionReason,
+    this.createdOn,
     this.updatedOn,
   });
 
@@ -150,6 +155,7 @@ class Transfer {
     amount: _amount(json['amount']),
     status: json['status'] as String? ?? 'Screening',
     rejectionReason: json['rejectionReason'] as String?,
+    createdOn: _date(json['createdOn']),
     updatedOn: _date(json['updatedOn']),
   );
 
@@ -159,7 +165,11 @@ class Transfer {
   final int amount;
   final String status;
   final String? rejectionReason;
+  final DateTime? createdOn;
   final DateTime? updatedOn;
+
+  /// In a wallet's history (`GET /api/wallets/{id}/transfers`, sent and received): whether [walletId] sent it.
+  bool isSentFrom(String walletId) => fromWalletId == walletId;
 
   OperationStatus get outcome => switch (status) {
     'Completed' => OperationStatus.completed,
@@ -176,6 +186,7 @@ class Withdrawal {
     required this.amount,
     required this.status,
     this.failureReason,
+    this.createdOn,
     this.updatedOn,
   });
 
@@ -185,6 +196,7 @@ class Withdrawal {
     amount: _amount(json['amount']),
     status: json['status'] as String? ?? 'PayoutPending',
     failureReason: json['failureReason'] as String?,
+    createdOn: _date(json['createdOn']),
     updatedOn: _date(json['updatedOn']),
   );
 
@@ -193,6 +205,7 @@ class Withdrawal {
   final int amount;
   final String status;
   final String? failureReason;
+  final DateTime? createdOn;
   final DateTime? updatedOn;
 
   OperationStatus get outcome => switch (status) {

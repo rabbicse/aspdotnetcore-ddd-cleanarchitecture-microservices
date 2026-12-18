@@ -6,11 +6,15 @@ import '../../../core/http/api_exception.dart';
 import '../../../core/idempotency/idempotency_keys.dart';
 import '../../../core/money/money.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../application/wallet_providers.dart';
 import '../domain/wallet_models.dart';
 import 'amount_field.dart';
 
 /// Case 3: top up from the (fake) card. The request answers `202`; the screen polls the top-up until the card
-/// gateway's answer is applied. Safe to retry: the same amount reuses its `Idempotency-Key`.
+/// gateway's answer is applied, for at most 30 seconds. Safe to retry: the same amount reuses its `Idempotency-Key`.
+///
+/// The accepted top-up's id is kept on the device (`PendingTopUps`) until it is final, so one still processing when
+/// the screen stops waiting (or is left) shows on the wallet tab as "Processing" and can be followed from there.
 class TopUpScreen extends ConsumerStatefulWidget {
   const TopUpScreen({super.key, required this.walletId});
 
@@ -46,7 +50,10 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
         widget.walletId,
         amount,
       ), (key) => ref.read(walletApiProvider).topUp(widget.walletId, amount: amount, idempotencyKey: key));
+      final pending = ref.read(pendingTopUpsStoreProvider);
+      await pending.add(widget.walletId, result.topUpId);
       final topUp = await _waitForAnswer(result.topUpId);
+      if (topUp.outcome.isFinal) await pending.remove(widget.walletId, result.topUpId);
       if (!mounted) return;
       switch (topUp.outcome) {
         case OperationStatus.completed:
@@ -62,7 +69,10 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
             () => _error = 'The card was declined${topUp.declineReason == null ? '' : ' (${topUp.declineReason})'}.',
           );
         case OperationStatus.inProgress:
-          showMessage(context, 'Still processing: the balance updates once the card gateway answers.');
+          showMessage(
+            context,
+            'Still processing. Follow it on the wallet screen; the balance updates once the card answers.',
+          );
           await Navigator.of(context).maybePop();
       }
     } on Object catch (e) {
@@ -77,10 +87,11 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
   Future<TopUp> _waitForAnswer(String topUpId) async {
     final api = ref.read(walletApiProvider);
     final interval = ref.read(appConfigProvider).pollInterval;
-    final deadline = DateTime.now().add(_answerTimeout);
+    final now = ref.read(clockProvider);
+    final deadline = now().add(_answerTimeout);
     while (true) {
       final topUp = await api.topUpStatus(topUpId);
-      if (topUp.outcome.isFinal || DateTime.now().add(interval).isAfter(deadline)) return topUp;
+      if (topUp.outcome.isFinal || !mounted || now().add(interval).isAfter(deadline)) return topUp;
       await Future<void>.delayed(interval);
     }
   }

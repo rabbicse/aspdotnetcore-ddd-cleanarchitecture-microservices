@@ -7,9 +7,11 @@ import '../../../core/idempotency/idempotency_keys.dart';
 import '../../../core/money/money.dart';
 import '../domain/wallet_models.dart';
 import 'amount_field.dart';
+import 'confirm_dialog.dart';
 import 'operation_status_screen.dart';
 
-/// Cases 4–5: send money to another customer's wallet. The transfer is screened before it is posted.
+/// Cases 4–5: send money to another customer's wallet. The transfer is screened before it is posted; one over the
+/// ৳50,000 limit is rejected by screening. The user confirms the amount and the recipient before it is sent.
 class TransferScreen extends ConsumerStatefulWidget {
   const TransferScreen({super.key, required this.fromWallet});
 
@@ -59,6 +61,22 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
       if (toWalletId == widget.fromWallet.walletId) {
         throw const ApiException(400, detail: 'You cannot send money to your own wallet.');
       }
+      if (!mounted) return;
+      final confirmed = await confirmOperation(
+        context,
+        title: 'Send ${formatTaka(amount)}?',
+        details: [
+          ('Amount', formatTaka(amount)),
+          (_by == _RecipientBy.customerId ? 'To customer' : 'To wallet', recipient),
+          if (_by == _RecipientBy.customerId) ('Their wallet', toWalletId),
+        ],
+        warning: amount > transferLimitMinorUnits
+            ? 'This is over the ${formatTaka(transferLimitMinorUnits)} limit per transfer: screening will reject it '
+                  'and the money on hold is released.'
+            : null,
+        action: 'Send',
+      );
+      if (!confirmed) return;
       final api = ref.read(walletApiProvider);
       final transferId = await _keys.run(
         (toWalletId, amount),
@@ -91,6 +109,12 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
+            Text(
+              'Up to ${formatTaka(transferLimitMinorUnits)} per transfer. Every transfer is screened before it is '
+              'posted; the amount is on hold meanwhile.',
+              key: const Key('transferLimit'),
+            ),
+            const SizedBox(height: 16),
             SegmentedButton<_RecipientBy>(
               segments: const [
                 ButtonSegment(value: _RecipientBy.customerId, label: Text('Customer id')),
