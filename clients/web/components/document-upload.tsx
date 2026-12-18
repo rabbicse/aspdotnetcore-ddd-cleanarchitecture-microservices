@@ -10,6 +10,7 @@ import {
   type Customer,
   type DocumentKind,
 } from "@/lib/api/kyc";
+import { UploadIcon } from "./icons";
 import { Button, Card, ErrorNotice, Field, Input, Notice, Select } from "./ui";
 
 type Step = "idle" | "requesting" | "uploading" | "confirming" | "done";
@@ -65,7 +66,7 @@ export function DocumentUpload({ customer, onUploaded }: { customer: Customer; o
 
   return (
     <Card title="Documents (optional)">
-      <p className="mb-4 text-sm text-muted">
+      <p className="mb-4 text-sm text-porcelain-3">
         Identity document, selfie or proof of address: JPEG, PNG or PDF up to 10 MB. Uploading does not change your status.
       </p>
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[minmax(0,14rem)_1fr_auto] sm:items-end">
@@ -82,10 +83,11 @@ export function DocumentUpload({ customer, onUploaded }: { customer: Customer; o
         </Field>
         <Field label="File" error={fileError}>
           {(props) => (
-            <Input {...props} name="file" type="file" accept={DOCUMENT_CONTENT_TYPES.join(",")} className="py-1.5" />
+            <Input {...props} name="file" type="file" accept={DOCUMENT_CONTENT_TYPES.join(",")} className="py-2 text-sm" />
           )}
         </Field>
         <Button type="submit" variant="secondary" busy={busy}>
+          {!busy && <UploadIcon className="size-4" />}
           {stepLabels[step]}
         </Button>
       </form>
