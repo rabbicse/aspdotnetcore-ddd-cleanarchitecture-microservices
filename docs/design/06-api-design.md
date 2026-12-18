@@ -161,7 +161,8 @@ come from `ReverseProxy` configuration; each strips its prefix (`PathRemovePrefi
   `Content-Type`, `Accept`, `Idempotency-Key`, `X-Correlation-Id`, `traceparent`, `tracestate`; exposed headers
   `Location`, `Retry-After`, `Idempotency-Replayed`, `X-Correlation-Id`, `traceparent`; no credentials.
 - Health: active checks on every cluster's `/health/live` every 15 s; the gateway's `/health/ready` reports them.
-- The web and mobile clients do not use the gateway yet.
+- The web and mobile clients reach KYC, Wallet and Realtime only through the gateway (web: server-side, from its
+  `/backend` proxy; mobile: one `GATEWAY_URL`).
 
 ### Health
 
@@ -218,7 +219,7 @@ Ports are the compose host ports. Detail (bodies, examples, error cases) is in e
   `REALTIME_WRITE_TIMEOUT` (10 s). Close codes: `1008` token expired, `1013` slow consumer (send buffer of 32 full),
   `1001` server shutting down.
 - **Delivery is best effort:** nothing missed is replayed; clients re-read through the HTTP APIs after `hello`. The web
-  client gets the URL and token from its own `GET /api/realtime` (`REALTIME_PUBLIC_URL`) and reconnects with backoff
+  client gets the URL (the gateway's `/realtime/ws`) and token from its own `GET /api/realtime` (`REALTIME_PUBLIC_URL`) and reconnects with backoff
   from 1 s up to 30 s with jitter.
 
 ## Asynchronous API

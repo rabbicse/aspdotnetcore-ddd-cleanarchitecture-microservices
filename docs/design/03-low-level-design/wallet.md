@@ -402,4 +402,3 @@ replay and `422`.
   payout that never resolves, keeps its hold open until someone intervenes.
 - Expired idempotency keys (after 24 h) can be reused and start a new operation.
 - No Wallet-specific metrics or alerts yet (the `Wallet` meter has no instruments).
-- Clients still call Wallet directly; the gateway exists but the clients do not use it yet.

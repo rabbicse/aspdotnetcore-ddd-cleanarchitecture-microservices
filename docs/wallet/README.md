@@ -41,7 +41,7 @@ Rules every service follows, the same as KYC:
   stored in the same transaction as the change it causes), so at-least-once delivery is safe.
 - No personal data in events, with one deliberate exception: `kyc.customer-created.v1` and `-updated.v1` carry the
   name, because Screening needs it. Everything else refers to customers by `customerId`.
-- Clients call KYC and Wallet over HTTP directly until the gateway exists; services never call each other.
+- Clients call KYC and Wallet over HTTP through the API gateway (`/kyc`, `/wallet`); services never call each other.
 
 ## Core cases
 

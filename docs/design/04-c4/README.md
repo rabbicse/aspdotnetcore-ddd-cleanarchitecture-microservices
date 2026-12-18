@@ -58,10 +58,11 @@ between services.
 - Each "DB" box is that service's database on the one shared PostgreSQL server, reached through PgBouncer in
   transaction mode. Two exceptions connect to `postgres:5432` directly: KYC's job store (it needs `LISTEN/NOTIFY`) and
   Debezium (logical replication of `sanctions_entries` and `screening_checks`).
-- **The edge as built:** the web app (through its Next.js server proxy `/backend/*`) and the mobile app call
-  KYC.API and Wallet.API **directly**. The YARP gateway routes every API (`/kyc`, `/wallet`, `/screening`, `/payout`,
-  `/analytics`, `/accounting`, `/realtime`), but no client uses it yet; its arrow is dashed and only one route is
-  drawn.
+- **The edge (diagram out of date):** the diagram still draws the web app (through its Next.js server proxy
+  `/backend/*`) and the mobile app calling KYC.API and Wallet.API **directly**, with the gateway's arrow dashed. As
+  built now, both clients reach KYC, Wallet and Realtime only through the YARP gateway (`/kyc`, `/wallet`,
+  `/realtime`; it also routes `/screening`, `/payout`, `/analytics`, `/accounting`); the message sandbox and Chabi stay
+  direct. The diagram is due to be redrawn.
 
 **Deliberately left out.**
 

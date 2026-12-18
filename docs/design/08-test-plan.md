@@ -231,7 +231,7 @@ so each requirement id maps to the row of its use case or area.
 |---|---|
 | Flaky: Audit `TestConsumerRecordsDeduplicatesAndDeadLetters` | `microservices/Audit/internal/infrastructure/kafka/consumer_integration_test.go`. Reading the dead letter from `audit.dlq` has a 30 s budget; under heavy parallel load (many Testcontainers at once) it can time out. Re-run alone before treating it as a failure |
 | E2E only without auth | KYC E2E, Audit E2E, Storyline and k6 run on a stack without `identity`; authentication is covered only by in-process `AuthTests` with a test key, never against a running Chabi |
-| Gateway not in E2E | Storyline and the clients call the services directly; the gateway is covered only by `Gateway.API.Tests` and the image smoke test |
+| Gateway not in E2E | Storyline calls the services directly; the clients go through the gateway, but the gateway is covered only by `Gateway.API.Tests`, the image smoke test and the web proxy's unit tests |
 | Realtime, Analytics, Audit not in Storyline | Their behaviour across services is covered by their own unit and integration tests (and Audit's E2E in `kyc-ci.yml`), not by the six-case run |
 | Load tests | Only KYC has a k6 script; only `smoke` runs in CI. No load test for wallet money movements |
 | Clients | Web and mobile have unit and widget tests only; no browser or device end-to-end tests; the iOS build runs only on manual dispatch |

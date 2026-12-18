@@ -1,7 +1,7 @@
 # Web client (Next.js, standalone output). Build from clients/web:
 #   docker build -t wallet-web:local clients/web
-# Runtime settings are environment variables (README.md): KYC_API_URL, WALLET_API_URL, SANDBOX_URL, AUTH_MODE,
-# CHABI_URL, CHABI_CLIENT_ID. Nothing secret is baked into the image.
+# Runtime settings are environment variables (README.md): GATEWAY_URL, SANDBOX_URL, REALTIME_PUBLIC_URL, AUTH_MODE,
+# CHABI_URL, CHABI_CLIENT_ID (KYC_API_URL / WALLET_API_URL bypass the gateway). Nothing secret is baked into the image.
 
 ARG NODE_IMAGE=node:24-alpine
 

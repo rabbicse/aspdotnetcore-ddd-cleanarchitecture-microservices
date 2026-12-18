@@ -189,10 +189,11 @@ Run: `dotnet test Gateway.slnx`. CI: `.github/workflows/gateway-ci.yml` (build, 
 
 ## 14. Known limitations
 
-- The web and mobile clients do not use the gateway yet; the web client still proxies to KYC, Wallet and the sandbox
-  directly (see [README, Moving the clients to the gateway](../../../microservices/Gateway/README.md#moving-the-clients-to-the-gateway-not-done-yet)).
-- On the local stack all host clients reach the gateway from Docker's bridge address, so anonymous callers share one
-  rate-limit bucket.
+- The clients reach the services only through the gateway ([README, Clients](../../../microservices/Gateway/README.md#clients));
+  the message sandbox (a dev tool) and Chabi stay direct.
+- On the local stack all host clients reach the gateway from Docker's bridge address, and every request of the web
+  client comes from the web server's address, so anonymous callers share one rate-limit bucket (per `sub` with edge
+  auth).
 - Rate-limit state is per replica, not shared.
 - Forwarded headers sent to the services (`X-Forwarded-*`, `X-Forwarded-Prefix`) are not used by them yet.
 - One destination per cluster in the shipped configuration.

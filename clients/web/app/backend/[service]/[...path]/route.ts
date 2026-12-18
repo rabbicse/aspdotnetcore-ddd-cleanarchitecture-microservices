@@ -3,9 +3,10 @@ import { buildUpstreamUrl, pickRequestHeaders, pickResponseHeaders, problemRespo
 import { currentSession, isHttps } from "@/lib/server/session";
 
 /**
- * /backend/{kyc|wallet|sandbox}/… → the service's own URL (KYC_API_URL, WALLET_API_URL, SANDBOX_URL).
- * The browser only ever talks to this origin: no CORS, and in Chabi mode the access token is added here, from
- * the httpOnly session cookie, so it never reaches browser code.
+ * /backend/{kyc|wallet}/… → the API gateway's route ({GATEWAY_URL}/kyc/…, {GATEWAY_URL}/wallet/…; KYC_API_URL or
+ * WALLET_API_URL bypass it), /backend/sandbox/… → the message sandbox (SANDBOX_URL, a dev tool the gateway does not
+ * route). The browser only ever talks to this origin: no CORS, and in Chabi mode the access token is added here, from
+ * the httpOnly session cookie, so it never reaches browser code. The gateway forwards it to the service unchanged.
  */
 
 const timeoutMs = 20_000;
@@ -16,7 +17,8 @@ async function proxy(request: Request, context: Context): Promise<Response> {
   const { service, path } = await context.params;
   if (!isService(service)) return problemResponse(404, "Not Found", `Unknown service "${service}".`);
 
-  const target = buildUpstreamUrl(upstreamUrl(service), path, new URL(request.url).search);
+  const base = upstreamUrl(service);
+  const target = buildUpstreamUrl(base, path, new URL(request.url).search);
   if (!target) return problemResponse(400, "Bad Request", "Invalid path.");
 
   // The sandbox is a local tool with no auth; the token is only for the APIs that verify it.
@@ -39,7 +41,7 @@ async function proxy(request: Request, context: Context): Promise<Response> {
 
   // 304/204 and friends must not carry a body.
   const body = upstream.status === 204 || upstream.status === 304 ? null : upstream.body;
-  return new Response(body, { status: upstream.status, headers: pickResponseHeaders(upstream.headers) });
+  return new Response(body, { status: upstream.status, headers: pickResponseHeaders(upstream.headers, { base, service }) });
 }
 
 export { proxy as GET, proxy as POST, proxy as PUT, proxy as DELETE };

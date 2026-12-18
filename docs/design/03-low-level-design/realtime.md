@@ -199,8 +199,10 @@ a writer, a ping ticker and a token-expiry timer.
 | `REALTIME_LOG_LEVEL` | `info` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset: no tracing |
 
-Clients: web `clients/web/lib/client/use-realtime.ts` (URL from the Next.js route `/api/realtime`,
-`REALTIME_PUBLIC_URL`), mobile `clients/mobile/lib/features/realtime` (`REALTIME_URL` dart-define).
+Clients connect through the gateway's `/realtime/ws` (anonymous at the edge; the handshake carries the token): web
+`clients/web/lib/client/use-realtime.ts` (URL from the Next.js route `/api/realtime`, `REALTIME_PUBLIC_URL`, default
+`ws://localhost:18090/realtime/ws`), mobile `clients/mobile/lib/features/realtime` (derived from `GATEWAY_URL`;
+`REALTIME_URL` dart-define overrides).
 
 ## 11. Error handling and resilience
 

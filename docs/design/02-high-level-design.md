@@ -54,8 +54,9 @@ The same system with tool logos, as a one-page landscape:
 
 ![System landscape](../system-design/system-landscape.svg)
 
-The landscape draws the clients behind the gateway. As built, the clients call KYC and Wallet directly; see
-[section 6.1](#61-synchronous-http).
+The landscape draws the clients behind the gateway, as built: every client call to KYC, Wallet and Realtime goes
+through it (see [section 6.1](#61-synchronous-http)). The C4 container diagram above still draws the clients calling
+KYC and Wallet directly and is due to be redrawn.
 
 ### 4.1 Service responsibilities and data ownership
 
@@ -99,13 +100,15 @@ Lifecycles: [customer](../wallet/diagrams/customer-lifecycle.svg), [transfer](..
 ### 6.1 Synchronous HTTP
 
 - **Clients to APIs.** JSON over HTTP, RFC 9457 problem details for errors, `/openapi/v1.json` outside Production.
-  The web client calls only its own origin; its route handlers proxy `/backend/kyc`, `/backend/wallet` and
-  `/backend/sandbox` to the services. The mobile client calls the APIs with base URLs from `--dart-define`.
+  The web client calls only its own origin; its route handlers proxy `/backend/kyc` and `/backend/wallet` to the
+  gateway (`{GATEWAY_URL}/kyc`, `/wallet`) and `/backend/sandbox` to the message sandbox (a dev tool, not behind the
+  gateway). The mobile client derives `/kyc`, `/wallet` and `/realtime/ws` from one `GATEWAY_URL` (`--dart-define`).
 - **Gateway.** YARP routes `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`, `/accounting` and `/realtime`
   (WebSockets) to the services, prefix stripped, on :18090 (overlay `gateway`, part of `all`). It adds correlation ids,
   rate limits, body limits, CORS, health aggregation and an optional edge token check, and forwards `Authorization`
-  and `Idempotency-*` unchanged. **The clients do not use it yet**: they call KYC and Wallet directly. Pointing
-  `WEB_KYC_API_URL` and `WEB_WALLET_API_URL` at the gateway routes the web client through it without code changes.
+  and `Idempotency-*` unchanged. **All client traffic goes through it**, the WebSocket included; only the message
+  sandbox and Chabi (sign-in) are reached directly. A `Location` the gateway rewrote (`/wallet/...`) is mapped back
+  to the web app's `/backend/wallet/...` by its proxy.
 - **Service to service: none.** No service calls another over HTTP. The only outbound HTTP a service makes is to
   Chabi's JWKS (cached), its own stores and the in-process fakes.
 - **WebSocket.** Realtime serves `GET /ws` (:18086, or `/realtime/ws` through the gateway). Delivery is best effort;
@@ -260,7 +263,7 @@ Details: [manual 8](../manual/08-observability.md), [10-operations-and-maintenan
 | Notification crash window | An email can be sent twice | Stable `Message-ID`; business-key log |
 | Single-node Kafka, replication factor 1, broker without a volume | Messages lost when the broker container is recreated; not production-grade | Outbox remains the source for unpublished events; a real cluster would use 3 replicas with `min.insync.replicas=2` |
 | Auth off by default in compose | Anyone on the host can call the APIs | Ports bound to `127.0.0.1`; `identity` overlay for real use |
-| Gateway not used by the clients | Edge policies (rate limits, CORS) do not apply to client traffic yet | Configuration switch for the web client; planned |
+| Web traffic shares one rate-limit bucket without edge auth | The gateway sees the web server's address for every browser user | With the `identity` overlay buckets are per verified `sub`; trusted `X-Forwarded-For` from the web server is not wired |
 | Audit API without auth | Envelope data readable by anyone who reaches it | No payload or personal data stored; host port bound to `127.0.0.1` |
 | Dead letters are not replayed automatically | Needs an operator | Replay is safe by design (inbox and business-state idempotency); procedure in [manual 11.4](../manual/11-operations.md#114-dead-letters-and-replay) |
 

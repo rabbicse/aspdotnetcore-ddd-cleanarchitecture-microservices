@@ -2,8 +2,9 @@
 
 The Flutter app (Android and iOS) for the [digital-wallet showcase](../../docs/wallet/README.md). It covers the
 customer's side of the six core cases: sign up, KYC onboarding with document upload, the wallet, top-up, P2P transfer,
-withdrawal and the customer's notifications. It talks to the KYC and Wallet APIs over HTTP (no gateway yet) and,
-optionally, to [Chabi](../../docs/identity.md) for login.
+withdrawal and the customer's notifications. It talks to the KYC and Wallet APIs and the Realtime WebSocket through the
+[API gateway](../../microservices/Gateway/README.md) (one base URL, `GATEWAY_URL`: `/kyc`, `/wallet`, `/realtime/ws`)
+and, optionally, to [Chabi](../../docs/identity.md) for login.
 
 ## Screens and flows
 
@@ -55,11 +56,12 @@ Each feature has `data` (API clients), `domain` (models), `application` (Riverpo
 |---|---|---|
 | `AUTH_MODE` | `none` | `none`: no login (the Docker stack runs with auth off), the customer id is kept on the device. `chabi`: sign in through Chabi and send `Authorization: Bearer`; the customer and the wallet then come from `GET /api/customers/me` and `GET /api/wallets/me` (both `404` with auth off, hence the id kept on the device in `none`) |
 | `CLIENT_ID` | — | The `wallet-app` client id (`app_…`) that `identity-init` prints; required with `AUTH_MODE=chabi` |
-| `KYC_API_URL` | `http://10.0.2.2:8080` | KYC API |
-| `WALLET_API_URL` | `http://10.0.2.2:18081` | Wallet API |
-| `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox (Notification's outbox) |
-| `CHABI_URL` | `http://10.0.2.2:18080` | Chabi |
-| `REALTIME_URL` | `ws://10.0.2.2:18086/ws` | Realtime's WebSocket (live updates); empty turns them off. The wallet tab re-reads balance and ledger on each push and after every reconnect (`lib/features/realtime`, `web_socket_channel`; signed in, the token goes as the subprotocol `access_token.<jwt>`; reconnects back off from 1 s to 30 s); pull-to-refresh and polling stay |
+| `GATEWAY_URL` | `http://10.0.2.2:18090` | The API gateway. KYC is `{GATEWAY_URL}/kyc`, Wallet `{GATEWAY_URL}/wallet`, live updates `ws://…/realtime/ws` (`https` gives `wss`); the gateway strips the prefix and forwards `Authorization` and `Idempotency-Key` unchanged |
+| `KYC_API_URL` | (unset) | Optional: KYC API directly, bypassing the gateway (e.g. `http://10.0.2.2:8080`) |
+| `WALLET_API_URL` | (unset) | Optional: Wallet API directly, bypassing the gateway (e.g. `http://10.0.2.2:18081`) |
+| `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox (Notification's outbox); a dev tool, not behind the gateway |
+| `CHABI_URL` | `http://10.0.2.2:18080` | Chabi (the identity provider, not behind the gateway) |
+| `REALTIME_URL` | (unset: `{GATEWAY_URL}/realtime/ws`) | Optional: Realtime's WebSocket directly (e.g. `ws://10.0.2.2:18086/ws`); defined but empty (`--dart-define=REALTIME_URL=`) turns live updates off. The wallet tab re-reads balance and ledger on each push and after every reconnect (`lib/features/realtime`, `web_socket_channel`; signed in, the token goes as the subprotocol `access_token.<jwt>`; reconnects back off from 1 s to 30 s); pull-to-refresh and polling stay |
 
 `10.0.2.2` is the Android emulator's address for the host machine. Tokens and the customer id live in the Keychain /
 Keystore (`flutter_secure_storage`) and are never logged.
@@ -83,8 +85,8 @@ adb reverse tcp:19900 tcp:19900
 flutter run --dart-define=AUTH_MODE=chabi --dart-define=CLIENT_ID=app_xxxxxxxx
 ```
 
-With `adb reverse` for every port (`8080`, `18081`, `18099`, `18080`, `19900`) a physical Android device on USB works
-too: pass `--dart-define=KYC_API_URL=http://localhost:8080` and so on.
+With `adb reverse` for every port (`18090`, `18099`, `18080`, `19900`) a physical Android device on USB works too:
+pass `--dart-define=GATEWAY_URL=http://localhost:18090` and so on. The stack needs the `gateway` overlay (in `all`).
 
 **iOS simulator** (macOS with Xcode)
 
@@ -92,8 +94,7 @@ too: pass `--dart-define=KYC_API_URL=http://localhost:8080` and so on.
 cd clients/mobile
 flutter pub get
 flutter run -d "iPhone 16" \
-  --dart-define=KYC_API_URL=http://localhost:8080 \
-  --dart-define=WALLET_API_URL=http://localhost:18081 \
+  --dart-define=GATEWAY_URL=http://localhost:18090 \
   --dart-define=SANDBOX_URL=http://localhost:18099 \
   --dart-define=CHABI_URL=http://localhost:18080
 ```

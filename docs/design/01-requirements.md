@@ -33,8 +33,7 @@ and mobile).
 
 **Known gaps** (planned, not built): Screening does not yet erase the stored name on `kyc.customer-deleted.v1`; a
 payout the bank never answers definitively has no manual review state; Prometheus alerts are not routed (no
-Alertmanager); there is no k6 scenario for transfers; the clients do not use the gateway; the Audit API has no
-authentication.
+Alertmanager); there is no k6 scenario for transfers; the Audit API has no authentication.
 
 ### 1.3 Definitions
 

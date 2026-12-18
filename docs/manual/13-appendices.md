@@ -65,7 +65,9 @@ Optional variables (commented out in the template, defaults shown):
 | `CHABI_GIT_REF`, `CHABI_IMAGE` | a pinned commit, `chabi:local` | Where Chabi is built from |
 | `WEB_AUTH_MODE` | `none` (`chabi` with identity) | Web client sign-in |
 | `REALTIME_ALLOWED_ORIGINS` | `localhost:13080,127.0.0.1:13080,localhost:3000` | Origins the WebSocket accepts |
-| `WEB_REALTIME_URL` | `ws://localhost:18086/ws` | WebSocket URL the browser uses |
+| `WEB_REALTIME_URL` | `ws://localhost:18090/realtime/ws` | WebSocket URL the browser uses (the gateway's route to Realtime) |
+| `WEB_GATEWAY_URL` | `http://gateway:8080` | The gateway as the web server reaches it |
+| `WEB_KYC_API_URL`, `WEB_WALLET_API_URL` | unset | Bypass the gateway for one service |
 | `REALTIME_MAX_CONNECTIONS_PER_USER` | `10` | Connections per signed-in user |
 | `PAYOUT_FAKE_BANK_FAILURE_RATE` | `0.2` | Share of failed fake-bank calls |
 | `PAYOUT_MAX_ATTEMPTS` | `5` | Attempts before a payout fails |

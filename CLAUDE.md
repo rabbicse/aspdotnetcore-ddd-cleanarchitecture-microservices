@@ -27,8 +27,9 @@ events to the Chabi `sub` through a customer → owner index kept in the compact
 `realtime` writes it from `kyc.customer-verified.v1`, every replica reads it on start; no database); the dispatcher
 reads `kyc.customers` and `wallet.events` from the end without a group. Auth (RS512, token as `Authorization`,
 subprotocol `access_token.<jwt>` or `?access_token=`) is off by default, on with `identity`; `realtime:read` sees
-everything. Clients: web `lib/client/use-realtime.ts` (URL from `/api/realtime`, `REALTIME_PUBLIC_URL`), mobile
-`lib/features/realtime` (`REALTIME_URL` dart-define).
+everything. Clients connect through the gateway's `/realtime/ws`: web `lib/client/use-realtime.ts` (URL from
+`/api/realtime`, `REALTIME_PUBLIC_URL`, default `ws://localhost:18090/realtime/ws`), mobile `lib/features/realtime`
+(derived from `GATEWAY_URL`; `REALTIME_URL` dart-define overrides, empty turns it off).
 
 Screening, Wallet, Payout and Notification form a small digital wallet around KYC; each is implemented for its core
 cases (`docs/wallet/README.md`) and documented in its own README:
@@ -88,12 +89,16 @@ address (`RateLimiting:*`), `Limits:MaxRequestBodySize`, `Cors:AllowedOrigins`, 
 health checks, OpenTelemetry. It forwards `Authorization` and `Idempotency-*` unchanged; `Auth:*` (same shape as the
 APIs, off in Development/Docker/Testing) adds an edge token check, `/realtime` stays anonymous there. Overlay `gateway`
 (:18090, in `all`; `compose.gateway.{identity,observability}.yml`). Tests run the gateway on Kestrel in front of fake
-services (`dotnet test Gateway.slnx`, no Docker). The clients don't use it yet.
+services (`dotnet test Gateway.slnx`, no Docker). All client traffic goes through it: the web proxy sends `/backend/kyc`
+and `/backend/wallet` to `{GATEWAY_URL}/kyc|/wallet` (and turns the rewritten `Location` into `/backend/...`), the
+browser's and the app's WebSocket use `/realtime/ws`, the mobile app derives every API from `GATEWAY_URL`. The
+message sandbox (a dev tool) and Chabi stay direct; `KYC_API_URL` / `WALLET_API_URL` bypass the gateway per service.
 
-Clients and tools: `clients/web` is a Next.js app (proxy `/backend/{kyc,wallet,sandbox}`, `AUTH_MODE` `none|chabi`;
+Clients and tools: `clients/web` is a Next.js app (server-side proxy `/backend/{kyc,wallet,sandbox}`: kyc and wallet to
+the gateway (`GATEWAY_URL`), sandbox direct; overlay `web` depends on `gateway` and the scripts add it; `AUTH_MODE` `none|chabi`;
 `npm run lint` / `typecheck` / `test` / `build`; `web-ci.yml`). `clients/mobile` is a Flutter app (Riverpod,
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
-`flutter build apk --debug`, `flutter build ios --debug --no-codesign` on macOS; base URLs and `AUTH_MODE`/`CLIENT_ID`
+`flutter build apk --debug`, `flutter build ios --debug --no-codesign` on macOS; `GATEWAY_URL` (default `http://10.0.2.2:18090`), `SANDBOX_URL`, `CHABI_URL` and `AUTH_MODE`/`CLIENT_ID`
 via `--dart-define`; `mobile-ci.yml`, whose iOS job runs only on a manual dispatch). `tools/message-sandbox` (Go) is a fake SMTP + SMS provider with an inbox page and `GET /api/messages?to=`.
 `tests/Storyline.EndToEndTests` (own `global.json`/props) is the cross-service E2E of the six wallet cases: it skips unless a `STORYLINE_*_URL` var is set (`STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests`; CI `storyline-e2e.yml` on overlays `postgres search wallet screening payout notification accounting`).
 The event contract (topics, keys, payloads, headers, DLQs, versioning) is `docs/events.md`; `kafka-init` creates the
@@ -149,7 +154,7 @@ dotnet ef migrations add <Name> \
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `notification`
-  (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `accounting` (:18087 + accounting-worker), `web` (Next.js on :13080; Grafana keeps :13000),
+  (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `accounting` (:18087 + accounting-worker), `web` (Next.js on :13080, implies `gateway`; Grafana keeps :13000),
   `realtime` (WebSocket push, :18086), `gateway` (YARP, :18090), `loadtest`. `all` = postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability;
   `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout/accounting/realtime/gateway and
   switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`) run on every start and are

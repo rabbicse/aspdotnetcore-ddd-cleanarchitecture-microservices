@@ -30,8 +30,9 @@ customer or wallet. **Go**, no database.
 
 ## Clients
 
+- Both connect through the gateway's `/realtime/ws` (`ws://localhost:18090/realtime/ws` on the local stack)
 - Web: `clients/web/lib/client/use-realtime.ts` (URL from `/api/realtime`, `REALTIME_PUBLIC_URL`)
-- Mobile: `clients/mobile/lib/features/realtime` (`REALTIME_URL` dart-define)
+- Mobile: `clients/mobile/lib/features/realtime` (derived from `GATEWAY_URL`; `REALTIME_URL` dart-define overrides)
 
 ```bash
 cd microservices/Realtime
