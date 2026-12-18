@@ -202,5 +202,11 @@ public interface ITransferRepository
     /// </summary>
     Task<IReadOnlyList<Guid>> FindWaitingSinceAsync(DateTime cutoff, int limit, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The transfers <paramref name="walletId"/> sent or received, newest first (then by id), skipping
+    /// <paramref name="offset"/> and returning at most <paramref name="limit"/>.
+    /// </summary>
+    Task<IReadOnlyList<Transfer>> ListByWalletAsync(Guid walletId, int offset, int limit, CancellationToken cancellationToken);
+
     void Add(Transfer transfer);
 }

@@ -355,14 +355,14 @@ namespace Wallet.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("FromWalletId");
-
                     b.HasIndex("HoldId")
                         .IsUnique();
 
-                    b.HasIndex("ToWalletId");
+                    b.HasIndex("FromWalletId", "CreatedOn");
 
                     b.HasIndex("Status", "CreatedOn");
+
+                    b.HasIndex("ToWalletId", "CreatedOn");
 
                     b.ToTable("transfers", (string)null);
                 });
@@ -526,9 +526,9 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.HasIndex("HoldId")
                         .IsUnique();
 
-                    b.HasIndex("WalletId");
-
                     b.HasIndex("Status", "CreatedOn");
+
+                    b.HasIndex("WalletId", "CreatedOn");
 
                     b.ToTable("withdrawals", (string)null);
                 });

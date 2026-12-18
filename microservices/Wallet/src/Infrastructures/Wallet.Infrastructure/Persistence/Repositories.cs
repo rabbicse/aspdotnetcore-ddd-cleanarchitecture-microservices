@@ -57,6 +57,19 @@ internal sealed class TransferRepository(WalletDbContext dbContext) : ITransferR
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+    // Indexes IX_transfers_from_wallet_id_created_on and IX_transfers_to_wallet_id_created_on (one per direction).
+    public async Task<IReadOnlyList<Transfer>> ListByWalletAsync(
+        Guid walletId, int offset, int limit, CancellationToken cancellationToken) =>
+        await dbContext.Set<Transfer>()
+            .AsNoTracking()
+            .Where(transfer => transfer.FromWalletId == walletId || transfer.ToWalletId == walletId)
+            .OrderByDescending(transfer => transfer.CreatedOn)
+            .ThenByDescending(transfer => transfer.Id)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
     public void Add(Transfer transfer) => dbContext.Add(transfer);
 }
 
@@ -72,6 +85,19 @@ internal sealed class WithdrawalRepository(WalletDbContext dbContext) : IWithdra
 {
     public async Task<Withdrawal?> GetAsync(Guid withdrawalId, CancellationToken cancellationToken) =>
         await dbContext.Set<Withdrawal>().FindAsync([withdrawalId], cancellationToken).ConfigureAwait(false);
+
+    // Index IX_withdrawals_wallet_id_created_on.
+    public async Task<IReadOnlyList<Withdrawal>> ListByWalletAsync(
+        Guid walletId, int offset, int limit, CancellationToken cancellationToken) =>
+        await dbContext.Set<Withdrawal>()
+            .AsNoTracking()
+            .Where(withdrawal => withdrawal.WalletId == walletId)
+            .OrderByDescending(withdrawal => withdrawal.CreatedOn)
+            .ThenByDescending(withdrawal => withdrawal.Id)
+            .Skip(offset)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
     public void Add(Withdrawal withdrawal) => dbContext.Add(withdrawal);
 }

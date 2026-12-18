@@ -5,13 +5,17 @@ using Microsoft.AspNetCore.Mvc;
 using Wallet.API.Http;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.TopUps.DTOs;
+using Wallet.Application.UseCases.Transfers.DTOs;
+using Wallet.Application.UseCases.Transfers.Queries;
 using Wallet.Application.UseCases.Wallets.DTOs;
 using Wallet.Application.UseCases.Wallets.Queries;
+using Wallet.Application.UseCases.Withdrawals.DTOs;
+using Wallet.Application.UseCases.Withdrawals.Queries;
 
 namespace Wallet.API.Controllers;
 
 /// <summary>
-/// Wallets, their ledger and top-ups (case 3; a top-up's state is <c>GET /api/top-ups/{topUpId}</c>, TopUpsController). Wallets are opened by Wallet.Worker when KYC verifies a customer
+/// Wallets, their ledger, their transfer and withdrawal history, and top-ups (case 3; a top-up's state is <c>GET /api/top-ups/{topUpId}</c>, TopUpsController). Wallets are opened by Wallet.Worker when KYC verifies a customer
 /// (case 1); there is no endpoint to open one. Amounts are long minor units (poisha) of BDT.
 /// </summary>
 /// <remarks>
@@ -88,6 +92,61 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
         Guid walletId, [FromQuery] int limit = GetLedgerQuery.DefaultLimit, CancellationToken cancellationToken = default)
     {
         var result = await mediator.Send(new GetLedgerQuery(walletId, limit), cancellationToken);
+        return result.ToActionResult(this);
+    }
+
+    /// <summary>
+    /// The wallet's transfers, sent and received, newest first (then by id): the history clients show. A transfer the
+    /// wallet sent has <c>fromWalletId</c> = walletId; one it received has <c>toWalletId</c> = walletId. Paged with
+    /// <c>limit</c> and <c>offset</c>; a page shorter than <c>limit</c> is the last.
+    /// </summary>
+    /// <param name="walletId">The wallet.</param>
+    /// <param name="limit">How many transfers, 1 to 500 (default 50).</param>
+    /// <param name="offset">How many of the newest to skip (default 0).</param>
+    /// <param name="cancellationToken">Aborted when the client disconnects.</param>
+    /// <response code="200">The transfers (possibly none).</response>
+    /// <response code="400">limit or offset is out of range.</response>
+    /// <response code="403">The wallet is not the caller's, and the caller is not an operator.</response>
+    /// <response code="404">No wallet has this id.</response>
+    [HttpGet("{walletId:guid}/transfers")]
+    [ProducesResponseType<IReadOnlyList<TransferResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetTransfers(
+        Guid walletId,
+        [FromQuery] int limit = GetLedgerQuery.DefaultLimit,
+        [FromQuery] int offset = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await mediator.Send(new GetWalletTransfersQuery(walletId, limit, offset), cancellationToken);
+        return result.ToActionResult(this);
+    }
+
+    /// <summary>
+    /// The wallet's withdrawals, newest first (then by id). Paged with <c>limit</c> and <c>offset</c>; a page shorter
+    /// than <c>limit</c> is the last.
+    /// </summary>
+    /// <param name="walletId">The wallet.</param>
+    /// <param name="limit">How many withdrawals, 1 to 500 (default 50).</param>
+    /// <param name="offset">How many of the newest to skip (default 0).</param>
+    /// <param name="cancellationToken">Aborted when the client disconnects.</param>
+    /// <response code="200">The withdrawals (possibly none).</response>
+    /// <response code="400">limit or offset is out of range.</response>
+    /// <response code="403">The wallet is not the caller's, and the caller is not an operator.</response>
+    /// <response code="404">No wallet has this id.</response>
+    [HttpGet("{walletId:guid}/withdrawals")]
+    [ProducesResponseType<IReadOnlyList<WithdrawalResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetWithdrawals(
+        Guid walletId,
+        [FromQuery] int limit = GetLedgerQuery.DefaultLimit,
+        [FromQuery] int offset = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await mediator.Send(new GetWalletWithdrawalsQuery(walletId, limit, offset), cancellationToken);
         return result.ToActionResult(this);
     }
 

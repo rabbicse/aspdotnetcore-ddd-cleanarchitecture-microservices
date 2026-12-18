@@ -163,5 +163,11 @@ public interface IWithdrawalRepository
 {
     Task<Withdrawal?> GetAsync(Guid withdrawalId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The withdrawals from <paramref name="walletId"/>, newest first (then by id), skipping <paramref name="offset"/>
+    /// and returning at most <paramref name="limit"/>.
+    /// </summary>
+    Task<IReadOnlyList<Withdrawal>> ListByWalletAsync(Guid walletId, int offset, int limit, CancellationToken cancellationToken);
+
     void Add(Withdrawal withdrawal);
 }
