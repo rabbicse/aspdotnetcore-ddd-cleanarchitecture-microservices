@@ -6698,6 +6698,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>The change and its integration event commit in one transaction, so a committed change is never lost and a rolled-back one is never announced</li>
+          <li>KYC is event sourced: the change is appended to its EventStoreDB stream, and a publisher following the store stages each event in the outbox with its checkpoint, in one transaction</li>
           <li>Headers: event-name, event-id, occurred-on, traceparent</li>
         </ul>
       </div>

@@ -42,7 +42,7 @@
       "id": "bank",
       "type": "external",
       "label": "Fake bank",
-      "sublabel": "fails ~1 in 5"
+      "sublabel": "in Payout, fake"
     },
     {
       "id": "notification",
@@ -70,12 +70,12 @@
     },
     {
       "from": 1128,
-      "to": 1476,
+      "to": 1560,
       "label": "3a. Paid: capture the hold"
     },
     {
-      "from": 1488,
-      "to": 1822,
+      "from": 1572,
+      "to": 1990,
       "label": "3b. Declined or out of attempts: compensate"
     }
   ],
@@ -205,11 +205,20 @@
     {
       "id": "notify-completed",
       "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.withdrawal-completed.v1",
+      "variant": "dashed",
+      "note": "topic wallet.events",
+      "y": 1314
+    },
+    {
+      "id": "email-completed",
+      "from": "kafka",
       "to": "notification",
-      "label": "withdrawal-completed.v1 (via Kafka)",
+      "label": "withdrawal-completed",
       "variant": "dashed",
       "note": "email: paid out",
-      "y": 1314
+      "y": 1398
     },
     {
       "id": "post-completed",
@@ -218,7 +227,7 @@
       "label": "withdrawal-completed, payout.succeeded",
       "variant": "dashed",
       "note": "hold to payout clearing, then clearing to bank",
-      "y": 1398
+      "y": 1482
     },
     {
       "id": "publish-failed",
@@ -227,7 +236,7 @@
       "label": "payout.failed.v1",
       "variant": "dashed",
       "note": "declined, or 5 attempts spent with a definite answer",
-      "y": 1506
+      "y": 1590
     },
     {
       "id": "consume-failed",
@@ -236,16 +245,25 @@
       "label": "payout.failed.v1",
       "variant": "dashed",
       "note": "one tx: release hold (compensation), Failed",
-      "y": 1590
+      "y": 1674
     },
     {
       "id": "notify-failed",
       "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.withdrawal-failed.v1",
+      "variant": "dashed",
+      "note": "topic wallet.events",
+      "y": 1758
+    },
+    {
+      "id": "email-failed",
+      "from": "kafka",
       "to": "notification",
-      "label": "withdrawal-failed.v1 (via Kafka)",
+      "label": "withdrawal-failed",
       "variant": "dashed",
       "note": "email: money back in the wallet",
-      "y": 1674
+      "y": 1842
     },
     {
       "id": "post-released",
@@ -254,7 +272,7 @@
       "label": "withdrawal-failed.v1",
       "variant": "dashed",
       "note": "entry withdrawal-released",
-      "y": 1758
+      "y": 1926
     }
   ],
   "cards": [
