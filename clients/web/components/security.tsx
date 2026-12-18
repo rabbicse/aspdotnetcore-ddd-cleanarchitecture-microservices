@@ -130,8 +130,9 @@ function ProfileSection({ profile, error }: { profile: Profile | undefined; erro
       {!profile && !error && <Spinner label="Loading…" />}
       {profile && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <p>
-            <span className="text-porcelain-3">Email</span> <span className="font-medium">{profile.email}</span>{" "}
+          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span className="text-porcelain-3">Email</span>
+            <span className="font-medium">{profile.email}</span>
             {profile.email_verified ? <Badge tone="ok">Verified</Badge> : <Badge tone="warn">Not verified</Badge>}
           </p>
           {!profile.email_verified &&
@@ -287,7 +288,10 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <Badge tone="ok">On</Badge>
             {status.enabled_at && <span className="text-porcelain-3">since {formatTime(status.enabled_at)}</span>}
-            <span>· {status.recovery_codes_left} recovery codes left</span>
+            <span aria-hidden="true" className="text-porcelain-4">
+              ·
+            </span>
+            <span>{status.recovery_codes_left} recovery codes left</span>
           </p>
           <form onSubmit={manage} className="flex flex-wrap items-end gap-3">
             <div className="w-56">
