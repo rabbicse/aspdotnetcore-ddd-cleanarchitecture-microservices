@@ -102,8 +102,7 @@ curl -s http://localhost:18090/health/ready
 ```
 
 `appsettings.Development.json` points the clusters at the host ports of the compose stack (KYC 8080, Wallet 18081,
-Screening 18082, Payout 18083, Analytics 18085; Accounting 18086 and realtime 18087 are placeholders until those
-overlays fix their host ports).
+Screening 18082, Payout 18083, Analytics 18085, Realtime 18086, Accounting 18087).
 
 ## Moving the clients to the gateway (not done yet)
 
