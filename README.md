@@ -84,23 +84,24 @@ All six run in CI against the full stack ([storyline E2E](tests/Storyline.EndToE
 
 ## 📸 Screenshots
 
-The [web client](clients/web/README.md) and the [mobile app](clients/mobile/README.md) on a local stack, playing the
-six cases with fictional demo customers.
+The [web client](clients/web/README.md) and the [mobile app](clients/mobile/README.md) in their dark *Midnight Transit*
+design, on a local stack, playing the six cases with fictional demo customers: every operation rides a saga line to
+its terminus.
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="docs/screenshots/web/06-wallet.png"><img src="docs/screenshots/web/06-wallet.png" alt="Web wallet: available balance, money on hold, top up, send and withdraw tabs, transfers and withdrawals with their saga outcomes"></a>
-<p align="center"><b>Wallet</b> · balance, holds, and each saga's outcome</p>
+<a href="docs/screenshots/web/06-wallet.png"><img src="docs/screenshots/web/06-wallet.png" alt="Web wallet in the dark design: available balance, money on hold, the live saga line of a declined withdrawal, and the top up, send and withdraw tabs"></a>
+<p align="center"><b>Wallet</b> · balance, holds, and the live saga line</p>
 </td>
 <td width="50%" valign="top">
-<a href="docs/screenshots/web/03-kyc-verified.png"><img src="docs/screenshots/web/03-kyc-verified.png" alt="Web onboarding: the KYC status of a registered customer, verified after screening"></a>
+<a href="docs/screenshots/web/03-kyc-verified.png"><img src="docs/screenshots/web/03-kyc-verified.png" alt="Web onboarding: the identity line of a registered customer arrived at Verified after screening"></a>
 <p align="center"><b>Onboarding</b> · registered, screened, verified</p>
 </td>
 </tr>
 <tr>
 <td valign="top">
-<a href="docs/screenshots/web/04-kyc-rejected.png"><img src="docs/screenshots/web/04-kyc-rejected.png" alt="Web onboarding: a customer on the fictional sanctions list, rejected by screening"></a>
+<a href="docs/screenshots/web/04-kyc-rejected.png"><img src="docs/screenshots/web/04-kyc-rejected.png" alt="Web onboarding: a customer on the fictional sanctions list, the identity line branching to Rejected at screening"></a>
 <p align="center"><b>Flagged</b> · a sanctioned name is rejected</p>
 </td>
 <td valign="top">
@@ -111,14 +112,15 @@ six cases with fictional demo customers.
 </table>
 
 <p align="center">
-  <a href="docs/screenshots/mobile/03-wallet.png"><img src="docs/screenshots/mobile/03-wallet.png" width="23%" alt="Mobile wallet tab: available balance, top up, send and withdraw, activity history"></a>
-  <a href="docs/screenshots/mobile/07-transfers.png"><img src="docs/screenshots/mobile/07-transfers.png" width="23%" alt="Mobile transfer history: sent and received transfers with their status"></a>
+  <a href="docs/screenshots/mobile/03-wallet.png"><img src="docs/screenshots/mobile/03-wallet.png" width="23%" alt="Mobile wallet tab in the dark design: balance, the live line of a declined withdrawal, top up, send and withdraw, activity history"></a>
+  <a href="docs/screenshots/mobile/07-transfers.png"><img src="docs/screenshots/mobile/07-transfers.png" width="23%" alt="Mobile transfer history: sent and received transfers, each on its saga line with its status"></a>
   <a href="docs/screenshots/mobile/05-send-confirm.png"><img src="docs/screenshots/mobile/05-send-confirm.png" width="23%" alt="Mobile send money: the confirmation step with the amount, the recipient and their wallet"></a>
   <a href="docs/screenshots/mobile/13-totp-setup.png"><img src="docs/screenshots/mobile/13-totp-setup.png" width="23%" alt="Mobile Security: setting up an authenticator app with a QR code and a setup key"></a>
 </p>
 <p align="center"><sub>Mobile: rendered from the Flutter app's web build at phone size (390 × 844) in Chromium, not on a device.</sub></p>
 
-All 32 screenshots, with what each one shows and how they were made: [docs/screenshots](docs/screenshots/README.md).
+All 39 screenshots (the network map, the developer panel and the failure arrival boards among them), with what each
+one shows and how they were made: [docs/screenshots](docs/screenshots/README.md).
 
 ## 🧱 Services
 

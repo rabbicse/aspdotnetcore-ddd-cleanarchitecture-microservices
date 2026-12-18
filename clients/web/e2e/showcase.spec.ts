@@ -26,12 +26,36 @@ import {
 const outDir = process.env.SHOWCASE_DIR;
 
 const test = base.extend({});
-test.use({ viewport: { width: 1280, height: 860 }, colorScheme: "dark" });
+test.use({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+
+/**
+ * Full-page shots stitch the page below the viewport, so the station rail and the top bar (sticky) would be painted
+ * again mid-page: for those, sticky and fixed chrome is made static while the shot is taken.
+ */
+async function staticChrome(page: Page, on: boolean): Promise<void> {
+  await page.evaluate((freeze) => {
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
+      if (freeze) {
+        const position = getComputedStyle(element).position;
+        if (position === "sticky" || position === "fixed") {
+          element.dataset.showcasePosition = position;
+          element.style.position = "static";
+        }
+      } else if (element.dataset.showcasePosition) {
+        element.style.position = "";
+        delete element.dataset.showcasePosition;
+      }
+    }
+  }, on);
+}
 
 async function shot(target: Page | Locator, name: string, fullPage = false): Promise<void> {
   const file = path.resolve(outDir!, `${name}.png`);
-  if ("goto" in target) await target.screenshot({ path: file, fullPage, animations: "disabled" });
-  else await target.screenshot({ path: file, animations: "disabled" });
+  if ("goto" in target) {
+    if (fullPage) await staticChrome(target, true);
+    await target.screenshot({ path: file, fullPage, animations: "disabled" });
+    if (fullPage) await staticChrome(target, false);
+  } else await target.screenshot({ path: file, animations: "disabled" });
 }
 
 /** The panel around a tab panel or a list: the closest ancestor marked `data-card` (components/ui.tsx). */
@@ -41,7 +65,7 @@ async function actAs(page: Page, name: string): Promise<void> {
   await page.getByLabel("Acting as").selectOption({ label: name });
 }
 
-test("showcase: README screenshots of the web client", async ({ page, baseURL }) => {
+test("showcase: README screenshots of the web client", async ({ page, baseURL, browser }) => {
   test.skip(!outDir || !baseURL, "SHOWCASE_DIR and E2E_WEB_URL are not set");
   test.skip(authMode === "chabi", "E2E_AUTH_MODE=chabi: the Chabi screenshots run instead");
   test.setTimeout(15 * 60_000);
@@ -61,7 +85,7 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
   await expect(page.getByRole("heading", { name: "KYC status" })).toBeVisible({ timeout: patience.saga });
   // Screening usually decides within a second or two; stop screening-worker for a while to be sure of this one.
   const pending = page.getByText("Being screened");
-  if (await pending.isVisible({ timeout: 20_000 }).catch(() => false)) await shot(page, "02-kyc-pending");
+  if (await pending.waitFor({ timeout: 20_000 }).then(() => true, () => false)) await shot(page, "02-kyc-pending");
   await expectKycDecision(page, "Verified");
   await shot(page, "03-kyc-verified");
 
@@ -74,7 +98,20 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
   await shot(card(page.getByRole("tabpanel")), "07-top-up");
   await page.getByRole("tabpanel").getByLabel("Amount (৳)").fill("");
   await topUp(page, 8_000_000);
+
+  // The developer panel after a POST: the top-up's Idempotency-Key and correlation id among the reads that follow it.
+  await page.getByRole("button", { name: "Developer", exact: true }).click();
+  const devPanel = page.getByRole("complementary", { name: "Developer panel" });
+  await devPanel.getByRole("button", { name: "Clear" }).click();
   await topUp(page, 150_000);
+  const keyed = devPanel.getByText("Idempotency-Key").first();
+  await expect(keyed).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await keyed.scrollIntoViewIfNeeded();
+  await page.mouse.move(0, 0);
+  await shot(page, "20-developer-panel");
+  await devPanel.getByRole("button", { name: "Close developer panel" }).click();
+  await expect(devPanel).toBeHidden();
 
   // Case 4: a transfer screening clears.
   await chooseTab(page, "Send");
@@ -96,6 +133,9 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
   await expect(operationRow(page, "Transfer", 5_200_000).getByText("Rejected", { exact: true })).toBeVisible({
     timeout: patience.saga,
   });
+  await expect(page.getByRole("tabpanel").getByText("Transfer rejected")).toBeVisible({ timeout: patience.saga });
+  await page.mouse.move(0, 0);
+  await shot(card(page.getByRole("tabpanel")), "21-transfer-rejected");
 
   // Case 6: a withdrawal the bank accepts, and one it keeps failing on first (retried with backoff).
   await chooseTab(page, "Withdraw");
@@ -115,6 +155,9 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
   await expect(operationRow(page, "Withdrawal", 300_000).getByText(/Failed|Rejected/)).toBeVisible({
     timeout: patience.payout,
   });
+  await expect(page.getByRole("tabpanel").getByText("Withdrawal failed")).toBeVisible({ timeout: patience.saga });
+  await page.mouse.move(0, 0);
+  await shot(card(page.getByRole("tabpanel")), "22-withdrawal-failed");
 
   const balances = await readBalances(page);
   await expectBalances(page, { held: 0, balance: balances.balance }, { reload: true });
@@ -129,6 +172,7 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
   await expect(page.getByText("Verified").first()).toBeVisible({ timeout: patience.saga });
   await page.waitForTimeout(1_500);
   await shot(page, "05-overview");
+  await shot(page.getByRole("region", { name: "Network map" }), "19-network-map");
 
   await page.goto("/notifications");
   await expect(page.getByRole("heading", { level: 3, name: /^You sent/ })).toBeVisible({ timeout: patience.email });
@@ -149,6 +193,20 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
   await expect(page.getByRole("main").getByText("Ivan Sanctioned").first()).toBeVisible({ timeout: patience.saga });
   await page.waitForTimeout(1_500);
   await shot(page, "14-operator");
+
+  // The same app on a phone (390 x 844 at 2x): top bar, bottom tabs and the tall network map.
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    colorScheme: "dark",
+    storageState: await page.context().storageState(),
+  });
+  const phonePage = await phone.newPage();
+  await phonePage.goto(new URL("/", baseURL).toString());
+  await expect(phonePage.getByRole("region", { name: "Network map" })).toBeVisible({ timeout: patience.saga });
+  await phonePage.waitForTimeout(2_000);
+  await shot(phonePage, "23-mobile-web");
+  await phone.close();
 });
 
 test("showcase: README screenshots of Chabi sign-in", async ({ page, baseURL }) => {
