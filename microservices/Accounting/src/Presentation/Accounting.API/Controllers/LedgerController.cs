@@ -9,9 +9,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace Accounting.API.Controllers;
 
 /// <summary>
-/// The general ledger for operators: chart of accounts, balances, journal, trial balance and reconciliation (all
-/// <c>accounting:read</c>), and the one correction, reversing an entry (<c>accounting:adjust</c>). Times are UTC;
-/// <c>asOf</c> filters by the entries' business time (the events' <c>occurred-on</c>). Amounts are minor units.
+/// The general ledger for operators, read only: chart of accounts, balances, journal, trial balance and reconciliation
+/// (all <c>accounting:read</c>). The one correction, reversing an entry, is <see cref="JournalAdjustmentsController"/>
+/// (<c>accounting:adjust</c> only: a controller-level policy here would apply to it too, so it lives apart). Times are
+/// UTC; <c>asOf</c> filters by the entries' business time (the events' <c>occurred-on</c>). Amounts are minor units.
 /// </summary>
 [ApiController]
 [Route("api")]
@@ -78,28 +79,6 @@ public sealed class LedgerController(IMediator mediator) : ControllerBase
     {
         var result = await mediator.Send(new GetJournalEntryQuery(entryId), cancellationToken).ConfigureAwait(false);
         return result.ToActionResult(this);
-    }
-
-    /// <summary>
-    /// Reverses an entry (body <c>{"reason": "…"}</c>): <c>201</c> with the new reversal, or <c>200</c> with the existing
-    /// one if the entry was reversed before (idempotent by state, so no <c>Idempotency-Key</c> is needed). A reversal
-    /// cannot be reversed (<c>409</c>).
-    /// </summary>
-    [HttpPost("journal-entries/{entryId:guid}/reversal")]
-    [Authorize(Policy = AuthenticationExtensions.AdjustPermission)]
-    [ProducesResponseType<JournalEntryDto>(StatusCodes.Status201Created)]
-    [ProducesResponseType<JournalEntryDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Reverse(Guid entryId, [FromBody] ReverseEntryRequest body, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(body);
-        var requestedBy = User.FindFirst("sub")?.Value ?? "anonymous";
-        var result = await mediator.Send(new ReverseEntryCommand(entryId, body.Reason ?? string.Empty, requestedBy), cancellationToken)
-            .ConfigureAwait(false);
-        return result.ToActionResult(this, reversed => reversed.Created
-            ? CreatedAtAction(nameof(Entry), new { entryId = reversed.Reversal.Id }, reversed.Reversal)
-            : Ok(reversed.Reversal));
     }
 }
 
