@@ -34,7 +34,7 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
   const train: CSSProperties = { transform: failed ? `translate(${x(n - 1)}%, ${ROW2}px)` : `translate(${x(reached)}%, ${ROW1}px)` };
 
   return (
-    <div role="img" aria-label={describeSaga(saga)} className={cx("relative w-full select-none", className)} style={{ height: failed ? 108 : 46 }}>
+    <div role="img" aria-label={describeSaga(saga)} className={cx("saga-full relative w-full select-none", className)} style={{ height: failed ? 108 : 46 }}>
       {/* The track still ahead, then the part the train has run. */}
       <span aria-hidden className="absolute h-0.5 bg-porcelain-4" style={{ left: `${x(0)}%`, width: `${x(n - 1) - x(0)}%`, top: ROW1 - 1 }} />
       <span
@@ -163,7 +163,7 @@ function Station({
       <span
         aria-hidden
         className={cx(
-          "signage absolute -translate-x-1/2 whitespace-nowrap text-[0.6875rem] font-bold leading-none",
+          "signage saga-label absolute -translate-x-1/2 whitespace-nowrap text-[0.6875rem] font-bold leading-none",
           state === "current" || state === "terminus"
             ? "text-porcelain"
             : state === "failed" || state === "released"

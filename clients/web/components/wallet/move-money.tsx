@@ -52,7 +52,7 @@ export function MoveMoney({ topUp, send, withdraw }: { topUp: ReactNode; send: R
               tabIndex={selected ? 0 : -1}
               onClick={() => setTab(item.id)}
               className={cx(
-                "signage relative flex min-h-11 items-center justify-center gap-2.5 overflow-hidden rounded-md border px-4 text-[0.8125rem] font-bold transition-colors duration-150 sm:min-w-36",
+                "signage relative flex min-h-11 flex-col items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-md border px-2 py-2 text-[0.8125rem] font-bold transition-colors duration-150 sm:min-w-36 sm:flex-row sm:gap-2.5 sm:px-4 sm:py-0",
                 selected ? "border-porcelain bg-panel-raised text-porcelain" : "border-rule-strong text-porcelain-2 hover:border-porcelain-3 hover:text-porcelain",
               )}
             >

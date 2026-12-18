@@ -57,10 +57,10 @@ export function ArrivalBoard({
       <SagaLine saga={saga} className="mt-6" />
       {detail && <div className="mt-4 max-w-[68ch] text-[0.95rem] leading-relaxed text-porcelain-2">{detail}</div>}
       {reason && (
-        <p className="mt-4 flex items-center gap-2 rounded-md border border-alert/70 bg-alert-ground px-3 py-2 text-sm">
+        <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-alert/70 bg-alert-ground px-3 py-2 text-sm">
           <AlertIcon className="size-4 shrink-0 text-alert-text" />
-          <span className="font-semibold text-alert-text">Service alert</span>
-          <code className="font-mono text-porcelain">{reason}</code>
+          <span className="whitespace-nowrap font-semibold text-alert-text">Service alert</span>
+          <code className="whitespace-nowrap font-mono text-porcelain">{reason}</code>
         </p>
       )}
       {meta && (
