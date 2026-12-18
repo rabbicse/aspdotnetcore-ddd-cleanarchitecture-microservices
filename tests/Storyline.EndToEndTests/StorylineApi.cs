@@ -15,11 +15,15 @@ public sealed class StorylineApi : IDisposable
     /// <summary>Onboarding: KYC → Screening → KYC → Wallet (three Kafka hops and two outbox relays).</summary>
     public static readonly TimeSpan OnboardingPatience = TimeSpan.FromSeconds(120);
 
-    /// <summary>A transfer saga: Wallet → Screening → Wallet.</summary>
+    /// <summary>A transfer saga (Wallet → Screening → Wallet) or a top-up (Wallet → Partners' card gateway → Wallet).</summary>
     public static readonly TimeSpan SagaPatience = TimeSpan.FromSeconds(60);
 
-    /// <summary>A withdrawal saga: Wallet → Payout (retries with backoff for FLAKY- references) → Wallet.</summary>
-    public static readonly TimeSpan PayoutPatience = TimeSpan.FromSeconds(180);
+    /// <summary>
+    /// A withdrawal saga: Wallet → Payout → Partners' fake bank → Payout (each attempt two more Kafka hops; retries
+    /// with backoff for FLAKY- references; a lost answer waits Payout:Processor:BankTimeout, 30 s, before it is
+    /// asked again) → Wallet.
+    /// </summary>
+    public static readonly TimeSpan PayoutPatience = TimeSpan.FromSeconds(240);
 
     /// <summary>An email: the service's outbox → Kafka → Notification → SMTP → message sandbox.</summary>
     public static readonly TimeSpan EmailPatience = TimeSpan.FromSeconds(90);
@@ -114,12 +118,30 @@ public sealed class StorylineApi : IDisposable
         return await Wallet.SendAsync(request);
     }
 
+    /// <summary>
+    /// Requests a top-up (<c>202 Pending</c>) and waits until Wallet has credited it: the card is charged
+    /// asynchronously, Wallet -> Kafka -> Partners (fake card gateway) -> Kafka -> Wallet.Worker.
+    /// </summary>
     public async Task<TopUpDto> TopUpAsync(Guid walletId, long amount)
     {
         using var response = await PostWithKeyAsync($"/api/wallets/{walletId}/top-ups", new { amount });
-        await ExpectStatusAsync(response, HttpStatusCode.Created, $"top up wallet {walletId}");
-        return await ReadAsync<TopUpDto>(response);
+        await ExpectStatusAsync(response, HttpStatusCode.Accepted, $"top up wallet {walletId}");
+        var accepted = await ReadAsync<TopUpAcceptedDto>(response);
+        Assert.Equal("Pending", accepted.Status);
+        var topUp = await WaitForTopUpAsync(accepted.TopUpId);
+        Assert.True(topUp.Status == "Completed", $"top-up {accepted.TopUpId}: expected Completed, got {topUp}");
+        return topUp;
     }
+
+    public Task<TopUpDto> WaitForTopUpAsync(Guid topUpId) =>
+        EventuallyAsync(
+            async () =>
+            {
+                var topUp = await GetAsync<TopUpDto>(Wallet, $"/api/top-ups/{topUpId}");
+                return topUp.Status == "Pending" ? null : topUp;
+            },
+            SagaPatience,
+            $"top-up {topUpId} to be credited or declined");
 
     /// <summary>Starts a transfer and checks the <c>202 Screening</c> answer; the outcome comes later.</summary>
     public async Task<Guid> StartTransferAsync(Guid fromWalletId, Guid toWalletId, long amount)

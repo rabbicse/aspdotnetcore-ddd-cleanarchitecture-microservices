@@ -34,15 +34,19 @@ class WalletApi {
     return [for (final entry in response.body as List<dynamic>) LedgerEntry.fromJson(entry as Map<String, dynamic>)];
   }
 
-  Future<TopUpResult> topUp(String walletId, {required int amount, required String idempotencyKey}) async {
+  /// Requests a top-up (`202`); returns its id and status. The card is charged asynchronously: follow it with
+  /// [topUpStatus].
+  Future<TopUpAccepted> topUp(String walletId, {required int amount, required String idempotencyKey}) async {
     final response = await _client.post(
       '/api/wallets/$walletId/top-ups',
       body: {'amount': amount},
       headers: {'Idempotency-Key': idempotencyKey},
     );
     final replayed = response.headers['idempotency-replayed']?.toLowerCase() == 'true';
-    return TopUpResult.fromJson(response.json, replayed: replayed);
+    return TopUpAccepted.fromJson(response.json, replayed: replayed);
   }
+
+  Future<TopUp> topUpStatus(String topUpId) async => TopUp.fromJson((await _client.get('/api/top-ups/$topUpId')).json);
 
   /// Starts a transfer; returns its id. The transfer is screened asynchronously: follow it with [transfer].
   Future<String> startTransfer({

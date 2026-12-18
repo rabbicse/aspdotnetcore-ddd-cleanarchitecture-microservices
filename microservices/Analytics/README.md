@@ -9,7 +9,7 @@ Like the [audit trail](../Audit/README.md) it is written in **Go** and joins the
 
 | | |
 |---|---|
-| Reads | every domain topic: `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` (group `analytics`) |
+| Reads | every domain topic: `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` and the four `partners.*` request/result topics (group `analytics`; it has no decoder for the partners events yet, so it skips them) |
 | Writes | ClickHouse database `analytics` (facts) and `analytics_daily` (aggregates) |
 | Publishes | `analytics.dlq`, only for messages that break the contract |
 | Processes | `analytics-consumer` (Kafka → ClickHouse), `analytics-api` (read-only HTTP, host port 18085) |
@@ -315,7 +315,7 @@ internal/testsupport       Testcontainers ClickHouse (runs the real init script)
 | `ANALYTICS_RECENT_DAYS` | `7` | days before today the recent refresh rewrites; it reads twice as many days of facts |
 | `ANALYTICS_REBUILD_INTERVAL` | `24h` | how often the full rebuild recomputes every day (also on every start; not shorter than the refresh) |
 | `ANALYTICS_KAFKA_BROKERS` | `localhost:29092` | |
-| `ANALYTICS_KAFKA_TOPICS` | the six domain topics | |
+| `ANALYTICS_KAFKA_TOPICS` | the ten domain topics | |
 | `ANALYTICS_KAFKA_GROUP_ID` / `_CLIENT_ID` | `analytics` / `analytics-consumer` | |
 | `ANALYTICS_KAFKA_DEAD_LETTER_TOPIC` | `analytics.dlq` | |
 | `ANALYTICS_KAFKA_BATCH_SIZE` / `_MAX_BACKOFF` | `500` / `30s` | |

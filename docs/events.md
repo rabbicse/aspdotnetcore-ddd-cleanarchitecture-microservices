@@ -226,8 +226,8 @@ it skip it. `wallet.transfer-rejected.v1`'s `reasonCode` is Screening's, or Wall
 Screening has not answered within `Sagas:TransferTimeout` (the hold is released; a late screening result is ignored).
 
 Source: `microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/WalletIntegrationEvents.cs` (also
-the two request events). Notification emails the customer on each of the six events (sender and recipient on
-`wallet.transfer-completed.v1`). Accounting posts a journal entry for each money event (not `wallet.opened.v1`) and
+the two request events). Notification emails the customer on each of the first six events (sender and recipient on
+`wallet.transfer-completed.v1`); it does not handle `wallet.top-up-declined.v1` yet. Accounting posts a journal entry for each money event (not `wallet.opened.v1`) and
 compares the `balance` of `wallet.topped-up.v1` with its sub-ledger
 ([posting rules](../microservices/Accounting/README.md#posting-rules)).
 

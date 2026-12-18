@@ -127,7 +127,7 @@ Numbers from a laptop are only relative. A k6 scenario for transfers is still on
 
 | Knob | Effect |
 |---|---|
-| `PAYOUT_FAKE_BANK_FAILURE_RATE` (default 0.2) | Share of fake-bank calls that fail (timeouts, 503s, declines) |
+| `PARTNERS_BANK_FAILURE_RATE` (default 0.2) | Share of fake-bank requests (Partners) that fail (lost answers, 503s, declines) |
 | `PAYOUT_MAX_ATTEMPTS` (default 5) | Attempts before `attempts-exhausted` |
 | `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` (`0.5`: some retries; `1`: everything ends in `notification.dlq`) | SMTP refuses a share of emails with `451` |
 | `MESSAGE_SANDBOX_SMTP_DELAY` | Slow SMTP answers |

@@ -23,16 +23,11 @@ void main() {
   testWidgets('top-up: a retry after a server error reuses the Idempotency-Key', (tester) async {
     var attempts = 0;
     final backend = FakeBackend(
-      (request) async => ++attempts == 1
+      (request) async => request.method == 'GET'
+          ? json({'topUpId': 't1', 'walletId': 'w1', 'amount': 123450, 'currency': 'BDT', 'status': 'Completed'})
+          : ++attempts == 1
           ? json({'title': 'Service Unavailable', 'status': 503}, 503)
-          : json({
-              'topUpId': 't1',
-              'walletId': 'w1',
-              'amount': 123450,
-              'currency': 'BDT',
-              'balance': 123450,
-              'availableBalance': 123450,
-            }, 201),
+          : json({'topUpId': 't1', 'status': 'Pending'}, 202),
     );
     await pumpTestApp(tester, backend, child: const TopUpScreen(walletId: 'w1'));
 
@@ -50,6 +45,8 @@ void main() {
     expect(jsonDecode(topUps.first.body), {'amount': 123450});
     expect(topUps.first.headers['Idempotency-Key'], isNotEmpty);
     expect(topUps.last.headers['Idempotency-Key'], topUps.first.headers['Idempotency-Key']);
+    // 202 Pending, then the screen reads the top-up until the card gateway's answer is applied.
+    expect(backend.where('GET', '/api/top-ups/t1'), isNotEmpty);
   });
 
   testWidgets('top-up refuses an amount that is not money', (tester) async {

@@ -23,6 +23,7 @@ const (
 	CustomerDeleted    = "kyc.customer-deleted.v1"
 	WalletOpened       = "wallet.opened.v1"
 	WalletToppedUp     = "wallet.topped-up.v1"
+	TopUpDeclined      = "wallet.top-up-declined.v1"
 	TransferCompleted  = "wallet.transfer-completed.v1"
 	TransferRejected   = "wallet.transfer-rejected.v1"
 	WithdrawalComplete = "wallet.withdrawal-completed.v1"
@@ -142,6 +143,10 @@ func Decode(m Message) (Decoded, error) {
 		err = ids(p.WalletID, p.CustomerID, p.TopUpID)
 		n.Status, n.WalletID, n.CustomerID, n.TopUpID = "Completed", p.WalletID, p.CustomerID, p.TopUpID
 		d.Push = &Routed{Notification: n, Customers: []string{p.CustomerID}, Wallets: []string{p.WalletID}}
+	case TopUpDeclined:
+		err = ids(p.WalletID, p.CustomerID, p.TopUpID)
+		n.Status, n.WalletID, n.CustomerID, n.TopUpID = "Declined", p.WalletID, p.CustomerID, p.TopUpID
+		d.Push = &Routed{Notification: n, Customers: []string{p.CustomerID}, Wallets: []string{p.WalletID}}
 	case TransferCompleted:
 		err = ids(p.TransferID, p.SenderWalletID, p.SenderCustomerID, p.RecipientWalletID, p.RecipientCustomerID)
 		n.Status, n.TransferID, n.SenderWalletID, n.RecipientWalletID = "Completed", p.TransferID, p.SenderWalletID, p.RecipientWalletID
@@ -169,7 +174,7 @@ func Decode(m Message) (Decoded, error) {
 
 func known(name string) bool {
 	switch name {
-	case CustomerVerified, CustomerRejected, CustomerDeleted, WalletOpened, WalletToppedUp, TransferCompleted,
+	case CustomerVerified, CustomerRejected, CustomerDeleted, WalletOpened, WalletToppedUp, TopUpDeclined, TransferCompleted,
 		TransferRejected, WithdrawalComplete, WithdrawalFailed:
 		return true
 	}

@@ -7,7 +7,11 @@ public sealed record CustomerDto(Guid Id, string Status);
 
 public sealed record WalletDto(Guid WalletId, Guid CustomerId, long Balance, long AvailableBalance, string Currency);
 
-public sealed record TopUpDto(Guid TopUpId, Guid WalletId, long Amount, long Balance, long AvailableBalance);
+/// <summary>The 202 answer to <c>POST /api/wallets/{id}/top-ups</c>: the top-up is Pending until the card gateway answers.</summary>
+public sealed record TopUpAcceptedDto(Guid TopUpId, string Status);
+
+/// <summary><c>GET /api/top-ups/{id}</c>: Pending, Completed or Declined.</summary>
+public sealed record TopUpDto(Guid TopUpId, Guid WalletId, long Amount, string Status, string? DeclineReason);
 
 public sealed record TransferDto(Guid TransferId, Guid FromWalletId, Guid ToWalletId, long Amount, string Status, string? RejectionReason);
 

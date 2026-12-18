@@ -30,6 +30,7 @@ or bank references. The client re-reads the resource through the API (which chec
 | `kyc.customer-verified` / `kyc.customer-rejected` | `Verified` / `Rejected` | `customerId` | `kyc.customers` |
 | `wallet.opened` | `Opened` | `walletId`, `customerId` | `wallet.events` |
 | `wallet.topped-up` | `Completed` | `walletId`, `customerId`, `topUpId` | `wallet.events` |
+| `wallet.top-up-declined` | `Declined` | `walletId`, `customerId`, `topUpId` | `wallet.events` |
 | `wallet.transfer-completed` | `Completed` | `transferId`, `senderWalletId`, `recipientWalletId` (sent to sender and recipient) | `wallet.events` |
 | `wallet.transfer-rejected` | `Rejected` | `transferId`, `senderWalletId` | `wallet.events` |
 | `wallet.withdrawal-completed` / `-failed` | `Completed` / `Failed` | `withdrawalId`, `walletId`, `customerId` | `wallet.events` |

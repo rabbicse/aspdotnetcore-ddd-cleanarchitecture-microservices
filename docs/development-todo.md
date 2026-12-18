@@ -154,7 +154,12 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
 - [x] The fake bank keeps paid and declined keys in the database (`fake_bank.payments`); a timeout or crash mid-call is asked again with the same key and never fails the payout ([idempotency](idempotency.md)).
 - [x] Alert on stuck payouts: Payout.Worker's `payout.pending.*` gauges (pending longer than `Payout:Monitoring:StuckAfter`, 15 min in Docker; oldest age; outcome unknown) and the Prometheus rule `PayoutsStuckPending` (`devops/observability/alerts`, promtool-tested), shown in Grafana's *Wallet services* dashboard. Still open: an Alertmanager to route it, and a manual-review state.
-- [ ] Retention for `fake_bank.payments` (kept forever today).
+- [ ] Retention for `fake_bank.payments` (kept forever today; now in Partners' database).
+- [x] Partners (`microservices/Partners`): the fake card gateway and the fake bank moved out of Wallet and Payout into a
+  worker reached only through Kafka (`partners.card-charge-*`, `partners.bank-payment-*`, dead letters `partners.dlq`,
+  database `partners`, overlay `partners`, `partners-ci.yml`). Top-ups are asynchronous (`202`, `GET /api/top-ups/{id}`);
+  Payout's bank attempts are request/result events with an answer timeout. Wallet rejects transfers Screening has not
+  answered within `Sagas:TransferTimeout` and alerts on stuck top-ups and withdrawals.
 
 ## 8. Storyline tests
 
