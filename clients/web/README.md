@@ -13,7 +13,7 @@ library: the whole client is a few small modules you can read in one sitting.
 |---|---|---|
 | `/` Overview | Where the customer is in the journey: registered → screened → verified → wallet open | KYC, Wallet |
 | `/onboarding` | Register (`POST /api/customers`), then poll the KYC status until Screening (or an operator) decides. Optional document upload | KYC, MinIO |
-| `/wallet` | Balance, available balance (balance minus holds), ledger. Top up, send, withdraw; follow each transfer and withdrawal until its saga ends | Wallet |
+| `/wallet` | Balance, available balance (balance minus holds). Top up, send, withdraw. Transfers (sent and received) and withdrawals from Wallet's history API, each followed until its saga ends; the ledger. "Load more" on all three | Wallet |
 | `/notifications` | The customer's emails from the message sandbox (`customer-{id}@wallet.example`) | Message sandbox |
 | `/operator` | Demo back office: every customer, paged, with KYC's manual verify and reject (handy when Screening is not running). With Chabi, only for users with `kyc:read` or `kyc:review` (link and page) | KYC |
 | `/sign-in` | Chabi sign-in and registration; the second step for users with MFA (authenticator code, recovery code or security key); passkey sign-in (only with `AUTH_MODE=chabi`, like the pages below) | Chabi |
@@ -33,8 +33,17 @@ library: the whole client is a few small modules you can read in one sitting.
 - **Eventual consistency.** Reads lag writes (outbox → Kafka → projection), so the pages poll
   ([`lib/client/use-poll.ts`](lib/client/use-poll.ts)) until the thing they wait for appears: the new customer, the
   KYC decision, the wallet, the end of a saga.
+- **History** ([`lib/client/use-history.ts`](lib/client/use-history.ts), rules in [`lib/history.ts`](lib/history.ts),
+  the same as the mobile app's). The wallet screen lists the wallet's transfers, sent and received
+  (`GET /api/wallets/{id}/transfers`), and withdrawals (`.../withdrawals`), newest first, with status badges and
+  Screening's rejection or Payout's failure reason, read from the server, so they are the same in every browser and
+  survive a reload. Transfers and withdrawals page with `offset` ("Load more", 50 at a time; items already shown are
+  dropped by id, since one that arrives meanwhile shifts the next page). The ledger has no `offset`: its "Load more"
+  asks again with `limit` 50 higher, up to 500. A transfer in `Screening` or a withdrawal `PayoutPending` is re-read
+  every 2 s until it ends; then balance and ledger reload at once. Every list is re-read from the newest (as many as
+  are shown) on a live push, after a started operation and on the page's poll.
 - **Live updates** ([`lib/client/use-realtime.ts`](lib/client/use-realtime.ts)). The wallet screen opens a WebSocket to
-  the [Realtime](../../microservices/Realtime/README.md) service and re-reads balance and ledger when a push about the
+  the [Realtime](../../microservices/Realtime/README.md) service and re-reads balance, transfers, withdrawals and ledger when a push about the
   wallet arrives (and after every reconnect); while connected it polls every 60 s instead of 5 s. Route handlers
   cannot upgrade a connection, so the socket does not go through `/backend`: `GET /api/realtime` tells the browser
   where to connect (`REALTIME_PUBLIC_URL`, by default the gateway's `ws://localhost:18090/realtime/ws`) and, signed in, hands it the short-lived access token, which it sends as the
@@ -117,8 +126,8 @@ gateway's rate limit carries `Retry-After` and counts as retryable.
   permissions. With `AUTH_MODE=none` nothing changes.
 - **A session lost mid-use.** When Chabi refuses the refresh token (or a session was ended from another device), the
   proxy answers `401` with `x-session: expired`; the page sends the user to sign-in and back afterwards.
-- **Signing out** ends the session at Chabi and removes what the browser kept for the user (`wallet-web:customer:*`,
-  `wallet-web:operations:*` in `localStorage`).
+- **Signing out** ends the session at Chabi and removes what the browser kept for the user (`wallet-web:customer:*` in
+  `localStorage`, and `wallet-web:operations:*`, where older versions kept the transfer and withdrawal history).
 - With `AUTH_MODE=none` there is no user, so both `/me` endpoints always answer `404`: the demo looks the wallet up
   by the picked customer instead (`GET /api/wallets?customerId=`). Either way, `404` means "no wallet yet".
 
@@ -254,8 +263,8 @@ app/                       pages (server components that render one client scree
 proxy.ts                   route protection (Chabi mode)
 components/                screens and UI building blocks (ui.tsx)
 lib/api/                   typed clients: http.ts (problem details), kyc.ts, wallet.ts, sandbox.ts
-lib/client/                identity (who am I acting as), polling, localStorage
+lib/client/                identity (who am I acting as), polling, history paging, localStorage
 lib/server/                config, proxy helpers, Chabi calls, session cookies, sign-in and account handlers (server only)
 lib/webauthn.ts            WebAuthn JSON <-> ArrayBuffer (browser)
-lib/money.ts, lib/idempotency.ts, lib/return-to.ts
+lib/money.ts, lib/idempotency.ts, lib/return-to.ts, lib/history.ts
 ```

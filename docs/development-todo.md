@@ -326,11 +326,13 @@ a hosted login UI.
 
 - [x] Transfer and withdrawal history API: `GET /api/wallets/{walletId}/transfers` (sent and received) and
   `.../withdrawals`, newest first, `limit` / `offset`, owner or `wallet:read` (microservices/Wallet/docs/api.md).
-- [ ] Transfer and withdrawal history comes from the browser's `localStorage` (web) or is missing (mobile): use the
+- [x] Transfer and withdrawal history comes from the browser's `localStorage` (web) or is missing (mobile): use the
   lists above in both clients. Mobile done (History on the wallet tab: Activity / Transfers / Withdrawals, branch
-  `feature/mobile-journey-gaps`); web open.
-- [ ] Ledger: paging and filters (both clients show the last 50). Mobile paging done ("Load more" raises `limit` up
-  to 500, since the ledger has no `offset`); filters and web open.
+  `feature/mobile-journey-gaps`). Web done (branch `feature/web-history`): Transfers (sent and received) and
+  Withdrawals on the wallet screen from the server, "Load more" by `offset`, in-progress items followed until final,
+  re-read on live pushes; `wallet-web:operations:*` is gone (sign-out still clears old keys).
+- [ ] Ledger: paging and filters (both clients show the last 50). Paging done in both clients ("Load more" raises
+  `limit` by 50 up to 500, since the ledger has no `offset`); filters open.
 - [ ] A rejected customer cannot reapply or correct details; no KYC detail editing in either client (the API allows it).
 - [ ] Operator console covers KYC verify/reject only: no document viewing, search, screening, sanctions, payouts,
   accounting or analytics pages; mobile has none (fine: operators use the web).

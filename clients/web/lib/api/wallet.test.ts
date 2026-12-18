@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHttpClient } from "./http";
 import { json, problem, stubFetch } from "./test-fetch";
-import { waitForTopUp, walletApi } from "./wallet";
+import { isSentBy, waitForTopUp, walletApi } from "./wallet";
 
 const wallet = {
   walletId: "w1",
@@ -105,5 +105,65 @@ describe("walletApi", () => {
     const stub = stubFetch(json(200, []));
     await walletApi(createHttpClient(stub.fetch)).getLedger("w1", 50);
     expect(stub.calls[0].url).toBe("/backend/wallet/api/wallets/w1/ledger?limit=50");
+  });
+
+  const transfer = {
+    transferId: "tr1",
+    fromWalletId: "w1",
+    toWalletId: "w2",
+    amount: 250000,
+    currency: "BDT",
+    status: "Rejected",
+    rejectionReason: "amount-over-limit",
+    createdOn: "2026-12-18T10:00:00Z",
+    updatedOn: "2026-12-18T10:00:01Z",
+  };
+  const withdrawal = {
+    withdrawalId: "wd1",
+    walletId: "w1",
+    amount: 100000,
+    currency: "BDT",
+    status: "Failed",
+    failureReason: "bank-declined",
+    createdOn: "2026-12-18T10:00:00Z",
+    updatedOn: "2026-12-18T10:00:01Z",
+  };
+
+  it("lists a wallet's transfers, first page by default", async () => {
+    const stub = stubFetch(json(200, [transfer]));
+    const transfers = await walletApi(createHttpClient(stub.fetch)).listTransfers("w 1");
+    expect(stub.calls[0].url).toBe("/backend/wallet/api/wallets/w%201/transfers?limit=50&offset=0");
+    expect(stub.calls[0].init.method ?? "GET").toBe("GET");
+    expect(transfers).toEqual([transfer]);
+  });
+
+  it("pages a wallet's transfers with limit and offset", async () => {
+    const stub = stubFetch(json(200, []));
+    expect(await walletApi(createHttpClient(stub.fetch)).listTransfers("w1", { limit: 20, offset: 40 })).toEqual([]);
+    expect(stub.calls[0].url).toBe("/backend/wallet/api/wallets/w1/transfers?limit=20&offset=40");
+  });
+
+  it("lists a wallet's withdrawals with limit and offset", async () => {
+    const stub = stubFetch(json(200, [withdrawal]), json(200, []));
+    const api = walletApi(createHttpClient(stub.fetch));
+    expect(await api.listWithdrawals("w1")).toEqual([withdrawal]);
+    await api.listWithdrawals("w1", { limit: 500, offset: 50 });
+    expect(stub.calls.map((call) => call.url)).toEqual([
+      "/backend/wallet/api/wallets/w1/withdrawals?limit=50&offset=0",
+      "/backend/wallet/api/wallets/w1/withdrawals?limit=500&offset=50",
+    ]);
+  });
+
+  it("surfaces a 403 on another user's history as a definite error", async () => {
+    const stub = stubFetch(problem(403, { title: "Forbidden", status: 403 }));
+    const error = await walletApi(createHttpClient(stub.fetch))
+      .listWithdrawals("w2")
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 403, retryable: false });
+  });
+
+  it("tells a sent transfer from a received one", () => {
+    expect(isSentBy(transfer, "w1")).toBe(true);
+    expect(isSentBy(transfer, "w2")).toBe(false);
   });
 });

@@ -9,7 +9,6 @@ import { sendIdempotent, type IdempotencyKeys } from "@/lib/idempotency";
 import { formatMoney } from "@/lib/money";
 import { Button, ErrorNotice, Field, Input, Notice, Select } from "../ui";
 import { MoneyInput } from "./money-input";
-import type { Operation } from "./operations";
 
 /**
  * The three money movements. Each sends an Idempotency-Key (lib/idempotency.ts): a fresh one per attempt, the same
@@ -118,7 +117,8 @@ export function TransferForm({
 }: {
   wallet: Wallet;
   keys: IdempotencyKeys;
-  onStarted: (operation: Operation) => void;
+  /** The transfer or withdrawal was accepted (202): the history lists re-read and follow it. */
+  onStarted: () => void;
 }) {
   const identity = useIdentity();
   const [amount, setAmount] = useState<number | null>(null);
@@ -143,7 +143,7 @@ export function TransferForm({
       }
       const body = { fromWalletId: wallet.walletId, toWalletId: target.walletId, amount };
       const transfer = await sendIdempotent(keys, "transfer", body, (key) => api.wallet.createTransfer(body, key));
-      onStarted({ kind: "transfer", id: transfer.transferId, amount, createdAt: new Date().toISOString() });
+      onStarted();
       return transfer.transferId;
     });
   }
@@ -214,7 +214,8 @@ export function WithdrawForm({
 }: {
   wallet: Wallet;
   keys: IdempotencyKeys;
-  onStarted: (operation: Operation) => void;
+  /** The transfer or withdrawal was accepted (202): the history lists re-read and follow it. */
+  onStarted: () => void;
 }) {
   const [amount, setAmount] = useState<number | null>(null);
   const [bankAccountRef, setBankAccountRef] = useState("");
@@ -227,7 +228,7 @@ export function WithdrawForm({
     void run(async () => {
       const body = { walletId: wallet.walletId, amount, bankAccountRef: reference };
       const withdrawal = await sendIdempotent(keys, "withdrawal", body, (key) => api.wallet.createWithdrawal(body, key));
-      onStarted({ kind: "withdrawal", id: withdrawal.withdrawalId, amount, createdAt: new Date().toISOString() });
+      onStarted();
       return withdrawal.withdrawalId;
     });
   }

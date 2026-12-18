@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { Wallet } from "@/lib/api/wallet";
+import { isFinalTransfer, isFinalWithdrawal, type LedgerEntry, type Transfer, type Wallet, type Withdrawal } from "@/lib/api/wallet";
 import { useCustomer, useWallet } from "@/lib/client/hooks";
-import { readJson, writeJson } from "@/lib/client/storage";
+import { useHistory } from "@/lib/client/use-history";
 import { useRealtime } from "@/lib/client/use-realtime";
 import { usePoll } from "@/lib/client/use-poll";
 import { IdempotencyKeys } from "@/lib/idempotency";
 import { CustomerGate } from "../customer-gate";
-import { Card, ErrorNotice, Money, Notice, PageHeader, ShortId, Spinner, cx, formatTime } from "../ui";
+import { Card, ErrorNotice, Money, Notice, PageHeader, Spinner, cx, formatTime } from "../ui";
 import { TopUpForm, TransferForm, WithdrawForm } from "./money-forms";
-import { Operations, type Operation } from "./operations";
+import { LedgerCard, TransfersCard, WithdrawalsCard } from "./history";
 
 export function WalletScreen() {
   return (
@@ -67,36 +67,57 @@ const tabs: { id: Tab; label: string }[] = [
 
 function WalletDashboard({ initial }: { initial: Wallet }) {
   const walletId = initial.walletId;
-  // Live updates re-read balance and ledger on each push; polling stays as the (slower) fallback.
+  // Live updates re-read balance, history and ledger on each push; polling stays as the (slower) fallback.
   const realtime = useRealtime({ walletId });
   const intervalMs = realtime.live ? 60_000 : 5000;
   const wallet = usePoll(`wallet-detail:${walletId}`, () => api.wallet.getWallet(walletId), { intervalMs });
-  const ledger = usePoll(`ledger:${walletId}`, () => api.wallet.getLedger(walletId, 50), { intervalMs });
   const current = wallet.data ?? initial;
+
+  const refreshWallet = wallet.refresh;
+  const ledger = useHistory<LedgerEntry>(`ledger:${walletId}`, {
+    fetch: (_offset, limit) => api.wallet.getLedger(walletId, limit),
+    idOf: (entry) => entry.entryId,
+    offsetPaging: false,
+    intervalMs,
+  });
+  const refreshLedger = ledger.refresh;
+  // When a transfer or withdrawal ends, the balance and the ledger change: reload them at once.
+  const settled = useCallback(() => {
+    refreshWallet();
+    refreshLedger();
+  }, [refreshWallet, refreshLedger]);
+  const transfers = useHistory<Transfer>(`transfers:${walletId}`, {
+    fetch: (offset, limit) => api.wallet.listTransfers(walletId, { offset, limit }),
+    idOf: (transfer) => transfer.transferId,
+    offsetPaging: true,
+    intervalMs,
+    pending: (transfer) => !isFinalTransfer(transfer.status),
+    onSettled: settled,
+  });
+  const withdrawals = useHistory<Withdrawal>(`withdrawals:${walletId}`, {
+    fetch: (offset, limit) => api.wallet.listWithdrawals(walletId, { offset, limit }),
+    idOf: (withdrawal) => withdrawal.withdrawalId,
+    offsetPaging: true,
+    intervalMs,
+    pending: (withdrawal) => !isFinalWithdrawal(withdrawal.status),
+    onSettled: settled,
+  });
 
   // One key store for the page: a retry after an unknown outcome reuses its key (lib/idempotency.ts).
   const [keys] = useState(() => new IdempotencyKeys());
   const [tab, setTab] = useState<Tab>("top-up");
-  const [operations, setOperations] = useState<Operation[]>(() => readJson(operationsKey(walletId), []));
 
-  const refreshWallet = wallet.refresh;
-  const refreshLedger = ledger.refresh;
+  const refreshTransfers = transfers.refresh;
+  const refreshWithdrawals = withdrawals.refresh;
   const refresh = useCallback(() => {
     refreshWallet();
     refreshLedger();
-  }, [refreshWallet, refreshLedger]);
+    refreshTransfers();
+    refreshWithdrawals();
+  }, [refreshWallet, refreshLedger, refreshTransfers, refreshWithdrawals]);
   useEffect(() => {
     if (realtime.pushes > 0) refresh();
   }, [realtime.pushes, refresh]);
-
-  const track = (operation: Operation) => {
-    setOperations((previous) => {
-      const next = [operation, ...previous.filter((item) => item.id !== operation.id)].slice(0, 20);
-      writeJson(operationsKey(walletId), next);
-      return next;
-    });
-    refresh();
-  };
 
   const held = current.balance - current.availableBalance;
 
@@ -149,54 +170,17 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
         </div>
         <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
           {tab === "top-up" && <TopUpForm walletId={walletId} keys={keys} onDone={refresh} />}
-          {tab === "send" && <TransferForm wallet={current} keys={keys} onStarted={track} />}
-          {tab === "withdraw" && <WithdrawForm wallet={current} keys={keys} onStarted={track} />}
+          {tab === "send" && <TransferForm wallet={current} keys={keys} onStarted={refresh} />}
+          {tab === "withdraw" && <WithdrawForm wallet={current} keys={keys} onStarted={refresh} />}
         </div>
       </Card>
 
-      {operations.length > 0 && <Operations operations={operations} onSettled={refresh} />}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <TransfersCard walletId={walletId} history={transfers} />
+        <WithdrawalsCard history={withdrawals} />
+      </div>
 
-      <Card title="Ledger" actions={<span className="text-xs text-muted">Last 50 entries</span>}>
-        {ledger.loading && <Spinner label="Loading…" />}
-        {ledger.error && <ErrorNotice error={ledger.error} />}
-        {ledger.data && ledger.data.length === 0 && <p className="text-sm text-muted">No entries yet. Top up to get started.</p>}
-        {ledger.data && ledger.data.length > 0 && (
-          <div className="-mx-2 overflow-x-auto">
-            <table className="w-full text-sm">
-              <caption className="sr-only">Ledger entries, newest first</caption>
-              <thead>
-                <tr className="text-left text-xs text-muted">
-                  <th scope="col" className="px-2 py-2 font-medium">When</th>
-                  <th scope="col" className="px-2 py-2 font-medium">Kind</th>
-                  <th scope="col" className="px-2 py-2 font-medium">Posting</th>
-                  <th scope="col" className="px-2 py-2 text-right font-medium">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {ledger.data.map((entry) => (
-                  <tr key={entry.entryId}>
-                    <td className="whitespace-nowrap px-2 py-2 text-muted">{formatTime(entry.createdOn)}</td>
-                    <td className="px-2 py-2">{humanize(entry.kind)}</td>
-                    <td className="px-2 py-2"><ShortId value={entry.postingId} /></td>
-                    <td className={cx("px-2 py-2 text-right font-medium", entry.amount < 0 ? "text-bad" : "text-ok")}>
-                      {entry.amount > 0 && "+"}
-                      <Money minor={entry.amount} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+      <LedgerCard history={ledger} />
     </div>
   );
-}
-
-const operationsKey = (walletId: string) => `wallet-web:operations:${walletId}`;
-
-/** "TransferIn" / "transfer-in" → "Transfer in". */
-function humanize(kind: string): string {
-  const words = kind.replace(/[-_]/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
 }

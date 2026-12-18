@@ -76,7 +76,17 @@ export const isFinalTopUp = (status: TopUpStatus) => status !== "Pending";
 export const isFinalTransfer = (status: TransferStatus) => status !== "Screening";
 export const isFinalWithdrawal = (status: WithdrawalStatus) => status !== "PayoutPending";
 
+/** One page of a history list: `limit` 1..500 (default 50), `offset` >= 0 (default 0). */
+export interface Page {
+  limit?: number;
+  offset?: number;
+}
+
+/** Whether the wallet sent the transfer (otherwise it received it). */
+export const isSentBy = (transfer: Pick<Transfer, "fromWalletId">, walletId: string) => transfer.fromWalletId === walletId;
+
 const id = encodeURIComponent;
+const page = (limit: number, offset: number) => `limit=${limit}&offset=${offset}`;
 const idempotency = (key: string) => ({ "Idempotency-Key": key });
 
 export function walletApi(http: HttpClient) {
@@ -102,8 +112,22 @@ export function walletApi(http: HttpClient) {
       return (await http.request<Wallet>("wallet", `/api/wallets/${id(walletId)}`)).data;
     },
 
+    /** The wallet's newest ledger entries (`limit` 1..500). The ledger has no `offset`: ask for more by raising `limit`. */
     async getLedger(walletId: string, limit = 50): Promise<LedgerEntry[]> {
       return (await http.request<LedgerEntry[]>("wallet", `/api/wallets/${id(walletId)}/ledger?limit=${limit}`)).data;
+    },
+
+    /**
+     * The wallet's transfers, sent and received, in every state, newest first (`limit` 1..500, `offset` how many of
+     * the newest to skip). The wallet sent a transfer when `fromWalletId` is its id ({@link isSentBy}).
+     */
+    async listTransfers(walletId: string, { limit = 50, offset = 0 }: Page = {}): Promise<Transfer[]> {
+      return (await http.request<Transfer[]>("wallet", `/api/wallets/${id(walletId)}/transfers?${page(limit, offset)}`)).data;
+    },
+
+    /** The wallet's withdrawals in every state, newest first; paged like {@link listTransfers}. */
+    async listWithdrawals(walletId: string, { limit = 50, offset = 0 }: Page = {}): Promise<Withdrawal[]> {
+      return (await http.request<Withdrawal[]>("wallet", `/api/wallets/${id(walletId)}/withdrawals?${page(limit, offset)}`)).data;
     },
 
     /**

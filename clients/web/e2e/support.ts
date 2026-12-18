@@ -177,7 +177,7 @@ export async function topUp(page: Page, minor: number): Promise<void> {
   await expectBalances(page, { balance: before.balance + minor, available: before.available + minor });
 }
 
-/** The row of an operation (transfer or withdrawal) in "Recent transfers and withdrawals". */
+/** The row of an operation in the wallet screen's Transfers ("Transfer sent" / "Transfer received") or Withdrawals list. */
 export function operationRow(page: Page, kind: "Transfer" | "Withdrawal", minor: number) {
   return page
     .getByRole("listitem")

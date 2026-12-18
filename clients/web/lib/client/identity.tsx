@@ -52,7 +52,10 @@ const IdentityContext = createContext<Identity | null>(null);
 const profilesKey = "wallet-web:demo-profiles";
 const currentKey = "wallet-web:demo-current";
 const userCustomerKey = (userId: string) => `wallet-web:customer:${userId}`;
-/** What a signed-in user leaves in localStorage: their customer id and their wallet's operations (wallet-screen.tsx). */
+/**
+ * What a signed-in user leaves in localStorage: their customer id. `wallet-web:operations:` is what older versions
+ * kept (the wallet's history now comes from Wallet); still cleared so an old browser forgets it too.
+ */
 const perUserPrefixes = ["wallet-web:customer:", "wallet-web:operations:"];
 
 /** Whether the user may open the back office: KYC's operator permissions (always, with auth off). */
