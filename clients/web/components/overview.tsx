@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { useCustomer, useWallet } from "@/lib/client/hooks";
 import { useIdentity } from "@/lib/client/identity";
 import { ArrowRightIcon } from "./icons";
-import { NetworkMap, caseInk, cases, type CaseId, type Position } from "./network-map";
+import { NetworkMap, NetworkMapTall, caseInk, cases, type CaseId, type Position } from "./network-map";
 import { Card, Money, PageHeader, Spinner, cx } from "./ui";
 
 type StepState = "done" | "current" | "waiting" | "failed";
@@ -95,8 +95,13 @@ export function Overview() {
         title="Your wallet, end to end"
         description="Six cases, one network. Each line is a saga across microservices that talk only through Kafka: KYC and Screening, the Wallet and its card gateway, Payout and the bank. Pick a case to ride it."
       />
-      <section aria-label="Network map" data-card className="-mx-4 overflow-x-auto rounded-none border-y border-rule bg-panel px-2 py-4 sm:mx-0 sm:rounded-xl sm:border sm:px-4 sm:py-6">
-        <NetworkMap here={here} />
+      <section aria-label="Network map" data-card className="-mx-4 rounded-none border-y border-rule bg-panel px-2 py-4 sm:mx-0 sm:rounded-xl sm:border sm:px-4 sm:py-6">
+        <div className="hidden sm:block">
+          <NetworkMap here={here} />
+        </div>
+        <div className="sm:hidden">
+          <NetworkMapTall here={here} />
+        </div>
       </section>
 
       <div className="mt-6 grid gap-6 @[60rem]:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] [&>*]:min-w-0">

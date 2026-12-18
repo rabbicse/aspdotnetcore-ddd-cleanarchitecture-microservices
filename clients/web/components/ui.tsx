@@ -17,11 +17,15 @@ export function cx(...classes: (string | false | null | undefined)[]): string {
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
+// Disabled: the primary stays a porcelain fill, dimmed, so the main action still reads as the main action at rest;
+// the outlined variants fade to the quiet rule.
+const quietDisabled = "disabled:border-porcelain-4 disabled:bg-transparent disabled:text-porcelain-3";
 const buttonStyles: Record<ButtonVariant, string> = {
-  primary: "bg-porcelain text-midnight border-porcelain hover:bg-porcelain-2 hover:border-porcelain-2",
-  secondary: "bg-transparent text-porcelain border-porcelain-3 hover:border-porcelain hover:bg-panel-raised",
-  danger: "bg-transparent text-alert-text border-alert/70 hover:border-alert hover:bg-alert-ground",
-  ghost: "bg-transparent text-porcelain-2 border-transparent hover:text-porcelain hover:bg-panel-raised",
+  primary:
+    "bg-porcelain text-midnight border-porcelain hover:bg-porcelain-2 hover:border-porcelain-2 disabled:opacity-45 disabled:hover:bg-porcelain disabled:hover:border-porcelain",
+  secondary: `bg-transparent text-porcelain border-porcelain-3 hover:border-porcelain hover:bg-panel-raised ${quietDisabled}`,
+  danger: `bg-transparent text-alert-text border-alert/70 hover:border-alert hover:bg-alert-ground ${quietDisabled}`,
+  ghost: `bg-transparent text-porcelain-2 border-transparent hover:text-porcelain hover:bg-panel-raised ${quietDisabled} disabled:border-transparent`,
 };
 
 export function Button({
@@ -39,7 +43,7 @@ export function Button({
       aria-busy={busy || undefined}
       className={cx(
         "signage inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 text-[0.8125rem] font-bold transition-colors duration-150",
-        "disabled:cursor-not-allowed disabled:border-porcelain-4 disabled:bg-transparent disabled:text-porcelain-3",
+        "disabled:cursor-not-allowed",
         buttonStyles[variant],
         className,
       )}
@@ -263,10 +267,15 @@ export function Money({ minor, className }: { minor: number; className?: string 
 }
 
 /** A shortened id with the full value available on hover and to assistive tech. */
-export function ShortId({ value }: { value: string }) {
+/**
+ * An id in short: its last six characters. Wallet ids are time-ordered (their prefix is the creation time), so the
+ * tail is what tells two apart. The whole id is in the title and is what a screen reader reads.
+ */
+export function ShortId({ value, className }: { value: string; className?: string }) {
   return (
-    <code className="font-mono text-[0.75rem] text-porcelain-3" title={value}>
-      {value.slice(0, 8)}…
+    <code className={cx("font-mono text-[0.75rem] text-porcelain-3", className)} title={value}>
+      <span aria-hidden="true">…{value.slice(-6)}</span>
+      <span className="sr-only">id {value}</span>
     </code>
   );
 }

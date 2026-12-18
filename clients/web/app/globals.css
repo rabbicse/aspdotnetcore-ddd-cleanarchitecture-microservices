@@ -48,7 +48,7 @@
   --color-alert: var(--alert);
   --color-alert-text: var(--alert-text);
   --color-alert-ground: var(--alert-ground);
-  --font-sans: var(--font-overpass), "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-overpass), var(--font-taka), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-overpass-mono), ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   --ease-expo: var(--ease-out-expo);
 }

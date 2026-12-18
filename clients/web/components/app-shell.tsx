@@ -195,11 +195,11 @@ function BottomTabs() {
               <Link
                 href={link.href}
                 aria-current={active ? "page" : undefined}
-                className={cx("relative flex min-h-16 flex-col items-center justify-center gap-1 px-1", active ? "text-porcelain" : "text-porcelain-3 hover:text-porcelain")}
+                className={cx("relative flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-1.5", active ? "text-porcelain" : "text-porcelain-3 hover:text-porcelain")}
               >
                 <span aria-hidden className={cx("absolute top-0 h-[3px] w-8 rounded-b-full", active ? "bg-porcelain" : "bg-transparent")} />
                 <Icon className="size-5" />
-                <span className="w-full truncate text-center text-[0.625rem] font-bold uppercase tracking-[0.04em]">{link.label}</span>
+                <span className="w-full text-balance text-center text-[0.6875rem] font-semibold leading-tight">{link.label}</span>
               </Link>
             </li>
           );

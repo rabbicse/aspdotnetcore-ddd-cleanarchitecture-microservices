@@ -11,7 +11,7 @@ import { ArrivalBoard } from "./arrival-board";
 import { DocumentUpload } from "./document-upload";
 import { ChevronDownIcon } from "./icons";
 import { SagaLine } from "./saga-line";
-import { Button, Card, ErrorNotice, Field, Input, Notice, PageHeader, ShortId, Spinner, StatusBadge, formatTime } from "./ui";
+import { Button, Card, ErrorNotice, Field, Input, Notice, PageHeader, ShortId, Spinner, StatusBadge, cx, formatTime } from "./ui";
 
 export function Onboarding() {
   const identity = useIdentity();
@@ -130,6 +130,51 @@ function CustomerStatus({ customerId }: { customerId: string }) {
 
   if (loading) return <Spinner label="Loading your KYC record…" />;
 
+  // At the terminus the decision owns the card: the arrival board is its body, with no section title over it (the
+  // heading stays for assistive technology), and a refusal draws the card's hairline scarlet.
+  if (customer && (customer.status === "Verified" || customer.status === "Rejected")) {
+    const rejected = customer.status === "Rejected";
+    return (
+      <div className="grid gap-6 [&>*]:min-w-0">
+        <section data-card aria-labelledby="kyc-status-title" className={cx("rounded-xl border bg-panel p-5 sm:p-7", rejected ? "border-alert" : "border-rule")}>
+          <h2 id="kyc-status-title" className="sr-only">
+            KYC status
+          </h2>
+          {rejected ? (
+            <ArrivalBoard
+              role="alert"
+              saga={kycSaga("Rejected")}
+              headline="Rejected"
+              detail={customer.rejectionReason ? `Reason: ${customer.rejectionReason}` : "KYC rejected this registration."}
+            />
+          ) : (
+            <ArrivalBoard
+              saga={kycSaga("Verified")}
+              headline="Verified"
+              detail={
+                <>
+                  Screening cleared your name and KYC verified you. Your wallet opens in a moment.{" "}
+                  <Link href="/wallet" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
+                    Go to your wallet
+                  </Link>
+                </>
+              }
+            />
+          )}
+          <div className="mt-6 border-t border-rule pt-5">
+            <StatusDetails customer={customer} />
+          </div>
+          {error && (
+            <div className="mt-4">
+              <ErrorNotice error={error} />
+            </div>
+          )}
+        </section>
+        <DocumentUpload customer={customer} onUploaded={refresh} />
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-6 [&>*]:min-w-0">
       <Card title="KYC status" actions={customer && <StatusBadge status={customer.status} />}>
@@ -174,28 +219,6 @@ function StatusDetails({ customer }: { customer: Customer }) {
             .
           </span>
         </Notice>
-      )}
-      {customer.status === "Verified" && (
-        <ArrivalBoard
-          saga={kycSaga("Verified")}
-          headline="Verified"
-          detail={
-            <>
-              Screening cleared your name and KYC verified you. Your wallet opens in a moment.{" "}
-              <Link href="/wallet" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
-                Go to your wallet
-              </Link>
-            </>
-          }
-        />
-      )}
-      {customer.status === "Rejected" && (
-        <ArrivalBoard
-          role="alert"
-          saga={kycSaga("Rejected")}
-          headline="Rejected"
-          detail={customer.rejectionReason ? `Reason: ${customer.rejectionReason}` : "KYC rejected this registration."}
-        />
       )}
       {customer.documents && customer.documents.length > 0 && (
         <div>

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Overpass, Overpass_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { AppShell } from "@/components/app-shell";
 import { IdentityProvider } from "@/lib/client/identity";
 import { authMode } from "@/lib/server/config";
@@ -9,6 +10,19 @@ import "./globals.css";
 // next/font self-hosts both: no request leaves for a font service at run time.
 const overpass = Overpass({ subsets: ["latin", "latin-ext"], variable: "--font-overpass", display: "swap" });
 const overpassMono = Overpass_Mono({ subsets: ["latin"], variable: "--font-overpass-mono", display: "swap" });
+// Overpass has no taka sign (৳, U+09F3): a self-hosted subset of Noto Sans Bengali with only that glyph (OFL,
+// app/fonts/OFL.txt) draws it, second in --font-sans, instead of whatever system face the browser falls back to.
+const taka = localFont({
+  src: [
+    { path: "./fonts/noto-sans-bengali-taka-400.woff2", weight: "400" },
+    { path: "./fonts/noto-sans-bengali-taka-700.woff2", weight: "700" },
+    { path: "./fonts/noto-sans-bengali-taka-800.woff2", weight: "800" },
+  ],
+  variable: "--font-taka",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+09F3" }],
+});
 
 export const metadata: Metadata = {
   title: { default: "Digital Wallet", template: "%s · Digital Wallet" },
@@ -25,7 +39,7 @@ export const dynamic = "force-dynamic";
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${overpass.variable} ${overpassMono.variable} h-full antialiased`}>
+    <html lang="en" className={`${overpass.variable} ${overpassMono.variable} ${taka.variable} h-full antialiased`}>
       <body className="min-h-full font-sans">
         <a
           href="#main"
