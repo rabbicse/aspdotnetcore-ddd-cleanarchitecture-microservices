@@ -146,9 +146,8 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
             <span title={walletId} className="font-mono text-porcelain-2">
               {walletId.slice(0, 8)}…
             </span>
-            <span>
-              <span aria-hidden="true">· </span>opened {formatTime(current.openedOn)}
-            </span>
+            <span aria-hidden="true">·</span>
+            <span>opened {formatTime(current.openedOn)}</span>
           </p>
         </section>
         <LiveLine walletId={walletId} topUp={topUp} transfers={transfers.items} withdrawals={withdrawals.items} />
