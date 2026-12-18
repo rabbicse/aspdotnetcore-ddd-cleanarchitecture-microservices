@@ -131,3 +131,11 @@ tokens; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
 - **No default role for self-registered users**: customers are recognised by audience and ownership, not by a role.
 - **Client-credentials tokens carry no roles or scopes, and `aud` is the caller itself**: fine today (no HTTP between
   services); a gateway or a back-office job would need audience and scopes for machine clients.
+- **MFA is opt-in per user** (TOTP with recovery codes, security keys as a second factor): a tenant or app cannot
+  require it, and the access token has no `amr`/`acr`, so an API cannot ask for MFA before moving money (no step-up).
+- **Passkeys are browser-only**: passwordless sign-in (`CHABI_PASSKEYS=true`) is supported for browser apps; native
+  Android/iOS/Flutter passkeys are a later stage in Chabi, and an account always starts with a password.
+- **API only, no hosted login page**: clients build their own sign-in screens, so both use direct login rather than
+  code + PKCE (the password is typed into our UI either way).
+
+The change list for Chabi is in [development-todo.md](development-todo.md#chabi-change-list-for-you).

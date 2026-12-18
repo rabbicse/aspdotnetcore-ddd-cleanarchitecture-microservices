@@ -1,6 +1,6 @@
 # Development to-do
 
-Working list for the digital wallet showcase. The design is in [wallet/README.md](wallet/README.md). Updated 2026-12-17.
+Working list for the digital wallet showcase. The design is in [wallet/README.md](wallet/README.md). Updated 2026-12-18.
 
 Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, keys, decisions).
 
@@ -274,8 +274,71 @@ appended after the commit, best effort, never read back). Now the stream is the 
 - [x] Deploy to the server (`~/work/kyc`): the import runs at the API's start; the worker needs
   `ConnectionStrings__EventStoreDbConnection` (in `devops/compose/compose.yml` now).
 
+## 14. End-to-end flow review (2026-12-18)
+
+A walk through the whole journey (sign-up → sign-in → KYC → wallet → every case → operator) on both clients, and
+of the saga design.
+
+**Sagas.** The design holds: no central orchestrator. Onboarding (cases 1–2) is choreography; money (cases 3–6) is
+orchestrated by its owner, Wallet, whose `Transfer` / `Withdrawal` aggregates are the saga state (timeouts,
+compensation), talking to the others over Kafka only.
+
+- [ ] Onboarding has no stuck-process alert (money sagas do): a customer Pending for longer than screening should take,
+  or verified without a wallet, goes unnoticed. Add gauges and alerts (`CustomersStuckPending`,
+  `VerifiedCustomersWithoutWallet`).
+
+**Identity (Chabi supports more than we switch on).** Chabi has TOTP MFA with recovery codes, security keys as a second
+factor, passwordless passkeys (`CHABI_PASSKEYS`), password reset and email verification; the compose stack sets none of
+it (`CHABI_MFA_KEY` unset, `CHABI_MAILER=log`, wallet-app has no `webauthn_*`, `redirect_uris` or `track_devices`, and
+`identity-init` never updates an existing app).
+
+- [ ] Compose and `identity-init`: `CHABI_MFA_KEY`, `CHABI_PASSKEYS=true`, password-reset and email-verification URLs,
+  Chabi's mail to the message sandbox over SMTP; patch wallet-app on every run (`webauthn_rp_id`, `webauthn_origins`,
+  `track_devices`), tenant `mfa_remember_days`.
+- [ ] Web: MFA challenge at sign-in (TOTP or recovery code, security key), a Security page (enrol TOTP with a QR code,
+  recovery codes, security keys, passkeys, change password, sessions), passkey sign-in, forgot / reset password, email
+  verification.
+- [ ] Web: route protection on the server (`middleware.ts`) with `returnTo`; a refused refresh mid-use sends the user to
+  sign-in; sign-out clears the per-user `localStorage`; the operator link and page only for operators.
+- [ ] Mobile: MFA challenge at sign-in, TOTP enrolment with recovery codes, forgot password, change password; a
+  biometric app lock (`local_auth`); secure-storage options (Android encrypted prefs, iOS first-unlock keychain).
+- [ ] Mobile passkeys: wait for Chabi (its docs disclaim native passkey sign-in); needs `assetlinks.json` and
+  `apple-app-site-association` on a real domain.
+- [ ] Playwright and Flutter tests for the new auth screens (Chabi mode: sign-up, sign-in with TOTP, sign-out).
+
+**Sign-in style.** Both clients use Chabi's direct login, not authorization code + PKCE. With Chabi API-only (no hosted
+login page) the password is typed into our own UI either way, so PKCE adds no protection here; revisit when Chabi gains
+a hosted login UI.
+
+**Journey gaps found (not fixed yet):**
+
+- [ ] Transfer and withdrawal history comes from the browser's `localStorage` (web) or is missing (mobile): add
+  `GET /api/transfers` / `GET /api/withdrawals` lists per wallet and use them in both clients.
+- [ ] Ledger: paging and filters (both clients show the last 50).
+- [ ] A rejected customer cannot reapply or correct details; no KYC detail editing in either client (the API allows it).
+- [ ] Operator console covers KYC verify/reject only: no document viewing, search, screening, sanctions, payouts,
+  accounting or analytics pages; mobile has none (fine: operators use the web).
+- [ ] The message sandbox is read without a token by customer id (dev tool, but anyone can read any inbox): an
+  in-app notifications API would replace it.
+- [ ] Mobile: past transfers/withdrawals list, follow a top-up after its 30 s wait, the ৳50,000 limit shown, a
+  confirmation step before sending.
+- [ ] Showcase: screenshots of the web and mobile flows in the README.
+
 ## Mehedi.\* package change list (for you)
 
 - [ ] `Mehedi.Core.SharedKernel`: `IReadDbContext` should take `PagedResult` and a `CancellationToken`.
 - [ ] Replace Newtonsoft.Json with System.Text.Json wherever it remains.
 - [ ] `Mehedi.EventBus.Abstractions`: tag-based trusted publishing, the same as the other repos.
+
+## Chabi change list (for you)
+
+Found in the 2026-12-18 review; this repo works around each by configuration or documents it.
+
+- [ ] Require MFA per tenant, app or role (operators at least); today each user opts in.
+- [ ] `amr` / `acr` claims in the access token, and step-up, so APIs can demand MFA for money movement or operator
+  actions.
+- [ ] Turn self sign-up off per app, and a default role for self-registered users.
+- [ ] Native passkey sign-in (Android Credential Manager, iOS AuthenticationServices, Flutter) tested on devices.
+- [ ] Passkey-first sign-up (an account with no password).
+- [ ] Email or SMS one-time codes as a second factor.
+- [ ] RFC 7009 token revocation and OIDC RP-initiated logout; a hosted login UI (would make code + PKCE worthwhile).
