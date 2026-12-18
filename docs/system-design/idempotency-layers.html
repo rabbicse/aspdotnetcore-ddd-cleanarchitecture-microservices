@@ -6748,7 +6748,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Requests</h3>
         </div>
         <ul>
-          <li>Every creating POST takes an Idempotency-Key (KYC, Wallet). Same key + body: the stored answer with Idempotency-Replayed: true; other body: 422; still running: 409; keys expire after 24 h</li>
+          <li>Every creating POST takes an Idempotency-Key (KYC, Wallet; Screening&#39;s sanctions admin requires one). Same key + body: the stored answer with Idempotency-Replayed: true; other body: 422; still running: 409; keys expire after 24 h</li>
         </ul>
       </div>
 
@@ -6758,7 +6758,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Messages</h3>
         </div>
         <ul>
-          <li>The inbox drops a repeated event-id in the handler&#39;s transaction; handlers also check business state (one wallet per customer, a finished saga ignores late results, ledger (posting_id, wallet_id) unique)</li>
+          <li>The inbox drops a repeated event-id in the handler&#39;s transaction; handlers also check business state (one wallet per customer, a finished saga ignores late results, ledger (posting_id, wallet_id) unique, one journal entry per (kind, source id) in Accounting)</li>
           <li>Re-published results keep a stable event id (Screening&#39;s screeningId, Payout&#39;s derived ids)</li>
         </ul>
       </div>

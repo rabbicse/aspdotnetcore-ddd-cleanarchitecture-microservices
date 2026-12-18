@@ -2,11 +2,7 @@
 
 ## 2.1 System view
 
-![System architecture: clients, Chabi, every service and data store, Kafka, CDC and observability](../system-design/system-architecture.svg)
-
-> The system-design diagrams were drawn before the YARP gateway and the Realtime service were built and still mark
-> them as *planned*; both exist now (`microservices/Gateway`, `microservices/Realtime`). Accounting is also not drawn
-> yet. The text in this manual is current.
+![System architecture: clients, Chabi, the API gateway, Realtime, every service and data store, Kafka, CDC and observability](../system-design/system-architecture.svg)
 
 The rules every service follows:
 
@@ -164,7 +160,7 @@ screening results. The event store holds the full domain events; integration eve
 
 ## 2.6 Transactional outbox and idempotent inbox
 
-![Event-driven backbone: outbox, relay, topics, inbox, dead letters, Audit and Analytics, CDC kept apart](../system-design/event-backbone.svg)
+![Event-driven backbone: outbox, relay, topics, inbox, dead letters, Audit, Analytics and Realtime, CDC kept apart](../system-design/event-backbone.svg)
 
 The classic bug in event-driven systems is the *dual write*: save to the database, then publish to Kafka. If the
 process dies between the two, the database says something happened and nobody else ever hears about it. The fix:
@@ -192,7 +188,7 @@ Change data capture (Debezium) is used *inside* one service only: Screening stre
 choreography stays readable. Moving money needs one owner who knows the state and the compensation, so Wallet
 orchestrates transfers and withdrawals. The saga state is an aggregate (`Transfer`, `Withdrawal`) in Wallet's database.
 
-![P2P transfer saga: hold, screening request, capture or compensate, emails](../system-design/transfer-saga.svg)
+![P2P transfer saga: hold, screening request, capture or compensate, emails, journal entries](../system-design/transfer-saga.svg)
 
 - **Holds instead of debits up front.** A hold is easy to compensate (release it) and keeps the balance honest while
   the saga waits for Screening or the bank.
@@ -202,7 +198,7 @@ orchestrates transfers and withdrawals. The saga state is an aggregate (`Transfe
 - **Optimistic concurrency.** An integer `version` column on `wallets`, checked and incremented on every update, stops
   two transfers from spending the same money.
 
-![Withdrawal saga: SKIP LOCKED leases, fake bank with a fixed key, unknown outcomes asked again, capture or release](../system-design/withdrawal-saga.svg)
+![Withdrawal saga: SKIP LOCKED leases, fake bank with a fixed key, unknown outcomes asked again, capture or release, journal entries](../system-design/withdrawal-saga.svg)
 
 Transfer and withdrawal lifecycles:
 

@@ -9,7 +9,7 @@
     "legend": {
       "entries": {
         "default": {
-          "label": "Event"
+          "label": "Event (no inbox)"
         },
         "emphasis": {
           "label": "Outbox to inbox"
@@ -87,6 +87,14 @@
       "row": 2
     },
     {
+      "id": "realtime",
+      "type": "backend",
+      "label": "Realtime (Go)",
+      "sublabel": "WebSocket push",
+      "stage": 3,
+      "row": 3
+    },
+    {
       "id": "dlq",
       "type": "messagebus",
       "label": "<service>.dlq",
@@ -100,7 +108,7 @@
       "label": "screening DB",
       "sublabel": "sanctions, checks",
       "stage": 0,
-      "row": 3
+      "row": 4
     },
     {
       "id": "debezium",
@@ -108,7 +116,7 @@
       "label": "Debezium",
       "sublabel": "pgoutput, :18084",
       "stage": 1,
-      "row": 3
+      "row": 4
     },
     {
       "id": "cdc",
@@ -116,7 +124,7 @@
       "label": "screening.cdc.*",
       "sublabel": "internal topics",
       "stage": 2,
-      "row": 3
+      "row": 4
     },
     {
       "id": "indexer",
@@ -124,7 +132,7 @@
       "label": "CDC indexer",
       "sublabel": "to Elasticsearch",
       "stage": 3,
-      "row": 3
+      "row": 4
     }
   ],
   "flows": [
@@ -149,12 +157,29 @@
     {
       "from": "topics",
       "to": "audit",
-      "label": "envelopes"
+      "label": "envelopes",
+      "labelAt": [
+        745,
+        229
+      ]
     },
     {
       "from": "topics",
       "to": "analytics",
-      "label": "facts"
+      "label": "facts",
+      "labelAt": [
+        745,
+        343
+      ]
+    },
+    {
+      "from": "topics",
+      "to": "realtime",
+      "label": "ids, statuses",
+      "labelAt": [
+        745,
+        457
+      ]
     },
     {
       "from": "inbox",
@@ -194,15 +219,23 @@
       "dot": "cyan",
       "title": "Inbox",
       "items": [
-        "Each consumer records the event-id in the same transaction as its change and skips a repeat",
-        "Handlers are idempotent on business state too: unique keys, no-op for a finished saga"
+        "Each consumer (KYC.Worker, Screening, Wallet, Payout, Notification, Accounting) records the event-id in the same transaction as its change and skips a repeat",
+        "Handlers are idempotent on business state too: unique keys (one journal entry per kind and source id), no-op for a finished saga"
       ]
     },
     {
       "dot": "rose",
       "title": "Dead letters",
       "items": [
-        "Retries with backoff, then the message goes to kyc.dlq, wallet.dlq, screening.dlq, payout.dlq, notification.dlq, audit.dlq or analytics.dlq; the partition moves on"
+        "Retries with backoff, then the message goes to its dead-letter topic (kyc.customers.dlq, kyc.dlq, wallet.dlq, screening.dlq, payout.dlq, notification.dlq, accounting.dlq, audit.dlq or analytics.dlq); the partition moves on"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Realtime: a fan-out, not a processor",
+      "items": [
+        "Reads kyc.customers and wallet.events from the end, without a consumer group or inbox, and pushes ids and statuses to the owner's WebSocket; nothing is replayed, clients re-read on (re)connect",
+        "Its customer -> owner index is the compacted topic realtime.owners (group realtime), outside the event contract"
       ]
     },
     {

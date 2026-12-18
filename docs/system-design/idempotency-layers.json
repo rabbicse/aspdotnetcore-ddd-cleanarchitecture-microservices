@@ -59,8 +59,8 @@
     { "id": "p5", "from": "p-call", "to": "p-done", "label": "answered", "role": "branch", "route": "up-channel", "fromSide": "top", "toSide": "top" }
   ],
   "cards": [
-    { "dot": "cyan", "title": "Requests", "items": ["Every creating POST takes an Idempotency-Key (KYC, Wallet). Same key + body: the stored answer with Idempotency-Replayed: true; other body: 422; still running: 409; keys expire after 24 h"] },
-    { "dot": "emerald", "title": "Messages", "items": ["The inbox drops a repeated event-id in the handler's transaction; handlers also check business state (one wallet per customer, a finished saga ignores late results, ledger (posting_id, wallet_id) unique)", "Re-published results keep a stable event id (Screening's screeningId, Payout's derived ids)"] },
+    { "dot": "cyan", "title": "Requests", "items": ["Every creating POST takes an Idempotency-Key (KYC, Wallet; Screening's sanctions admin requires one). Same key + body: the stored answer with Idempotency-Replayed: true; other body: 422; still running: 409; keys expire after 24 h"] },
+    { "dot": "emerald", "title": "Messages", "items": ["The inbox drops a repeated event-id in the handler's transaction; handlers also check business state (one wallet per customer, a finished saga ignores late results, ledger (posting_id, wallet_id) unique, one journal entry per (kind, source id) in Accounting)", "Re-published results keep a stable event id (Screening's screeningId, Payout's derived ids)"] },
     { "dot": "amber", "title": "Partner calls", "items": ["Top-up charges the card with the top-up id; Payout calls the bank with the payout id; Notification commits Sending before SMTP with a stable Message-ID", "Releasing a hold after a payment that happened would pay twice, so unknown is retried, never failed"] }
   ]
 }

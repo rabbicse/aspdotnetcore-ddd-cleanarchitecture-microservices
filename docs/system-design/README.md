@@ -5,17 +5,16 @@ source (`<name>.json`) with an interactive page (`<name>.html`, open it locally 
 static SVG that follows GitHub's light or dark theme. To change one, edit the JSON and run Archify's `finalize`, then
 `bin/export-svg.mjs <name>.html <name>.svg auto` (Archify is installed as a project skill in `.claude/skills`).
 
-The diagrams were drawn before the YARP gateway and the WebSocket live updates were built and still mark them as
-**planned**; both are built now: [`microservices/Gateway`](../../microservices/Gateway) (overlay `gateway`, :18090; the
-clients do not call it yet) and [Realtime](../../microservices/Realtime) (Go), which reads `kyc.customers` and
-`wallet.events` and pushes each user their own events. The diagrams have not been regenerated yet.
+The edge is drawn as built: the [YARP gateway](../../microservices/Gateway) (overlay `gateway`, :18090) routes to every
+API, but the web and mobile clients do not call it yet (they call KYC and Wallet directly), and
+[Realtime](../../microservices/Realtime) (Go, :18086) pushes each user their own events over WebSocket.
 
 | # | Diagram | Kind | Shows |
 |---|---|---|---|
-| 1 | [System architecture](system-architecture.svg) ([interactive](system-architecture.html)) | Architecture | Clients, Chabi, every service and data store, Kafka, CDC, observability |
-| 2 | [Event-driven backbone](event-backbone.svg) ([interactive](event-backbone.html)) | Data flow | Outbox, relay, topics, inbox, dead letters, Audit and Analytics; CDC kept apart |
-| 3 | [P2P transfer saga](transfer-saga.svg) ([interactive](transfer-saga.html)) | Sequence | Hold, screening request, cleared → capture, flagged → compensate, emails |
-| 4 | [Withdrawal saga](withdrawal-saga.svg) ([interactive](withdrawal-saga.html)) | Sequence | `SKIP LOCKED` leases, fake bank with a fixed key, unknown outcomes asked again, capture or release |
+| 1 | [System architecture](system-architecture.svg) ([interactive](system-architecture.html)) | Architecture | Clients, Chabi, the gateway, Realtime, every service and data store, Kafka, CDC, observability |
+| 2 | [Event-driven backbone](event-backbone.svg) ([interactive](event-backbone.html)) | Data flow | Outbox, relay, topics, inbox, dead letters, Audit, Analytics and Realtime; CDC kept apart |
+| 3 | [P2P transfer saga](transfer-saga.svg) ([interactive](transfer-saga.html)) | Sequence | Hold, screening request, cleared → capture, flagged → compensate, emails, journal entries |
+| 4 | [Withdrawal saga](withdrawal-saga.svg) ([interactive](withdrawal-saga.html)) | Sequence | `SKIP LOCKED` leases, fake bank with a fixed key, unknown outcomes asked again, capture or release, journal entries |
 | 5 | [Idempotency at three layers](idempotency-layers.svg) ([interactive](idempotency-layers.html)) | Workflow | `Idempotency-Key` on requests, inbox + business state on messages, fixed keys on partner calls |
 | 6 | [KYC onboarding](kyc-onboarding.svg) ([interactive](kyc-onboarding.html)) | Sequence | Sign-in, ownership by token `sub`, the screening loop, the wallet opening, `/me` |
 | 7 | [Clean Architecture inside a service](clean-architecture.svg) ([interactive](clean-architecture.html)) | Architecture | KYC's projects and the direction of their dependencies |
@@ -41,14 +40,19 @@ in [`docs/diagrams`](../diagrams).
 - **Two services are written in Go**: Audit records every event's envelope in ClickHouse; Analytics turns the
   integration events into business facts and daily aggregates in ClickHouse, with a read API (`:18085`) and a Grafana
   dashboard.
-- **Accounting** (C#, not drawn yet) keeps the general ledger: it consumes the money events of `wallet.events`,
+- **Accounting** (C#) keeps the general ledger: it consumes the money events of `wallet.events`,
   `screening.requests`, `payout.requests` and `payout.results` into balanced, append-only journal entries in its own
   database `accounting`, and reconciles them with the balances Wallet reports and the outcomes Payout reports (read
   API on `127.0.0.1:18087`, [microservices/Accounting](../../microservices/Accounting/README.md)).
-- **Identity**: Chabi (Go) issues RS512 JWTs; each API verifies them locally against Chabi's JWKS.
-- **Observability**: OpenTelemetry to the Collector, then Jaeger, Prometheus and Loki, all in Grafana. KYC, Audit and
-  Analytics export in compose; the wallet services carry the same instrumentation (wiring them in compose is on the
-  [to-do list](../development-todo.md)).
+- **Edge**: the YARP gateway (`127.0.0.1:18090`) routes `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`,
+  `/accounting` and `/realtime` (WebSockets) with rate limits, CORS, correlation ids and trace context; the clients do
+  not use it yet. Realtime (Go, `127.0.0.1:18086`) pushes the ids and statuses of a user's own KYC and wallet events,
+  never names or amounts; it reads `kyc.customers` and `wallet.events` from the end and keeps its customer → owner
+  index in the compacted topic `realtime.owners`, with no database.
+- **Identity**: Chabi (Go) issues RS512 JWTs; the APIs, Realtime and the gateway verify them locally against Chabi's
+  JWKS (overlay `identity`).
+- **Observability**: OpenTelemetry to the Collector, then Jaeger, Prometheus and Loki, all in Grafana. With the
+  `observability` overlay every service exports (the scripts add `compose.<svc>.observability.yml`).
 
 ## 2. Event-driven backbone
 
@@ -60,6 +64,7 @@ in [`docs/diagrams`](../diagrams).
 | Outbox → Kafka | At least once, ordered per aggregate (key = aggregate id) | Retried with backoff; a broker outage only delays events |
 | Kafka → consumer | At least once; the inbox and business-state checks make the effect exactly once | Retried, then dead-lettered to `<service>.dlq`; the partition moves on |
 | Kafka → Audit, Analytics | At least once; ClickHouse `ReplacingMergeTree` keyed by event id | Malformed messages go to `audit.dlq` / `analytics.dlq` |
+| Kafka → Realtime | Best effort: read from the end, no consumer group, no inbox | Nothing is replayed; clients re-read through the API on (re)connect |
 | Cross-service flow | Eventually consistent; saga state lives in the orchestrator's database | Compensation (release the hold), never a distributed transaction |
 
 **Outbox vs CDC.** Integration events between services always leave through the outbox, as a versioned contract
@@ -78,6 +83,7 @@ deliberately consumes events, not CDC, so it never couples to another service's 
 
 Wallet orchestrates; the `Transfer` aggregate is the saga state. A hold (not a debit) keeps the money while Screening
 decides; capture posts both wallets and two ledger entries in one transaction, and compensation releases the hold.
+Accounting follows along without steering: it posts a journal entry for the hold, the capture or the release.
 
 ## 4. Withdrawal saga with an unreliable bank (case 6)
 
@@ -86,7 +92,8 @@ decides; capture posts both wallets and two ledger entries in one transaction, a
 Payout's table is its work queue (`FOR UPDATE SKIP LOCKED` claims with leases, no `LISTEN`, so it works through
 PgBouncer). The bank is called with the payout id as its idempotency key; the attempt is committed before the call, and
 a timeout is an unknown outcome, asked again with the same key rather than failed. Demo beneficiaries: `FAIL-…` is
-declined, `FLAKY-…` succeeds on the third attempt, `OK-…` succeeds at once.
+declined, `FLAKY-…` succeeds on the third attempt, `OK-…` succeeds at once. Accounting posts the hold, then moves the
+money to payout clearing and on to the bank when the withdrawal completes, or back to the wallet when it fails.
 
 ## 5. Idempotency at three layers
 

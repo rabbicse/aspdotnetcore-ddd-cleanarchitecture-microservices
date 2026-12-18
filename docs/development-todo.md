@@ -212,7 +212,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 12. Docs and polish
 
 - [x] Root README: the storyline, a status table and the "run everything" command.
-- [ ] Regenerate the system-design diagrams: the gateway and Realtime are built (still drawn as planned); add Accounting.
+- [x] Regenerate the system-design diagrams: the gateway and Realtime are drawn as built (the clients still call KYC
+  and Wallet directly), Accounting is in the architecture and both sagas, Realtime in the event backbone.
 - [x] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service (`docs/wiki/*-Service.md`, `API-Gateway.md`; sidebar and Home index).
 - [x] Archify diagrams: add Audit.
 - [x] Archify diagrams: the system and event diagrams draw the message sandbox and `audit_events_v2`; the system design set is in `docs/system-design/`.
