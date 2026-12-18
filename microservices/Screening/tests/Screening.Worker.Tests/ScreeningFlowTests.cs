@@ -177,6 +177,54 @@ public class ScreeningFlowTests(ScreeningWorkerFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task A_deleted_customer_loses_every_stored_name_at_once_and_keeps_the_outcome()
+    {
+        var customerId = Guid.NewGuid();
+        var at = DateTime.UtcNow;
+        await DispatchAsync("kyc.customers", "kyc.customer-created.v1",
+            new CustomerCreatedIntegrationEvent(customerId, "Ivan", "Sanctioned", "Pending") { OccurredOnUtc = at });
+        await DispatchAsync("kyc.customers", "kyc.customer-updated.v1",
+            new CustomerUpdatedIntegrationEvent(customerId, "Ivan", "Rahman", "Pending") { OccurredOnUtc = at.AddSeconds(1) });
+        var other = new CustomerCreatedIntegrationEvent(Guid.NewGuid(), "Rahim", "Uddin", "Pending");
+        await DispatchAsync("kyc.customers", "kyc.customer-created.v1", other);
+        var resultsBefore = (await OutboxAsync(customerId.ToString())).Count;
+
+        var deleted = new CustomerDeletedIntegrationEvent(customerId);
+        await DispatchAsync("kyc.customers", "kyc.customer-deleted.v1", deleted);
+
+        var checks = await ChecksAsync(c => c.CustomerId == customerId);
+        Assert.Equal(2, checks.Count);
+        Assert.All(checks, check =>
+        {
+            Assert.Null(check.ScreenedName);
+            Assert.NotNull(check.NameErasedOnUtc);
+        });
+        Assert.Contains(checks, c => c.Status == ScreeningStatus.Flagged);
+        // Another customer's name is untouched, and the erasure publishes nothing.
+        Assert.Equal("rahim uddin", Assert.Single(await ChecksAsync(c => c.CustomerId == other.CustomerId)).ScreenedName);
+        Assert.Equal(resultsBefore, (await OutboxAsync(customerId.ToString())).Count);
+
+        // Behind the inbox: the deletion is recorded once.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            Assert.True(await scope.ServiceProvider.GetRequiredService<ScreeningDbContext>().Set<InboxMessage>()
+                .AnyAsync(m => m.EventId == deleted.EventId));
+        }
+
+        // A redelivery, and the same deletion under another event id, change nothing (idempotent by state).
+        var erasedOn = checks.Select(c => c.NameErasedOnUtc).ToList();
+        await DispatchAsync("kyc.customers", "kyc.customer-deleted.v1", deleted);
+        await DispatchAsync("kyc.customers", "kyc.customer-deleted.v1", deleted with { EventId = Guid.CreateVersion7() });
+        Assert.Equal(erasedOn, (await ChecksAsync(c => c.CustomerId == customerId)).Select(c => c.NameErasedOnUtc).ToList());
+    }
+
+    [Fact]
+    public async Task Deleting_a_customer_screening_never_saw_is_handled()
+    {
+        await DispatchAsync("kyc.customers", "kyc.customer-deleted.v1", new CustomerDeletedIntegrationEvent(Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task A_bad_request_fails_so_the_consumer_retries_and_dead_letters_it()
     {
         var request = TransferRequest(amount: 100) with { Currency = "USD" };

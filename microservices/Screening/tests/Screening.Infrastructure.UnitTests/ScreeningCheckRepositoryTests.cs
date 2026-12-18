@@ -85,6 +85,26 @@ public class ScreeningCheckRepositoryTests
     }
 
     [Fact]
+    public async Task Only_the_customers_own_checks_that_still_hold_a_name_are_listed_for_erasure()
+    {
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var customerId = Guid.NewGuid();
+        var holding = Customer(customerId, "Ivan", "Sanctioned", At);
+        var erased = Customer(customerId, "Ivan", "Rahman", At.AddMinutes(1));
+        erased.ForgetName(At.AddDays(1));
+        var someoneElse = Customer(Guid.NewGuid(), "Rahim", "Uddin", At);
+        var transfer = ScreeningCheck.ScreenTransfer(
+            Guid.CreateVersion7(), Guid.NewGuid(), customerId, Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+        await SaveAsync(store, holding, erased, someoneElse, transfer);
+
+        await using var scope = store.CreateScope();
+        var repository = new ScreeningCheckRepository(scope.ServiceProvider.GetRequiredService<ScreeningDbContext>());
+
+        Assert.Equal(holding.Id, Assert.Single(await repository.ListCustomerChecksHoldingNameAsync(customerId)).Id);
+        Assert.Empty(await repository.ListCustomerChecksHoldingNameAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task A_second_check_for_the_same_event_or_transfer_is_refused_by_the_database()
     {
         await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());

@@ -38,6 +38,21 @@ public sealed class CustomerScreeningConsumer(ISender sender) :
 }
 
 /// <summary>
+/// Erasure on deletion: every <c>kyc.customer-deleted.v1</c> becomes a <see cref="ForgetCustomerNameCommand"/>, which
+/// erases (NULL) the screened name of the customer's checks. Behind the inbox like the other consumers; idempotent by
+/// state, so a redelivery (or the same deletion under another event id) changes nothing.
+/// </summary>
+public sealed class CustomerErasureConsumer(ISender sender) : IIntegrationEventHandler<CustomerDeletedIntegrationEvent>
+{
+    public Task HandleAsync(CustomerDeletedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        ArgumentNullException.ThrowIfNull(context);
+        return sender.Send(new ForgetCustomerNameCommand(@event.CustomerId, context.EventId), cancellationToken);
+    }
+}
+
+/// <summary>
 /// Transfer screening (cases 4–5): every <c>wallet.transfer-screening-requested.v1</c> on <c>screening.requests</c>
 /// becomes a <see cref="ScreenTransferCommand"/>; the answer goes back on <c>screening.results</c> keyed by transfer id.
 /// </summary>
