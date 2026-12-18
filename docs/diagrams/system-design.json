@@ -21,7 +21,7 @@
       "id": "kyc-api",
       "type": "backend",
       "label": "KYC.API",
-      "sublabel": "commands, queries, outbox relay",
+      "sublabel": "commands, queries, publisher, relay",
       "tag": "done",
       "emphasis": true
     },
@@ -29,13 +29,13 @@
       "id": "write-db",
       "type": "database",
       "label": "PostgreSQL",
-      "sublabel": "state + outbox + inbox + jobs"
+      "sublabel": "outbox, inbox, checkpoint, jobs"
     },
     {
       "id": "esdb",
       "type": "database",
       "label": "EventStoreDB",
-      "sublabel": "event history"
+      "sublabel": "customer streams (truth)"
     },
     {
       "id": "minio",
@@ -142,7 +142,7 @@
       "id": "kyc-write",
       "from": "kyc-api",
       "to": "write-db",
-      "label": "one tx",
+      "label": "outbox + checkpoint",
       "variant": "emphasis"
     },
     {
@@ -256,6 +256,12 @@
       "from": "analytics",
       "to": "clickhouse",
       "label": "facts"
+    },
+    {
+      "id": "kycw-esdb",
+      "from": "kyc-worker",
+      "to": "esdb",
+      "label": "rebuild"
     }
   ],
   "cards": [
@@ -263,8 +269,8 @@
       "dot": "emerald",
       "title": "Write side",
       "items": [
-        "A command changes one aggregate and stages its events in the outbox, in one transaction",
-        "The relay publishes to Kafka, keyed by aggregate id, so order holds per aggregate"
+        "A command appends one aggregate's new events to its EventStoreDB stream, the source of truth",
+        "A publisher stages each event in the outbox; the relay publishes to Kafka keyed by aggregate id, so order holds per aggregate"
       ]
     },
     {

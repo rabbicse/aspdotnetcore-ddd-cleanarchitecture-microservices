@@ -167,7 +167,7 @@
       "id": "bank",
       "type": "external",
       "label": "Fake bank",
-      "sublabel": "fails ~1 in 5",
+      "sublabel": "in Payout, fails ~1 in 5",
       "pos": [
         940,
         210
@@ -195,7 +195,7 @@
       "id": "eventstore",
       "type": "database",
       "label": "EventStoreDB",
-      "sublabel": "KYC event history",
+      "sublabel": "customer streams (truth)",
       "pos": [
         20,
         350
@@ -209,7 +209,7 @@
       "id": "kyc-db",
       "type": "database",
       "label": "kyc DB",
-      "sublabel": "PostgreSQL",
+      "sublabel": "outbox, inbox, keys",
       "pos": [
         370,
         350
@@ -495,7 +495,7 @@
       "id": "kyc-kafka",
       "from": "kyc-api",
       "to": "kafka",
-      "label": "outbox",
+      "label": "relay",
       "variant": "emphasis",
       "fromSide": "bottom",
       "toSide": "left",
@@ -596,7 +596,7 @@
       "id": "kyc-db-tx",
       "from": "kyc-api",
       "to": "kyc-db",
-      "label": "one tx"
+      "label": "outbox + checkpoint"
     },
     {
       "id": "wallet-db-tx",
@@ -805,6 +805,12 @@
       "label": "journal",
       "fromSide": "right",
       "toSide": "top"
+    },
+    {
+      "id": "kycw-esdb",
+      "from": "kyc-worker",
+      "to": "eventstore",
+      "label": "rebuild"
     }
   ],
   "cards": [

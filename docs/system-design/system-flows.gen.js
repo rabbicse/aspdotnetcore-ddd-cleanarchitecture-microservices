@@ -2,6 +2,8 @@
 //   1. Event flow: a "metro map": services (clustered by domain) are columns, Kafka topics are lanes; a mark shows
 //      who publishes (arrow into the lane) and who consumes (arrow out of it), with the events a consumer keeps.
 //   2. Workflows: the six core cases (docs/wallet/README.md) as step chains, each hop labelled HTTP or its topic.
+//      Services never call each other: HTTP only from a client to an API, Kafka between services, dotted for a step
+//      inside one service (its own store, or the in-process fake card gateway / bank, framed with their service).
 //   3. Data flow inside the services: KYC's event-sourced write path, its cached read path, Screening's CDC index.
 // Facts come from docs/events.md (topics and consumers) and the services' code. Same style as system-landscape.
 // Regenerate: npm install simple-icons (in this folder or any parent), then
@@ -27,15 +29,16 @@ const cluster = (x, y, w, h, title, size = 24) => frame(x, y, w, h, title, size)
 // ---------------------------------------------------------------- layout
 const W = 2000, L = 60, R = W - 60, FW = R - L;
 add(`<text x="${L}" y="112" ${F} font-size="70" font-weight="700" fill="#ffffff">Digital Wallet <tspan fill="#9fcdf0">how work and data flow</tspan></text>`);
-add(text(L + 2, 170, "Kafka topics connect the services; HTTP is used only at the edge and to the fake partners", { size: 24.5, weight: 400, fill: C.muted, anchor: "start" }));
+add(text(L + 2, 170, "Services never call each other: they talk only through Kafka. HTTP is used only from a client to an API.", { size: 24.5, weight: 400, fill: C.muted, anchor: "start" }));
 {
-  const LX = 1500, LY = 40, LW = R - LX, LH = 160;
+  const LX = 1430, LY = 30, LW = R - LX, LH = 214;
   add(`<rect x="${LX}" y="${LY}" width="${LW}" height="${LH}" rx="14" fill="${C.panel}" stroke="${C.cardLine}" stroke-width="1.5"/>`);
   const row = (i) => LY + 38 + i * 44;
   pubMark(LX + 40, row(0) - 7); add(text(LX + 66, row(0), "publishes to the topic", { size: 21, anchor: "start" }));
   subMark(LX + 40, row(1) - 7); add(text(LX + 66, row(1), "consumes from the topic", { size: 21, anchor: "start" }));
-  add(line([[LX + 22, row(2) - 7], [LX + 58, row(2) - 7]])); add(text(LX + 70, row(2), "HTTP", { size: 21, anchor: "start" }));
-  add(line([[LX + 190, row(2) - 7], [LX + 226, row(2) - 7]], { dash: "6 5" })); add(text(LX + 238, row(2), "event (topic)", { size: 21, anchor: "start" }));
+  add(line([[LX + 22, row(2) - 7], [LX + 58, row(2) - 7]])); add(text(LX + 70, row(2), "HTTP · client → API", { size: 21, anchor: "start" }));
+  add(line([[LX + 290, row(2) - 7], [LX + 326, row(2) - 7]], { dash: "10 7" })); add(text(LX + 338, row(2), "Kafka", { size: 21, anchor: "start" }));
+  add(line([[LX + 22, row(3) - 7], [LX + 58, row(3) - 7]], { dash: "3 6" })); add(text(LX + 70, row(3), "inside one service", { size: 21, anchor: "start" }));
 }
 
 function pubMark(cx, cy) {
@@ -123,16 +126,27 @@ function node(x, y, n) {
   if (n.sub) add(text(x + 74, y + 68, n.sub, { size: 18, fill: C.muted, anchor: "start" }));
   return w;
 }
-// Nodes spread over the width; each hop is HTTP (solid) or a topic (dashed), labelled above the arrow.
-function chain(x, y, w, nodes, hops) {
+// Nodes spread over the width; each hop is HTTP (solid), a topic (dashed) or a step inside one service (dotted),
+// labelled above the arrow. A group draws a dashed frame round the nodes that run inside one service.
+const DASH = { http: "", event: "10 7", local: "3 6" };
+function chain(x, y, w, nodes, hops, groups = []) {
   const ws = nodes.map(nodeW), gap = (w - ws.reduce((a, b) => a + b)) / (nodes.length - 1);
+  const xs = []; { let c = x; ws.forEach((nw) => { xs.push(c); c += nw + gap; }); }
+  for (const g of groups) {
+    const gx = xs[g.from] - 14, gw = xs[g.to] + ws[g.to] + 14 - gx, gy = y - 4, gh = NH + 16;
+    add(`<rect x="${gx}" y="${gy}" width="${gw}" height="${gh}" rx="16" fill="#132640" stroke="#6f9ed6" stroke-width="2" stroke-dasharray="7 6"/>`);
+    const tw = g.label.length * 9.6 + 26;
+    const ly = gy + gh;
+    add(`<rect x="${gx + gw / 2 - tw / 2}" y="${ly - 13}" width="${tw}" height="26" rx="6" fill="${C.bg}"/>`);
+    add(text(gx + gw / 2, ly + 6, g.label, { size: 17.5, weight: 700, fill: "#9fcdf0" }));
+  }
   let cx = x;
   nodes.forEach((n, i) => {
     node(cx, y, n);
     if (i < hops.length) {
       const a = cx + ws[i], b = a + gap, mid = (a + b) / 2, h = hops[i];
       const event = h.kind === "event";
-      add(line([[a + 4, y + NH / 2], [b - 6, y + NH / 2]], { dash: event ? "8 6" : "" }));
+      add(line([[a + 4, y + NH / 2], [b - 6, y + NH / 2]], { dash: DASH[h.kind] }));
       if (h.label) {
         add(`<path d="M${mid} ${y - 8}V${y + NH / 2 - 6}" stroke="${C.dim}" stroke-width="1.5" stroke-dasharray="2 3"/>`);
         add(text(mid, y - 14, h.label, { size: 18, weight: 600, fill: event ? "#9fcdf0" : C.muted }));
@@ -143,18 +157,20 @@ function chain(x, y, w, nodes, hops) {
 }
 const http = (label = "HTTP") => ({ kind: "http", label });
 const ev = (label) => ({ kind: "event", label });
+const local = (label) => ({ kind: "local", label });
 const N = (icon, name, sub) => ({ icon, name, sub });
 
 function section(y, title, rows) {
   const pad = 30, rowH = NH + 120, noteH = 34;
-  const hs = rows.map((r) => rowH + (r.note ? noteH : 0));
+  const GX = 22; // extra room under a row whose service frame carries its label on the bottom edge
+  const hs = rows.map((r) => rowH + (r.note ? noteH : 0) + (r.groups ? GX : 0));
   const h = 70 + hs.reduce((a, b) => a + b) + (rows.length - 1) * 26 + 20;
   cluster(L, y, FW, h, title, 28);
   let yy = y + 64;
   rows.forEach((r, i) => {
     cluster(L + pad, yy, FW - 2 * pad, hs[i], r.title, 21);
-    chain(L + pad + 26, yy + 74, FW - 2 * pad - 52, r.nodes, r.hops);
-    if (r.note) add(text(L + pad + 28, yy + 74 + NH + 40, r.note, { size: 18.5, fill: C.muted, anchor: "start" }));
+    chain(L + pad + 26, yy + 74, FW - 2 * pad - 52, r.nodes, r.hops, r.groups);
+    if (r.note) add(text(L + pad + 28, yy + 74 + NH + 40 + (r.groups ? GX : 0), r.note, { size: 18.5, fill: C.muted, anchor: "start" }));
     yy += hs[i] + 26;
   });
   return y + h;
@@ -171,9 +187,10 @@ y = section(y, "Workflows · the six core cases", [
   },
   {
     title: "Top-up · case 3 (one local transaction)",
-    nodes: [N("user", "Customer", "tops up"), N("dotnet", "Wallet", "stores the key"), N("card", "Card gateway", "fake, succeeds"), N("dotnet", "Wallet", "credits, ledger"), N("dotnet", "Notification", "top-up email")],
-    hops: [http("HTTP · Idempotency-Key"), http("charge"), http("approved"), ev("wallet.events")],
-    note: "Accounting posts the journal entry and Realtime pushes the new status from the same wallet.events.",
+    nodes: [N("user", "Customer", "tops up"), N("dotnet", "Wallet", "stores the key"), N("card", "Card gateway", "fake, in-process"), N("dotnet", "Wallet", "credits, ledger"), N("dotnet", "Notification", "top-up email")],
+    hops: [http("HTTP · Idempotency-Key"), local("charge"), local("approved"), ev("wallet.events")],
+    groups: [{ from: 1, to: 3, label: "Wallet service (one process)" }],
+    note: "The card gateway is a fake inside Wallet, not a service. Accounting and Realtime follow the same wallet.events.",
   },
   {
     title: "P2P transfer · cases 4 and 5 (orchestrated saga)",
@@ -183,9 +200,10 @@ y = section(y, "Workflows · the six core cases", [
   },
   {
     title: "Withdrawal · case 6 (saga with an unreliable partner)",
-    nodes: [N("user", "Customer", "withdraws"), N("dotnet", "Wallet", "holds the funds"), N("dotnet", "Payout", "retries, backoff"), N("bank", "Bank (fake)", "fails 1 in 5"), N("dotnet", "Wallet", "captures or releases")],
-    hops: [http(), ev("payout.requests"), http("pay"), ev("payout.results")],
-    note: "Payout sends payout.results once the bank answers or every attempt fails; Wallet then emits wallet.events.",
+    nodes: [N("user", "Customer", "withdraws"), N("dotnet", "Wallet", "holds the funds"), N("dotnet", "Payout", "claims, retries"), N("bank", "Bank", "fake, in-process"), N("dotnet", "Payout", "records the result"), N("dotnet", "Wallet", "captures or releases")],
+    hops: [http(), ev("payout.requests"), local("pay"), local("answer"), ev("payout.results")],
+    groups: [{ from: 2, to: 4, label: "Payout service (one process)" }],
+    note: "The bank is a fake inside Payout (fails 1 in 5; same key on every retry). Wallet then emits wallet.events.",
   },
 ]);
 
@@ -194,17 +212,17 @@ y = section(y + 70, "Data flow inside the services", [
   {
     title: "KYC write path · event sourcing, then CQRS projections",
     nodes: [N("api", "KYC API", "command"), N("esdb", "EventStoreDB", "customer-{id}"), N("worker", "Publisher", "outbox, one tx"), N("kafka", "Kafka", "kyc.customers"), N("worker", "KYC Worker", "projections"), N("mongo", "Read models", "Mongo · ES · CH")],
-    hops: [http("append"), http("$all"), ev("relay"), ev("inbox"), http("upsert")],
+    hops: [local("append"), local("$all"), ev("relay"), ev("inbox"), local("upsert")],
   },
   {
     title: "KYC read path · cache-aside, never the write store",
     nodes: [N("user", "Client", "GET customer"), N("api", "KYC API", "query"), N("redis", "Cache", "DistCache or Redis"), N("mongo", "MongoDB", "on a cache miss")],
-    hops: [http(), http("lookup"), http("miss")],
+    hops: [http(), local("lookup"), local("miss")],
   },
   {
     title: "Screening search index · change data capture",
     nodes: [N("pg", "PostgreSQL", "sanctions, checks"), N("cdc", "Debezium", "reads the WAL"), N("kafka", "Kafka", "screening.cdc.*"), N("worker", "Screening Worker", "indexer"), N("es", "Elasticsearch", "LSN as version")],
-    hops: [http("WAL"), ev("CDC"), ev("consume"), http("index")],
+    hops: [local("WAL"), ev("CDC"), ev("consume"), local("index")],
   },
 ]);
 

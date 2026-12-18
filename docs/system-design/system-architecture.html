@@ -6270,7 +6270,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
         <!-- Connection paths (before components for correct z-order) -->
-        <path data-edge-from="kyc-api" data-edge-to="kafka" data-edge-label="outbox" data-edge-key="0" data-edge-id="kyc-kafka" data-composition-points="325,266;325,440;215,440;215,518;250,518" d="M 325 266 L 325 432 Q 325 440 317 440 L 223 440 Q 215 440 215 448 L 215 510 Q 215 518 223 518 L 250 518" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="kyc-api" data-edge-to="kafka" data-edge-label="relay" data-edge-key="0" data-edge-id="kyc-kafka" data-composition-points="325,266;325,440;215,440;215,518;250,518" d="M 325 266 L 325 432 Q 325 440 317 440 L 223 440 Q 215 440 215 448 L 215 510 Q 215 518 223 518 L 250 518" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g data-graph-role="automatic-crossover" style="--step:1">
           <path data-graph-role="automatic-crossover-underlay" d="M 309.95 126 L 309.95 210" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
           <path data-edge-from="mobile" data-edge-to="kyc-api" data-edge-label="REST" data-edge-key="1" data-edge-id="mobile-kyc" data-composition-points="309.95,126;309.95,210" data-composition-crossover="halo" data-composition-independent="true" d="M 309.95 126 L 309.95 210" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
@@ -6321,7 +6321,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:13">
           <path data-graph-role="automatic-crossover-underlay" d="M 332 266 L 332 370 Q 332 378 340 378 L 370 378" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="kyc-api" data-edge-to="kyc-db" data-edge-label="one tx" data-edge-key="13" data-edge-id="kyc-db-tx" data-composition-points="332,266;332,378;370,378" data-composition-crossover="halo" data-composition-independent="true" d="M 332 266 L 332 370 Q 332 378 340 378 L 370 378" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="kyc-api" data-edge-to="kyc-db" data-edge-label="outbox + checkpoint" data-edge-key="13" data-edge-id="kyc-db-tx" data-composition-points="332,266;332,378;370,378" data-composition-crossover="halo" data-composition-independent="true" d="M 332 266 L 332 370 Q 332 378 340 378 L 370 378" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:14">
           <path data-graph-role="automatic-crossover-underlay" d="M 630 238 L 667 238 Q 675 238 675 246 L 675 350" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -6440,6 +6440,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <path data-graph-role="automatic-crossover-underlay" d="M 1300 238 L 1367 238 Q 1375 238 1375 246 L 1375 350" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
           <path data-edge-from="accounting" data-edge-to="accounting-db" data-edge-label="journal" data-edge-key="43" data-edge-id="accounting-db-tx" data-composition-points="1300,238;1375,238;1375,350" data-composition-crossover="halo" data-composition-independent="true" d="M 1300 238 L 1367 238 Q 1375 238 1375 246 L 1375 350" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
+        <g data-graph-role="automatic-crossover" style="--step:44">
+          <path data-graph-role="automatic-crossover-underlay" d="M 266 686 L 266 694 Q 266 702 258 702 L 12 702 Q 4 702 4 694 L 4 398 Q 4 390 12 390 L 20 390" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="kyc-worker" data-edge-to="eventstore" data-edge-label="rebuild" data-edge-key="44" data-edge-id="kycw-esdb" data-composition-points="266,686;266,702;4,702;4,390;20,390" data-composition-crossover="halo" data-composition-independent="true" d="M 266 686 L 266 694 Q 266 702 258 702 L 12 702 Q 4 702 4 694 L 4 398 Q 4 390 12 390 L 20 390" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
 
         <!-- Components -->
         <g id="node-minio" data-node-id="minio" data-node-label="MinIO (S3)" tabindex="0" role="button" aria-label="Focus MinIO (S3), documents, photos, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="documents, photos" data-node-context="Architecture component">
@@ -6551,8 +6555,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="785" y="252" class="t-muted" font-size="10.5" text-anchor="middle">retries :18083</text>
         </g>
 
-        <g id="node-bank" data-node-id="bank" data-node-label="Fake bank" tabindex="0" role="button" aria-label="Focus Fake bank, fails ~1 in 5, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="fails ~1 in 5" data-node-context="Architecture component">
-          <title>Fake bank · fails ~1 in 5 · Architecture component</title>
+        <g id="node-bank" data-node-id="bank" data-node-label="Fake bank" tabindex="0" role="button" aria-label="Focus Fake bank, in Payout, fails ~1 in 5, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="in Payout, fails ~1 in 5" data-node-context="Architecture component">
+          <title>Fake bank · in Payout, fails ~1 in 5 · Architecture component</title>
           <rect x="940" y="210" width="150" height="56" rx="8" class="c-mask"/>
           <rect x="940" y="210" width="150" height="56" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(946 216) scale(0.6875)">
@@ -6560,7 +6564,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="1015" y="236" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Fake bank</text>
-        <text data-detail="context" x="1015" y="252" class="t-muted" font-size="10.5" text-anchor="middle">fails ~1 in 5</text>
+        <text data-detail="context" x="1015" y="252" class="t-muted" font-size="9.8" text-anchor="middle">in Payout, fails ~1 in 5</text>
         </g>
 
         <g id="node-screening" data-node-id="screening" data-node-label="Screening" tabindex="0" role="button" aria-label="Focus Screening, API + Worker :18082, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="API + Worker :18082" data-node-context="Architecture component">
@@ -6574,8 +6578,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="context" x="1245" y="672" class="t-muted" font-size="10.5" text-anchor="middle">API + Worker :18082</text>
         </g>
 
-        <g id="node-eventstore" data-node-id="eventstore" data-node-label="EventStoreDB" tabindex="0" role="button" aria-label="Focus EventStoreDB, KYC event history, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="KYC event history" data-node-context="Architecture component">
-          <title>EventStoreDB · KYC event history · Architecture component</title>
+        <g id="node-eventstore" data-node-id="eventstore" data-node-label="EventStoreDB" tabindex="0" role="button" aria-label="Focus EventStoreDB, customer streams (truth), Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="customer streams (truth)" data-node-context="Architecture component">
+          <title>EventStoreDB · customer streams (truth) · Architecture component</title>
           <rect x="20" y="350" width="150" height="56" rx="8" class="c-mask"/>
           <rect x="20" y="350" width="150" height="56" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(26 356) scale(0.6875)">
@@ -6583,11 +6587,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="95" y="376" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">EventStoreDB</text>
-        <text data-detail="context" x="95" y="392" class="t-muted" font-size="10.5" text-anchor="middle">KYC event history</text>
+        <text data-detail="context" x="95" y="392" class="t-muted" font-size="9.8" text-anchor="middle">customer streams (truth)</text>
         </g>
 
-        <g id="node-kyc-db" data-node-id="kyc-db" data-node-label="kyc DB" tabindex="0" role="button" aria-label="Focus kyc DB, PostgreSQL, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="PostgreSQL" data-node-context="Architecture component">
-          <title>kyc DB · PostgreSQL · Architecture component</title>
+        <g id="node-kyc-db" data-node-id="kyc-db" data-node-label="kyc DB" tabindex="0" role="button" aria-label="Focus kyc DB, outbox, inbox, keys, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="outbox, inbox, keys" data-node-context="Architecture component">
+          <title>kyc DB · outbox, inbox, keys · Architecture component</title>
           <rect x="370" y="350" width="150" height="56" rx="8" class="c-mask"/>
           <rect x="370" y="350" width="150" height="56" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(376 356) scale(0.6875)">
@@ -6595,7 +6599,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="445" y="376" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">kyc DB</text>
-        <text data-detail="context" x="445" y="392" class="t-muted" font-size="10.5" text-anchor="middle">PostgreSQL</text>
+        <text data-detail="context" x="445" y="392" class="t-muted" font-size="10.5" text-anchor="middle">outbox, inbox, keys</text>
         </g>
 
         <g id="node-wallet-db" data-node-id="wallet-db" data-node-label="wallet DB" tabindex="0" role="button" aria-label="Focus wallet DB, PostgreSQL, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="PostgreSQL" data-node-context="Architecture component">
@@ -6820,9 +6824,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
 
         <!-- Connection labels -->
-        <g data-detail="context" data-edge-from="kyc-api" data-edge-to="kafka" data-edge-label="outbox" data-edge-key="0" data-edge-id="kyc-kafka">
-          <rect x="250.6" y="420" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="270" y="430" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">outbox</text>
+        <g data-detail="context" data-edge-from="kyc-api" data-edge-to="kafka" data-edge-label="relay" data-edge-key="0" data-edge-id="kyc-kafka">
+          <rect x="253" y="420" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="270" y="430" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">relay</text>
         </g>
         <g data-detail="context" data-edge-from="mobile" data-edge-to="kyc-api" data-edge-label="REST" data-edge-key="1" data-edge-id="mobile-kyc">
           <rect x="273.95" y="161" width="30" height="14" rx="3" class="c-mask"/>
@@ -6872,9 +6876,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="184.7" y="390" width="43.6" height="14" rx="3" class="c-mask"/>
           <text x="206.5" y="400" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">on miss</text>
         </g>
-        <g data-detail="context" data-edge-from="kyc-api" data-edge-to="kyc-db" data-edge-label="one tx" data-edge-key="13" data-edge-id="kyc-db-tx">
-          <rect x="333.45283018868054" y="334" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="352.8528301886805" y="344" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">one tx</text>
+        <g data-detail="context" data-edge-from="kyc-api" data-edge-to="kyc-db" data-edge-label="outbox + checkpoint" data-edge-key="13" data-edge-id="kyc-db-tx">
+          <rect x="333.4847457627107" y="334" width="101.2" height="14" rx="3" class="c-mask"/>
+          <text x="384.0847457627107" y="344" class="t-edge-default" font-size="10" font-weight="500" textLength="97.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">outbox + checkpoint</text>
         </g>
         <g data-detail="context" data-edge-from="wallet" data-edge-to="wallet-db" data-edge-label="one tx" data-edge-key="14" data-edge-id="wallet-db-tx">
           <rect x="655.6" y="274" width="38.8" height="14" rx="3" class="c-mask"/>
@@ -6995,6 +6999,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <g data-detail="context" data-edge-from="accounting" data-edge-to="accounting-db" data-edge-label="journal" data-edge-key="43" data-edge-id="accounting-db-tx">
           <rect x="1353.2" y="274" width="43.6" height="14" rx="3" class="c-mask"/>
           <text x="1375" y="284" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">journal</text>
+        </g>
+        <g data-detail="context" data-edge-from="kyc-worker" data-edge-to="eventstore" data-edge-label="rebuild" data-edge-key="44" data-edge-id="kycw-esdb">
+          <rect x="113.2" y="682" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="135" y="692" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">rebuild</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->

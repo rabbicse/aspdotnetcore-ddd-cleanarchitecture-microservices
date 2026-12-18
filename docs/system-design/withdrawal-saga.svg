@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 920 1920" data-sequence-column-fit="spread" data-reader-fit="width-first" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="sequence" style="--flow-cycle: 11.300s; width: 920px; height: 1920px; min-width: 0px;" width="920" height="1920" xmlns="http://www.w3.org/2000/svg"><style>
+<svg viewBox="0 0 920 2088" data-sequence-column-fit="spread" data-reader-fit="width-first" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="sequence" style="--flow-cycle: 11.300s; width: 920px; height: 2088px; min-width: 0px;" width="920" height="2088" xmlns="http://www.w3.org/2000/svg"><style>
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
 These fixed bytes are shared by the viewer and its SVG/raster exports.
@@ -447,299 +447,321 @@ svg[data-preset="editorial"] { --flow-halo-peak: 0.07; --flow-glow-peak: 0.28; -
 }
 @keyframes archify-relay-comet-0 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-0 { 
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.99% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  1.886% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-1 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-1 { 
-  0%, 0.597% { opacity: 0; }
-  1.99% { opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-2 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-2 { 
-  0%, 0.597% { opacity: 0; }
-  1.99% { opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-3 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
   1.062% { opacity: var(--flow-peak, 0.9); }
-  7.108% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  8.524%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  6.736% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  8.152%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-3 { 
-  0%, 2.132% { opacity: 0; }
-  7.108% { opacity: var(--flow-peak, 0.3); }
-  15.073%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 2.021% { opacity: 0; }
+  6.736% { opacity: var(--flow-peak, 0.3); }
+  14.701%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-4 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-4 { 
-  0%, 0.597% { opacity: 0; }
-  1.99% { opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-5 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-5 { 
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.99% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  1.886% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-6 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-6 { 
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.99% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  1.886% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-7 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-7 { 
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.99% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  1.886% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-8 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.661% { opacity: var(--flow-peak, 0.9); }
-  3.303% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  4.718%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.626% { opacity: var(--flow-peak, 0.9); }
+  3.13% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  4.546%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-8 { 
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  3.303% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  11.267%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  3.13% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  11.094%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-9 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.661% { opacity: var(--flow-peak, 0.9); }
-  3.303% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  4.718%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.626% { opacity: var(--flow-peak, 0.9); }
+  3.13% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  4.546%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-9 { 
-  0%, 0.991% { opacity: 0; }
-  3.303% { opacity: var(--flow-peak, 0.3); }
-  11.267%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.939% { opacity: 0; }
+  3.13% { opacity: var(--flow-peak, 0.3); }
+  11.094%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-10 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.661% { opacity: var(--flow-peak, 0.9); }
-  3.303% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  4.718%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.626% { opacity: var(--flow-peak, 0.9); }
+  3.13% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  4.546%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-10 { 
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  3.303% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  11.267%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  3.13% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  11.094%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-11 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.661% { opacity: var(--flow-peak, 0.9); }
-  3.303% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  4.718%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.626% { opacity: var(--flow-peak, 0.9); }
+  3.13% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  4.546%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-11 { 
-  0%, 0.991% { opacity: 0; }
-  3.303% { opacity: var(--flow-peak, 0.3); }
-  11.267%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.939% { opacity: 0; }
+  3.13% { opacity: var(--flow-peak, 0.3); }
+  11.094%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-12 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-12 { 
-  0%, 0.597% { opacity: 0; }
-  1.99% { opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-13 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-13 { 
-  0%, 0.597% { opacity: 0; }
-  1.99% { opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-14 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.062% { opacity: var(--flow-peak, 0.9); }
-  7.108% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  8.524%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-14 { 
-  0%, 2.132% { opacity: 0; }
-  7.108% { opacity: var(--flow-peak, 0.3); }
-  15.073%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-15 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
   1.062% { opacity: var(--flow-peak, 0.9); }
-  7.108% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  8.524%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  6.484% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  7.9%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-15 { 
-  0%, 2.132% { opacity: 0; }
-  7.108% { opacity: var(--flow-peak, 0.3); }
-  15.073%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 1.945% { opacity: 0; }
+  6.484% { opacity: var(--flow-peak, 0.3); }
+  14.449%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-16 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  1.062% { opacity: var(--flow-peak, 0.9); }
+  6.736% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  8.152%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-16 { 
-  0%, 0.597% { opacity: 0; }
-  1.99% { opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 2.021% { opacity: 0; }
+  6.736% { opacity: var(--flow-peak, 0.3); }
+  14.701%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-17 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.398% { opacity: var(--flow-peak, 0.9); }
-  1.99% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  3.406%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-17 { 
-  0%, 0.597% { opacity: 0; }
-  1.99% { opacity: var(--flow-peak, 0.3); }
-  9.955%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-18 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.062% { opacity: var(--flow-peak, 0.9); }
-  7.108% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  8.524%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-18 { 
-  0%, 2.132% { opacity: 0; }
-  7.108% { opacity: var(--flow-peak, 0.3); }
-  15.073%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-19 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.062% { opacity: var(--flow-peak, 0.9); }
-  7.108% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  8.524%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  0.377% { opacity: var(--flow-peak, 0.9); }
+  1.886% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  3.302%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-19 { 
-  0%, 2.132% { opacity: 0; }
-  7.108% { opacity: var(--flow-peak, 0.3); }
-  15.073%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  0%, 0.566% { opacity: 0; }
+  1.886% { opacity: var(--flow-peak, 0.3); }
+  9.851%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+}
+@keyframes archify-relay-comet-20 { 
+  0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
+  1.062% { opacity: var(--flow-peak, 0.9); }
+  6.484% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  7.9%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+}
+@keyframes archify-relay-wake-20 { 
+  0%, 1.945% { opacity: 0; }
+  6.484% { opacity: var(--flow-peak, 0.3); }
+  14.449%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+}
+@keyframes archify-relay-comet-21 { 
+  0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
+  1.062% { opacity: var(--flow-peak, 0.9); }
+  6.736% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  8.152%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+}
+@keyframes archify-relay-wake-21 { 
+  0%, 2.021% { opacity: 0; }
+  6.736% { opacity: var(--flow-peak, 0.3); }
+  14.701%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-node-0 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
   0% { filter: var(--ambient-node-base-filter, none); }
-  1.062%, 8.171% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  15.074% { filter: var(--ambient-node-base-filter, none); }
+  1.062%, 7.938% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  14.841% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-1 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  1.99% { filter: var(--ambient-node-base-filter, none); }
-  3.052%, 8.645% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  15.548% { filter: var(--ambient-node-base-filter, none); }
-  44.39% { filter: var(--ambient-node-base-filter, none); }
-  45.452%, 48.581% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  55.484% { filter: var(--ambient-node-base-filter, none); }
-  64.482% { filter: var(--ambient-node-base-filter, none); }
-  65.544%, 68.673% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  75.576% { filter: var(--ambient-node-base-filter, none); }
+  1.886% { filter: var(--ambient-node-base-filter, none); }
+  2.948%, 8.387% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  15.29% { filter: var(--ambient-node-base-filter, none); }
+  42.068% { filter: var(--ambient-node-base-filter, none); }
+  43.13%, 46.234% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  53.137% { filter: var(--ambient-node-base-filter, none); }
+  63.192% { filter: var(--ambient-node-base-filter, none); }
+  64.254%, 67.358% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  74.261% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-2 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  6.918% { filter: var(--ambient-node-base-filter, none); }
-  7.98%, 18.691% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  25.594% { filter: var(--ambient-node-base-filter, none); }
-  41.926% { filter: var(--ambient-node-base-filter, none); }
-  42.988%, 76.255% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  83.158% { filter: var(--ambient-node-base-filter, none); }
+  6.557% { filter: var(--ambient-node-base-filter, none); }
+  7.618%, 17.908% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  24.81% { filter: var(--ambient-node-base-filter, none); }
+  39.733% { filter: var(--ambient-node-base-filter, none); }
+  40.795%, 76.627% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  83.529% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-3 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  14.5% { filter: var(--ambient-node-base-filter, none); }
-  15.562%, 18.217% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  25.12% { filter: var(--ambient-node-base-filter, none); }
-  59.554% { filter: var(--ambient-node-base-filter, none); }
-  60.616%, 63.271% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  70.174% { filter: var(--ambient-node-base-filter, none); }
+  13.742% { filter: var(--ambient-node-base-filter, none); }
+  14.804%, 17.459% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  24.361% { filter: var(--ambient-node-base-filter, none); }
+  58.522% { filter: var(--ambient-node-base-filter, none); }
+  59.584%, 62.239% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  69.141% { filter: var(--ambient-node-base-filter, none); }
   79.646% { filter: var(--ambient-node-base-filter, none); }
   80.708%, 83.363% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
   90.265% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-4 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  16.964% { filter: var(--ambient-node-base-filter, none); }
-  18.026%, 43.653% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  50.556% { filter: var(--ambient-node-base-filter, none); }
-  60.028% { filter: var(--ambient-node-base-filter, none); }
-  61.09%, 63.745% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  70.647% { filter: var(--ambient-node-base-filter, none); }
+  16.077% { filter: var(--ambient-node-base-filter, none); }
+  17.139%, 41.564% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  48.467% { filter: var(--ambient-node-base-filter, none); }
+  58.971% { filter: var(--ambient-node-base-filter, none); }
+  60.033%, 62.688% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  69.591% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-5 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  19.428% { filter: var(--ambient-node-base-filter, none); }
-  20.49%, 28.073% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  34.976% { filter: var(--ambient-node-base-filter, none); }
+  18.412% { filter: var(--ambient-node-base-filter, none); }
+  19.474%, 26.799% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  33.702% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-6 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  28.133% { filter: var(--ambient-node-base-filter, none); }
-  29.195%, 39.877% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  46.779% { filter: var(--ambient-node-base-filter, none); }
+  26.661% { filter: var(--ambient-node-base-filter, none); }
+  27.723%, 37.985% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  44.888% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-7 { 
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  51.972% { filter: var(--ambient-node-base-filter, none); }
-  53.034%, 55.689% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  62.592% { filter: var(--ambient-node-base-filter, none); }
-  72.064% { filter: var(--ambient-node-base-filter, none); }
-  73.126%, 75.781% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
-  82.684% { filter: var(--ambient-node-base-filter, none); }
+  51.337% { filter: var(--ambient-node-base-filter, none); }
+  52.399%, 55.054% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  61.956% { filter: var(--ambient-node-base-filter, none); }
+  72.461% { filter: var(--ambient-node-base-filter, none); }
+  73.523%, 76.178% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 10px var(--arrow-emphasis)); }
+  83.08% { filter: var(--ambient-node-base-filter, none); }
 }
 :root, svg { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 @media (prefers-color-scheme: light) { :root, svg { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; } }
 svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 svg[data-theme="dark"] { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 rect.c-bg-rect { fill: var(--bg); }
-</style><rect x="0" y="0" width="920" height="1920" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
+</style><rect x="0" y="0" width="920" height="2088" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
 Archify
 Copyright (c) 2026 tt-a1i (Archify)
 Copyright (c) 2025 Cocoon AI
@@ -1134,19 +1156,19 @@ opened. The complete license is preserved in
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="1" x="48" y="472" width="824" height="644" rx="10" class="c-lane" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="2" x="48" y="1128" width="824" height="348" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="2" x="48" y="1128" width="824" height="432" rx="10" class="c-lane" stroke-width="1"/>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="3" x="48" y="1488" width="824" height="334" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="segment" data-composition-frame-id="3" x="48" y="1572" width="824" height="418" rx="10" class="c-lane" stroke-width="1"/>
 
         <!-- Lifelines -->
-        <path d="M 105 142 L 105 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 209.57142857142856 142 L 209.57142857142856 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 314.1428571428571 142 L 314.1428571428571 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 418.7142857142857 142 L 418.7142857142857 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 523.2857142857142 142 L 523.2857142857142 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 627.8571428571429 142 L 627.8571428571429 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 732.4285714285714 142 L 732.4285714285714 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
-        <path d="M 837 142 L 837 1824" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 105 142 L 105 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 209.57142857142856 142 L 209.57142857142856 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 314.1428571428571 142 L 314.1428571428571 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 418.7142857142857 142 L 418.7142857142857 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 523.2857142857142 142 L 523.2857142857142 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 627.8571428571429 142 L 627.8571428571429 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 732.4285714285714 142 L 732.4285714285714 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
+        <path d="M 837 142 L 837 1992" class="a-default" stroke-width="0.8" stroke-dasharray="3,7"/>
 
         <!-- Activations -->
 
@@ -1276,58 +1298,76 @@ opened. The complete license is preserved in
         <text x="228.57142857142856" y="1248" class="t-muted" font-size="7"><tspan x="228.57142857142856" dy="0">one tx: capture</tspan><tspan x="228.57142857142856" dy="11">hold, ledger,</tspan><tspan x="228.57142857142856" dy="11">Completed</tspan></text>
         </g>
 
-        <g data-edge-from="wallet" data-edge-to="notification" data-edge-label="withdrawal-completed.v1 (via Kafka)" data-edge-key="14" data-edge-id="notify-completed">
-          <path data-composition-edge-from="wallet" data-composition-edge-to="notification" data-composition-edge-id="notify-completed" data-composition-points="216.57142857142856,1314;725.4285714285714,1314" d="M 216.57142857142856 1314 L 725.4285714285714 1314" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g data-edge-from="wallet" data-edge-to="kafka" data-edge-label="wallet.withdrawal-completed.v1" data-edge-key="14" data-edge-id="notify-completed">
+          <path data-composition-edge-from="wallet" data-composition-edge-to="kafka" data-composition-edge-id="notify-completed" data-composition-points="216.57142857142856,1314;307.1428571428571,1314" d="M 216.57142857142856 1314 L 307.1428571428571 1314" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
-          <rect x="349.5" y="1294" width="243" height="18" rx="3" class="c-mask"/>
-          <text x="471" y="1304" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-completed.v1 (via Kafka)</text>
+          <rect x="156.85714285714283" y="1294" width="210" height="18" rx="3" class="c-mask"/>
+          <text x="261.85714285714283" y="1304" class="t-edge-dashed" font-size="11" text-anchor="middle">wallet.withdrawal-completed.v1</text>
         </g>
-        <text x="228.57142857142856" y="1332" class="t-muted" font-size="7">email: paid out</text>
+        <text x="228.57142857142856" y="1332" class="t-muted" font-size="7"><tspan x="228.57142857142856" dy="0">topic</tspan><tspan x="228.57142857142856" dy="11">wallet.events</tspan></text>
         </g>
 
-        <g data-edge-from="kafka" data-edge-to="accounting" data-edge-label="withdrawal-completed, payout.succeeded" data-edge-key="15" data-edge-id="post-completed">
-          <path data-composition-edge-from="kafka" data-composition-edge-to="accounting" data-composition-edge-id="post-completed" data-composition-points="321.1428571428571,1398;830,1398" d="M 321.1428571428571 1398 L 830 1398" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g data-edge-from="kafka" data-edge-to="notification" data-edge-label="withdrawal-completed" data-edge-key="15" data-edge-id="email-completed">
+          <path data-composition-edge-from="kafka" data-composition-edge-to="notification" data-composition-edge-id="email-completed" data-composition-points="321.1428571428571,1398;725.4285714285714,1398" d="M 321.1428571428571 1398 L 725.4285714285714 1398" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
-          <rect x="444.1714285714286" y="1378" width="262.79999999999995" height="18" rx="3" class="c-mask"/>
-          <text x="575.5714285714286" y="1388" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-completed, payout.succeeded</text>
+          <rect x="451.2857142857142" y="1378" width="144" height="18" rx="3" class="c-mask"/>
+          <text x="523.2857142857142" y="1388" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-completed</text>
         </g>
-        <text x="333.1428571428571" y="1416" class="t-muted" font-size="7"><tspan x="333.1428571428571" dy="0">hold to payout</tspan><tspan x="333.1428571428571" dy="11">clearing, then</tspan><tspan x="333.1428571428571" dy="11">clearing to bank</tspan></text>
+        <text x="333.1428571428571" y="1416" class="t-muted" font-size="7">email: paid out</text>
         </g>
 
-        <g data-edge-from="payout" data-edge-to="kafka" data-edge-label="payout.failed.v1" data-edge-key="16" data-edge-id="publish-failed">
-          <path data-composition-edge-from="payout" data-composition-edge-to="kafka" data-composition-edge-id="publish-failed" data-composition-points="411.7142857142857,1506;321.1428571428571,1506" d="M 411.7142857142857 1506 L 321.1428571428571 1506" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g data-edge-from="kafka" data-edge-to="accounting" data-edge-label="withdrawal-completed, payout.succeeded" data-edge-key="16" data-edge-id="post-completed">
+          <path data-composition-edge-from="kafka" data-composition-edge-to="accounting" data-composition-edge-id="post-completed" data-composition-points="321.1428571428571,1482;830,1482" d="M 321.1428571428571 1482 L 830 1482" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
-          <rect x="307.62857142857143" y="1486" width="117.6" height="18" rx="3" class="c-mask"/>
-          <text x="366.42857142857144" y="1496" class="t-edge-dashed" font-size="11" text-anchor="middle">payout.failed.v1</text>
+          <rect x="444.1714285714286" y="1462" width="262.79999999999995" height="18" rx="3" class="c-mask"/>
+          <text x="575.5714285714286" y="1472" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-completed, payout.succeeded</text>
         </g>
-        <text x="333.1428571428571" y="1524" class="t-muted" font-size="7"><tspan x="333.1428571428571" dy="0">declined, or 5</tspan><tspan x="333.1428571428571" dy="11">attempts spent</tspan><tspan x="333.1428571428571" dy="11">with a definite</tspan><tspan x="333.1428571428571" dy="11">answer</tspan></text>
+        <text x="333.1428571428571" y="1500" class="t-muted" font-size="7"><tspan x="333.1428571428571" dy="0">hold to payout</tspan><tspan x="333.1428571428571" dy="11">clearing, then</tspan><tspan x="333.1428571428571" dy="11">clearing to bank</tspan></text>
         </g>
 
-        <g data-edge-from="kafka" data-edge-to="wallet" data-edge-label="payout.failed.v1" data-edge-key="17" data-edge-id="consume-failed">
-          <path data-composition-edge-from="kafka" data-composition-edge-to="wallet" data-composition-edge-id="consume-failed" data-composition-points="307.1428571428571,1590;216.57142857142856,1590" d="M 307.1428571428571 1590 L 216.57142857142856 1590" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g data-edge-from="payout" data-edge-to="kafka" data-edge-label="payout.failed.v1" data-edge-key="17" data-edge-id="publish-failed">
+          <path data-composition-edge-from="payout" data-composition-edge-to="kafka" data-composition-edge-id="publish-failed" data-composition-points="411.7142857142857,1590;321.1428571428571,1590" d="M 411.7142857142857 1590 L 321.1428571428571 1590" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
-          <rect x="203.05714285714282" y="1570" width="117.6" height="18" rx="3" class="c-mask"/>
-          <text x="261.85714285714283" y="1580" class="t-edge-dashed" font-size="11" text-anchor="middle">payout.failed.v1</text>
+          <rect x="307.62857142857143" y="1570" width="117.6" height="18" rx="3" class="c-mask"/>
+          <text x="366.42857142857144" y="1580" class="t-edge-dashed" font-size="11" text-anchor="middle">payout.failed.v1</text>
         </g>
-        <text x="228.57142857142856" y="1608" class="t-muted" font-size="7"><tspan x="228.57142857142856" dy="0">one tx: release</tspan><tspan x="228.57142857142856" dy="11">hold</tspan><tspan x="228.57142857142856" dy="11">(compensation),</tspan><tspan x="228.57142857142856" dy="11">Failed</tspan></text>
+        <text x="333.1428571428571" y="1608" class="t-muted" font-size="7"><tspan x="333.1428571428571" dy="0">declined, or 5</tspan><tspan x="333.1428571428571" dy="11">attempts spent</tspan><tspan x="333.1428571428571" dy="11">with a definite</tspan><tspan x="333.1428571428571" dy="11">answer</tspan></text>
         </g>
 
-        <g data-edge-from="wallet" data-edge-to="notification" data-edge-label="withdrawal-failed.v1 (via Kafka)" data-edge-key="18" data-edge-id="notify-failed">
-          <path data-composition-edge-from="wallet" data-composition-edge-to="notification" data-composition-edge-id="notify-failed" data-composition-points="216.57142857142856,1674;725.4285714285714,1674" d="M 216.57142857142856 1674 L 725.4285714285714 1674" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g data-edge-from="kafka" data-edge-to="wallet" data-edge-label="payout.failed.v1" data-edge-key="18" data-edge-id="consume-failed">
+          <path data-composition-edge-from="kafka" data-composition-edge-to="wallet" data-composition-edge-id="consume-failed" data-composition-points="307.1428571428571,1674;216.57142857142856,1674" d="M 307.1428571428571 1674 L 216.57142857142856 1674" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
-          <rect x="359.4" y="1654" width="223.2" height="18" rx="3" class="c-mask"/>
-          <text x="471" y="1664" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-failed.v1 (via Kafka)</text>
+          <rect x="203.05714285714282" y="1654" width="117.6" height="18" rx="3" class="c-mask"/>
+          <text x="261.85714285714283" y="1664" class="t-edge-dashed" font-size="11" text-anchor="middle">payout.failed.v1</text>
         </g>
-        <text x="228.57142857142856" y="1692" class="t-muted" font-size="7"><tspan x="228.57142857142856" dy="0">email: money back</tspan><tspan x="228.57142857142856" dy="11">in the wallet</tspan></text>
+        <text x="228.57142857142856" y="1692" class="t-muted" font-size="7"><tspan x="228.57142857142856" dy="0">one tx: release</tspan><tspan x="228.57142857142856" dy="11">hold</tspan><tspan x="228.57142857142856" dy="11">(compensation),</tspan><tspan x="228.57142857142856" dy="11">Failed</tspan></text>
         </g>
 
-        <g data-edge-from="kafka" data-edge-to="accounting" data-edge-label="withdrawal-failed.v1" data-edge-key="19" data-edge-id="post-released">
-          <path data-composition-edge-from="kafka" data-composition-edge-to="accounting" data-composition-edge-id="post-released" data-composition-points="321.1428571428571,1758;830,1758" d="M 321.1428571428571 1758 L 830 1758" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g data-edge-from="wallet" data-edge-to="kafka" data-edge-label="wallet.withdrawal-failed.v1" data-edge-key="19" data-edge-id="notify-failed">
+          <path data-composition-edge-from="wallet" data-composition-edge-to="kafka" data-composition-edge-id="notify-failed" data-composition-points="216.57142857142856,1758;307.1428571428571,1758" d="M 216.57142857142856 1758 L 307.1428571428571 1758" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <g>
-          <rect x="503.57142857142856" y="1738" width="144" height="18" rx="3" class="c-mask"/>
-          <text x="575.5714285714286" y="1748" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-failed.v1</text>
+          <rect x="166.75714285714284" y="1738" width="190.2" height="18" rx="3" class="c-mask"/>
+          <text x="261.85714285714283" y="1748" class="t-edge-dashed" font-size="11" text-anchor="middle">wallet.withdrawal-failed.v1</text>
         </g>
-        <text x="333.1428571428571" y="1776" class="t-muted" font-size="7"><tspan x="333.1428571428571" dy="0">entry</tspan><tspan x="333.1428571428571" dy="11">withdrawal-</tspan><tspan x="333.1428571428571" dy="11">released</tspan></text>
+        <text x="228.57142857142856" y="1776" class="t-muted" font-size="7"><tspan x="228.57142857142856" dy="0">topic</tspan><tspan x="228.57142857142856" dy="11">wallet.events</tspan></text>
+        </g>
+
+        <g data-edge-from="kafka" data-edge-to="notification" data-edge-label="withdrawal-failed" data-edge-key="20" data-edge-id="email-failed">
+          <path data-composition-edge-from="kafka" data-composition-edge-to="notification" data-composition-edge-id="email-failed" data-composition-points="321.1428571428571,1842;725.4285714285714,1842" d="M 321.1428571428571 1842 L 725.4285714285714 1842" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g>
+          <rect x="461.1857142857142" y="1822" width="124.19999999999999" height="18" rx="3" class="c-mask"/>
+          <text x="523.2857142857142" y="1832" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-failed</text>
+        </g>
+        <text x="333.1428571428571" y="1860" class="t-muted" font-size="7"><tspan x="333.1428571428571" dy="0">email: money back</tspan><tspan x="333.1428571428571" dy="11">in the wallet</tspan></text>
+        </g>
+
+        <g data-edge-from="kafka" data-edge-to="accounting" data-edge-label="withdrawal-failed.v1" data-edge-key="21" data-edge-id="post-released">
+          <path data-composition-edge-from="kafka" data-composition-edge-to="accounting" data-composition-edge-id="post-released" data-composition-points="321.1428571428571,1926;830,1926" d="M 321.1428571428571 1926 L 830 1926" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <g>
+          <rect x="503.57142857142856" y="1906" width="144" height="18" rx="3" class="c-mask"/>
+          <text x="575.5714285714286" y="1916" class="t-edge-dashed" font-size="11" text-anchor="middle">withdrawal-failed.v1</text>
+        </g>
+        <text x="333.1428571428571" y="1944" class="t-muted" font-size="7"><tspan x="333.1428571428571" dy="0">entry</tspan><tspan x="333.1428571428571" dy="11">withdrawal-</tspan><tspan x="333.1428571428571" dy="11">released</tspan></text>
         </g>
 
         <!-- Segment Labels -->
@@ -1344,8 +1384,8 @@ opened. The complete license is preserved in
           <text x="62" y="1119" class="t-muted" font-size="9" font-weight="600">3a. Paid: capture the hold</text>
         </g>
         <g data-graph-role="segment-label" data-segment-id="3">
-          <rect x="56" y="1466" width="237.6" height="18" rx="3" class="c-mask"/>
-          <text x="62" y="1479" class="t-muted" font-size="9" font-weight="600">3b. Declined or out of attempts: compensate</text>
+          <rect x="56" y="1550" width="237.6" height="18" rx="3" class="c-mask"/>
+          <text x="62" y="1563" class="t-muted" font-size="9" font-weight="600">3b. Declined or out of attempts: compensate</text>
         </g>
 
         <!-- Participants -->
@@ -1411,8 +1451,8 @@ opened. The complete license is preserved in
           <text x="523.2857142857142" y="115" class="t-muted" font-size="6.5" text-anchor="middle">payouts = work queue</text>
         </g>
 
-        <g id="node-bank" data-node-id="bank" data-node-label="Fake bank" tabindex="0" role="button" aria-label="Focus Fake bank, fails ~1 in 5, Sequence participant" aria-pressed="false" data-node-kind="external" data-node-sublabel="fails ~1 in 5" data-node-context="Sequence participant">
-          <title>Fake bank · fails ~1 in 5 · Sequence participant</title>
+        <g id="node-bank" data-node-id="bank" data-node-label="Fake bank" tabindex="0" role="button" aria-label="Focus Fake bank, in Payout, fake, Sequence participant" aria-pressed="false" data-node-kind="external" data-node-sublabel="in Payout, fake" data-node-context="Sequence participant">
+          <title>Fake bank · in Payout, fake · Sequence participant</title>
           <rect x="584.8571428571429" y="72" width="86" height="60" rx="6" class="c-mask"/>
           <rect x="584.8571428571429" y="72" width="86" height="60" rx="6" class="c-external" data-animate="node" style="--step: 5; --flow-node-name: archify-relay-node-6;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(590.8571428571429 78) scale(0.6875)">
@@ -1420,7 +1460,7 @@ opened. The complete license is preserved in
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
           <text data-node-label="" x="627.8571428571429" y="101" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Fake bank</text>
-          <text x="627.8571428571429" y="115" class="t-muted" font-size="7" text-anchor="middle">fails ~1 in 5</text>
+          <text x="627.8571428571429" y="115" class="t-muted" font-size="7" text-anchor="middle">in Payout, fake</text>
         </g>
 
         <g id="node-notification" data-node-id="notification" data-node-label="Notification" tabindex="0" role="button" aria-label="Focus Notification, emails, Sequence participant" aria-pressed="false" data-node-kind="backend" data-node-sublabel="emails" data-node-context="Sequence participant">
@@ -1447,22 +1487,22 @@ opened. The complete license is preserved in
 
         <!-- Legend -->
         <g data-legend="">
-          <text x="40" y="1846" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="1866" data-legend-width="118">
-            <path d="M 40 1863 L 74 1863" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-            <text x="83" y="1866" class="t-muted" font-size="10" font-weight="500">main request</text>
+          <text x="40" y="2014" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="2034" data-legend-width="118">
+            <path d="M 40 2031 L 74 2031" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+            <text x="83" y="2034" class="t-muted" font-size="10" font-weight="500">main request</text>
           </g>
-          <g data-legend-semantic-kind="return" data-legend-x="180" data-legend-baseline="1866" data-legend-width="81">
-            <path d="M 180 1863 L 214 1863" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#arrowhead)"/>
-            <text x="223" y="1866" class="t-muted" font-size="10" font-weight="500">return</text>
+          <g data-legend-semantic-kind="return" data-legend-x="180" data-legend-baseline="2034" data-legend-width="81">
+            <path d="M 180 2031 L 214 2031" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#arrowhead)"/>
+            <text x="223" y="2034" class="t-muted" font-size="10" font-weight="500">return</text>
           </g>
-          <g data-legend-semantic-kind="dashed" data-legend-x="283" data-legend-baseline="1866" data-legend-width="112">
-            <path d="M 283 1863 L 317 1863" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-            <text x="326" y="1866" class="t-muted" font-size="10" font-weight="500">async trace</text>
+          <g data-legend-semantic-kind="dashed" data-legend-x="283" data-legend-baseline="2034" data-legend-width="112">
+            <path d="M 283 2031 L 317 2031" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+            <text x="326" y="2034" class="t-muted" font-size="10" font-weight="500">async trace</text>
           </g>
-          <g data-legend-semantic-kind="default" data-legend-x="417" data-legend-baseline="1866" data-legend-width="87">
-            <path d="M 417 1863 L 451 1863" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-            <text x="460" y="1866" class="t-muted" font-size="10" font-weight="500">message</text>
+          <g data-legend-semantic-kind="default" data-legend-x="417" data-legend-baseline="2034" data-legend-width="87">
+            <path d="M 417 2031 L 451 2031" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+            <text x="460" y="2034" class="t-muted" font-size="10" font-weight="500">message</text>
           </g>
         </g>
       </svg>

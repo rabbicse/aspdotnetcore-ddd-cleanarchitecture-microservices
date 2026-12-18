@@ -1,35 +1,205 @@
 {
   "schema_version": 1,
   "diagram_type": "sequence",
-  "meta": { "title": "A write, end to end: outbox, Kafka, inbox, projection", "output": "docs/diagrams/write-path.html", "quality_profile": "showcase", "locale": "en" },
+  "meta": {
+    "title": "A KYC write, end to end: event store, outbox, Kafka, inbox, projection",
+    "output": "docs/diagrams/write-path.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
   "participants": [
-    { "id": "client", "type": "frontend", "label": "Client", "sublabel": "REST" },
-    { "id": "api", "type": "backend", "label": "API", "sublabel": "command handler" },
-    { "id": "db", "type": "database", "label": "Write DB", "sublabel": "PostgreSQL" },
-    { "id": "relay", "type": "backend", "label": "Outbox relay", "sublabel": "in the API host" },
-    { "id": "kafka", "type": "messagebus", "label": "Kafka", "sublabel": "keyed topic" },
-    { "id": "worker", "type": "backend", "label": "Worker", "sublabel": "consumer group" },
-    { "id": "read", "type": "database", "label": "Read models", "sublabel": "Mongo, ES, cache" }
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Client",
+      "sublabel": "REST"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "KYC.API",
+      "sublabel": "command handler"
+    },
+    {
+      "id": "esdb",
+      "type": "database",
+      "label": "EventStoreDB",
+      "sublabel": "customer-{id}"
+    },
+    {
+      "id": "relay",
+      "type": "backend",
+      "label": "Publisher",
+      "sublabel": "+ relay, in API"
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "kyc DB",
+      "sublabel": "outbox, inbox"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "kyc.customers"
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "KYC.Worker",
+      "sublabel": "kyc-projections"
+    },
+    {
+      "id": "read",
+      "type": "database",
+      "label": "Read models",
+      "sublabel": "Mongo, ES, cache"
+    }
   ],
   "segments": [
-    { "from": 150, "to": 290, "label": "Request (synchronous)" },
-    { "from": 300, "to": 425, "label": "Publish (outbox relay)" },
-    { "from": 431, "to": 640, "label": "Consume (inbox, projection)" }
+    {
+      "from": 150,
+      "to": 290,
+      "label": "Request (synchronous)"
+    },
+    {
+      "from": 300,
+      "to": 505,
+      "label": "Publish (publisher, outbox relay)"
+    },
+    {
+      "from": 515,
+      "to": 765,
+      "label": "Consume (inbox, rebuild, projection)"
+    }
   ],
   "messages": [
-    { "id": "post", "from": "client", "to": "api", "y": 165, "label": "POST command", "variant": "emphasis", "note": "validation failure: 400 problem details" },
-    { "id": "save", "from": "api", "to": "db", "y": 220, "label": "aggregate + outbox row", "variant": "emphasis", "note": "one transaction" },
-    { "id": "reply", "from": "api", "to": "client", "y": 270, "label": "201 Created", "variant": "return" },
-    { "id": "claim", "from": "relay", "to": "db", "y": 315, "label": "claim pending rows", "note": "lease, so two relays never send the same row" },
-    { "id": "publish", "from": "relay", "to": "kafka", "y": 381, "label": "publish, key = aggregate id", "variant": "dashed", "note": "headers: event-name, event-id, trace context" },
-    { "id": "deliver", "from": "kafka", "to": "worker", "y": 445, "label": "deliver to each group", "variant": "dashed" },
-    { "id": "inbox", "from": "worker", "to": "db", "y": 485, "label": "inbox check", "note": "event id seen before: skip" },
-    { "id": "project", "from": "worker", "to": "read", "y": 540, "label": "project state, evict cache", "variant": "emphasis", "note": "idempotent; failure retries, then goes to the DLQ" },
-    { "id": "inbox-row", "from": "worker", "to": "db", "y": 605, "label": "inbox row, commit offset" }
+    {
+      "id": "post",
+      "from": "client",
+      "to": "api",
+      "y": 165,
+      "label": "POST command",
+      "variant": "emphasis",
+      "note": "validation failure: 400 problem details"
+    },
+    {
+      "id": "append",
+      "from": "api",
+      "to": "esdb",
+      "y": 220,
+      "label": "append new events",
+      "variant": "emphasis",
+      "note": "expected revision = Version; a concurrent change: 409"
+    },
+    {
+      "id": "reply",
+      "from": "api",
+      "to": "client",
+      "y": 270,
+      "label": "201 Created",
+      "variant": "return"
+    },
+    {
+      "id": "follow",
+      "from": "esdb",
+      "to": "relay",
+      "y": 320,
+      "label": "catch-up on $all (prefix customer-)",
+      "variant": "dashed"
+    },
+    {
+      "id": "stage",
+      "from": "relay",
+      "to": "db",
+      "y": 370,
+      "label": "outbox row + checkpoint",
+      "variant": "emphasis",
+      "note": "one tx; outbox id = event id"
+    },
+    {
+      "id": "claim",
+      "from": "relay",
+      "to": "db",
+      "y": 425,
+      "label": "claim pending rows",
+      "note": "lease: one relay per row"
+    },
+    {
+      "id": "publish",
+      "from": "relay",
+      "to": "kafka",
+      "y": 480,
+      "label": "publish, key = customer id",
+      "variant": "dashed",
+      "note": "headers: event-name, event-id, trace context"
+    },
+    {
+      "id": "deliver",
+      "from": "kafka",
+      "to": "worker",
+      "y": 535,
+      "label": "deliver to each group",
+      "variant": "dashed"
+    },
+    {
+      "id": "inbox",
+      "from": "worker",
+      "to": "db",
+      "y": 580,
+      "label": "inbox check",
+      "note": "seen before: skip"
+    },
+    {
+      "id": "rebuild",
+      "from": "worker",
+      "to": "esdb",
+      "y": 630,
+      "label": "rebuild the customer",
+      "note": "events carry ids, so state comes from the stream"
+    },
+    {
+      "id": "project",
+      "from": "worker",
+      "to": "read",
+      "y": 685,
+      "label": "upsert projections, evict cache",
+      "variant": "emphasis",
+      "note": "idempotent; failure retries, then kyc.customers.dlq"
+    },
+    {
+      "id": "inbox-row",
+      "from": "worker",
+      "to": "db",
+      "y": 740,
+      "label": "inbox row, commit offset"
+    }
   ],
   "cards": [
-    { "dot": "emerald", "title": "No dual write", "items": ["State and its events commit together or not at all", "Kafka can be down; the relay catches up"] },
-    { "dot": "cyan", "title": "Effectively once", "items": ["Delivery is at least once", "The inbox makes a redelivered event a no-op"] },
-    { "dot": "rose", "title": "Failure", "items": ["Retries with backoff, then <service>.dlq with dlq-* headers", "Reads lag writes by the relay poll and one broker hop"] }
+    {
+      "dot": "emerald",
+      "title": "Stream is the truth",
+      "items": [
+        "The change is appended to customer-{id}; nothing else is written in the request",
+        "The publisher stages each stored event in the outbox with its checkpoint, so nothing is lost or announced twice"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Effectively once",
+      "items": [
+        "Delivery is at least once",
+        "The inbox makes a redelivered event a no-op"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Failure",
+      "items": [
+        "Retries with backoff, then kyc.customers.dlq with dlq-* headers",
+        "Reads lag writes by the publisher, the relay poll and one broker hop"
+      ]
+    }
   ]
 }

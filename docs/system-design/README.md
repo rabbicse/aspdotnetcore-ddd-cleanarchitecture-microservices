@@ -46,7 +46,9 @@ The landscape's companion, in the same style and drawn as clusters. **Event flow
 clustered by domain (onboarding, money movement, engagement, insight), are columns and the six domain topics are lanes;
 a filled mark means the service publishes to the topic, a ring means it consumes from it, and the small labels say which
 events a consumer keeps (from [docs/events.md](../events.md)). **Workflows** draws the six core cases of
-[docs/wallet/README.md](../wallet/README.md) as step chains, each hop labelled HTTP or with its topic. **Data flow inside
+[docs/wallet/README.md](../wallet/README.md) as step chains. Services never call each other: HTTP (solid) is drawn only
+from a client to an API, every hop between services is a Kafka topic (dashed), and a dotted hop stays inside one service
+(its own store, or the in-process fake card gateway and bank, framed with the service that owns them). **Data flow inside
 the services** shows KYC's event-sourced write path to its projections, its cache-aside read path, and Screening's
 search index fed by change data capture. `system-flows.gen.js` writes it with the same drawing kit as the landscape
 (`diagram-kit.js`): `node system-flows.gen.js system-flows.svg`.
@@ -88,7 +90,7 @@ search index fed by change data capture. `system-flows.gen.js` writes it with th
 
 | Step | Guarantee | On failure |
 |---|---|---|
-| Command → write DB | ACID, one transaction with the outbox | The request fails; nothing is announced |
+| Command → write DB | ACID, one transaction with the outbox (KYC: an append to its EventStoreDB stream; a publisher then stages the outbox row with its checkpoint in one transaction) | The request fails; nothing is announced |
 | Outbox → Kafka | At least once, ordered per aggregate (key = aggregate id) | Retried with backoff; a broker outage only delays events |
 | Kafka → consumer | At least once; the inbox and business-state checks make the effect exactly once | Retried, then dead-lettered to `<service>.dlq`; the partition moves on |
 | Kafka → Audit, Analytics | At least once; ClickHouse `ReplacingMergeTree` keyed by event id | Malformed messages go to `audit.dlq` / `analytics.dlq` |
@@ -150,14 +152,14 @@ typo, and the score must be at least 0.9. The list itself is a table, `sanctions
 |---|---|---|
 | **Layers** | `API → Infrastructure → Application → Domain`; the Domain has no package dependencies (a test enforces it) | Business rules stay testable and independent of frameworks |
 | **Domain** | One aggregate per consistency boundary guards its invariants and raises a domain event for every change | Validity is decided in one place |
-| **CQRS** | [Mehedi.Mediator](https://www.nuget.org/packages/Mehedi.Mediator) pipeline `Logging → Validation → handler`; commands write through EF Core, queries never touch the write database | Each side is shaped and scaled for its own job |
+| **CQRS** | [Mehedi.Mediator](https://www.nuget.org/packages/Mehedi.Mediator) pipeline `Logging → Validation → handler`; commands write through EF Core (KYC: appends to its event stream), queries never touch the write database | Each side is shaped and scaled for its own job |
 | **Write store** | PostgreSQL behind PgBouncer; SQL Server as a drop-in alternative for KYC | Transactions and constraints; many short connections stay cheap |
 | **Workers** | Each service has a `Worker` host next to its API (same image, another target); scale by replicas up to the partition count | Requests stay fast; background work scales on its own |
 | **Read models** | Workers project events into MongoDB, Elasticsearch and ClickHouse from the aggregate's current state | Fast reads; replays and reordering converge |
 | **Caching** | Cache-aside on DistCache (a Redis-protocol cache in Go) or Redis; workers invalidate keys | Hot reads skip the database |
 | **Async jobs** | A PostgreSQL job queue: `SKIP LOCKED` claims, `LISTEN/NOTIFY` wake-ups, leases, retries, `202 Accepted` + status endpoint | Long work leaves the request path without a second broker |
 | **Documents** | MinIO, private bucket, short-lived presigned URLs; only metadata in the database | Large files stay out of the database and the API |
-| **Event history** | KYC appends every domain event to EventStoreDB (stream `customer-{id}`) | Replay inside a service |
+| **Event sourcing** | KYC's customer is event sourced: its EventStoreDB stream `customer-{id}` is the source of truth ([ADR 0006](../../microservices/KYC/docs/adr/0006-event-sourced-customer.md)) | Full history, optimistic concurrency per stream, read models rebuilt from the stream |
 
 The full story, with the consistency trade-offs: KYC's [architecture guide](../../microservices/KYC/docs/architecture.md)
 and [decision records](../../microservices/KYC/docs/adr).

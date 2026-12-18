@@ -259,7 +259,7 @@ appended after the commit, best effort, never read back). Now the stream is the 
 - [ ] Storyline E2E (`tests/Storyline.EndToEndTests`) on the full wallet stack: not run yet for this branch.
 - [x] Docs: KYC architecture/configuration/testing/api/review findings, KYC README, EventStore project README, root
   CLAUDE.md and README, `docs/idempotency.md`, manual chapters 2, 3, 7 and 13.
-- [ ] The system-design diagrams (`docs/system-design`) still show the old write path; regenerate them.
+- [x] The system-design diagrams (`docs/system-design`, `docs/diagrams`) show the event-sourced write path.
 - [ ] The manual PDF (`docs/manual/digital-wallet-manual.pdf`) needs rebuilding for the changed chapters.
 - [ ] Later: a migration that drops `legacy_customers` / `legacy_customer_documents` once every deployment has run
   the import (both providers).
