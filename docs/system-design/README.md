@@ -11,6 +11,7 @@ API, but the web and mobile clients do not call it yet (they call KYC and Wallet
 
 | # | Diagram | Kind | Shows |
 |---|---|---|---|
+| 0 | [System landscape](system-landscape.svg) | Overview with tool logos | Every service, its runtimes and data stores, the edge, Kafka and observability at a glance |
 | 1 | [System architecture](system-architecture.svg) ([interactive](system-architecture.html)) | Architecture | Clients, Chabi, the gateway, Realtime, every service and data store, Kafka, CDC, observability |
 | 2 | [Event-driven backbone](event-backbone.svg) ([interactive](event-backbone.html)) | Data flow | Outbox, relay, topics, inbox, dead letters, Audit, Analytics and Realtime; CDC kept apart |
 | 3 | [P2P transfer saga](transfer-saga.svg) ([interactive](transfer-saga.html)) | Sequence | Hold, screening request, cleared → capture, flagged → compensate, emails, journal entries |
@@ -22,6 +23,16 @@ API, but the web and mobile clients do not call it yet (they call KYC and Wallet
 More detailed diagrams: the wallet's lifecycles, domain model and database in [`docs/wallet/diagrams`](../wallet/diagrams)
 (listed in the [wallet design](../wallet/README.md#all-diagrams)), and KYC's write path, async jobs and document upload
 in [`docs/diagrams`](../diagrams).
+
+## 0. System landscape
+
+![System landscape: every service with its tools and data stores](system-landscape.svg)
+
+A one-picture overview in the style of [dotnet/eShop](https://github.com/dotnet/eShop)'s, with the tools' logos
+([Simple Icons](https://simpleicons.org), CC0; Debezium, Loki and the fake partners are drawn glyphs). It is not an
+Archify diagram: `system-landscape.gen.js` writes the SVG (`npm install simple-icons`, then
+`node system-landscape.gen.js system-landscape.svg`). The gateway and clients are simplified here; diagram 1 has the edge
+as built.
 
 ## 1. System architecture
 
