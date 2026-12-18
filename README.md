@@ -376,26 +376,25 @@ How each kind of test is written: [Testing](microservices/KYC/docs/testing.md).
 - **Drawn from the code** with [Archify](https://github.com/tt-a1i/archify): a JSON source, an interactive HTML page
   (download and open locally for notes, focus and playback) and an SVG that follows your light or dark theme.
 - **Walkthrough:** [docs/system-design](docs/system-design/README.md).
-- **Note:** these diagrams predate the API gateway and Realtime and still mark them as *planned*; both are built.
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="docs/system-design/system-architecture.svg"><img src="docs/system-design/system-architecture.svg" alt="System architecture: clients, Chabi, every service and data store, Kafka, CDC and observability"></a>
+<a href="docs/system-design/system-architecture.svg"><img src="docs/system-design/system-architecture.svg" alt="System architecture: clients, Chabi, the API gateway, Realtime, every service and data store, Kafka, CDC and observability"></a>
 <p align="center"><b>System architecture</b><br>services, stores, Kafka, CDC · <a href="docs/system-design/system-architecture.html">interactive</a></p>
 </td>
 <td width="50%" valign="top">
-<a href="docs/system-design/event-backbone.svg"><img src="docs/system-design/event-backbone.svg" alt="Event-driven backbone: state and outbox in one transaction, relay to Kafka, inbox and handler, dead letters, Audit and Analytics; CDC from Screening's database through Debezium to its Elasticsearch indexer"></a>
+<a href="docs/system-design/event-backbone.svg"><img src="docs/system-design/event-backbone.svg" alt="Event-driven backbone: state and outbox in one transaction, relay to Kafka, inbox and handler, dead letters, Audit, Analytics and Realtime; CDC from Screening's database through Debezium to its Elasticsearch indexer"></a>
 <p align="center"><b>Event-driven backbone</b><br>outbox → relay → Kafka → inbox · <a href="docs/system-design/event-backbone.html">interactive</a></p>
 </td>
 </tr>
 <tr>
 <td valign="top">
-<a href="docs/system-design/transfer-saga.svg"><img src="docs/system-design/transfer-saga.svg" alt="P2P transfer saga: hold, screening request over Kafka, cleared captures, flagged releases the hold, notifications"></a>
+<a href="docs/system-design/transfer-saga.svg"><img src="docs/system-design/transfer-saga.svg" alt="P2P transfer saga: hold, screening request over Kafka, cleared captures, flagged releases the hold, notifications, journal entries"></a>
 <p align="center"><b>P2P transfer saga</b><br>hold → screen → capture or compensate · <a href="docs/system-design/transfer-saga.html">interactive</a></p>
 </td>
 <td valign="top">
-<a href="docs/system-design/withdrawal-saga.svg"><img src="docs/system-design/withdrawal-saga.svg" alt="Withdrawal saga: Payout claims with SKIP LOCKED, calls the fake bank with the payout id as key, retries a 503, asks again after a timeout, then Wallet captures or releases the hold"></a>
+<a href="docs/system-design/withdrawal-saga.svg"><img src="docs/system-design/withdrawal-saga.svg" alt="Withdrawal saga: Payout claims with SKIP LOCKED, calls the fake bank with the payout id as key, retries a 503, asks again after a timeout, then Wallet captures or releases the hold and Accounting posts the journal entries"></a>
 <p align="center"><b>Withdrawal saga</b><br>SKIP LOCKED leases, retries with the same key · <a href="docs/system-design/withdrawal-saga.html">interactive</a></p>
 </td>
 </tr>

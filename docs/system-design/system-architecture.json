@@ -40,7 +40,7 @@
       "sublabel": "documents, photos",
       "pos": [
         20,
-        30
+        70
       ],
       "size": [
         150,
@@ -54,7 +54,7 @@
       "sublabel": "Flutter",
       "pos": [
         250,
-        30
+        70
       ],
       "size": [
         150,
@@ -68,7 +68,7 @@
       "sublabel": "Next.js :13080",
       "pos": [
         480,
-        30
+        70
       ],
       "size": [
         150,
@@ -82,28 +82,28 @@
       "sublabel": "Go, RS512 JWT :18080",
       "pos": [
         710,
-        30
+        70
       ],
       "size": [
         150,
         56
       ],
-      "explanation": "Chabi (Go) owns users, sessions, roles and permissions. KYC, Wallet, Screening and Payout verify its RS512 access tokens locally against the cached JWKS; no service calls Chabi on a request. Customers reach only their own customer and wallet (token sub). Opt-in compose overlay identity; it has its own identity database."
+      "explanation": "Chabi (Go) owns users, sessions, roles and permissions. KYC, Wallet, Screening, Payout, Accounting, Analytics, Realtime and the gateway verify its RS512 access tokens locally against the cached JWKS; no service calls Chabi on a request. Customers reach only their own customer and wallet (token sub). Opt-in compose overlay identity; it has its own identity database, and its per-service overlays turn the token checks on."
     },
     {
       "id": "gateway",
       "type": "security",
       "label": "API gateway",
-      "sublabel": "YARP",
+      "sublabel": "YARP :18090, routes every API",
       "pos": [
-        940,
-        30
+        960,
+        70
       ],
       "size": [
-        150,
+        170,
         56
       ],
-      "tag": "planned"
+      "explanation": "microservices/Gateway (YARP, overlay gateway, 127.0.0.1:18090). Routes /kyc, /wallet, /screening, /payout, /analytics, /accounting and /realtime (WebSockets) to the services, strips the prefix and rewrites Location back; a missing service is a 502 problem. At the edge: X-Correlation-Id, W3C trace context, a token bucket per verified sub or client address, a request body limit, CORS and readiness from YARP's active health checks. It forwards Authorization and Idempotency-* unchanged; with the identity overlay it also checks the token. The web and mobile clients do not call it yet: they still call KYC and Wallet directly."
     },
     {
       "id": "cache",
@@ -112,7 +112,7 @@
       "sublabel": "cache-aside",
       "pos": [
         20,
-        170
+        210
       ],
       "size": [
         150,
@@ -126,7 +126,7 @@
       "sublabel": "CQRS, jobs :8080",
       "pos": [
         250,
-        170
+        210
       ],
       "size": [
         150,
@@ -141,7 +141,7 @@
       "sublabel": "ledger, sagas :18081",
       "pos": [
         480,
-        170
+        210
       ],
       "size": [
         150,
@@ -156,7 +156,7 @@
       "sublabel": "retries :18083",
       "pos": [
         710,
-        170
+        210
       ],
       "size": [
         150,
@@ -170,7 +170,7 @@
       "sublabel": "fails ~1 in 5",
       "pos": [
         940,
-        170
+        210
       ],
       "size": [
         150,
@@ -184,7 +184,7 @@
       "sublabel": "API + Worker :18082",
       "pos": [
         1170,
-        590
+        630
       ],
       "size": [
         150,
@@ -198,7 +198,7 @@
       "sublabel": "KYC event history",
       "pos": [
         20,
-        310
+        350
       ],
       "size": [
         150,
@@ -212,7 +212,7 @@
       "sublabel": "PostgreSQL",
       "pos": [
         370,
-        310
+        350
       ],
       "size": [
         150,
@@ -226,7 +226,7 @@
       "sublabel": "PostgreSQL",
       "pos": [
         600,
-        310
+        350
       ],
       "size": [
         150,
@@ -240,7 +240,7 @@
       "sublabel": "PostgreSQL",
       "pos": [
         790,
-        310
+        350
       ],
       "size": [
         150,
@@ -254,7 +254,7 @@
       "sublabel": "sanctions_entries, checks",
       "pos": [
         1090,
-        730
+        770
       ],
       "size": [
         150,
@@ -268,7 +268,7 @@
       "sublabel": "KYC read model",
       "pos": [
         20,
-        450
+        490
       ],
       "size": [
         150,
@@ -282,10 +282,10 @@
       "sublabel": "one topic per producer, keyed by aggregate id, DLQ per service",
       "pos": [
         250,
-        450
+        490
       ],
       "size": [
-        1300,
+        1380,
         56
       ],
       "emphasis": true
@@ -297,7 +297,7 @@
       "sublabel": "projections",
       "pos": [
         250,
-        590
+        630
       ],
       "size": [
         150,
@@ -311,7 +311,7 @@
       "sublabel": "worker, emails",
       "pos": [
         480,
-        590
+        630
       ],
       "size": [
         150,
@@ -325,7 +325,7 @@
       "sublabel": "envelopes only",
       "pos": [
         710,
-        590
+        630
       ],
       "size": [
         150,
@@ -339,7 +339,7 @@
       "sublabel": "business API :18085",
       "pos": [
         940,
-        590
+        630
       ],
       "size": [
         150,
@@ -353,7 +353,7 @@
       "sublabel": "Kafka Connect :18084",
       "pos": [
         1400,
-        590
+        630
       ],
       "size": [
         150,
@@ -361,19 +361,19 @@
       ]
     },
     {
-      "id": "push",
+      "id": "realtime",
       "type": "backend",
-      "label": "Live updates",
-      "sublabel": "WebSocket push",
+      "label": "Realtime (Go)",
+      "sublabel": "WebSocket :18086",
       "pos": [
-        1400,
-        170
+        1480,
+        70
       ],
       "size": [
         150,
         56
       ],
-      "tag": "planned"
+      "explanation": "microservices/Realtime (Go). GET /ws (the gateway's /realtime/ws) pushes the ids and statuses of a user's own KYC and wallet events, never names or amounts; clients re-read through the API and nothing is replayed. The dispatcher reads kyc.customers and wallet.events from the end without a consumer group; group realtime keeps the customer -> owner (Chabi sub) index in the compacted topic realtime.owners, which every replica reads on start. No database. Token auth is on with the identity overlay."
     },
     {
       "id": "elastic",
@@ -382,7 +382,7 @@
       "sublabel": "kyc-customers, screening-sanctions, screening-checks",
       "pos": [
         1090,
-        870
+        910
       ],
       "size": [
         300,
@@ -394,10 +394,10 @@
       "id": "sandbox",
       "type": "external",
       "label": "Message sandbox",
-      "sublabel": "Go, SMTP :18099",
+      "sublabel": "Go, SMTP :11025, UI :18099",
       "pos": [
         440,
-        730
+        770
       ],
       "size": [
         150,
@@ -411,7 +411,7 @@
       "sublabel": "PostgreSQL",
       "pos": [
         610,
-        730
+        770
       ],
       "size": [
         150,
@@ -425,7 +425,7 @@
       "sublabel": "kyc, audit, analytics",
       "pos": [
         850,
-        730
+        770
       ],
       "size": [
         150,
@@ -439,7 +439,7 @@
       "sublabel": "Collector, OTLP",
       "pos": [
         480,
-        870
+        910
       ],
       "size": [
         150,
@@ -453,7 +453,36 @@
       "sublabel": "Jaeger, Prometheus, Loki :13000",
       "pos": [
         740,
-        870
+        910
+      ],
+      "size": [
+        190,
+        56
+      ]
+    },
+    {
+      "id": "accounting",
+      "type": "backend",
+      "label": "Accounting",
+      "sublabel": "general ledger :18087",
+      "pos": [
+        1150,
+        210
+      ],
+      "size": [
+        150,
+        56
+      ],
+      "explanation": "microservices/Accounting (C#). Accounting.Worker (group accounting, inbox, dead letters accounting.dlq) posts one balanced journal entry per money event of wallet.events, screening.requests, payout.requests and payout.results, keyed by (kind, source id); it publishes nothing. Append-only tables and a deferred debits = credits check are PostgreSQL triggers; corrections are reversals. Read API: accounts, balances, journal entries, trial balance, reconciliation (accounting:read)."
+    },
+    {
+      "id": "accounting-db",
+      "type": "database",
+      "label": "accounting DB",
+      "sublabel": "PostgreSQL, append-only",
+      "pos": [
+        1300,
+        350
       ],
       "size": [
         150,
@@ -473,15 +502,15 @@
       "via": [
         [
           325,
-          400
+          440
         ],
         [
           215,
-          400
+          440
         ],
         [
           215,
-          478
+          518
         ]
       ]
     },
@@ -538,13 +567,6 @@
       "to": "kyc-api",
       "label": "verify JWT",
       "variant": "security"
-    },
-    {
-      "id": "web-gateway",
-      "from": "chabi",
-      "to": "gateway",
-      "label": "planned",
-      "variant": "dashed"
     },
     {
       "id": "kyc-cache",
@@ -674,13 +696,6 @@
       "variant": "dashed"
     },
     {
-      "id": "kafka-push",
-      "from": "kafka",
-      "to": "push",
-      "label": "planned",
-      "variant": "dashed"
-    },
-    {
       "id": "kycw-mongo",
       "from": "kyc-worker",
       "to": "mongo",
@@ -739,6 +754,57 @@
       "from": "grafana",
       "to": "clickhouse",
       "label": "dashboards"
+    },
+    {
+      "id": "chabi-gateway",
+      "from": "chabi",
+      "to": "gateway",
+      "label": "verify JWT",
+      "variant": "security"
+    },
+    {
+      "id": "kafka-realtime",
+      "from": "kafka",
+      "to": "realtime",
+      "label": "events, realtime.owners",
+      "variant": "dashed"
+    },
+    {
+      "id": "realtime-clients",
+      "from": "realtime",
+      "to": "mobile",
+      "label": "WebSocket push to the clients",
+      "fromSide": "top",
+      "toSide": "top",
+      "via": [
+        [
+          1555,
+          24
+        ],
+        [
+          325,
+          24
+        ]
+      ],
+      "labelAt": [
+        1250,
+        24
+      ]
+    },
+    {
+      "id": "kafka-accounting",
+      "from": "kafka",
+      "to": "accounting",
+      "label": "money events",
+      "variant": "dashed"
+    },
+    {
+      "id": "accounting-db-tx",
+      "from": "accounting",
+      "to": "accounting-db",
+      "label": "journal",
+      "fromSide": "right",
+      "toSide": "top"
     }
   ],
   "cards": [
@@ -754,7 +820,7 @@
       "dot": "cyan",
       "title": "Data ownership",
       "items": [
-        "Each service owns its PostgreSQL database, reached through PgBouncer (transaction mode); Notification and Chabi too",
+        "Each service owns its PostgreSQL database, reached through PgBouncer (transaction mode); Notification, Accounting and Chabi too",
         "CDC stays inside Screening: Debezium reads its tables over logical replication (direct to PostgreSQL, not PgBouncer) into internal screening.cdc.* topics, about 1 s from commit to searchable"
       ]
     },
@@ -762,16 +828,23 @@
       "dot": "rose",
       "title": "Security",
       "items": [
-        "KYC, Wallet, Screening and Payout verify Chabi's RS512 tokens locally against its JWKS",
+        "The APIs, Realtime and the gateway verify Chabi's RS512 tokens locally against its JWKS (overlay identity)",
         "Customers reach only their own customer and wallet (token sub)"
       ]
     },
     {
       "dot": "amber",
-      "title": "Not built yet",
+      "title": "Edge",
       "items": [
-        "planned: YARP gateway, WebSocket live updates",
-        "OpenTelemetry export from the wallet services in compose"
+        "YARP gateway: /kyc, /wallet, /screening, /payout, /analytics, /accounting, /realtime with rate limits, CORS and trace context; the web and mobile clients still call KYC and Wallet directly",
+        "Realtime pushes ids and statuses of a user's own events; its customer -> owner index is the compacted topic realtime.owners"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "General ledger",
+      "items": [
+        "Accounting posts a balanced, append-only journal entry per money event and reconciles it with the balances Wallet and the outcomes Payout report"
       ]
     }
   ]

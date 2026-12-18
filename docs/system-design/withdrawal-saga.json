@@ -49,27 +49,33 @@
       "type": "backend",
       "label": "Notification",
       "sublabel": "emails"
+    },
+    {
+      "id": "accounting",
+      "type": "backend",
+      "label": "Accounting",
+      "sublabel": "general ledger"
     }
   ],
   "segments": [
     {
       "from": 152,
-      "to": 376,
+      "to": 460,
       "label": "1. Request and hold"
     },
     {
-      "from": 388,
-      "to": 1032,
+      "from": 472,
+      "to": 1116,
       "label": "2. Payout claims and calls the bank"
     },
     {
-      "from": 1044,
-      "to": 1308,
+      "from": 1128,
+      "to": 1476,
       "label": "3a. Paid: capture the hold"
     },
     {
-      "from": 1320,
-      "to": 1570,
+      "from": 1488,
+      "to": 1822,
       "label": "3b. Declined or out of attempts: compensate"
     }
   ],
@@ -101,13 +107,22 @@
       "y": 298
     },
     {
+      "id": "post-hold",
+      "from": "kafka",
+      "to": "accounting",
+      "label": "payout.requests",
+      "variant": "dashed",
+      "note": "entry withdrawal-hold: wallets to holds",
+      "y": 382
+    },
+    {
       "id": "consume-request",
       "from": "kafka",
       "to": "payout",
       "label": "payout.requests",
       "variant": "dashed",
       "note": "inbox; one payout per withdrawal id",
-      "y": 406
+      "y": 490
     },
     {
       "id": "store",
@@ -115,7 +130,7 @@
       "to": "queue",
       "label": "INSERT payout (Pending)",
       "note": "duplicate request: no-op",
-      "y": 490
+      "y": 574
     },
     {
       "id": "claim",
@@ -124,7 +139,7 @@
       "label": "claim FOR UPDATE SKIP LOCKED",
       "variant": "emphasis",
       "note": "lease 30 s + lease token",
-      "y": 574
+      "y": 658
     },
     {
       "id": "attempt",
@@ -132,7 +147,7 @@
       "to": "queue",
       "label": "attempts + 1, outcome_unknown",
       "note": "committed before the call",
-      "y": 658
+      "y": 742
     },
     {
       "id": "call-1",
@@ -140,7 +155,7 @@
       "to": "bank",
       "label": "pay, key = payoutId",
       "variant": "emphasis",
-      "y": 742
+      "y": 826
     },
     {
       "id": "reply-503",
@@ -149,7 +164,7 @@
       "label": "503: nothing paid",
       "variant": "return",
       "note": "Pending, backoff 2, 4, 8 s + jitter",
-      "y": 786
+      "y": 870
     },
     {
       "id": "call-2",
@@ -158,7 +173,7 @@
       "label": "pay, same key",
       "variant": "emphasis",
       "note": "a timeout is unknown: ask again",
-      "y": 870
+      "y": 954
     },
     {
       "id": "reply-ok",
@@ -167,7 +182,7 @@
       "label": "accepted (first answer)",
       "variant": "return",
       "note": "the bank pays a key once",
-      "y": 954
+      "y": 1038
     },
     {
       "id": "publish-succeeded",
@@ -176,7 +191,7 @@
       "label": "payout.succeeded.v1",
       "variant": "dashed",
       "note": "status + outbox in one save; stable event id",
-      "y": 1062
+      "y": 1146
     },
     {
       "id": "consume-succeeded",
@@ -185,7 +200,7 @@
       "label": "payout.succeeded.v1",
       "variant": "dashed",
       "note": "one tx: capture hold, ledger, Completed",
-      "y": 1146
+      "y": 1230
     },
     {
       "id": "notify-completed",
@@ -194,7 +209,16 @@
       "label": "withdrawal-completed.v1 (via Kafka)",
       "variant": "dashed",
       "note": "email: paid out",
-      "y": 1230
+      "y": 1314
+    },
+    {
+      "id": "post-completed",
+      "from": "kafka",
+      "to": "accounting",
+      "label": "withdrawal-completed, payout.succeeded",
+      "variant": "dashed",
+      "note": "hold to payout clearing, then clearing to bank",
+      "y": 1398
     },
     {
       "id": "publish-failed",
@@ -203,7 +227,7 @@
       "label": "payout.failed.v1",
       "variant": "dashed",
       "note": "declined, or 5 attempts spent with a definite answer",
-      "y": 1338
+      "y": 1506
     },
     {
       "id": "consume-failed",
@@ -212,7 +236,7 @@
       "label": "payout.failed.v1",
       "variant": "dashed",
       "note": "one tx: release hold (compensation), Failed",
-      "y": 1422
+      "y": 1590
     },
     {
       "id": "notify-failed",
@@ -221,7 +245,16 @@
       "label": "withdrawal-failed.v1 (via Kafka)",
       "variant": "dashed",
       "note": "email: money back in the wallet",
-      "y": 1506
+      "y": 1674
+    },
+    {
+      "id": "post-released",
+      "from": "kafka",
+      "to": "accounting",
+      "label": "withdrawal-failed.v1",
+      "variant": "dashed",
+      "note": "entry withdrawal-released",
+      "y": 1758
     }
   ],
   "cards": [
@@ -247,6 +280,14 @@
         "FAIL-... always declined (bank-declined)",
         "FLAKY-... 503 twice, then paid (3 attempts)",
         "OK-... paid at once; anything else fails at FailureRate 0.2"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "General ledger",
+      "items": [
+        "Accounting (group accounting, inbox) posts one balanced journal entry per money event, keyed by (kind, source id), so a redelivery posts nothing; it observes the saga and never steers it",
+        "payout.succeeded.v1 carries no amount: the bank leg takes it from the withdrawal's own entries; payout.failed.v1 posts nothing (withdrawal-failed releases the hold)"
       ]
     }
   ]
