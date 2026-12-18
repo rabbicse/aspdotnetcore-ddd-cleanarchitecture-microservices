@@ -94,7 +94,7 @@ export function PageHeader({ title, description, children }: { title: string; de
 const inputClass = cx(
   "min-h-11 w-full rounded-md border border-porcelain-4 bg-midnight px-3 text-[0.95rem] text-porcelain",
   "placeholder:text-porcelain-3 transition-colors duration-150 hover:border-porcelain-3",
-  "focus:border-ink-bank focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink-bank",
+  "focus:border-porcelain focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-porcelain",
   "aria-[invalid=true]:border-alert disabled:opacity-60",
 );
 

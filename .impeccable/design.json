@@ -1,0 +1,572 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T17:49:30+00:00",
+  "title": "Design System: Digital Wallet",
+  "extensions": {
+    "colorMeta": {
+      "midnight": {
+        "role": "neutral",
+        "displayName": "Midnight",
+        "canonical": "#070c22",
+        "tonalRamp": [
+          "#05091e",
+          "#1b233b",
+          "#363f59",
+          "#535d79",
+          "#757f9d",
+          "#99a4c3",
+          "#bfcaea",
+          "#e9eefe"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Enamel Panel",
+        "canonical": "#0b1230",
+        "tonalRamp": [
+          "#040724",
+          "#192241",
+          "#333e60",
+          "#505c80",
+          "#727fa5",
+          "#96a3cb",
+          "#bbc9f3",
+          "#e8eeff"
+        ]
+      },
+      "panel-raised": {
+        "role": "neutral",
+        "displayName": "Raised Enamel",
+        "canonical": "web #101A3F; mobile surfaceRaised #101A3E",
+        "tonalRamp": [
+          "#030629",
+          "#162146",
+          "#303d66",
+          "#4d5c87",
+          "#6e7fac",
+          "#92a3d3",
+          "#b7c9fa",
+          "#e8eefe"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#1b2550",
+        "tonalRamp": [
+          "#03042c",
+          "#161f4a",
+          "#303c6a",
+          "#4d5b8b",
+          "#6e7eb0",
+          "#92a2d7",
+          "#b9c9fa",
+          "#e9eefe"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Strong Rule",
+        "canonical": "web only",
+        "tonalRamp": [
+          "#040033",
+          "#141d52",
+          "#2d3a73",
+          "#495995",
+          "#6b7dbb",
+          "#8ea1e2",
+          "#b7c8ff",
+          "#e9eefe"
+        ]
+      },
+      "control": {
+        "role": "neutral",
+        "displayName": "Control Boundary",
+        "canonical": "mobile only (TransitColors.control)",
+        "tonalRamp": [
+          "#06042a",
+          "#1c1f47",
+          "#363b67",
+          "#535988",
+          "#747cad",
+          "#98a1d4",
+          "#bdc7fc",
+          "#eaedff"
+        ]
+      },
+      "porcelain": {
+        "role": "primary",
+        "displayName": "Porcelain",
+        "canonical": "#f4f1ea",
+        "tonalRamp": [
+          "#0d0b07",
+          "#26241f",
+          "#423f3a",
+          "#605d57",
+          "#83807a",
+          "#a7a49e",
+          "#cdcac3",
+          "#f1eee7"
+        ]
+      },
+      "porcelain-2": {
+        "role": "neutral",
+        "displayName": "Porcelain Secondary Text",
+        "canonical": "color-mix(in oklab, #F4F1EA 74%, #0B1230)",
+        "tonalRamp": [
+          "#0a0b0f",
+          "#222428",
+          "#3e4045",
+          "#5c5d63",
+          "#7e8086",
+          "#a2a4aa",
+          "#c8cad0",
+          "#eceef5"
+        ]
+      },
+      "porcelain-3": {
+        "role": "neutral",
+        "displayName": "Porcelain Tertiary Text",
+        "canonical": "color-mix(in oklab, #F4F1EA 58%, #0B1230)",
+        "tonalRamp": [
+          "#080b14",
+          "#21242e",
+          "#3c3f4b",
+          "#595d69",
+          "#7c808d",
+          "#a0a4b2",
+          "#c6cad8",
+          "#eaeefc"
+        ]
+      },
+      "porcelain-4": {
+        "role": "neutral",
+        "displayName": "Porcelain Quiet Rule",
+        "canonical": "color-mix(in oklab, #F4F1EA 30%, #0B1230)",
+        "tonalRamp": [
+          "#050a1b",
+          "#1c2337",
+          "#373f54",
+          "#555d74",
+          "#778098",
+          "#9ba4bd",
+          "#c0cae4",
+          "#e8eefe"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted (mobile)",
+        "canonical": "mobile TransitColors.muted",
+        "tonalRamp": [
+          "#090a13",
+          "#21232d",
+          "#3d3f4a",
+          "#5a5d69",
+          "#7d808c",
+          "#a1a4b1",
+          "#c7cad7",
+          "#ebeefc"
+        ]
+      },
+      "faint": {
+        "role": "neutral",
+        "displayName": "Faint (mobile)",
+        "canonical": "mobile TransitColors.faint",
+        "tonalRamp": [
+          "#07091a",
+          "#1f2236",
+          "#3a3e53",
+          "#585c73",
+          "#7a7f97",
+          "#9ea3bc",
+          "#c4c9e3",
+          "#eaeefd"
+        ]
+      },
+      "ink-in": {
+        "role": "secondary",
+        "displayName": "Signal Green, money in",
+        "canonical": "#22b14c",
+        "tonalRamp": [
+          "#001100",
+          "#002e0a",
+          "#004e1a",
+          "#0f712d",
+          "#1c9941",
+          "#3cc25d",
+          "#69ea82",
+          "#ccfed1"
+        ]
+      },
+      "ink-out": {
+        "role": "secondary",
+        "displayName": "Signal Amber, transfer out",
+        "canonical": "#ffc20e",
+        "tonalRamp": [
+          "#130900",
+          "#302100",
+          "#513c03",
+          "#755911",
+          "#9f7a1e",
+          "#cc9d21",
+          "#fdc004",
+          "#ffedc6"
+        ]
+      },
+      "ink-bank": {
+        "role": "secondary",
+        "displayName": "Signal Cobalt, withdrawal to bank",
+        "canonical": "#2f6bff",
+        "tonalRamp": [
+          "#000038",
+          "#000a72",
+          "#001db5",
+          "#1249db",
+          "#3d75f9",
+          "#79a2f9",
+          "#b3cbfa",
+          "#e7effe"
+        ]
+      },
+      "alert": {
+        "role": "tertiary",
+        "displayName": "Alert Scarlet",
+        "canonical": "#e21d2d",
+        "tonalRamp": [
+          "#210000",
+          "#4c0005",
+          "#7b0411",
+          "#ad1721",
+          "#e82632",
+          "#fa766f",
+          "#feb5ae",
+          "#ffe9e6"
+        ]
+      },
+      "alert-text": {
+        "role": "tertiary",
+        "displayName": "Alert Scarlet Text (web)",
+        "canonical": "#ff6b6b",
+        "tonalRamp": [
+          "#210001",
+          "#4b0008",
+          "#7b0316",
+          "#ad1628",
+          "#d7464a",
+          "#fa7573",
+          "#feb5b0",
+          "#ffe9e7"
+        ]
+      },
+      "alert-text-mobile": {
+        "role": "tertiary",
+        "displayName": "Alert Scarlet Text (mobile)",
+        "canonical": "mobile TransitColors.scarletText",
+        "tonalRamp": [
+          "#210001",
+          "#4b0009",
+          "#7b0418",
+          "#ac172a",
+          "#df3a45",
+          "#fa7675",
+          "#feb5b1",
+          "#ffe9e7"
+        ]
+      },
+      "alert-ground": {
+        "role": "tertiary",
+        "displayName": "Alert Ground",
+        "canonical": "color-mix(in oklab, #E21D2D 14%, #0B1230)",
+        "tonalRamp": [
+          "#11051b",
+          "#2a1d36",
+          "#473954",
+          "#655674",
+          "#887998",
+          "#ad9dbd",
+          "#d3c3e4",
+          "#f3eafe"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The available balance (3rem, 3.75rem from 640px) and terminus amounts. Mobile displayMedium 44/700."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles (2rem, 2.5rem from 640px) and terminus headlines; scarlet text when suspended. Mobile headlineSmall 22/700."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Live line operation name, secondary figures. Mobile titleLarge 20/600, titleMedium 16/600."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Descriptions and board detail, max 68ch."
+      },
+      "signage": {
+        "displayName": "Signage",
+        "purpose": "Uppercase tracked buttons, tabs, rail stations and panel titles."
+      },
+      "station-label": {
+        "displayName": "Station Label",
+        "purpose": "Saga station names, table heads, small captions; 0.625rem / 0.03em on a saga line narrower than 26rem. Mobile TransitText.station 11/600, 1.4 spacing."
+      },
+      "money-row": {
+        "displayName": "Money (row)",
+        "purpose": "Amounts on departures rows. Mobile TransitText.money 16/600."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Ids, keys, reason codes, the developer journal. Flutter disables liga and calt."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Every travel and entrance: train, track fill, board entrance, pulses. Flutter Curves.easeOutExpo."
+      },
+      {
+        "name": "train-travel",
+        "value": "220ms ease-out-expo",
+        "purpose": "The train dot travelling one segment of the saga line; the run track scales with it. Also the mobile station tab ring."
+      },
+      {
+        "name": "station-fill",
+        "value": "160ms ease-out, 180ms delay",
+        "purpose": "The next station fills as the train arrives (web)."
+      },
+      {
+        "name": "station-pulse",
+        "value": "1.8s ease-out-expo infinite, scale 1 to 2.1, opacity 0.55 to 0",
+        "purpose": "The current station waiting (web). Mobile: 1.6s, six beats after each change, then still."
+      },
+      {
+        "name": "map-here",
+        "value": "2.2s ease-out-expo infinite, scale 1 to 1.8",
+        "purpose": "You are here ring on the network map."
+      },
+      {
+        "name": "board-in",
+        "value": "260ms ease-out-expo, translateY 6px to 0, fade in",
+        "purpose": "The arrival board entering."
+      },
+      {
+        "name": "state-colour",
+        "value": "150ms colour transition",
+        "purpose": "Hover and selected state changes on buttons, tabs, rail items."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: durations 0.01ms, pulses hidden; Flutter MediaQuery.disableAnimations: no travel, no pulse",
+        "purpose": "Stations fill at once; nothing travels or pulses."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px",
+        "note": "web: wider page padding, wide network map, larger display sizes"
+      },
+      {
+        "name": "md",
+        "value": "768px",
+        "note": "web: six-column departures rows with the compact saga line"
+      },
+      {
+        "name": "lg",
+        "value": "1024px",
+        "note": "web: station rail replaces the top wordmark and bottom tab bar; developer panel becomes a right-hand drawer"
+      },
+      {
+        "name": "xl",
+        "value": "1280px",
+        "note": "web: developer panel docks in the flow (sticky)"
+      },
+      {
+        "name": "container-60rem",
+        "value": "60rem (main column container)",
+        "note": "web: balance and live line, journey and cases side by side"
+      },
+      {
+        "name": "saga-26rem",
+        "value": "26rem (saga line container)",
+        "note": "web: station labels shrink to 0.625rem / 0.03em"
+      },
+      {
+        "name": "flutter-content",
+        "value": "720dp",
+        "note": "mobile: ContentWidth caps and centres content on tablets"
+      }
+    ],
+    "platform": {
+      "web": "Next.js + Tailwind v4; tokens are CSS custom properties on :root (app/globals.css) exposed through @theme inline.",
+      "mobile": "Flutter Material 3; tokens in lib/core/ui/theme.dart (TransitColors, TransitFonts, TransitText, transitTheme)."
+    }
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action colour: porcelain fill, midnight text. Disabled stays a porcelain fill at 45%.",
+      "html": "<button class=\"ds-btn-primary\">New withdrawal</button> <button class=\"ds-btn-primary\" disabled>Send</button>",
+      "css": ".ds-btn-primary { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--porcelain, #f4f1ea); background: var(--porcelain, #f4f1ea); color: var(--midnight, #070c22); cursor: pointer; transition: background-color 150ms, border-color 150ms; } .ds-btn-primary:hover { background: var(--porcelain-2, #afb1b7); border-color: var(--porcelain-2, #afb1b7); } .ds-btn-primary:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; background: var(--porcelain, #f4f1ea); border-color: var(--porcelain, #f4f1ea); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Outlined porcelain for the second action (Load more, Sign out).",
+      "html": "<button class=\"ds-btn-secondary\">Load more</button>",
+      "css": ".ds-btn-secondary { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--porcelain-3, #878b98); background: transparent; color: var(--porcelain, #f4f1ea); cursor: pointer; transition: background-color 150ms, border-color 150ms; } .ds-btn-secondary:hover { border-color: var(--porcelain, #f4f1ea); background: var(--panel-raised, #101a3f); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-btn-secondary:disabled { border-color: var(--porcelain-4, #464e64); color: var(--porcelain-3, #878b98); background: transparent; cursor: not-allowed; }"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive actions only: scarlet rim, never a scarlet fill.",
+      "html": "<button class=\"ds-btn-danger\">Remove passkey</button>",
+      "css": ".ds-btn-danger { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid color-mix(in oklab, var(--alert, #e21d2d) 70%, transparent); background: transparent; color: var(--alert-text, #ff6b6b); cursor: pointer; transition: background-color 150ms, border-color 150ms; } .ds-btn-danger:hover { border-color: var(--alert, #e21d2d); background: var(--alert-ground, #281b34); } .ds-btn-danger:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Label above, midnight field with a quiet porcelain rim; error in alert text.",
+      "html": "<div class=\"ds-field\"><label class=\"ds-label\" for=\"ds-amt\">Amount (৳)</label><input id=\"ds-amt\" class=\"ds-input\" inputmode=\"decimal\" placeholder=\"0.00\"><p class=\"ds-hint\">Up to your available balance.</p></div>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 8px; font-family: Overpass, ui-sans-serif, system-ui, sans-serif; } .ds-label { font-size: 0.875rem; font-weight: 600; color: var(--porcelain, #f4f1ea); } .ds-input { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; min-height: 44px; width: 100%; border-radius: 6px; border: 1px solid var(--porcelain-4, #464e64); background: var(--midnight, #070c22); color: var(--porcelain, #f4f1ea); padding: 0 12px; font-size: 0.95rem; font-feature-settings: 'tnum' 1; transition: border-color 150ms; } .ds-input::placeholder { color: var(--porcelain-3, #878b98); } .ds-input:hover { border-color: var(--porcelain-3, #878b98); } .ds-input:focus-visible { border-color: var(--porcelain, #f4f1ea); outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 1px; } .ds-input[aria-invalid=true] { border-color: var(--alert, #e21d2d); } .ds-hint { margin: 0; font-size: 0.8125rem; color: var(--porcelain-3, #878b98); }"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge-arrived",
+      "description": "Word plus shape, never colour alone: filled dot, dashed rim with hollow ring, scarlet cross.",
+      "html": "<span class=\"ds-badge ds-ok\"><span class=\"ds-dot\"></span>Completed</span> <span class=\"ds-badge ds-warn\"><span class=\"ds-ring\"></span>Screening</span> <span class=\"ds-badge ds-bad\"><svg viewBox=\"0 0 8 8\" width=\"8\" height=\"8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"m1 1 6 6M7 1 1 7\"/></svg>Rejected</span>",
+      "css": ".ds-badge { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; border-radius: 9999px; border: 1px solid; padding: 2px 10px; font-size: 0.75rem; font-weight: 600; } .ds-ok { border-color: color-mix(in oklab, var(--porcelain, #f4f1ea) 80%, transparent); color: var(--porcelain, #f4f1ea); } .ds-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--porcelain, #f4f1ea); } .ds-warn { border-style: dashed; border-color: var(--porcelain-3, #878b98); color: var(--porcelain-2, #afb1b7); } .ds-ring { width: 8px; height: 8px; border-radius: 9999px; border: 1px solid var(--porcelain-2, #afb1b7); } .ds-bad { border-color: var(--alert, #e21d2d); background: var(--alert-ground, #281b34); color: var(--alert-text, #ff6b6b); }"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Flat enamel panel with a hairline rim and a signage title; never nested.",
+      "html": "<section class=\"ds-panel\"><header class=\"ds-panel-head\"><h2>Transfers</h2><span>Sent and received, newest first</span></header><p class=\"ds-panel-body\">No transfers yet. Send money from the Send tab.</p></section>",
+      "css": ".ds-panel { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; border-radius: 12px; border: 1px solid var(--rule, #1b2550); background: var(--panel, #0b1230); padding: 24px; color: var(--porcelain, #f4f1ea); } .ds-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--rule, #1b2550); padding-bottom: 16px; margin-bottom: 20px; } .ds-panel-head h2 { margin: 0; font-size: 0.875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.09em; } .ds-panel-head span { font-size: 0.8125rem; color: var(--porcelain-3, #878b98); } .ds-panel-body { margin: 0; font-size: 0.875rem; color: var(--porcelain-3, #878b98); }"
+    },
+    {
+      "name": "Station Rail",
+      "kind": "nav",
+      "refersTo": "rail-station-active",
+      "description": "Pages as stations on one vertical line; the active station is a large porcelain ring.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Main\"><span class=\"ds-rail-line\"></span><a class=\"ds-rail-item\" href=\"#\"><span class=\"ds-st\"></span>Overview</a><a class=\"ds-rail-item ds-active\" aria-current=\"page\" href=\"#\"><span class=\"ds-st\"></span>Wallet</a><a class=\"ds-rail-item\" href=\"#\"><span class=\"ds-st\"></span>Notifications</a></nav>",
+      "css": ".ds-rail { position: relative; display: grid; gap: 4px; width: 15.5rem; padding: 16px; background: var(--panel, #0b1230); font-family: Overpass, ui-sans-serif, system-ui, sans-serif; } .ds-rail-line { position: absolute; left: calc(16px + 1.25rem - 1px); top: 36px; bottom: 36px; width: 2px; background: var(--porcelain-4, #464e64); } .ds-rail-item { position: relative; display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 0 12px 0 8px; border-radius: 6px; color: var(--porcelain-2, #afb1b7); text-decoration: none; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; transition: background-color 150ms, color 150ms; } .ds-rail-item:hover { background: var(--panel-raised, #101a3f); color: var(--porcelain, #f4f1ea); } .ds-rail-item:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-st { z-index: 1; margin: 0 7px; width: 10px; height: 10px; border-radius: 9999px; border: 2px solid var(--porcelain-3, #878b98); background: var(--panel, #0b1230); box-sizing: border-box; } .ds-active { background: var(--panel-raised, #101a3f); color: var(--porcelain, #f4f1ea); } .ds-active .ds-st { margin: 0 4px; width: 16px; height: 16px; border: 3px solid var(--porcelain, #f4f1ea); background: var(--midnight, #070c22); }"
+    },
+    {
+      "name": "Move Money Tabs",
+      "kind": "nav",
+      "refersTo": "tab-move-money-selected",
+      "description": "Porcelain-outlined tabs, each with its line ink; the selected tab carries an ink bar.",
+      "html": "<div class=\"ds-tabs\" role=\"tablist\" aria-label=\"Move money\"><button role=\"tab\" aria-selected=\"false\" class=\"ds-tab\"><span class=\"ds-ink\" style=\"background:var(--ink-in, #22b14c)\"></span>Top up</button><button role=\"tab\" aria-selected=\"false\" class=\"ds-tab\"><span class=\"ds-ink\" style=\"background:var(--ink-out, #ffc20e)\"></span>Send</button><button role=\"tab\" aria-selected=\"true\" class=\"ds-tab ds-sel\" style=\"--tab-ink: var(--ink-bank, #2f6bff)\"><span class=\"ds-ink\" style=\"background:var(--ink-bank, #2f6bff)\"></span>Withdraw</button></div>",
+      "css": ".ds-tabs { display: flex; gap: 12px; } .ds-tab { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; min-width: 9rem; justify-content: center; padding: 0 16px; border-radius: 6px; border: 1px solid var(--rule-strong, #2b3870); background: transparent; color: var(--porcelain-2, #afb1b7); cursor: pointer; transition: border-color 150ms, color 150ms; } .ds-tab:hover { border-color: var(--porcelain-3, #878b98); color: var(--porcelain, #f4f1ea); } .ds-tab:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-ink { width: 16px; height: 4px; border-radius: 9999px; } .ds-sel { border-color: var(--porcelain, #f4f1ea); background: var(--panel-raised, #101a3f); color: var(--porcelain, #f4f1ea); } .ds-sel::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--tab-ink); }"
+    },
+    {
+      "name": "Saga Line",
+      "kind": "custom",
+      "refersTo": null,
+      "description": "Signature: an operation as a metro line; failure drops 45 degrees in scarlet and dashes on to Released.",
+      "html": "<div class=\"ds-saga\" role=\"img\" aria-label=\"Withdrawal: Requested, Held, Paying out, then Failed; hold released.\"><span class=\"ds-track\"></span><span class=\"ds-run\"></span><span class=\"ds-leg\"></span><span class=\"ds-flat\"></span><span class=\"ds-dash\"></span><span class=\"ds-s ds-pass\" style=\"left:7%\"></span><span class=\"ds-s ds-pass\" style=\"left:36%\"></span><span class=\"ds-s ds-pass\" style=\"left:64%\"></span><span class=\"ds-s ds-up\" style=\"left:93%\"></span><span class=\"ds-s ds-fail\" style=\"left:76%;top:74px\"></span><span class=\"ds-s ds-rel\" style=\"left:93%;top:74px\"></span><span class=\"ds-l\" style=\"left:7%\">Requested</span><span class=\"ds-l\" style=\"left:36%\">Held</span><span class=\"ds-l\" style=\"left:64%\">Paying out</span><span class=\"ds-l ds-dim\" style=\"left:93%\">Paid</span><span class=\"ds-l ds-alert\" style=\"left:76%;top:91px\">Failed</span><span class=\"ds-l ds-alert\" style=\"left:93%;top:91px\">Released</span></div>",
+      "css": ".ds-saga { position: relative; height: 108px; width: 100%; min-width: 420px; font-family: Overpass, ui-sans-serif, system-ui, sans-serif; } .ds-track { position: absolute; left: 7%; width: 86%; top: 29px; height: 2px; background: var(--porcelain-4, #464e64); } .ds-run { position: absolute; left: 7%; width: 57%; top: 28px; height: 4px; border-radius: 9999px; background: var(--ink-bank, #2f6bff); transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-leg { position: absolute; left: 64%; top: 28.5px; width: 62px; height: 3px; background: var(--alert, #e21d2d); transform-origin: left; transform: rotate(45deg); } .ds-flat { position: absolute; left: calc(64% + 43px); width: calc(12% - 43px); top: 72.5px; height: 3px; background: var(--alert, #e21d2d); } .ds-dash { position: absolute; left: 76%; width: 17%; top: 72.5px; border-top: 3px dashed var(--alert, #e21d2d); } .ds-s { position: absolute; top: 30px; transform: translate(-50%, -50%); border-radius: 9999px; box-sizing: border-box; transition: background-color 160ms ease-out 180ms, border-color 160ms ease-out 180ms; } .ds-pass { width: 14px; height: 14px; border: 3px solid var(--midnight, #070c22); background: var(--porcelain, #f4f1ea); } .ds-up { width: 14px; height: 14px; border: 3px solid var(--porcelain-4, #464e64); background: var(--panel, #0b1230); } .ds-fail { width: 22px; height: 22px; border: 3px solid var(--alert, #e21d2d); background: var(--panel, #0b1230); } .ds-rel { width: 16px; height: 16px; border: 2px dashed var(--alert, #e21d2d); background: var(--panel, #0b1230); } .ds-l { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; font-size: 0.6875rem; font-weight: 700; line-height: 1; text-transform: uppercase; letter-spacing: 0.09em; color: var(--porcelain-2, #afb1b7); } .ds-dim { color: var(--porcelain-3, #878b98); } .ds-alert { color: var(--alert-text, #ff6b6b); } @media (prefers-reduced-motion: reduce) { .ds-run, .ds-s { transition: none; } }"
+    },
+    {
+      "name": "Service Alert",
+      "kind": "custom",
+      "refersTo": "service-alert",
+      "description": "The backend's reason code as a service alert, under a refused operation.",
+      "html": "<p class=\"ds-alert-box\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3 2 21h20L12 3Z\"/><path d=\"M12 10v5M12 18h.01\"/></svg><strong>Service alert</strong><code>bank-declined</code></p>",
+      "css": ".ds-alert-box { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; display: flex; align-items: center; gap: 8px; margin: 0; border-radius: 6px; border: 1px solid color-mix(in oklab, var(--alert, #e21d2d) 70%, transparent); background: var(--alert-ground, #281b34); padding: 8px 12px; font-size: 0.875rem; color: var(--alert-text, #ff6b6b); } .ds-alert-box strong { font-weight: 600; } .ds-alert-box code { font-family: 'Overpass Mono', ui-monospace, monospace; color: var(--porcelain, #f4f1ea); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Midnight Transit Line",
+    "overview": "Every operation is a metro line drawn in enamel on a midnight ground. KYC, top-up, transfer and withdrawal each run as a line whose stations are the real backend states (Registered, Screening, Verified; Requested, Charging, Credited; Requested, Held, Screening, Posted; Requested, Held, Paying out, Paid). The customer watches the train reach its terminus; the engineer opens the developer panel and sees the calls and pushes that moved it. The system refuses the fintech default of a balance hero over a feed of rounded cards with a violet accent: numerals are the texture, lines are the ornament, and nothing glows.\n\nThe surface is flat enamel: a near-black navy page, one panel tone with a hairline outline, porcelain for text and for the one action colour. Colour is earned. Four line inks are strictly assigned to what money does, and scarlet appears only when something stopped. Type is Overpass, a Highway Gothic descendant, used for everything; uppercase tracked signage names stations, sections and buttons. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.\n\nThe theme is dark only, pinned by the product (PRODUCT.md). Web and mobile share the world, the inks, the type and the saga line; they differ where the platform asks (navigation, sheet versus dock, Material roles) and in a few recorded drifts (see Do's and Don'ts and the platform notes in Components).",
+    "keyCharacteristics": [
+      "Midnight enamel ground, one panel tone, hairline rules; no gradients, no glass, no glow, no shadows.",
+      "Porcelain is text, station ticks and the only action colour.",
+      "Four line inks with fixed meanings; scarlet for alerts only.",
+      "Overpass everywhere, uppercase tracked signage, tabular figures wherever money or time appears.",
+      "Lines bend only at 45 and 90 degrees; stations are porcelain-rimmed circles, interchanges are larger rings.",
+      "One outcome owns the panel at the terminus."
+    ],
+    "rules": [
+      {
+        "name": "The Strict Ink Rule",
+        "body": "Green is money in, amber is transfer out, cobalt is withdrawal to a bank, porcelain is identity. An ink never decorates, never marks focus and never means something else.",
+        "section": "colors"
+      },
+      {
+        "name": "The Scarlet Means Stopped Rule",
+        "body": "Scarlet appears only for rejected, failed, declined, suspended and destructive. Never for emphasis, never for a count, never for a brand moment.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Action Colour Rule",
+        "body": "Porcelain is the only colour of a pressable primary. Inks and scarlet colour lines and states, not buttons (the danger button is an outlined alert, not a fill).",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Everywhere Rule",
+        "body": "Tabular figures are on globally (web `body { font-feature-settings: \"tnum\" }`, mobile every TextTheme role carries `tabularFigures`). Money and clocks never jitter as they update.",
+        "section": "typography"
+      },
+      {
+        "name": "The Read-It-Letter-By-Letter Rule",
+        "body": "Mono text is read character by character: on Flutter it always disables `liga` and `calt`, so `ff` in `offset` stays two letters.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Family Rule",
+        "body": "Overpass carries display, body and signage; Overpass Mono only for machine strings. No second display face, no system display face.",
+        "section": "typography"
+      },
+      {
+        "name": "The Readable Column Rule",
+        "body": "Content never stretches past 84rem on web or 720dp on a Flutter tablet; prose stays under 68ch.",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat Enamel Rule",
+        "body": "No box shadows, no gradients, no blur, no glow. If a layer needs separating, draw a hairline.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do build every screen from midnight ground, one panel tone with a hairline rim, and porcelain text.",
+      "Do make porcelain the only fill of a pressable primary, with midnight text; keep one primary per form or terminus.",
+      "Do keep a disabled primary as a porcelain fill at 45% opacity on web, so the main action still reads at rest.",
+      "Do assign inks by what money does: green in, amber out, cobalt to the bank, porcelain identity.",
+      "Do show every status as a word plus a shape (glyph, rim style); colour only reinforces.",
+      "Do draw progress as a saga line whose stations are real backend states, and give it one sentence for assistive tech.",
+      "Do let one outcome own the panel at the terminus, with a scarlet rim and the reason code as a service alert on a refusal.",
+      "Do honour reduced motion: no travel, no pulse, stations fill at once.",
+      "Do keep tabular figures on for money and clocks, and show the taka sign through the bundled fallback on both platforms.",
+      "Do keep the accessible names the Playwright and Flutter widget tests rely on (Live line, Move money tablist and its tabs, Developer panel, Close developer panel, Journal, Transfers, Withdrawals, Load more …, Network map of the six wallet cases); change them only with the tests.",
+      "Do bend lines, branches and icons only at 45 and 90 degrees."
+    ],
+    "donts": [
+      "Don't nest a panel inside a panel.",
+      "Don't put a kicker or eyebrow over a heading; the heading and the line chip name the operation.",
+      "Don't use scarlet for anything but rejected, failed, declined, suspended and destructive.",
+      "Don't use a line ink for focus, decoration, accents or a second meaning.",
+      "Don't add shadows, gradients, glass, blur or glow.",
+      "Don't use a neutral grey for muted text; mix porcelain into midnight.",
+      "Don't add a second display face or let a system face draw the taka sign.",
+      "Don't record bodies, tokens, cookies or secret-bearing query values in the developer panel.",
+      "Don't project a balance hero over a feed of rounded cards with a violet accent."
+    ]
+  }
+}

@@ -90,8 +90,8 @@ class StatusChip extends StatelessWidget {
   }
 }
 
-/// The first characters of an id, enough to tell wallets apart on screen.
-String shortId(String id) => id.length <= 8 ? id : '${id.substring(0, 8)}…';
+/// The last six characters: time-ordered ids share their prefix, so the tail tells them apart.
+String shortId(String id) => id.length <= 6 ? id : '…${id.substring(id.length - 6)}';
 
 /// The line a ledger entry belongs to, from its kind (`TopUp`, `TransferIn`, `TransferOut`, `Withdrawal`, ...).
 TransitLine? lineOfLedgerKind(String kind) {
