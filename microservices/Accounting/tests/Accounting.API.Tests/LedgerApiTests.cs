@@ -100,6 +100,8 @@ public class LedgerApiTests(AccountingAPIFactory factory) : IClassFixture<Accoun
         var reversal = await first.Content.ReadFromJsonAsync<JournalEntryDto>();
         var again = await second.Content.ReadFromJsonAsync<JournalEntryDto>();
         Assert.Equal(reversal!.Id, again!.Id);
+        // The reversal lives on its own controller; Location still points at the ledger's entry endpoint.
+        Assert.Equal($"/api/journal-entries/{reversal.Id}", first.Headers.Location!.AbsolutePath);
         Assert.Equal((EntryKind.Reversal, entryId, "anonymous"), (reversal.Kind, reversal.ReversesEntryId!.Value, reversal.PostedBy));
 
         var original = await client.GetFromJsonAsync<JournalEntryDto>(new Uri($"/api/journal-entries/{entryId}", UriKind.Relative));

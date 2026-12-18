@@ -14,7 +14,7 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 
 | Topic | Key | Partitions | Retention | Producer | Consumers | Status |
 |---|---|---|---|---|---|---|
-| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all), Realtime (verified, rejected, deleted) | in use |
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated, deleted), Wallet (verified), Notification (rejected), Audit (all), Analytics (all), Realtime (verified, rejected, deleted) | in use |
 | `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics | in use |
 | `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
 | `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime | in use |
@@ -113,7 +113,7 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
   Notification derives a fake address from the id, `customer-{customerId}@wallet.example` (`wallet.example` is
   reserved for examples, RFC 2606); it never receives a name or an email.
 - **Screening stores the name and owns its retention:** the normalised name on its check, erased 30 days after the
-  check (Screening README, "The name purge"); its internal CDC topic `screening.cdc.screening_checks` keeps the name
+  check (Screening README, "The name purge") or at once on `kyc.customer-deleted.v1`; its internal CDC topic `screening.cdc.screening_checks` keeps the name
   for 7 days only and the search index loses it with the purge.
 - **Audit never reads payloads.** It stores the envelope (headers, key, topic, partition, offset) only, so the name in
   the two KYC events never reaches the audit trail.

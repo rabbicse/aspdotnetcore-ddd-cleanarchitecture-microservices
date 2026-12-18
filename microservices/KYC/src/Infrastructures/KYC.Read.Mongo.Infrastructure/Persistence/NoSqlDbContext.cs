@@ -47,6 +47,10 @@ public sealed class NoSqlDbContext : IReadDbContext
     public IMongoCollection<TQueryModel> GetCollection<TQueryModel>() where TQueryModel : IQueryModel =>
         _database.GetCollection<TQueryModel>(typeof(TQueryModel).Name);
 
+    /// <summary>Sends <c>ping</c> to the server (the readiness check). Throws when it does not answer.</summary>
+    public Task PingAsync(CancellationToken cancellationToken) =>
+        _database.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1), cancellationToken: cancellationToken);
+
     #region Writes
 
     /// <inheritdoc />

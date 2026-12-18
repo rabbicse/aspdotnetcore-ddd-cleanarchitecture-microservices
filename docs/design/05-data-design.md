@@ -266,7 +266,7 @@ never changes an existing topic. Keys are lower-case UUID strings. Replication f
 | `realtime.owners` | customerId | 3 | never | compact | Realtime's customer → owner index; tombstone on delete |
 
 Kafka is not an archive: each owning service's database (and KYC's event store) is the source of truth. The compose
-Kafka has no volume, so topics are disposable in development and CI.
+Kafka keeps its data in the volume `kyc-kafka-data` (kept across `down`, deleted by `down --volumes`).
 
 ## Data lifecycle and retention
 
@@ -313,8 +313,8 @@ What counts as personal here: the customer's name, date of birth, address, docum
 | Logs | — | personal data is never logged |
 
 A new event that needs personal data is a design change: document it in `docs/events.md` and keep it to the minimum
-one consumer needs. Known open item: Screening does not yet erase the name on `kyc.customer-deleted.v1`
-([wallet design](../wallet/README.md)).
+one consumer needs. Screening erases the name at once on `kyc.customer-deleted.v1` (fixed; before, only the 30-day
+purge did). Still open: the KYC event stream keeps the personal data after a soft delete (KYC review finding 14).
 
 ## Consistency model
 
@@ -344,7 +344,7 @@ The repository contains no backup tooling; these are the facts a backup plan mus
 | MinIO | `kyc-minio-data` | Document files (bucket versioning is on) |
 | MongoDB, Elasticsearch | `kyc-mongo-data`, `kyc-elasticsearch-data` | Derived. KYC has no automated reindex yet (a mapping change bumps `Search:IndexVersion` and is rebuilt by hand) |
 | ClickHouse | `kyc-clickhouse-data` | `audit` and `analytics` are rebuilt only by replaying topics still within retention; `analytics_daily` is recomputed from the facts |
-| Kafka | none | Disposable in compose; 7 days of history at most |
+| Kafka | `kyc-kafka-data` | Kept across `down`; 7 days of history at most (30 for DLQs) |
 
 Points that follow from the design:
 

@@ -2,8 +2,10 @@
   "profiles": {
     "KYC.Worker": {
       "commandName": "Project",
+      "applicationUrl": "http://localhost:5081",
       "environmentVariables": {
-        "DOTNET_ENVIRONMENT": "Development"
+        "DOTNET_ENVIRONMENT": "Development",
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
     }
   }

@@ -24,6 +24,9 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
   normalised full name is matched against the sanctions list → `screening.customer-cleared.v1` or
   `screening.customer-flagged.v1` (`reasonCode` `sanctions-match`) on `screening.results`, keyed by `customerId`. An
   update is a new check (the name may have changed); the newest check is the customer's current result.
+- **Erasure on deletion.** `kyc.customer-deleted.v1` (on `kyc.customers`, ids only) → `ForgetCustomerNameCommand`
+  erases (NULL) the screened name of every check of that customer at once (`ScreeningCheck.ForgetName`), behind the
+  inbox; the outcome stays. See [retention](#personal-data-and-retention).
 - **4–5 Transfer screening.** `wallet.transfer-screening-requested.v1` (on `screening.requests`) → the rules below →
   `screening.transfer-cleared.v1` or `screening.transfer-flagged.v1` on `screening.results`, keyed by `transferId`.
 
@@ -179,8 +182,14 @@ consumer that stores it, so it owns its retention:
   values, so a dead letter's `dlq-error` carries no name. The API never returns the name. Results carry ids and a
   reason code.
 - **Policy:** keep the name for **30 days** after the check (`screened_on_utc`), then erase it
-  (`NameRetentionPolicy`, `ScreeningCheck.ForgetName`). Erase it at once when the customer is deleted
-  (`kyc.customer-deleted.v1`; **not built yet**).
+  (`NameRetentionPolicy`, `ScreeningCheck.ForgetName`). Erase it at once when the customer is deleted:
+  `CustomerErasureConsumer` turns `kyc.customer-deleted.v1` into `ForgetCustomerNameCommand`, which applies
+  `ForgetName` to every customer check of that customer that still holds a name, in the inbox transaction (the erasure
+  and the inbox mark commit together). Idempotent by state: a redelivery, or the same deletion under another event
+  id, finds no name left and writes nothing; a customer Screening never screened is no error. The outcome, reason code
+  and ids stay, so a transfer involving the customer is still screened against the past result. Like the purge, each
+  erased row reaches the `screening-checks` index through CDC. Not covered: a `created`/`updated` event replayed by
+  hand from `screening.dlq` after the deletion would store the name again (until the 30-day purge).
 
 ### The name purge
 
@@ -268,7 +277,7 @@ Consumes (group `screening`, dead letters to `screening.dlq`):
 
 | Topic | Events |
 |---|---|
-| `kyc.customers` | `kyc.customer-created.v1`, `kyc.customer-updated.v1` (these two carry the name, on purpose); the others are skipped |
+| `kyc.customers` | `kyc.customer-created.v1`, `kyc.customer-updated.v1` (these two carry the name, on purpose), `kyc.customer-deleted.v1` (ids only: erase the stored name); the others are skipped |
 | `screening.requests` | `wallet.transfer-screening-requested.v1` |
 
 Headers as KYC's (`event-name`, `event-id`, `occurred-on`, W3C trace context). Its own PostgreSQL database
@@ -285,7 +294,7 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
 - **Screening.API**: the HTTP API above, `/health/*`, the **outbox relay** (`Messaging:Outbox:RelayEnabled`) that
   publishes the results, the idempotency-key cleanup and the [name purge](#the-name-purge). Applies the migrations at startup when
   `Database:MigrateOnStartup` is true (`Docker`).
-- **Screening.Worker**: runs the Kafka consumers (`CustomerScreeningConsumer`, `TransferScreeningConsumer`) and the CDC
+- **Screening.Worker**: runs the Kafka consumers (`CustomerScreeningConsumer`, `CustomerErasureConsumer`, `TransferScreeningConsumer`) and the CDC
   indexer; the handlers stage results into the same outbox table. A web host only so it can answer `/health/live` and
   `/health/ready` (database and `sanctions-index`).
 
@@ -367,6 +376,7 @@ never MediatR; no Hangfire. CI: [`.github/workflows/screening-ci.yml`](../../.gi
 
 ## Not done yet
 
-- Consuming `kyc.customer-deleted.v1` to erase the name at once (see [retention](#personal-data-and-retention)).
-- `screening:review` (an operator overriding a flag) is out of scope.
+- An operator overriding a flag is out of scope. There is therefore no `screening:review` permission: `identity-init`
+  no longer grants it (it did, but no endpoint checked it); add it back together with such an endpoint. The API's
+  permissions are `screening:read` and `screening:admin` only.
 - Real sanctions lists (OFAC, UN, EU) and their import; transliteration and phonetic matching.

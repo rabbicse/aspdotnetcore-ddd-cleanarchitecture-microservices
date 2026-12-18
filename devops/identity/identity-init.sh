@@ -3,8 +3,10 @@
 # what is missing and resets the operator role's permissions to the list below. It never deletes anything.
 #
 #   tenant       slug "wallet"
-#   permissions  kyc:read kyc:review screening:read screening:review screening:admin wallet:read wallet:operate payout:read analytics:read accounting:read accounting:adjust realtime:read
+#   permissions  kyc:read kyc:review screening:read screening:admin wallet:read wallet:operate payout:read analytics:read accounting:read accounting:adjust realtime:read
 #   role         operator  (back office: every permission above)
+#                Only permissions an endpoint checks are granted. screening:review was dropped (no endpoint used it);
+#                on an existing tenant the role loses it on the next run, and the unused permission itself stays.
 #   application  wallet-app, public (no secret): the web and mobile clients, and how you get a dev token.
 #                Its client_id is the audience every API accepts (Auth:Audiences). Chabi generates it on the first run;
 #                this script prints it on every run (docker compose logs identity-init).
@@ -22,7 +24,7 @@ set -eu
 chabi="${CHABI_URL:-http://chabi:8080}"
 slug="${IDENTITY_TENANT_SLUG:-wallet}"
 origins="${IDENTITY_APP_ORIGINS:-[\"http://localhost:3000\"]}"
-operator_permissions="kyc:read kyc:review screening:read screening:review screening:admin wallet:read wallet:operate payout:read analytics:read accounting:read accounting:adjust realtime:read"
+operator_permissions="kyc:read kyc:review screening:read screening:admin wallet:read wallet:operate payout:read analytics:read accounting:read accounting:adjust realtime:read"
 body="$(mktemp)"
 trap 'rm -f "$body"' EXIT
 
@@ -63,7 +65,7 @@ done
 
 list=""
 for permission in $operator_permissions; do list="$list${list:+,}\"$permission\""; done
-status="$(api POST "$t/roles" "{\"name\":\"operator\",\"description\":\"Back office: KYC and screening review, sanctions list\",\"permissions\":[$list]}")"
+status="$(api POST "$t/roles" "{\"name\":\"operator\",\"description\":\"Back office: KYC review, screening checks, sanctions list\",\"permissions\":[$list]}")"
 case "$status" in
   201) echo "identity-init: created role 'operator'" ;;
   409) [ "$(api GET "$t/roles?limit=100")" = 200 ] || fail "listing roles failed"

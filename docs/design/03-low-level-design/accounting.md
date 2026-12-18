@@ -129,7 +129,8 @@ reversed entry's id.
 ## 5. API
 
 Accounting.API, port `127.0.0.1:18087` in compose; the gateway routes `/accounting/**`. Policies: `accounting:read`
-(all reads, controller default) and `accounting:adjust` (reversal), both in the `operator` role. Auth is off in
+(all reads, `LedgerController`) and `accounting:adjust` (the reversal alone, `JournalAdjustmentsController`, so it
+does not also need `accounting:read`), both in the `operator` role. Auth is off in
 Development, Docker and Testing. Full reference: [README, HTTP API](../../../microservices/Accounting/README.md#http-api).
 
 | Method | Route | Policy | Responses |

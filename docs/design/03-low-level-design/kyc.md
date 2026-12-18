@@ -439,8 +439,11 @@ Details: [observability.md](../../../microservices/KYC/docs/observability.md).
   `OrphanClientSpanSampler` drops parentless DB/cache/HTTP spans.
 - **Logs**: OTLP and console, with trace and span ids; identifiers only, never names, birth dates, addresses or
   rejection reasons.
-- **Health**: `/health/live`; `/health/ready` checks the write database (check named `sql`), the cache server
-  (`distcache` or `redis`) and the job store.
+- **Health**: `/health/live` (no checks); `/health/ready` checks the write database (check named `sql`), the job
+  store (`jobs`, API only), and, shared by both hosts through `KYC.Hosting`'s `AddKycReadinessChecks`, the event store
+  (`eventstore`), MongoDB (`mongodb`), Kafka (`kafka`, a metadata request) and the cache server (`distcache` or
+  `redis`), each with a 5 s timeout. KYC.Worker is a web host only to serve these two endpoints (8080 in the image;
+  the compose probe uses `/health/live`).
 - **Alerts**: none defined for KYC in `devops/observability/alerts`. The observability doc recommends alerting on
   `outbox.oldest_pending.age` above a minute, `outbox.messages.dead_lettered.current` above zero, a rising
   `outbox.messages.failed` rate and any message on `kyc.customers.dlq` or `kyc.dlq`. A stopped publisher shows as a

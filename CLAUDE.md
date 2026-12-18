@@ -48,7 +48,7 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`.
 - **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
-  `GET /api/screenings` (`screening:read`). Stores the normalised name only; Screening.API's `ScreenedNamePurgeService` erases it (NULL) 30 days after the check (`NameRetention:*`). One check
+  `GET /api/screenings` (`screening:read`). Stores the normalised name only; Screening.API's `ScreenedNamePurgeService` erases it (NULL) 30 days after the check (`NameRetention:*`), and the worker at once on `kyc.customer-deleted.v1` (`ForgetCustomerNameCommand`). No `screening:review` (not granted). One check
   per customer details version (KYC `occurred-on`); result `event-id` = `screeningId`; a repeated transfer request
   re-sends the stored result. The list is table `sanctions_entries` (demo seed; admin API `/api/sanctions`,
   `screening:admin`, idempotent POST); names are matched via `ISanctionsMatcher` on Elasticsearch (candidates) and the
@@ -82,7 +82,7 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   `payout.results` (inbox only, publishes nothing; dead letters `accounting.dlq`). One entry per `(kind, source id)`
   with a stable id; append-only tables and a deferred debits = credits check are PostgreSQL triggers (in the
   migration); corrections are reversals. Read API (:18087) `accounts`, `balances?asOf`, `journal-entries`,
-  `trial-balance`, `reconciliation` (`accounting:read`); `POST journal-entries/{id}/reversal` (`accounting:adjust`).
+  `trial-balance`, `reconciliation` (`accounting:read`); `POST journal-entries/{id}/reversal` (`accounting:adjust` only: its own `JournalAdjustmentsController`).
 
 They share KYC's slim layout (`<S>.slnx`, Domain / Application / Infrastructure / API / Worker, tests, `<s>-ci.yml`;
 Notification and Partners have no API); build and test with `dotnet test <S>.slnx` from `microservices/<S>`. Their APIs verify Chabi
@@ -174,7 +174,9 @@ dotnet ef migrations add <Name> \
 ## Architecture (KYC)
 
 Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC.Application` → `KYC.Domain`. The two hosts share
-`KYC.Hosting` (write-database and cache-server selection).
+`KYC.Hosting` (write-database and cache-server selection, and the readiness checks `AddKycReadinessChecks`: event store,
+MongoDB, Kafka, cache, 5 s timeout each). Both serve `/health/live` (no checks; the container probe) and `/health/ready`;
+KYC.Worker is a web host only for that (port 8080 in the image).
 
 - **The Domain has no package dependencies** (its own `SeedWork`: `AggregateRoot`, `Entity`, `ValueObject`, `IDomainEvent`,
   `IUnitOfWork`; `ICustomerRepository` is the aggregate's port). Domain events are not mediator notifications: the unit of work
