@@ -1,16 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/ui/common_widgets.dart';
 import '../../realtime/application/realtime_providers.dart';
+import '../application/wallet_history.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_models.dart';
+import 'history_widgets.dart';
+import 'operation_status_screen.dart';
 import 'top_up_screen.dart';
 import 'transfer_screen.dart';
 import 'withdraw_screen.dart';
 
-/// The verified customer's wallet: waits for it to open, then shows balance, actions and ledger.
+/// The verified customer's wallet: waits for it to open, then shows balance, actions and history.
 class WalletView extends ConsumerWidget {
   const WalletView({super.key, required this.customerId});
 
@@ -36,37 +41,82 @@ class WalletView extends ConsumerWidget {
   }
 }
 
-class WalletOverviewView extends ConsumerWidget {
+/// Balance, actions, top-ups still being followed, and the history (activity, transfers, withdrawals).
+class WalletOverviewView extends ConsumerStatefulWidget {
   const WalletOverviewView({super.key, required this.walletId});
 
   final String walletId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final overview = ref.watch(walletOverviewProvider(walletId));
-    // Live updates: re-read balance and ledger on each push about this wallet (and after each reconnect).
-    ref.listen(walletPushesProvider(walletId), (_, next) {
-      if (next.hasValue) ref.invalidate(walletOverviewProvider(walletId));
-    });
-    Future<void> refresh() => ref.refresh(walletOverviewProvider(walletId).future);
+  ConsumerState<WalletOverviewView> createState() => _WalletOverviewViewState();
+}
 
-    Future<void> open(Widget screen) async {
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
-      ref.invalidate(walletOverviewProvider(walletId));
+class _WalletOverviewViewState extends ConsumerState<WalletOverviewView> {
+  var _tab = HistoryTab.activity;
+
+  String get _id => widget.walletId;
+
+  Future<void> _reloadHistory() => switch (_tab) {
+    HistoryTab.activity => ref.read(ledgerHistoryProvider(_id).notifier).reload(),
+    HistoryTab.transfers => ref.read(transferHistoryProvider(_id).notifier).reload(),
+    HistoryTab.withdrawals => ref.read(withdrawalHistoryProvider(_id).notifier).reload(),
+  };
+
+  /// Re-reads everything the tab shows (after moving money, on a live push, on pull-to-refresh).
+  Future<void> _reread() async {
+    ref
+      ..invalidate(walletProvider(_id))
+      ..invalidate(pendingTopUpsProvider(_id));
+    await _reloadHistory();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await Future.wait([
+        ref.refresh(walletProvider(_id).future),
+        ref.refresh(pendingTopUpsProvider(_id).future),
+        _reloadHistory(),
+      ]);
+    } on Object {
+      // Shown by the views that failed.
     }
+  }
 
-    final data = overview.value;
-    if (data == null) {
-      return overview.hasError
-          ? ErrorView(error: overview.error!, onRetry: () => ref.invalidate(walletOverviewProvider(walletId)))
+  Future<void> _open(Widget screen) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    await _reread();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final walletValue = ref.watch(walletProvider(_id));
+    // Live updates: re-read on each push about this wallet (and after each reconnect).
+    ref.listen(walletPushesProvider(_id), (_, next) {
+      if (next.hasValue) unawaited(_reread());
+    });
+    // A followed top-up that has just become final changed the balance and the ledger.
+    ref.listen(pendingTopUpsProvider(_id), (_, next) {
+      if (next.value?.any((topUp) => topUp.outcome.isFinal) ?? false) {
+        ref.invalidate(walletProvider(_id));
+        unawaited(ref.read(ledgerHistoryProvider(_id).notifier).reload());
+      }
+    });
+
+    final wallet = walletValue.value;
+    if (wallet == null) {
+      return walletValue.hasError
+          ? ErrorView(error: walletValue.error!, onRetry: () => ref.invalidate(walletProvider(_id)))
           : const Center(child: CircularProgressIndicator());
     }
+    final topUps = ref.watch(pendingTopUpsProvider(_id)).value ?? const <TopUp>[];
     return RefreshIndicator(
-      onRefresh: refresh,
+      onRefresh: _refresh,
       child: ListView(
+        // Pull-to-refresh works even when the content is shorter than the screen.
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          _BalanceCard(wallet: data.wallet),
+          _BalanceCard(wallet: wallet),
           const SizedBox(height: 16),
           Row(
             children: [
@@ -74,7 +124,7 @@ class WalletOverviewView extends ConsumerWidget {
                 child: _ActionButton(
                   icon: Icons.add_card,
                   label: 'Top up',
-                  onPressed: () => open(TopUpScreen(walletId: walletId)),
+                  onPressed: () => _open(TopUpScreen(walletId: _id)),
                 ),
               ),
               const SizedBox(width: 8),
@@ -82,7 +132,7 @@ class WalletOverviewView extends ConsumerWidget {
                 child: _ActionButton(
                   icon: Icons.send_outlined,
                   label: 'Send',
-                  onPressed: () => open(TransferScreen(fromWallet: data.wallet)),
+                  onPressed: () => _open(TransferScreen(fromWallet: wallet)),
                 ),
               ),
               const SizedBox(width: 8),
@@ -90,21 +140,70 @@ class WalletOverviewView extends ConsumerWidget {
                 child: _ActionButton(
                   icon: Icons.account_balance_outlined,
                   label: 'Withdraw',
-                  onPressed: () => open(WithdrawScreen(wallet: data.wallet)),
+                  onPressed: () => _open(WithdrawScreen(wallet: wallet)),
                 ),
               ),
             ],
           ),
+          if (topUps.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            Text('Top-ups', style: Theme.of(context).textTheme.titleMedium),
+            for (final topUp in topUps)
+              TopUpTile(
+                topUp: topUp,
+                onTap: topUp.outcome.isFinal ? null : () => _open(OperationStatusScreen.topUp(topUpId: topUp.topUpId)),
+                onCheck: () => ref.invalidate(pendingTopUpsProvider(_id)),
+              ),
+          ],
           const SizedBox(height: 24),
-          Text('Activity', style: Theme.of(context).textTheme.titleMedium),
+          Text('History', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          if (data.ledger.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: Text('No activity yet. Top up to get started.', textAlign: TextAlign.center),
-            )
-          else
-            for (final entry in data.ledger) _LedgerTile(entry: entry),
+          SegmentedButton<HistoryTab>(
+            key: const Key('historyTabs'),
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: HistoryTab.activity, label: Text('Activity')),
+              ButtonSegment(value: HistoryTab.transfers, label: Text('Transfers')),
+              ButtonSegment(value: HistoryTab.withdrawals, label: Text('Withdrawals')),
+            ],
+            selected: {_tab},
+            onSelectionChanged: (selection) => setState(() => _tab = selection.first),
+          ),
+          const SizedBox(height: 8),
+          ...switch (_tab) {
+            HistoryTab.activity => historyRows(
+              page: ref.watch(ledgerHistoryProvider(_id)),
+              tile: (entry) => LedgerTile(entry: entry),
+              empty: 'No activity yet. Top up to get started.',
+              onRetry: () => ref.invalidate(ledgerHistoryProvider(_id)),
+              onLoadMore: () => ref.read(ledgerHistoryProvider(_id).notifier).loadMore(),
+            ),
+            HistoryTab.transfers => historyRows(
+              page: ref.watch(transferHistoryProvider(_id)),
+              tile: (transfer) => TransferTile(
+                transfer: transfer,
+                walletId: _id,
+                onTap: transfer.outcome.isFinal
+                    ? null
+                    : () => _open(OperationStatusScreen.transfer(transferId: transfer.transferId)),
+              ),
+              empty: 'No transfers yet. Money you send or receive shows here.',
+              onRetry: () => ref.invalidate(transferHistoryProvider(_id)),
+              onLoadMore: () => ref.read(transferHistoryProvider(_id).notifier).loadMore(),
+            ),
+            HistoryTab.withdrawals => historyRows(
+              page: ref.watch(withdrawalHistoryProvider(_id)),
+              tile: (withdrawal) => WithdrawalTile(
+                withdrawal: withdrawal,
+                onTap: withdrawal.outcome.isFinal
+                    ? null
+                    : () => _open(OperationStatusScreen.withdrawal(withdrawalId: withdrawal.withdrawalId)),
+              ),
+              empty: 'No withdrawals yet.',
+              onRetry: () => ref.invalidate(withdrawalHistoryProvider(_id)),
+              onLoadMore: () => ref.read(withdrawalHistoryProvider(_id).notifier).loadMore(),
+            ),
+          },
         ],
       ),
     );
@@ -161,25 +260,4 @@ class _ActionButton extends StatelessWidget {
     style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 14)),
     child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(icon), const SizedBox(height: 4), Text(label)]),
   );
-}
-
-class _LedgerTile extends StatelessWidget {
-  const _LedgerTile({required this.entry});
-
-  final LedgerEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final credit = entry.amount > 0;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(child: Icon(credit ? Icons.south_west : Icons.north_east, size: 18)),
-      title: Text(entry.label),
-      subtitle: Text(formatDateTime(entry.createdOn)),
-      trailing: Text(
-        formatSignedTaka(entry.amount),
-        style: TextStyle(fontWeight: FontWeight.w600, color: credit ? Colors.green.shade700 : null),
-      ),
-    );
-  }
 }

@@ -321,15 +321,19 @@ a hosted login UI.
 - [x] Transfer and withdrawal history API: `GET /api/wallets/{walletId}/transfers` (sent and received) and
   `.../withdrawals`, newest first, `limit` / `offset`, owner or `wallet:read` (microservices/Wallet/docs/api.md).
 - [ ] Transfer and withdrawal history comes from the browser's `localStorage` (web) or is missing (mobile): use the
-  lists above in both clients.
-- [ ] Ledger: paging and filters (both clients show the last 50).
+  lists above in both clients. Mobile done (History on the wallet tab: Activity / Transfers / Withdrawals, branch
+  `feature/mobile-journey-gaps`); web open.
+- [ ] Ledger: paging and filters (both clients show the last 50). Mobile paging done ("Load more" raises `limit` up
+  to 500, since the ledger has no `offset`); filters and web open.
 - [ ] A rejected customer cannot reapply or correct details; no KYC detail editing in either client (the API allows it).
 - [ ] Operator console covers KYC verify/reject only: no document viewing, search, screening, sanctions, payouts,
   accounting or analytics pages; mobile has none (fine: operators use the web).
 - [ ] The message sandbox is read without a token by customer id (dev tool, but anyone can read any inbox): an
   in-app notifications API would replace it.
-- [ ] Mobile: past transfers/withdrawals list, follow a top-up after its 30 s wait, the ৳50,000 limit shown, a
-  confirmation step before sending.
+- [x] Mobile: past transfers/withdrawals list, follow a top-up after its 30 s wait, the ৳50,000 limit shown, a
+  confirmation step before sending. Done: History with paging, status chips and sent/received; pending top-up ids
+  kept per wallet on the device until final, shown as *Processing* and re-read or followed; limit and confirmation
+  on Send, confirmation on Withdraw (`clients/mobile/README.md`).
 - [ ] Showcase: screenshots of the web and mobile flows in the README.
 
 ## Mehedi.\* package change list (for you)

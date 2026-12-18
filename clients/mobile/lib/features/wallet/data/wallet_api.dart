@@ -29,9 +29,29 @@ class WalletApi {
 
   Future<Wallet> wallet(String walletId) async => Wallet.fromJson((await _client.get('/api/wallets/$walletId')).json);
 
+  /// The newest [limit] ledger entries (1..500). The ledger has no `offset`: page it by asking for more.
   Future<List<LedgerEntry>> ledger(String walletId, {int limit = 50}) async {
     final response = await _client.get('/api/wallets/$walletId/ledger', query: {'limit': '$limit'});
     return [for (final entry in response.body as List<dynamic>) LedgerEntry.fromJson(entry as Map<String, dynamic>)];
+  }
+
+  /// The wallet's transfers, sent **and** received, in every state, newest first: [limit] (1..500) after skipping
+  /// the [offset] newest. A page shorter than [limit] is the last.
+  Future<List<Transfer>> transfers(String walletId, {int limit = 50, int offset = 0}) async {
+    final response = await _client.get(
+      '/api/wallets/$walletId/transfers',
+      query: {'limit': '$limit', 'offset': '$offset'},
+    );
+    return [for (final item in response.body as List<dynamic>) Transfer.fromJson(item as Map<String, dynamic>)];
+  }
+
+  /// The wallet's withdrawals in every state, newest first; paged like [transfers].
+  Future<List<Withdrawal>> withdrawals(String walletId, {int limit = 50, int offset = 0}) async {
+    final response = await _client.get(
+      '/api/wallets/$walletId/withdrawals',
+      query: {'limit': '$limit', 'offset': '$offset'},
+    );
+    return [for (final item in response.body as List<dynamic>) Withdrawal.fromJson(item as Map<String, dynamic>)];
   }
 
   /// Requests a top-up (`202`); returns its id and status. The card is charged asynchronously: follow it with

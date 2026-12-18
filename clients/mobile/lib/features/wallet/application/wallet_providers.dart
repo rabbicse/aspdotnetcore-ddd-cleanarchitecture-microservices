@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/http/api_exception.dart';
 import '../../../core/polling/poll.dart';
+import '../data/pending_top_ups.dart';
 import '../domain/wallet_models.dart';
 
 /// The customer's wallet, polled until Wallet has opened it (it does so after `kyc.customer-verified.v1`).
@@ -19,19 +21,48 @@ final walletLookupProvider = StreamProvider.autoDispose.family<Wallet?, String>(
   );
 });
 
-/// Balance and recent ledger entries; invalidate it to refresh after moving money.
-final walletOverviewProvider = FutureProvider.autoDispose.family<WalletOverview, String>((ref, walletId) async {
+/// The wallet's balance; invalidate it to refresh after moving money. Its history is in `wallet_history.dart`.
+final walletProvider = FutureProvider.autoDispose.family<Wallet, String>(
+  (ref, walletId) => ref.watch(walletApiProvider).wallet(walletId),
+);
+
+/// The ids of top-ups still waiting for the card gateway, kept on the device.
+final pendingTopUpsStoreProvider = Provider<PendingTopUps>((ref) => PendingTopUps(ref.watch(keyValueStoreProvider)));
+
+/// The wallet's top-ups the device is still following, each re-read (`GET /api/top-ups/{id}`). One that has become
+/// final is returned this once (so the screen can show the outcome) and forgotten; one the server no longer knows
+/// (`404`, `403`) is forgotten too. Invalidate it to check again.
+final pendingTopUpsProvider = FutureProvider.autoDispose.family<List<TopUp>, String>((ref, walletId) async {
   final api = ref.watch(walletApiProvider);
-  final (wallet, ledger) = await (api.wallet(walletId), api.ledger(walletId)).wait;
-  return WalletOverview(wallet, ledger);
+  final pending = ref.watch(pendingTopUpsStoreProvider);
+  final topUps = <TopUp>[];
+  for (final id in await pending.ids(walletId)) {
+    try {
+      final topUp = await api.topUpStatus(id);
+      topUps.add(topUp);
+      if (topUp.outcome.isFinal) await pending.remove(walletId, id);
+    } on ApiException catch (e) {
+      if (!e.isNotFound && e.statusCode != 403) rethrow;
+      await pending.remove(walletId, id);
+    }
+  }
+  return topUps;
 });
 
-class WalletOverview {
-  const WalletOverview(this.wallet, this.ledger);
-
-  final Wallet wallet;
-  final List<LedgerEntry> ledger;
-}
+/// A top-up, polled until the card gateway's answer is applied; a final one is no longer followed on the device.
+final topUpStatusProvider = StreamProvider.autoDispose.family<TopUp, String>((ref, topUpId) {
+  final api = ref.watch(walletApiProvider);
+  final pending = ref.watch(pendingTopUpsStoreProvider);
+  return poll(
+    () async {
+      final topUp = await api.topUpStatus(topUpId);
+      if (topUp.outcome.isFinal) await pending.remove(topUp.walletId, topUpId);
+      return topUp;
+    },
+    interval: ref.watch(appConfigProvider).pollInterval,
+    isDone: (topUp) => topUp.outcome.isFinal,
+  );
+});
 
 /// A transfer, polled until screening has decided it.
 final transferStatusProvider = StreamProvider.autoDispose.family<Transfer, String>((ref, transferId) {

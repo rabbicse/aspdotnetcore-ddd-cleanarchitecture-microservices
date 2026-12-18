@@ -7,9 +7,11 @@ import '../../../core/idempotency/idempotency_keys.dart';
 import '../../../core/money/money.dart';
 import '../domain/wallet_models.dart';
 import 'amount_field.dart';
+import 'confirm_dialog.dart';
 import 'operation_status_screen.dart';
 
-/// Case 6: withdraw to a bank account. The (fake) bank pays out asynchronously and sometimes fails.
+/// Case 6: withdraw to a bank account. The (fake) bank pays out asynchronously and sometimes fails. The user confirms
+/// the amount and the bank account before it is sent.
 class WithdrawScreen extends ConsumerStatefulWidget {
   const WithdrawScreen({super.key, required this.wallet});
 
@@ -38,6 +40,13 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
     if (!_formKey.currentState!.validate()) return;
     final amount = parseTaka(_amount.text)!;
     final bankRef = _bankRef.text.trim();
+    final confirmed = await confirmOperation(
+      context,
+      title: 'Withdraw ${formatTaka(amount)}?',
+      details: [('Amount', formatTaka(amount)), ('To bank account', bankRef)],
+      action: 'Withdraw',
+    );
+    if (!confirmed || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;

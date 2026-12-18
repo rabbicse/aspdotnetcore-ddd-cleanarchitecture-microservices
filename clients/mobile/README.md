@@ -15,15 +15,21 @@ and, optionally, to [Chabi](../../docs/identity.md) for login.
 | Security | Account menu on the home screen (signed in only). Two-step verification: turn on with the password, then a QR code of the `otpauth://` URI (`qr_flutter`) for an authenticator on another device and the setup key to copy into one on this phone, then a code; the ten recovery codes are shown once. New recovery codes and turning it off need the password and a code. Change password (signs out the other devices). App lock switch. Sign out | `GET /api/v1/users/me/mfa`, `POST .../mfa/totp`, `.../mfa/totp/confirm`, `.../mfa/recovery-codes`, `.../mfa/disable`, `POST /api/v1/users/me/password` |
 | App lock | Opt-in (Security screen, signed in only): asks for biometrics, falling back to the device PIN, pattern or password (`local_auth`), when the app opens and when it comes back after `APP_LOCK_AFTER_MINUTES` in the background. The app stays underneath, hidden; a device setting, kept across sign-out | none |
 | Open your wallet | Register as a KYC customer: name, date of birth, optional city and country | `POST /api/customers` |
-| Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold and the ledger | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=` (or `/api/wallets/me` signed in), `GET /api/wallets/{id}`, `GET .../ledger?limit=50` |
-| Top up | Case 3; shows when the server replayed an earlier request | `POST /api/wallets/{id}/top-ups` + `Idempotency-Key` |
-| Send money | Cases 4–5: recipient by customer id (looked up to a wallet) or wallet id; then follows the transfer through screening | `POST /api/transfers`, `GET /api/transfers/{id}` |
-| Withdraw | Case 6: to a bank reference (`FAIL-…` is declined, `FLAKY-…` succeeds after retries); follows the payout | `POST /api/withdrawals`, `GET /api/withdrawals/{id}` |
+| Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold, the top-ups still being followed, and the history | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=` (or `/api/wallets/me` signed in), `GET /api/wallets/{id}` |
+| History (wallet tab) | Segmented control: **Activity** (the ledger), **Transfers** (sent and received: "Sent to …" / "Received from …"), **Withdrawals**; newest first, status chips (Screening / Completed / Rejected, Payout pending / Completed / Failed) with the reason code, "Load more", pull-to-refresh, an empty state per list; re-read on every live push and after each operation. Tapping a transfer or withdrawal still in progress opens its status screen | `GET .../ledger?limit=`, `GET /api/wallets/{id}/transfers?limit=50&offset=`, `.../withdrawals?limit=50&offset=` |
+| Top up | Case 3: `202`, then waits up to 30 s for the card gateway. The top-up id is kept on the device (`pending_top_ups_{walletId}`) from the `202` until the top-up is final, so one still processing shows on the wallet tab as *Processing*: the refresh button re-reads it, tapping it follows it on the status screen; once *Completed* or *Declined* it shows that once and is forgotten (also when the server answers `404`/`403`). Shows when the server replayed an earlier request | `POST /api/wallets/{id}/top-ups` + `Idempotency-Key`, `GET /api/top-ups/{id}` |
+| Send money | Cases 4–5: shows the ৳50,000.00 limit per transfer; recipient by customer id (looked up to a wallet) or wallet id; a confirmation step (amount, recipient and its wallet; a warning above the limit, which Screening rejects) before anything is sent; then follows the transfer through screening | `POST /api/transfers`, `GET /api/transfers/{id}` |
+| Withdraw | Case 6: to a bank reference (`FAIL-…` is declined, `FLAKY-…` succeeds after retries); a confirmation step (amount, bank reference); follows the payout | `POST /api/withdrawals`, `GET /api/withdrawals/{id}` |
 | Documents tab | Identity document, selfie, proof of address from the camera or gallery, uploaded straight to object storage | `POST /api/customers/{id}/documents` → `PUT` presigned URL → `POST .../complete` |
 | Inbox tab | The emails Notification sent to `customer-{id}@wallet.example` | `GET {SANDBOX_URL}/api/messages?to=…` |
 
 Amounts travel as whole poisha (`long` minor units, BDT) and are shown as `৳1,234.50`; the user types taka. The app
 never uses floating point for money (`lib/core/money/money.dart`).
+
+**History paging.** Transfers and withdrawals page with `offset` (50 at a time); an item that arrived between two
+pages shifts the next page by one, so items already shown are dropped by id. The ledger has no `offset`: "Load more"
+asks again for a larger `limit` (50 more, up to the API's 500). A refresh re-reads from the newest as many as are
+shown (`lib/features/wallet/application/wallet_history.dart`).
 
 **Eventual consistency.** A new customer, a decision, a new wallet and a saga's outcome all appear a moment after the
 request. The app polls (every 3 seconds, `lib/core/polling/poll.dart`) until the state is final, and treats a `404`
@@ -47,10 +53,12 @@ lib/
     security/                Security screen: TOTP enrolment, recovery codes, change password, app lock, sign out
     app_lock/                biometric / device-credential lock (DeviceAuthenticator over local_auth), lock screen
     onboarding/              KYC API (customer, presigned uploads), status polling, register and documents screens
-    wallet/                  Wallet API and models, balance/ledger, top-up, transfer, withdrawal, saga status
+    wallet/                  Wallet API and models, balance, paged history (ledger, transfers, withdrawals), top-ups
+                             followed on the device, top-up, transfer and withdrawal (with confirmation), status
     notifications/           message sandbox API, inbox
-test/                        unit tests (API clients against a mocked http.Client, money, idempotency, auth, MFA, app lock)
-                             and widget tests of the main screens against a fake backend
+test/                        unit tests (API clients against a mocked http.Client, money, idempotency, auth, MFA, app lock,
+                             pending top-ups) and widget tests of the main screens against a fake backend (history
+                             paging, following a top-up, the confirmation steps)
 ```
 
 Each feature has `data` (API clients), `domain` (models), `application` (Riverpod providers) and `presentation`
@@ -68,7 +76,7 @@ Each feature has `data` (API clients), `domain` (models), `application` (Riverpo
 | `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox (Notification's outbox); a dev tool, not behind the gateway |
 | `CHABI_URL` | `http://10.0.2.2:18080` | Chabi (the identity provider, not behind the gateway) |
 | `APP_LOCK_AFTER_MINUTES` | `2` | With the app lock on, how long the app may stay in the background before it asks again |
-| `REALTIME_URL` | (unset: `{GATEWAY_URL}/realtime/ws`) | Optional: Realtime's WebSocket directly (e.g. `ws://10.0.2.2:18086/ws`); defined but empty (`--dart-define=REALTIME_URL=`) turns live updates off. The wallet tab re-reads balance and ledger on each push and after every reconnect (`lib/features/realtime`, `web_socket_channel`; signed in, the token goes as the subprotocol `access_token.<jwt>`; reconnects back off from 1 s to 30 s); pull-to-refresh and polling stay |
+| `REALTIME_URL` | (unset: `{GATEWAY_URL}/realtime/ws`) | Optional: Realtime's WebSocket directly (e.g. `ws://10.0.2.2:18086/ws`); defined but empty (`--dart-define=REALTIME_URL=`) turns live updates off. The wallet tab re-reads balance, followed top-ups and the history list shown on each push and after every reconnect (`lib/features/realtime`, `web_socket_channel`; signed in, the token goes as the subprotocol `access_token.<jwt>`; reconnects back off from 1 s to 30 s); pull-to-refresh and polling stay |
 
 `10.0.2.2` is the Android emulator's address for the host machine. Tokens and the customer id live in the Keychain /
 Keystore (`flutter_secure_storage`) and are never logged.
@@ -159,4 +167,7 @@ the Android debug build on Linux on every push, both on Flutter 3.44.0. The unsi
   (`AndroidOptions.biometric` / iOS access control), so a rooted or jailbroken device can still read them.
 - Biometrics are tested with a fake `DeviceAuthenticator`; the real prompt is not exercised by CI (no device).
 - The recipient of a transfer is entered as a customer id or wallet id; there is no contact search.
+- The history has no filters (by date, kind or status) and the ledger goes back at most 500 entries (the API's
+  `limit` without an `offset`). Received transfers name the sender's wallet id only, never a name.
+- A top-up is followed only on the device that made it (its id is kept locally); there is no top-up list endpoint.
 - Notifications are read from the local message sandbox, so the Inbox only works against the compose stack.

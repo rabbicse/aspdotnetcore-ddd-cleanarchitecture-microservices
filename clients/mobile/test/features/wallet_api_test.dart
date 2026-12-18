@@ -83,6 +83,72 @@ void main() {
     expect(ledger.last.label, 'Transfer out');
   });
 
+  test('reads a page of transfers, sent and received', () async {
+    late Uri url;
+    final transfers = await _api((request) async {
+      url = request.url;
+      return _json([
+        {
+          'transferId': 'tr2',
+          'fromWalletId': 'w1',
+          'toWalletId': 'w2',
+          'amount': 2500,
+          'currency': 'BDT',
+          'status': 'Rejected',
+          'rejectionReason': 'amount-over-limit',
+          'createdOn': '2026-12-16T09:02:00Z',
+        },
+        {
+          'transferId': 'tr1',
+          'fromWalletId': 'w3',
+          'toWalletId': 'w1',
+          'amount': 1000,
+          'currency': 'BDT',
+          'status': 'Screening',
+          'createdOn': '2026-12-16T09:01:00Z',
+        },
+      ]);
+    }).transfers('w1', limit: 20, offset: 40);
+
+    expect(url.path, '/api/wallets/w1/transfers');
+    expect(url.queryParameters, {'limit': '20', 'offset': '40'});
+    expect(transfers.map((t) => t.transferId), ['tr2', 'tr1']);
+    expect(transfers.first.isSentFrom('w1'), isTrue);
+    expect(transfers.first.outcome, OperationStatus.failed);
+    expect(transfers.first.rejectionReason, 'amount-over-limit');
+    expect(transfers.first.createdOn, DateTime.utc(2026, 12, 16, 9, 2));
+    expect(transfers.last.isSentFrom('w1'), isFalse);
+    expect(transfers.last.outcome, OperationStatus.inProgress);
+  });
+
+  test('reads a page of withdrawals; the first page by default', () async {
+    late Uri url;
+    final withdrawals = await _api((request) async {
+      url = request.url;
+      return _json([
+        {
+          'withdrawalId': 'wd1',
+          'walletId': 'w1',
+          'amount': 100000,
+          'currency': 'BDT',
+          'status': 'Failed',
+          'failureReason': 'bank-declined',
+          'createdOn': '2026-12-16T09:00:00Z',
+        },
+      ]);
+    }).withdrawals('w1');
+
+    expect(url.path, '/api/wallets/w1/withdrawals');
+    expect(url.queryParameters, {'limit': '50', 'offset': '0'});
+    expect(withdrawals.single.outcome, OperationStatus.failed);
+    expect(withdrawals.single.failureReason, 'bank-declined');
+  });
+
+  test('a history page outside the allowed range is a 400', () async {
+    final api = _api((_) async => _json({'title': 'Bad Request', 'status': 400}, 400));
+    await expectLater(api.transfers('w1', limit: 501), throwsA(isA<ApiException>()));
+  });
+
   test('a top-up sends the amount in minor units and the Idempotency-Key, and is accepted (202)', () async {
     late http.Request seen;
     final result = await _api((request) async {
