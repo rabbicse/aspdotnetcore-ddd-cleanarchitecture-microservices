@@ -213,7 +213,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - [x] Root README: the storyline, a status table and the "run everything" command.
 - [ ] Regenerate the system-design diagrams: the gateway and Realtime are built (still drawn as planned); add Accounting.
-- [ ] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service.
+- [x] Wiki: refresh Roadmap, Architecture-Overview and Events-and-Messaging, and add a page per service (`docs/wiki/*-Service.md`, `API-Gateway.md`; sidebar and Home index).
 - [x] Archify diagrams: add Audit.
 - [x] Archify diagrams: the system and event diagrams draw the message sandbox and `audit_events_v2`; the system design set is in `docs/system-design/`.
 - [x] CLAUDE.md: generalize from "KYC is the only service".

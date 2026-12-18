@@ -1,6 +1,10 @@
 # Events and Messaging
 
-There are two kinds of events, and keeping them apart is one of the most useful habits in DDD.
+The contract between services is [docs/events.md](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/events.md):
+topics, keys, event names, payloads, headers, dead letters and versioning. This page explains the ideas; that page is
+the reference.
+
+## Domain events vs integration events
 
 | | Domain events | Integration events |
 |---|---|---|
@@ -9,49 +13,81 @@ There are two kinds of events, and keeping them apart is one of the most useful 
 | Shape | Whatever the domain needs | A versioned, public contract |
 | Personal data | May carry it | Carries only what consumers need |
 
-## Event store
+- The unit of work maps domain events to integration events (`IIntegrationEventMapper`: topic, key, event); internal
+  ones (for example Wallet's hold events) never leave the service.
+- KYC also appends its domain events to **EventStoreDB** (`customer-{id}`) after the commit. Today that is a side log,
+  not the source of truth; full event sourcing is in progress ([[Roadmap]]).
 
-Every domain event is also appended to **EventStoreDB**, one stream per aggregate (`customer-{id}`), giving a full,
-replayable history of each customer.
+## Topics
 
-## Publishing to Kafka: the transactional outbox
+| Topic | Key | Producer | Consumers |
+|---|---|---|---|
+| `kyc.customers` | customerId | KYC | KYC.Worker, Screening, Wallet, Notification, Audit, Analytics, Realtime |
+| `screening.requests` | transferId | Wallet | Screening, Accounting, Audit, Analytics |
+| `screening.results` | customerId or transferId | Screening | KYC.Worker, Wallet, Audit, Analytics |
+| `wallet.events` | walletId (sender's for transfers) | Wallet | Notification, Accounting, Audit, Analytics, Realtime |
+| `payout.requests` | withdrawalId | Wallet | Payout, Accounting, Audit, Analytics |
+| `payout.results` | withdrawalId | Payout | Wallet, Accounting, Audit, Analytics |
 
-Integration events are never published straight from a request. Instead:
+- **Key = the aggregate** the events are about, so one customer's, wallet's, transfer's or withdrawal's events are read
+  in order.
+- 3 partitions, 7 days retention; created up front by `kafka-init` from `devops/kafka/topics.txt`.
+- Wire names are `<area>.<event>.v<n>` (`kyc.customer-verified.v1`). Additive changes keep the name; a breaking change
+  is a new `v2`, published side by side.
+- Not events: Screening's CDC topics `screening.cdc.*` and Realtime's compacted `realtime.owners` are private to their
+  service.
 
-1. The integration event is written to an `outbox_messages` table **in the same transaction** as the aggregate
+## Headers
+
+- `event-name`: consumers dispatch on it, never on a type name
+- `event-id`: the idempotency key (UUID v7 from .NET)
+- `occurred-on`: the business time, not the publish time
+- `traceparent` / `tracestate`: one trace follows a request through every service
+
+## Publishing: the transactional outbox
+
+1. The integration event is written to `outbox_messages` **in the same transaction** as the aggregate
    ([Mehedi.EventBus.Outbox](https://github.com/rabbicse/mehedi.eventbus.outbox)).
-2. A background relay claims pending rows, publishes them to Kafka in order per key, and marks them published.
-3. Failures retry with exponential backoff and are dead-lettered after a maximum number of attempts.
+2. A relay (hosted in the producing service's API) claims pending rows and publishes them to Kafka, in order per key, with leases.
+3. Failures retry with exponential backoff.
 
-A rolled-back write is never announced, and a committed one is never lost: a broker outage only delays events. Delivery
-is *at least once*, so consumers dedupe on the `event-id` header. The `traceparent` header continues the request's
-trace, so one trace spans the HTTP call, the outbox and Kafka
-([ADR 0003](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/adr/0003-integration-event-publishing.md)).
+- A rolled-back write is never announced; a committed one is never lost: a broker outage only delays events.
+- Delivery is **at least once**
+  ([ADR 0003](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/adr/0003-integration-event-publishing.md)).
 
-Events get versioned wire names such as `kyc.customer-verified.v1` and are partitioned by customer id, so a consumer
-sees each customer's events in order.
+## Consuming: the inbox, then business state
+
+- Each consumer records the `event-id` in `inbox_messages` **in the same transaction** as its own change and skips a
+  repeat.
+- The inbox is not enough on its own (rows are pruned; a producer may republish a fact under a new id), so every
+  handler is also idempotent on business state: a finished saga ignores a late result, Accounting posts one entry per
+  `(kind, source id)`, Notification keys its log by a business key
+  ([idempotency.md](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/idempotency.md)).
+- KYC.Worker reloads the customer's current state and projects that, so a late or repeated event changes nothing
+  ([ADR 0005](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/adr/0005-projections-from-the-outbox.md)).
+- The Go services use idempotent stores instead of an inbox: `ReplacingMergeTree` by event id (Audit, Analytics).
+- Realtime is a fan-out, not a processor: no inbox, no dead letters, best effort to the socket.
+
+## Dead letters
+
+- A message that keeps failing is retried with backoff, then parked on **one dead-letter topic per consuming service**:
+  `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `accounting.dlq`,
+  `audit.dlq`, `analytics.dlq`.
+- A dead letter keeps the key, payload and event headers and adds `dlq-error`, `dlq-source-topic`,
+  `dlq-source-position`, `dlq-consumer` and `dlq-attempts`.
+- Nothing replays them automatically: inspect, fix, replay.
 
 ## Personal data in events
 
-Integration events carry ids, statuses and times only, with one deliberate exception: `kyc.customer-created.v1` and
-`kyc.customer-updated.v1` also carry the customer's name (`firstName`, `lastName`), because the Screening service
-screens it and services never call each other.
+- Events carry ids, statuses, reason codes, amounts and times only, with one deliberate exception:
+  `kyc.customer-created.v1` and `kyc.customer-updated.v1` also carry `firstName` and `lastName`, because Screening
+  screens the name and services never call each other.
+- No other event may carry the name. Date of birth, address and rejection reason never leave KYC.
+- `kyc.customer-verified.v1` alone carries `ownerId` (the Chabi `sub` that registered the customer, a pseudonymous id),
+  so Wallet can tie the wallet to its user.
+- Screening stores the name and owns its retention (erased 30 days after the check).
+- Audit reads only the envelope; Analytics and Accounting never decode the personal or partner fields; Realtime sends
+  clients ids and statuses only.
 
-- No other event may carry the name. `kyc.customer-rejected.v1` and `-deleted.v1` carry only `customerId`, `eventId`
-  and `occurredOnUtc`; `kyc.customer-verified.v1` also carries the nullable `ownerId` (the Chabi `sub` of the user who
-  registered the customer, a pseudonymous id) so Wallet can check that the wallet's user is its owner.
-- No event carries any other personal data: date of birth, address and rejection reason never leave the KYC service.
-- A consumer that stores the name (Screening) owns its retention and erasure.
-- The Audit service reads only the envelope (the key and the `event-*` headers), never the payload.
-
-The rule and its reasons are in
-[ADR 0005](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/adr/0005-projections-from-the-outbox.md).
-
-## Consuming: the inbox
-
-KYC consumes its own events too: **KYC.Worker** keeps the read models (MongoDB, Elasticsearch, ClickHouse, the cache)
-in step with the write model. Each message passes an **inbox** filter first, which records the event id in an
-`inbox_messages` table in the same transaction as the handler's work and skips an event it has already handled. Because
-events carry at most the name, never the whole customer, the worker reloads the customer's current state and projects
-that, so a late or repeated event changes nothing. A message that keeps failing is retried with backoff and then parked on `kyc.customers.dlq`
-([ADR 0005](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/adr/0005-projections-from-the-outbox.md)).
+The rule and its reasons: [ADR 0005](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/microservices/KYC/docs/adr/0005-projections-from-the-outbox.md)
+and "Personal data" in docs/events.md.

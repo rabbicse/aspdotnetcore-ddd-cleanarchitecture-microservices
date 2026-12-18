@@ -1,8 +1,8 @@
 # FAQ
 
 **Is this production-ready?**
-It is production-*style*: real patterns, tests and operational concerns. Authentication is not wired up yet (see
-[[Roadmap]]), so do not expose it publicly as is.
+It is production-*style*: real patterns, tests and operational concerns. Authentication (Chabi tokens) is off by default
+and only on with the `identity` overlay, so do not expose the stack publicly as is (see [[Roadmap]]).
 
 **Why does the domain not use MediatR or a shared kernel package?**
 So the domain depends on nothing. Domain events are plain objects; the infrastructure wraps them for dispatch. A test
