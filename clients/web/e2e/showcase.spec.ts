@@ -146,7 +146,7 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL })
 
   await actAs(page, "Ayesha Rahman");
   await page.goto("/operator");
-  await expect(page.getByRole("main").getByText("Ivan Sanctioned")).toBeVisible({ timeout: patience.saga });
+  await expect(page.getByRole("main").getByText("Ivan Sanctioned").first()).toBeVisible({ timeout: patience.saga });
   await page.waitForTimeout(1_500);
   await shot(page, "14-operator");
 });
