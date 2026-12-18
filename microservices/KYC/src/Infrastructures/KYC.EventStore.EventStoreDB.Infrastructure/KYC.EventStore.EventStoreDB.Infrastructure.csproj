@@ -1,11 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- The customer streams on EventStoreDB / KurrentDB (ADR 0006): IEventStreamStore over the KurrentDB.Client gRPC client. -->
+
   <ItemGroup>
-    <PackageReference Include="EventStore.Client.Grpc.Streams" />
-    <PackageReference Include="Mehedi.Application.SharedKernel" />
+    <PackageReference Include="KurrentDB.Client" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\KYC.Write.Infrastructure\KYC.Write.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

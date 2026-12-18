@@ -9,7 +9,7 @@ namespace KYC.Application.UseCases.Customers.Commands;
 /// <summary>
 /// The shape of every use case that changes an existing customer: load the aggregate, ask it to change,
 /// save. A missing customer is a 404; a customer the caller may not change (someone else's) a 403; a business rule
-/// the aggregate refuses is a 409 with the domain's message.
+/// the aggregate refuses, or a change by someone else since it was loaded, is a 409.
 /// </summary>
 /// <remarks>
 /// Retries are safe: every change the aggregate makes is idempotent by state (the same details again, a verify of a
@@ -49,8 +49,16 @@ internal static class CustomerChange
             return Result<Unit>.Conflict(rejected.Message);
         }
 
-        return await unitOfWork.SaveChangesAsync(cancellationToken)
-            ? Result<Unit>.Success(Unit.Value)
-            : Result<Unit>.Error("The customer could not be saved.");
+        try
+        {
+            return await unitOfWork.SaveChangesAsync(cancellationToken)
+                ? Result<Unit>.Success(Unit.Value)
+                : Result<Unit>.Error("The customer could not be saved.");
+        }
+        catch (ConcurrencyConflictException conflict)
+        {
+            // Changed by someone else since it was loaded: nothing was stored, and the caller may retry.
+            return Result<Unit>.Conflict(conflict.Message);
+        }
     }
 }

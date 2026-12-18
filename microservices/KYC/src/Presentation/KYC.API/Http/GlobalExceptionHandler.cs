@@ -43,6 +43,16 @@ internal sealed class GlobalExceptionHandler(
                 Title = "One or more validation errors occurred."
             };
         }
+        else if (exception is ConcurrencyConflictException conflict)
+        {
+            // Use cases turn this into a 409 themselves; this is the safety net for one that does not.
+            problem = new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "The resource was changed by another request.",
+                Detail = conflict.Message
+            };
+        }
         else if (exception is DomainException domainException)
         {
             // A business rule refused the request. Use cases normally turn this into a 409 themselves; this is the

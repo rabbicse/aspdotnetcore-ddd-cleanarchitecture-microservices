@@ -8,7 +8,7 @@ namespace KYC.Application.UseCases.Customers.Commands;
 
 /// <summary>Registers a new customer, pending verification.</summary>
 /// <remarks>
-/// With an <see cref="IdempotencyKey"/> the answer is stored with the customer, in the same transaction: the same key
+/// With an <see cref="IdempotencyKey"/> the answer is stored with the registration (atomically, in its event): the same key
 /// and details again return it (<see cref="IdempotentOutcome.Replayed"/>) and register nobody; the same key with other
 /// details is refused (<see cref="IdempotentOutcome.KeyReused"/>, HTTP 422).
 /// </remarks>

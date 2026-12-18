@@ -204,6 +204,19 @@ public class CustomerLifecycleHandlerTests
 
         Assert.Equal(ResultStatus.Error, result.Status);
     }
+
+    [Fact]
+    public async Task A_change_that_meets_a_concurrent_change_of_the_customer_is_a_conflict()
+    {
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>())
+            .Returns<bool>(_ => throw new ConcurrencyConflictException());
+        var handler = new VerifyCustomerCommandHandler(_repository, _unitOfWork, _clock);
+
+        var result = await handler.Handle(new VerifyCustomerCommand(_customer.Id), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Conflict, result.Status);
+        Assert.Contains(ConcurrencyConflictException.DefaultMessage, result.Errors);
+    }
     #endregion
 
     #region Delete

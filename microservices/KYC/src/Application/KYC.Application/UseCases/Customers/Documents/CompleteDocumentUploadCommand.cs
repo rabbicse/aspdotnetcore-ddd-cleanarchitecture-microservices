@@ -74,7 +74,8 @@ public sealed partial class CompleteDocumentUploadCommandHandler(
         var idempotencyKey = IdempotencyKeys.For(
             CompleteDocumentUploadCommand.Operation, caller.UserId, request.IdempotencyKey,
             new { request.CustomerId, request.DocumentId });
-        var earlier = await IdempotencyKeys.FindAsync<Unit>(idempotency, idempotencyKey, cancellationToken);
+        var earlier = await IdempotencyKeys.FindAsync<Unit>(
+            idempotency, idempotencyKey, cancellationToken, recoverFrom: customer.Id);
         if (earlier is not null)
         {
             return Result<IdempotentResponse<Unit>>.Success(earlier);
@@ -110,6 +111,10 @@ public sealed partial class CompleteDocumentUploadCommandHandler(
         catch (IdempotencyKeyInUseException)
         {
             return Result<IdempotentResponse<Unit>>.Conflict(IdempotencyMessages.InUse);
+        }
+        catch (ConcurrencyConflictException conflict)
+        {
+            return Result<IdempotentResponse<Unit>>.Conflict(conflict.Message);
         }
 
         return saved

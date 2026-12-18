@@ -86,14 +86,15 @@ public sealed class IdempotencyApiTests(KycApiFactory factory) : IClassFixture<K
     [Fact]
     public async Task A_key_another_request_is_storing_at_the_same_moment_is_a_409_and_nothing_is_saved()
     {
-        factory.Idempotency.SimulateConcurrentRequestOnNextLookup();
+        factory.SimulateConcurrentRequestOnNextAppend();
         var eventsBefore = factory.Outbox.Count;
 
         using var response = await PostAsync("/api/customers", Customer(), NewKey());
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("in progress", (await JsonAsync(response)).GetProperty("detail").GetString());
-        Assert.Equal(eventsBefore, factory.Outbox.Count);
+        // Only the other request's registration was stored (and announced); this one saved nothing.
+        Assert.IsType<CustomerCreatedIntegrationEvent>(Assert.Single(factory.Outbox.Skip(eventsBefore)));
     }
 
     [Fact]

@@ -34,12 +34,15 @@ builder.Services.AddOpenApi();
 
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
-// Integration events: staged in the write transaction (outbox), relayed to Kafka. Projections run in KYC.Worker.
+// The customers are event sourced (ADR 0006): their streams in EventStoreDB are the source of truth. The publisher
+// derives the integration events from the streams into the outbox; the relay sends them to Kafka. Projections run in
+// KYC.Worker.
 builder.Services.AddEventDrivenInfrastructureServices(builder.Configuration);
-builder.Services.AddWriteInfrastructureServices(builder.Configuration); // Database:Provider = Postgres | SqlServer
+builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
+builder.Services.AddWriteInfrastructureServices(builder.Configuration); // relational part; Database:Provider = Postgres | SqlServer
+builder.Services.AddCustomerEventPublisher(builder.Configuration); // EventSourcing:Publisher:Enabled (off in Testing)
 builder.Services.AddIdempotencyKeyCleanup(builder.Configuration); // deletes Idempotency-Key records after 24 h
 builder.Services.AddReadInfrastructureServices(builder.Configuration);
-builder.Services.AddEventStoreInfrastructureServices(builder.Configuration);
 builder.Services.AddCacheInfrastructureServices(builder.Configuration); // Cache:Provider = DistCache | Redis
 builder.Services.AddSearchInfrastructureServices(builder.Configuration);
 builder.Services.AddBackgroundJobsInfrastructureServices(builder.Configuration);
@@ -70,6 +73,13 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     await dbContext.Database.MigrateAsync();
     await scope.ServiceProvider.MigrateJobsDatabaseAsync();
+}
+
+// ---- Event store: the publisher's checkpoint, and the one-off import of the old customer tables (ADR 0006) ---------
+// Before serving, so every event this version appends comes after the checkpoint.
+if (!isTesting)
+{
+    await app.Services.InitializeCustomerEventStoreAsync();
 }
 
 // ---- Pipeline --------------------------------------------------------------------------------

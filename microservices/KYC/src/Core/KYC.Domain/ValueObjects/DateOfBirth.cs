@@ -10,9 +10,6 @@ public sealed class DateOfBirth : ValueObject
     /// <summary>Earliest date of birth the domain accepts.</summary>
     public static readonly DateOnly Minimum = new(1900, 1, 1);
 
-    /// <summary>Required by EF Core.</summary>
-    private DateOfBirth() { }
-
     private DateOfBirth(DateOnly value) => Value = value;
 
     public DateOnly Value { get; private set; }
@@ -37,6 +34,9 @@ public sealed class DateOfBirth : ValueObject
 
         return new DateOfBirth(value);
     }
+
+    /// <summary>A date of birth that was validated when it was first recorded (rebuilt from a stored event).</summary>
+    internal static DateOfBirth Restore(DateOnly value) => new(value);
 
     /// <summary>Age in whole years on <paramref name="onDate"/>.</summary>
     public int AgeOn(DateOnly onDate)

@@ -13,12 +13,6 @@ namespace KYC.Domain.Aggregates.CustomerAggregate;
 /// </remarks>
 public sealed class CustomerDocument : Entity<Guid>
 {
-    /// <summary>Required by EF Core. Not usable from application code.</summary>
-    private CustomerDocument()
-    {
-        ContentType = null!;
-    }
-
     internal CustomerDocument(Guid id, DocumentKind kind, string contentType, long size, DateTime requestedAt) : base(id)
     {
         Kind = kind;
@@ -43,6 +37,12 @@ public sealed class CustomerDocument : Entity<Guid>
 
     /// <summary>When the upload was confirmed (UTC); null while <see cref="Status"/> is <see cref="DocumentStatus.Pending"/>.</summary>
     public DateTime? UploadedAt { get; private set; }
+
+    /// <summary>A document as an import found it, in any state.</summary>
+    internal static CustomerDocument Restore(
+        Guid id, DocumentKind kind, string contentType, long size, DocumentStatus status, DateTime requestedAt,
+        DateTime? uploadedAt) =>
+        new(id, kind, contentType, size, requestedAt) { Status = status, UploadedAt = uploadedAt };
 
     internal void MarkUploaded(DateTime uploadedAt)
     {

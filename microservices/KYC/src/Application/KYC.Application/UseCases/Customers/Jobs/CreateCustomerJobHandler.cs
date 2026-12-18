@@ -13,7 +13,7 @@ namespace KYC.Application.UseCases.Customers.Jobs;
 /// <remarks>
 /// Jobs run at least once: a worker can die after the customer was committed but before the job was marked succeeded,
 /// and the job then runs again. The registration therefore carries the idempotency key <c>job:{jobId}</c> (scoped by
-/// the owner, stored with the customer in the same transaction), so a repeat finds the first run's answer and succeeds
+/// the owner, stored with the registration, which gets the id derived from it), so a repeat finds the first run's answer and succeeds
 /// with the same customer id instead of registering a second customer or failing on "already have one".
 /// </remarks>
 public sealed class CreateCustomerJobHandler(ISender sender) : IJobHandler<CreateCustomerJob>
