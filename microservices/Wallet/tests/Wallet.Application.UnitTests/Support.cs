@@ -7,6 +7,7 @@ using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
@@ -36,6 +37,8 @@ internal sealed class Ports
 
     public IWithdrawalRepository Withdrawals { get; } = Substitute.For<IWithdrawalRepository>();
 
+    public ITopUpRepository TopUps { get; } = Substitute.For<ITopUpRepository>();
+
     public ILedger Ledger { get; } = Substitute.For<ILedger>();
 
     public InMemoryIdempotencyStore Idempotency { get; } = new();
@@ -43,8 +46,6 @@ internal sealed class Ports
     public IdempotencyOptions IdempotencySettings { get; } = new();
 
     public IOptions<IdempotencyOptions> Options => Microsoft.Extensions.Options.Options.Create(IdempotencySettings);
-
-    public ICardGateway CardGateway { get; } = Substitute.For<ICardGateway>();
 
     public IUnitOfWork UnitOfWork { get; } = Substitute.For<IUnitOfWork>();
 
@@ -54,8 +55,6 @@ internal sealed class Ports
     public Ports()
     {
         SaveSucceeds();
-        CardGateway.ChargeAsync(Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(call => new CardCharge(true, $"ref-{call.ArgAt<Guid>(0)}"));
     }
 
     /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository.</summary>
@@ -120,7 +119,7 @@ internal sealed class TestCaller : ICurrentCaller
 }
 
 /// <summary>
-/// Like the <c>idempotency_keys</c> table: added and removed records take effect when the unit of work "saves"
+/// Like the <c>idempotency_keys</c> table: added records take effect when the unit of work "saves"
 /// (<see cref="Commit"/>); a found record is the stored instance, so changes to it are "tracked" like EF Core's.
 /// </summary>
 internal sealed class InMemoryIdempotencyStore : IIdempotencyStore
@@ -132,10 +131,6 @@ internal sealed class InMemoryIdempotencyStore : IIdempotencyStore
     /// <summary>Every record ever added (staged or saved), in order.</summary>
     public List<IdempotencyRecord> Added { get; } = [];
 
-    public List<IdempotencyRecord> StagedRemovals { get; } = [];
-
-    public List<(string Key, int Version)> Released { get; } = [];
-
     public Task<IdempotencyRecord?> FindAsync(string key, CancellationToken cancellationToken) =>
         Task.FromResult(Saved.GetValueOrDefault(key));
 
@@ -143,14 +138,6 @@ internal sealed class InMemoryIdempotencyStore : IIdempotencyStore
     {
         Staged.Add(record);
         Added.Add(record);
-    }
-
-    public void Remove(IdempotencyRecord record) => StagedRemovals.Add(record);
-
-    public Task ReleaseAsync(string key, int version, DateTime now, CancellationToken cancellationToken)
-    {
-        Released.Add((key, version));
-        return Task.CompletedTask;
     }
 
     public Task<int> DeleteExpiredAsync(DateTime now, int batchSize, CancellationToken cancellationToken)
@@ -164,7 +151,5 @@ internal sealed class InMemoryIdempotencyStore : IIdempotencyStore
     {
         Staged.ForEach(record => Saved[record.Key] = record);
         Staged.Clear();
-        StagedRemovals.ForEach(record => Saved.Remove(record.Key));
-        StagedRemovals.Clear();
     }
 }

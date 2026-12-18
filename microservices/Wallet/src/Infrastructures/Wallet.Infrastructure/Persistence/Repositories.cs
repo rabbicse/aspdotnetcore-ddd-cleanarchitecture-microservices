@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Wallet.Application.Abstractions;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
@@ -45,7 +46,26 @@ internal sealed class TransferRepository(WalletDbContext dbContext) : ITransferR
     public async Task<Transfer?> GetAsync(Guid transferId, CancellationToken cancellationToken) =>
         await dbContext.Set<Transfer>().FindAsync([transferId], cancellationToken).ConfigureAwait(false);
 
+    // Index IX_transfers_status_created_on: only the (few) transfers still in Screening are scanned.
+    public async Task<IReadOnlyList<Guid>> FindWaitingSinceAsync(DateTime cutoff, int limit, CancellationToken cancellationToken) =>
+        await dbContext.Set<Transfer>()
+            .AsNoTracking()
+            .Where(transfer => transfer.Status == TransferStatus.Screening && transfer.CreatedOn <= cutoff)
+            .OrderBy(transfer => transfer.CreatedOn)
+            .Select(transfer => transfer.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
     public void Add(Transfer transfer) => dbContext.Add(transfer);
+}
+
+internal sealed class TopUpRepository(WalletDbContext dbContext) : ITopUpRepository
+{
+    public async Task<TopUp?> GetAsync(Guid topUpId, CancellationToken cancellationToken) =>
+        await dbContext.Set<TopUp>().FindAsync([topUpId], cancellationToken).ConfigureAwait(false);
+
+    public void Add(TopUp topUp) => dbContext.Add(topUp);
 }
 
 internal sealed class WithdrawalRepository(WalletDbContext dbContext) : IWithdrawalRepository
@@ -85,15 +105,6 @@ internal sealed class EfIdempotencyStore(WalletDbContext dbContext) : IIdempoten
         Records.SingleOrDefaultAsync(record => record.Key == key, cancellationToken);
 
     public void Add(IdempotencyRecord record) => dbContext.Add(record);
-
-    public void Remove(IdempotencyRecord record) => dbContext.Remove(record);
-
-    public Task ReleaseAsync(string key, int version, DateTime now, CancellationToken cancellationToken) =>
-        Records
-            .Where(record => record.Key == key && record.Version == version && record.StatusCode == null)
-            .ExecuteUpdateAsync(
-                set => set.SetProperty(record => record.LockedUntil, now).SetProperty(record => record.Version, record => record.Version + 1),
-                cancellationToken);
 
     public Task<int> DeleteExpiredAsync(DateTime now, int batchSize, CancellationToken cancellationToken) =>
         Records

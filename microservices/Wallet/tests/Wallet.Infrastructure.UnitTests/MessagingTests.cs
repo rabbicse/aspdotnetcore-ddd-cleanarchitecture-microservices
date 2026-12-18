@@ -18,7 +18,7 @@ public partial class MessagingTests
         ConsumerSettings.Apply(new ConfigurationBuilder().Build(), options);
 
         Assert.Equal("wallet", options.GroupId);
-        Assert.Equal(["kyc.customers", "screening.results", "payout.results"], options.Topics);
+        Assert.Equal(["kyc.customers", "screening.results", "payout.results", "partners.card-charge-results"], options.Topics);
         Assert.Equal("wallet.dlq", options.DeadLetterTopic);
     }
 
@@ -59,6 +59,6 @@ public partial class MessagingTests
         }
     }
 
-    [GeneratedRegex(@"^(kyc|screening|wallet|payout)\.[a-z]+(-[a-z]+)*\.v[0-9]+$")]
+    [GeneratedRegex(@"^(kyc|screening|wallet|payout|partners)\.[a-z]+(-[a-z]+)*\.v[0-9]+$")]
     private static partial Regex WireName();
 }

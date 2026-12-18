@@ -21,7 +21,7 @@ indexed) and on `verified_customers`. A customer registered with auth off has no
 only operators can use it. The application decides through `ICurrentCaller`
 (`Wallet.Application/Abstractions/Identity`; the API's implementation is `HttpCurrentCaller`):
 
-| Caller | Reads (wallet, ledger, transfer, withdrawal) | Moves money (top-up, transfer, withdrawal) |
+| Caller | Reads (wallet, ledger, top-up, transfer, withdrawal) | Moves money (top-up, transfer, withdrawal) |
 |---|---|---|
 | The wallet's owner (token `sub` = `ownerId`) | yes | yes |
 | An operator with `wallet:read` | any wallet | only their own |
@@ -29,7 +29,8 @@ only operators can use it. The application decides through `ICurrentCaller`
 | Any other signed-in user | `403` | `403` |
 | Anyone, with auth off (`Development`, `Docker`, `Testing`) | yes | yes |
 
-- `GET /api/wallets/{id}`, `.../ledger` and `POST .../top-ups`: the wallet's owner (or an operator, as above).
+- `GET /api/wallets/{id}`, `.../ledger`, `POST .../top-ups` and `GET /api/top-ups/{id}`: the wallet's owner (or an
+  operator, as above).
 - `POST /api/transfers`: the owner of `fromWalletId`. The recipient can be anyone's wallet.
 - `GET /api/transfers/{id}`: the owner of the sender's **or** of the recipient's wallet, so both sides can follow it.
 - `POST /api/withdrawals` and `GET /api/withdrawals/{id}`: the wallet's owner.
@@ -49,7 +50,8 @@ only operators can use it. The application decides through `ICurrentCaller`
 | `GET /api/wallets?customerId={id}` | `200` WalletResponse (owner, operator) or WalletSummary (anyone else) | `400` empty id, `404` no wallet |
 | `GET /api/wallets/{walletId}` | `200` WalletResponse | `403`, `404` |
 | `GET /api/wallets/{walletId}/ledger?limit=50` | `200` LedgerEntryResponse[] (newest first) | `400` limit outside 1..500, `403`, `404` |
-| `POST /api/wallets/{walletId}/top-ups` | `201` TopUpResponse | `400`, `403`, `404`, `409`, `422` |
+| `POST /api/wallets/{walletId}/top-ups` | `202` `{ topUpId, status: "Pending" }` + `Location: /api/top-ups/{topUpId}` | `400`, `403`, `404`, `409`, `422` |
+| `GET /api/top-ups/{topUpId}` | `200` TopUpResponse | `403`, `404` |
 | `POST /api/transfers` | `202` `{ transferId, status: "Screening" }` + `Location` | `400`, `403`, `404`, `409`, `422` |
 | `GET /api/transfers/{transferId}` | `200` TransferResponse | `403`, `404` |
 | `POST /api/withdrawals` | `202` `{ withdrawalId, status: "PayoutPending" }` + `Location` | `400`, `403`, `404`, `409`, `422` |
@@ -74,11 +76,16 @@ A client that just got verified polls `GET /api/wallets/me` (or `GET /api/wallet
 { "entryId": "...", "postingId": "...", "kind": "Transfer", "amount": -250000, "createdOn": "..." }
 
 // POST /api/wallets/{walletId}/top-ups      body { "amount": 1000000 }
-// 201 TopUpResponse (balances after the top-up):
-{ "topUpId": "...", "walletId": "...", "amount": 1000000, "currency": "BDT", "balance": 1000000, "availableBalance": 1000000 }
+// 202 TopUpAcceptedResponse, Location: /api/top-ups/{topUpId}. Nothing is credited yet: the card gateway answers later.
+{ "topUpId": "...", "status": "Pending" }
+
+// GET  /api/top-ups/{id}; status: Pending | Completed | Declined; declineReason is the card gateway's reason code.
+{ "topUpId": "...", "walletId": "...", "amount": 1000000, "currency": "BDT",
+  "status": "Declined", "declineReason": "insufficient-funds", "createdOn": "...", "updatedOn": "..." }
 
 // POST /api/transfers                       body { "fromWalletId": "...", "toWalletId": "...", "amount": 250000 }
-// GET  /api/transfers/{id}; status: Screening | Completed | Rejected; rejectionReason is Screening's reason code.
+// GET  /api/transfers/{id}; status: Screening | Completed | Rejected; rejectionReason is Screening's reason code,
+// or "screening-timeout" when Screening did not answer within Sagas:TransferTimeout (10 minutes).
 { "transferId": "...", "fromWalletId": "...", "toWalletId": "...", "amount": 250000, "currency": "BDT",
   "status": "Rejected", "rejectionReason": "amount-over-limit", "createdOn": "...", "updatedOn": "..." }
 
@@ -100,10 +107,10 @@ raw account number; it travels to Payout as `beneficiaryRef` in `wallet.payout-r
 ### Business rules (`409`)
 
 - Not enough **available** balance for a transfer or withdrawal (nothing is stored).
-- The (fake) card gateway declined the top-up; it always approves today.
 - Another request changed the wallet at the same moment (optimistic concurrency on `wallets.version`, or a racing
   request with the same idempotency key). Retry with the same key.
-- A request with the same idempotency key is still in progress (`Retry-After`). Retry with the same key.
+
+A declined card is not a `409`: the top-up was accepted (`202`) and ends `Declined` (`GET /api/top-ups/{id}`).
 
 ## Idempotency
 
@@ -117,36 +124,34 @@ or withdrawal id) and the response.
 - Same key, same body: the stored status and body are returned again with header `Idempotency-Replayed: true`;
   nothing is charged, held or published twice.
 - Same key, different body: `422` problem details; nothing changes.
-- Same key while the first request is still running: `409` problem details with `Retry-After`; retry with the same key.
-  (Two requests that store the same key at the same moment: one wins, the other gets `409`.)
+- Two requests with the same key at the same moment: one stores it, the other gets `409`; retry with the same key
+  (it then replays).
 - Ownership is checked first: another user's key never replays the owner's answer (`403`).
 - Keys expire **24 hours** after they were stored (`Idempotency:KeyLifetime`). An expired key answers nothing: the same
   key is then a new request. Don't retry a request later than that. Wallet.API deletes expired keys every 15 minutes
   (`Idempotency:Cleanup:Interval`, `BatchSize`; `Enabled=false` in Testing), a plain `BackgroundService`.
 
-**Transfers and withdrawals** store the key and response in the same transaction as the hold, the saga row and the
-outbox event.
+All three store the key and the response in the **same transaction** as their change: the pending top-up and
+`wallet.card-charge-requested.v1`, or the hold, the saga row and the outbox event. There is no in-flight state. A
+top-up's replay always answers the original `202` (`status: "Pending"`), even after the card gateway answered: read
+`GET /api/top-ups/{id}` (the `Location`) for the outcome.
 
-**Top-ups** call the card gateway, which is outside the database, so they take three steps:
-
-1. Commit the key **in flight** with a new top-up id and a lease (`Idempotency:InFlightLease`, 30 seconds).
-2. Charge the card, keyed by the top-up id (the gateway is idempotent by it).
-3. One transaction: the credit, the ledger posting, the key completed with the `201` response, `wallet.topped-up.v1`.
-
-A retry within the lease gets `409` "in progress". A retry after the lease (the first request died after step 1 or 2)
-resumes with the **same top-up id**, so the gateway charges once. If step 3 loses a race (the wallet changed), the
-answer is `409` and the lease is ended at once, so the retry resumes immediately. A declined card frees the key.
-
-The fake gateway (`FakeCardGateway`) approves every charge and remembers it by top-up id: the same id again returns the
-first answer without taking money, the same id with another amount is declined (`idempotency-key-mismatch`). A real
-gateway would get `POST /charges` with `Idempotency-Key: wallet-top-up-{topUpId}` and the amount, a timeout shorter
-than the lease, retries on timeouts, connection errors and 5xx with the same key, and no retry on a decline. A top-up
-left in flight for longer than the gateway keeps its keys needs reconciliation against the gateway's report (not built).
+The card gateway gets one `wallet.card-charge-requested.v1` per top-up on `partners.card-charge-requests`, keyed by,
+and carrying, the top-up id, and dedupes on it; its answer (`partners.card-charge-approved.v1` or `-declined.v1` on
+`partners.card-charge-results`) passes Wallet.Worker's inbox, and a finished top-up ignores any later answer.
 
 ## Sagas and consistency
 
-`POST /api/transfers` and `POST /api/withdrawals` answer `202` once the hold is placed and the request is in the
-outbox; the outcome arrives later (Screening, then Payout, through Kafka). Poll `GET /api/transfers/{id}` or
-`GET /api/withdrawals/{id}`, or listen for Notification. While a hold is open the money is not in `availableBalance`
+`POST /api/wallets/{id}/top-ups`, `POST /api/transfers` and `POST /api/withdrawals` answer `202` once the request is
+in the outbox (and, for transfers and withdrawals, the hold is placed); the outcome arrives later (the card gateway,
+Screening, Payout, through Kafka). Poll `GET /api/top-ups/{id}`, `GET /api/transfers/{id}` or
+`GET /api/withdrawals/{id}`, or listen on Realtime (`wallet.topped-up` / `wallet.top-up-declined`, then re-read), or for
+Notification. While a hold is open the money is not in `availableBalance`
 but is still in `balance`; on completion the hold is captured and the ledger posted, on rejection or failure it is
 released.
+
+Timeouts: a transfer still in `Screening` after `Sagas:TransferTimeout` (10 minutes) is rejected with
+`rejectionReason: "screening-timeout"` and its hold released. Top-ups and withdrawals are never ended on a timer (the
+card gateway or the bank may still move the money); one waiting longer than `Sagas:Monitoring:TopUpStuckAfter` (5
+minutes) or `WithdrawalStuckAfter` (30 minutes) raises an operator alert (`TopUpsStuckPending`,
+`WithdrawalsStuckPending`), and the client keeps seeing `Pending` / `PayoutPending`.

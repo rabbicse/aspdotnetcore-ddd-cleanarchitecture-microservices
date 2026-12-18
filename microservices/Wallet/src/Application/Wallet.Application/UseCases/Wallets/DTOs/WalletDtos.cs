@@ -52,12 +52,3 @@ public sealed record LedgerEntryResponse(Guid EntryId, Guid PostingId, string Ki
         return new LedgerEntryResponse(entry.Id, entry.PostingId, entry.Kind.ToString(), entry.AmountMinor, entry.CreatedOn);
     }
 }
-
-/// <summary>A credited top-up: <c>POST /api/wallets/{walletId}/top-ups</c> (201).</summary>
-public sealed record TopUpResponse(
-    Guid TopUpId,
-    Guid WalletId,
-    long Amount,
-    string Currency,
-    long Balance,
-    long AvailableBalance);

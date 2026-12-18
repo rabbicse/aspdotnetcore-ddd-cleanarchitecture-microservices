@@ -1,4 +1,5 @@
 using Wallet.Application.IntegrationEvents;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
@@ -36,6 +37,38 @@ public class IntegrationEventMapperTests
         Assert.Equal(1_500, toppedUp.Balance);
         Assert.Equal(e.TopUpId, toppedUp.TopUpId);
         Assert.Equal(Now, toppedUp.OccurredOnUtc);
+    }
+
+    [Fact]
+    public void A_top_up_request_goes_to_partners_card_charge_requests_keyed_by_top_up()
+    {
+        var e = new TopUpRequestedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 5_000, "BDT", Now);
+
+        var outgoing = _mapper.Map(e)!;
+
+        Assert.Equal("partners.card-charge-requests", outgoing.Topic);
+        Assert.Equal(e.TopUpId.ToString(), outgoing.Key);
+        Assert.Equal(
+            new CardChargeRequestedIntegrationEvent(e.TopUpId, e.WalletId, 5_000, "BDT") { EventId = outgoing.Event.EventId, OccurredOnUtc = Now },
+            outgoing.Event);
+    }
+
+    [Fact]
+    public void A_declined_top_up_goes_to_wallet_events_keyed_by_wallet()
+    {
+        var e = new TopUpDeclinedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 5_000, "BDT", "card-declined", Now);
+
+        var outgoing = _mapper.Map(e)!;
+
+        Assert.Equal("wallet.events", outgoing.Topic);
+        Assert.Equal(e.WalletId.ToString(), outgoing.Key);
+        Assert.Equal(
+            new TopUpDeclinedIntegrationEvent(e.WalletId, e.CustomerId, e.TopUpId, 5_000, "BDT", "card-declined")
+            {
+                EventId = outgoing.Event.EventId,
+                OccurredOnUtc = Now,
+            },
+            outgoing.Event);
     }
 
     [Fact]

@@ -128,10 +128,6 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_on");
 
-                    b.Property<DateTime?>("LockedUntil")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("locked_until");
-
                     b.Property<string>("RequestHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -233,6 +229,69 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.ToTable("ledger_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Wallet.Domain.TopUps.TopUp", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CardReference")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("card_reference");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("DeclineReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("decline_reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_on");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wallet_id");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "Wallet.Domain.TopUps.TopUp.Amount#Money", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(3)
+                                .HasColumnType("character(3)")
+                                .HasColumnName("currency")
+                                .IsFixedLength();
+
+                            b1.Property<long>("MinorUnits")
+                                .HasColumnType("bigint")
+                                .HasColumnName("amount_minor");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WalletId");
+
+                    b.HasIndex("Status", "CreatedOn");
+
+                    b.ToTable("top_ups", (string)null);
+                });
+
             modelBuilder.Entity("Wallet.Domain.Transfers.Transfer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -302,6 +361,8 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.HasIndex("ToWalletId");
+
+                    b.HasIndex("Status", "CreatedOn");
 
                     b.ToTable("transfers", (string)null);
                 });
@@ -467,6 +528,8 @@ namespace Wallet.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("WalletId");
 
+                    b.HasIndex("Status", "CreatedOn");
+
                     b.ToTable("withdrawals", (string)null);
                 });
 
@@ -476,6 +539,15 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WalletId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Wallet.Domain.TopUps.TopUp", b =>
+                {
+                    b.HasOne("Wallet.Domain.Wallets.WalletAccount", null)
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Wallet.Domain.Transfers.Transfer", b =>

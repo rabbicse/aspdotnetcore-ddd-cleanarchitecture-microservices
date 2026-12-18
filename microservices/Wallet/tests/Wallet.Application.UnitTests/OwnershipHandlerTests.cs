@@ -1,8 +1,9 @@
 using Mehedi.Application.SharedKernel.Enums;
 using NSubstitute;
+using Wallet.Application.UseCases.TopUps.Commands;
+using Wallet.Application.UseCases.TopUps.Queries;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Transfers.Queries;
-using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Application.UseCases.Wallets.Queries;
 using Wallet.Application.UseCases.Withdrawals.Commands;
 using Wallet.Application.UseCases.Withdrawals.Queries;
@@ -29,7 +30,7 @@ public class OwnershipHandlerTests
     private WalletQueryHandlers Queries() => new(_ports.Wallets, _ports.Ledger, _ports.Caller);
 
     private TopUpWalletCommandHandler TopUp() => new(
-        _ports.Wallets, _ports.Ledger, _ports.Idempotency, _ports.CardGateway, _ports.UnitOfWork, _ports.Clock,
+        _ports.Wallets, _ports.TopUps, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
         _ports.Caller, _ports.Options, Ports.Log<TopUpWalletCommandHandler>());
 
     private RequestTransferCommandHandler Transfer() => new(
@@ -41,6 +42,8 @@ public class OwnershipHandlerTests
         _ports.Caller, _ports.Options, Ports.Log<RequestWithdrawalCommandHandler>());
 
     private GetTransferQueryHandler GetTransfer() => new(_ports.Transfers, _ports.Wallets, _ports.Caller);
+
+    private GetTopUpQueryHandler GetTopUp() => new(_ports.TopUps, _ports.Wallets, _ports.Caller);
 
     private GetWithdrawalQueryHandler GetWithdrawal() => new(_ports.Withdrawals, _ports.Wallets, _ports.Caller);
 
@@ -192,8 +195,9 @@ public class OwnershipHandlerTests
         Assert.Equal(ResultStatus.Forbidden, topUp.Status);
         Assert.Equal(ResultStatus.Forbidden, transfer.Status);
         Assert.Equal(ResultStatus.Forbidden, withdrawal.Status);
-        Assert.Equal(Money.Of(10_500), wallet.Balance);
-        Assert.Equal(Money.Of(10_500), wallet.AvailableBalance);
+        Assert.Equal(Money.Of(10_000), wallet.Balance); // a top-up is credited only when the card gateway approves
+        Assert.Equal(Money.Of(10_000), wallet.AvailableBalance);
+        _ports.TopUps.Received(1).Add(Arg.Any<Wallet.Domain.TopUps.TopUp>()); // Alice's, not Mallory's
         _ports.Transfers.DidNotReceiveWithAnyArgs().Add(default!);
         _ports.Withdrawals.DidNotReceiveWithAnyArgs().Add(default!);
         await _ports.UnitOfWork.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
@@ -258,6 +262,29 @@ public class OwnershipHandlerTests
         Assert.Equal(ResultStatus.Ok, owner.Status);
         Assert.Equal(ResultStatus.Ok, reader.Status);
         Assert.Equal(ResultStatus.Forbidden, stranger.Status);
+    }
+
+    [Fact]
+    public async Task A_top_up_is_read_by_its_wallets_owner_and_operators_only()
+    {
+        var wallet = _ports.Wallet(ownerId: Alice);
+        var topUp = Wallet.Domain.TopUps.TopUp.Request(Guid.NewGuid(), wallet, Money.Of(100), _ports.Clock);
+        _ports.TopUps.GetAsync(topUp.Id, Arg.Any<CancellationToken>()).Returns(topUp);
+
+        _ports.Caller.Customer(Alice);
+        var owner = await GetTopUp().Handle(new GetTopUpQuery(topUp.Id), CancellationToken.None);
+        _ports.Caller.Reader(Bob);
+        var reader = await GetTopUp().Handle(new GetTopUpQuery(topUp.Id), CancellationToken.None);
+        _ports.Caller.Customer(Mallory);
+        var stranger = await GetTopUp().Handle(new GetTopUpQuery(topUp.Id), CancellationToken.None);
+        var unknown = await GetTopUp().Handle(new GetTopUpQuery(Guid.NewGuid()), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, owner.Status);
+        Assert.Equal("Pending", owner.Value.Status);
+        Assert.Equal(100, owner.Value.Amount);
+        Assert.Equal(ResultStatus.Ok, reader.Status);
+        Assert.Equal(ResultStatus.Forbidden, stranger.Status);
+        Assert.Equal(ResultStatus.NotFound, unknown.Status);
     }
 
     [Fact]

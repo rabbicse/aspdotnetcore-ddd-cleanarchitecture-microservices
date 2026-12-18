@@ -20,6 +20,8 @@ public class MessagingTests(WalletWorkerFactory factory) : IClassFixture<WalletW
         Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<TransferFlaggedIntegrationEvent>>());
         Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<PayoutSucceededIntegrationEvent>>());
         Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<PayoutFailedIntegrationEvent>>());
+        Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<CardChargeApprovedIntegrationEvent>>());
+        Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<CardChargeDeclinedIntegrationEvent>>());
     }
 
     [Fact]

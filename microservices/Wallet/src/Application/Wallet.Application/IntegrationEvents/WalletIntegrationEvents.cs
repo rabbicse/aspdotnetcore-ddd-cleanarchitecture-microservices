@@ -15,6 +15,11 @@ public sealed record WalletOpenedIntegrationEvent(Guid WalletId, Guid CustomerId
 public sealed record WalletToppedUpIntegrationEvent(
     Guid WalletId, Guid CustomerId, Guid TopUpId, long Amount, string Currency, long Balance) : IntegrationEvent;
 
+/// <summary>The card gateway declined a top-up; nothing was credited. Topic <c>wallet.events</c>, key walletId.</summary>
+[EventName("wallet.top-up-declined.v1")]
+public sealed record TopUpDeclinedIntegrationEvent(
+    Guid WalletId, Guid CustomerId, Guid TopUpId, long Amount, string Currency, string ReasonCode) : IntegrationEvent;
+
 /// <summary>A transfer was posted to both wallets. Topic <c>wallet.events</c>, key senderWalletId.</summary>
 [EventName("wallet.transfer-completed.v1")]
 public sealed record TransferCompletedIntegrationEvent(
@@ -48,3 +53,11 @@ public sealed record TransferScreeningRequestedIntegrationEvent(
 [EventName("wallet.payout-requested.v1")]
 public sealed record PayoutRequestedIntegrationEvent(
     Guid WithdrawalId, Guid WalletId, long Amount, string Currency, string BeneficiaryRef) : IntegrationEvent;
+
+/// <summary>
+/// A top-up was accepted; the card gateway (Partners) must charge it. Topic <c>partners.card-charge-requests</c>, key
+/// topUpId, which is also the gateway's idempotency key.
+/// </summary>
+[EventName("wallet.card-charge-requested.v1")]
+public sealed record CardChargeRequestedIntegrationEvent(Guid TopUpId, Guid WalletId, long Amount, string Currency)
+    : IntegrationEvent;

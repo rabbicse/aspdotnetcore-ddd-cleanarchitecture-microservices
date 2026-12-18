@@ -64,6 +64,8 @@ public sealed class TestWriteStore : IAsyncDisposable
         services.AddSingleton(mapper);
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddWalletRepositories();
+        services.AddOptions<Wallet.Application.Sagas.SagaOptions>();
+        services.AddWalletSagaSupervision(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         using var scope = _services.CreateScope();
