@@ -134,7 +134,8 @@ void main() {
     });
     final keys = IdempotencyKeys();
 
-    Future<TopUpAccepted> attempt() => keys.run(('w1', 500), (key) => api.topUp('w1', amount: 500, idempotencyKey: key));
+    Future<TopUpAccepted> attempt() =>
+        keys.run(('w1', 500), (key) => api.topUp('w1', amount: 500, idempotencyKey: key));
 
     await expectLater(attempt(), throwsA(isA<NetworkException>()));
     await attempt();

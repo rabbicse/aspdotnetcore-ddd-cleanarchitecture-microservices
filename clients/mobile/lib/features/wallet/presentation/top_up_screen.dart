@@ -58,7 +58,9 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
           );
           await Navigator.of(context).maybePop();
         case OperationStatus.failed:
-          setState(() => _error = 'The card was declined${topUp.declineReason == null ? '' : ' (${topUp.declineReason})'}.');
+          setState(
+            () => _error = 'The card was declined${topUp.declineReason == null ? '' : ' (${topUp.declineReason})'}.',
+          );
         case OperationStatus.inProgress:
           showMessage(context, 'Still processing: the balance updates once the card gateway answers.');
           await Navigator.of(context).maybePop();
