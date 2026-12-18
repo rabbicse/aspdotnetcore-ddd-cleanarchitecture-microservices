@@ -24,6 +24,8 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock Wallet with Face ID when the app lock is on.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo of your identity document or a selfie to verify who you are.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

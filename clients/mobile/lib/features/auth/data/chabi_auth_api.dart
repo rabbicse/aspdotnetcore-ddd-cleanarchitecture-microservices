@@ -31,6 +31,29 @@ class ChabiAuthApi {
     return response.json['data'] as Map<String, dynamic>;
   }
 
+  /// The second sign-in step for a user with MFA: the `mfa_token` from the `401 mfa_required` answer of [login]
+  /// with a six-digit TOTP code or a recovery code (Chabi ignores case, spaces and dashes in those). Returns the
+  /// token payload as [login] does. A wrong code is `401 invalid_mfa_code` (the token can be tried again until it
+  /// expires); an expired token is `401 invalid_mfa_token` (start again with the password).
+  Future<Map<String, dynamic>> loginMfa({required String mfaToken, required String code}) async {
+    final response = await _client.post(
+      '/api/v1/auth/login/mfa',
+      body: {'client_id': clientId, 'mfa_token': mfaToken, 'mfa_code': code},
+    );
+    return response.json['data'] as Map<String, dynamic>;
+  }
+
+  /// Emails a password reset token (valid 1 hour). Chabi answers `202` whether or not the address has an account.
+  Future<void> forgotPassword(String email) async {
+    await _client.post('/api/v1/auth/password/forgot', body: {'client_id': clientId, 'email': email});
+  }
+
+  /// Sets a new password with the `chp_…` token from the reset email (`204`). Revokes every session of the user and
+  /// clears a lockout; an invalid, used or expired token is `400 invalid_verification_token`.
+  Future<void> resetPassword({required String token, required String newPassword}) async {
+    await _client.post('/api/v1/auth/password/reset', body: {'token': token, 'new_password': newPassword});
+  }
+
   /// Exchanges a refresh token for new tokens: `POST /api/v1/auth/refresh` (JSON). The refresh token is single use and
   /// rotated: the answer carries the next one, and presenting a used one revokes the whole session.
   Future<Map<String, dynamic>> refresh(String refreshToken) async {

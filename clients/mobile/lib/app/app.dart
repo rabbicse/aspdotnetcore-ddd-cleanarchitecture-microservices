@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/ui/common_widgets.dart';
+import '../features/app_lock/presentation/app_lock_gate.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/sign_in_screen.dart';
 import '../features/onboarding/application/onboarding_providers.dart';
@@ -20,6 +21,7 @@ class WalletApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
       darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark, useMaterial3: true),
+      builder: (context, child) => AppLockGate(child: child ?? const SizedBox.shrink()),
       home: const AppGate(),
     );
   }
@@ -32,6 +34,12 @@ class AppGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final requiresLogin = ref.watch(appConfigProvider).requiresLogin;
+    // Signed out (by the user or by a refused refresh) while a screen is pushed on top: back to the gate's screen.
+    ref.listen(authControllerProvider, (previous, next) {
+      if (previous?.value != null && next.hasValue && next.value == null) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+    });
     final session = ref.watch(authControllerProvider);
     if (session.isLoading) return const _Splash();
     if (requiresLogin && session.value == null) return const SignInScreen();

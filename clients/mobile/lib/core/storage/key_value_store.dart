@@ -8,7 +8,19 @@ abstract interface class KeyValueStore {
 }
 
 class SecureKeyValueStore implements KeyValueStore {
-  SecureKeyValueStore([FlutterSecureStorage? storage]) : _storage = storage ?? const FlutterSecureStorage();
+  SecureKeyValueStore([FlutterSecureStorage? storage])
+    : _storage = storage ?? const FlutterSecureStorage(aOptions: android, iOptions: ios);
+
+  /// Android: flutter_secure_storage 10+'s default ciphers (an AES-GCM data key wrapped with RSA-OAEP in the
+  /// Android Keystore). Jetpack Security's `encryptedSharedPreferences` is deprecated and no longer recommended by
+  /// the package; data written by it is migrated on first read (`migrateOnAlgorithmChange`, on by default). A value
+  /// that cannot be decrypted (e.g. restored from a backup onto another device) is dropped, not fatal
+  /// (`resetOnError`): the user signs in again. Auto Backup is off in the manifest for the same reason.
+  static const android = AndroidOptions();
+
+  /// iOS: readable once the device was unlocked after boot (also while it is locked again), never synced to
+  /// iCloud Keychain and never restored onto another device.
+  static const ios = IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device);
 
   final FlutterSecureStorage _storage;
 
@@ -42,4 +54,8 @@ class InMemoryKeyValueStore implements KeyValueStore {
 abstract final class StoreKeys {
   static const customerId = 'customer_id';
   static const session = 'chabi_session';
+
+  /// `on` when the user turned the app lock on (biometrics or the device credential). A device setting: it
+  /// survives sign-out.
+  static const appLock = 'app_lock';
 }

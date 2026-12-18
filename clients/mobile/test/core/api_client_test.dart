@@ -123,6 +123,24 @@ void main() {
     expect(tokens.refreshes, 1);
   });
 
+  test('a Chabi 401 about the request itself (wrong password or code) is not refreshed', () async {
+    final tokens = _Tokens();
+    var calls = 0;
+    final client = ApiClient(
+      baseUrl: base,
+      tokens: tokens,
+      httpClient: MockClient((_) async {
+        calls++;
+        return http.Response('{"error":{"code":"invalid_credentials","message":"current password is incorrect"}}', 401);
+      }),
+    );
+
+    await expectLater(client.post('/api/v1/users/me/password', body: {}), throwsA(isA<ApiException>()));
+
+    expect(calls, 1);
+    expect(tokens.refreshes, 0);
+  });
+
   test('a transport failure is a NetworkException', () async {
     final client = ApiClient(
       baseUrl: base,

@@ -10,7 +10,10 @@ and, optionally, to [Chabi](../../docs/identity.md) for login.
 
 | Screen | What it does | Endpoints |
 |---|---|---|
-| Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`) | `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout` (JSON) |
+| Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`). For an account with two-step verification, Chabi answers `401 mfa_required` with an `mfa_token` (5 minutes, kept in memory only) and the screen asks for the 6-digit code from the authenticator app or a recovery code | `POST /api/v1/auth/register`, `/login`, `/login/mfa`, `/refresh`, `/logout` (JSON) |
+| Forgot password | From the sign-in screen: Chabi emails a reset token (always `202`, so nobody learns whether an address has an account); the next screen takes the `chp_…` token, pasted as it is or as the whole link, and a new password. A reset signs out every session | `POST /api/v1/auth/password/forgot`, `/password/reset` |
+| Security | Account menu on the home screen (signed in only). Two-step verification: turn on with the password, then a QR code of the `otpauth://` URI (`qr_flutter`) for an authenticator on another device and the setup key to copy into one on this phone, then a code; the ten recovery codes are shown once. New recovery codes and turning it off need the password and a code. Change password (signs out the other devices). App lock switch. Sign out | `GET /api/v1/users/me/mfa`, `POST .../mfa/totp`, `.../mfa/totp/confirm`, `.../mfa/recovery-codes`, `.../mfa/disable`, `POST /api/v1/users/me/password` |
+| App lock | Opt-in (Security screen, signed in only): asks for biometrics, falling back to the device PIN, pattern or password (`local_auth`), when the app opens and when it comes back after `APP_LOCK_AFTER_MINUTES` in the background. The app stays underneath, hidden; a device setting, kept across sign-out | none |
 | Open your wallet | Register as a KYC customer: name, date of birth, optional city and country | `POST /api/customers` |
 | Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold and the ledger | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=` (or `/api/wallets/me` signed in), `GET /api/wallets/{id}`, `GET .../ledger?limit=50` |
 | Top up | Case 3; shows when the server replayed an earlier request | `POST /api/wallets/{id}/top-ups` + `Idempotency-Key` |
@@ -39,11 +42,14 @@ lib/
   app/                       app shell, the gate (sign in → register → home), composition root (providers.dart)
   core/                      config (dart-defines), HTTP client + RFC 9457 errors, money, idempotency, polling, storage
   features/
-    auth/                    Chabi API, session repository (secure storage, single-flight refresh), sign-in screen
+    auth/                    Chabi API (login, MFA step, password reset) and self-service API (MFA, password),
+                             session repository (secure storage, single-flight refresh), sign-in and reset screens
+    security/                Security screen: TOTP enrolment, recovery codes, change password, app lock, sign out
+    app_lock/                biometric / device-credential lock (DeviceAuthenticator over local_auth), lock screen
     onboarding/              KYC API (customer, presigned uploads), status polling, register and documents screens
     wallet/                  Wallet API and models, balance/ledger, top-up, transfer, withdrawal, saga status
     notifications/           message sandbox API, inbox
-test/                        unit tests (API clients against a mocked http.Client, money, idempotency, auth)
+test/                        unit tests (API clients against a mocked http.Client, money, idempotency, auth, MFA, app lock)
                              and widget tests of the main screens against a fake backend
 ```
 
@@ -61,10 +67,28 @@ Each feature has `data` (API clients), `domain` (models), `application` (Riverpo
 | `WALLET_API_URL` | (unset) | Optional: Wallet API directly, bypassing the gateway (e.g. `http://10.0.2.2:18081`) |
 | `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox (Notification's outbox); a dev tool, not behind the gateway |
 | `CHABI_URL` | `http://10.0.2.2:18080` | Chabi (the identity provider, not behind the gateway) |
+| `APP_LOCK_AFTER_MINUTES` | `2` | With the app lock on, how long the app may stay in the background before it asks again |
 | `REALTIME_URL` | (unset: `{GATEWAY_URL}/realtime/ws`) | Optional: Realtime's WebSocket directly (e.g. `ws://10.0.2.2:18086/ws`); defined but empty (`--dart-define=REALTIME_URL=`) turns live updates off. The wallet tab re-reads balance and ledger on each push and after every reconnect (`lib/features/realtime`, `web_socket_channel`; signed in, the token goes as the subprotocol `access_token.<jwt>`; reconnects back off from 1 s to 30 s); pull-to-refresh and polling stay |
 
 `10.0.2.2` is the Android emulator's address for the host machine. Tokens and the customer id live in the Keychain /
 Keystore (`flutter_secure_storage`) and are never logged.
+
+**Secure storage options** (`lib/core/storage/key_value_store.dart`). Android: flutter_secure_storage 11's default
+ciphers (AES-GCM data, its key wrapped with RSA-OAEP in the Android Keystore). The old `encryptedSharedPreferences`
+option (Jetpack Security) is deprecated and no longer recommended by the package since v10; values it wrote are
+migrated on first read. A value that can no longer be decrypted is dropped (`resetOnError`) and the user signs in
+again; Auto Backup is off (`android:allowBackup="false"`), since a restored copy could not be decrypted on another
+device anyway. iOS: `KeychainAccessibility.first_unlock_this_device` (readable once the phone was unlocked after a
+restart, never synced to iCloud Keychain, never restored onto another device).
+
+**Two-step verification needs `CHABI_MFA_KEY`** on the Chabi server; without it, turning it on answers
+`403 mfa_unavailable` and the Security screen says so. The reset email needs Chabi's mailer configured (with
+`CHABI_MAILER=log` the token only appears in Chabi's log).
+
+**App lock platform setup** (done): Android `MainActivity` is a `FlutterFragmentActivity`, the manifest declares
+`USE_BIOMETRIC`, and the launch and normal themes have AppCompat parents (`androidx.appcompat`), as `local_auth` asks;
+iOS declares `NSFaceIDUsageDescription`. The prompt is not biometric only, so a device with just a PIN works too; a
+device with no screen lock cannot turn the lock on.
 
 ## Run it
 
@@ -113,7 +137,7 @@ intent need no permission.
 
 ```bash
 flutter analyze
-flutter test                                   # unit + widget tests; no backend, HTTP is faked
+flutter test                                   # unit + widget tests; no backend, HTTP and biometrics are faked
 flutter build apk --debug
 flutter build ios --debug --no-codesign        # macOS with Xcode only
 ```
@@ -125,6 +149,14 @@ the Android debug build on Linux on every push, both on Flutter 3.44.0. The unsi
 
 ## Known limits
 
-- Password login only (Chabi's direct login for the public client); no PKCE browser flow, no MFA.
+- Password login (Chabi's direct login for the public client) with TOTP or a recovery code as the second step; no
+  PKCE browser flow, no "remember this device" (`device_token`), no security keys (WebAuthn) as the second factor.
+- **No passkeys on mobile.** Chabi's passkeys are for browser apps; its docs say native Android, iOS and Flutter
+  passkeys are a later stage and nothing says they work there. They would also need `assetlinks.json` and
+  `apple-app-site-association` on a real domain. The app does not offer them until Chabi does.
+- The reset token is pasted by hand: there are no deep links (app links / universal links) from the email.
+- The app lock is a convenience over the device's own lock: the tokens are not bound to biometrics
+  (`AndroidOptions.biometric` / iOS access control), so a rooted or jailbroken device can still read them.
+- Biometrics are tested with a fake `DeviceAuthenticator`; the real prompt is not exercised by CI (no device).
 - The recipient of a transfer is entered as a customer id or wallet id; there is no contact search.
 - Notifications are read from the local message sandbox, so the Inbox only works against the compose stack.

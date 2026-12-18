@@ -2,7 +2,14 @@ import 'dart:convert';
 
 /// A non-success HTTP answer, read from an RFC 9457 problem document (KYC, Wallet) or a Chabi error envelope.
 class ApiException implements Exception {
-  const ApiException(this.statusCode, {this.title, this.detail, this.code, this.fieldErrors = const {}});
+  const ApiException(
+    this.statusCode, {
+    this.title,
+    this.detail,
+    this.code,
+    this.fieldErrors = const {},
+    this.details = const {},
+  });
 
   /// Builds the exception from a response body; tolerates empty or non-JSON bodies.
   factory ApiException.fromResponse(int statusCode, String body) {
@@ -17,11 +24,16 @@ class ApiException implements Exception {
     // Chabi: {"error": {"code", "message", "details"}, "meta": {...}}
     final error = json['error'];
     if (error is Map<String, dynamic>) {
+      final code = error['code'] as String?;
+      final details = error['details'];
       return ApiException(
         statusCode,
-        code: error['code'] as String?,
+        code: code,
         detail: error['message'] as String?,
-        fieldErrors: _fieldErrors(error['details']),
+        // Only a validation failure names fields in `details`; elsewhere they carry data (the `mfa_token` of
+        // `mfa_required`, `retry_after_seconds` of a lock), which must never be shown as a message.
+        fieldErrors: code == null || code == 'validation_failed' ? _fieldErrors(details) : const {},
+        details: details is Map ? {for (final e in details.entries) e.key.toString(): e.value.toString()} : const {},
       );
     }
 
@@ -43,6 +55,10 @@ class ApiException implements Exception {
 
   /// Validation messages by field name.
   final Map<String, List<String>> fieldErrors;
+
+  /// Chabi's `error.details` as sent (string values), e.g. the `mfa_token` of `mfa_required`. May hold secrets:
+  /// never log or show it.
+  final Map<String, String> details;
 
   bool get isNotFound => statusCode == 404;
   bool get isConflict => statusCode == 409;

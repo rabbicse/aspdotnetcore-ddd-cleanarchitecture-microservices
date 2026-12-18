@@ -67,7 +67,7 @@ class ApiClient {
   }) async {
     final uri = resolve(path, query);
     var response = await _send(method, uri, body, headers);
-    if (response.statusCode == 401 && await _tokens.refresh()) {
+    if (response.statusCode == 401 && _isTokenRefusal(response) && await _tokens.refresh()) {
       response = await _send(method, uri, body, headers);
     }
     // JSON is UTF-8 (RFC 8259), whatever charset the Content-Type names or omits.
@@ -76,6 +76,18 @@ class ApiClient {
       throw ApiException.fromResponse(response.statusCode, text);
     }
     return ApiResponse(response.statusCode, response.headers, text.isEmpty ? null : jsonDecode(text));
+  }
+
+  /// Whether a `401` is about the access token (so a refresh may help). Chabi also answers `401` for a wrong
+  /// current password or MFA code (`invalid_credentials`, `invalid_mfa_code`, ...): refreshing and sending the
+  /// request again would only count a second wrong guess, so only its token codes (or no code: the KYC and Wallet
+  /// APIs answer an empty body) lead to a refresh.
+  static bool _isTokenRefusal(http.Response response) {
+    final code = ApiException.fromResponse(
+      response.statusCode,
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+    ).code;
+    return code == null || code == 'invalid_token' || code == 'unauthenticated';
   }
 
   /// The absolute URL of [path] (which may contain its own query) under the base URL.

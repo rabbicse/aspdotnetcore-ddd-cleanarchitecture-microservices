@@ -9,6 +9,27 @@ import 'package:wallet_mobile/app/app.dart';
 import 'package:wallet_mobile/app/providers.dart';
 import 'package:wallet_mobile/core/config/app_config.dart';
 import 'package:wallet_mobile/core/storage/key_value_store.dart';
+import 'package:wallet_mobile/features/app_lock/data/device_authenticator.dart';
+
+/// Stands in for biometrics / the device credential: answers [result] (or throws [error]) and counts the prompts.
+class FakeDeviceAuthenticator implements DeviceAuthenticator {
+  FakeDeviceAuthenticator({this.supported = true, this.result = true});
+
+  bool supported;
+  bool result;
+  DeviceAuthException? error;
+  int prompts = 0;
+
+  @override
+  Future<bool> isSupported() async => supported;
+
+  @override
+  Future<bool> authenticate(String reason) async {
+    prompts++;
+    if (error != null) throw error!;
+    return result;
+  }
+}
 
 /// A fake backend: every request goes to [handle]; [requests] records them.
 class FakeBackend {
@@ -48,6 +69,9 @@ Future<void> pumpTestApp(
   Map<String, String> stored = const {},
   AuthMode authMode = AuthMode.none,
   Widget child = const WalletApp(),
+  KeyValueStore? store,
+  DeviceAuthenticator? authenticator,
+  DateTime Function()? clock,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -56,7 +80,9 @@ Future<void> pumpTestApp(
       overrides: [
         appConfigProvider.overrideWithValue(testConfig(authMode: authMode)),
         httpClientProvider.overrideWithValue(backend.client),
-        keyValueStoreProvider.overrideWithValue(InMemoryKeyValueStore(stored)),
+        keyValueStoreProvider.overrideWithValue(store ?? InMemoryKeyValueStore(stored)),
+        deviceAuthenticatorProvider.overrideWithValue(authenticator ?? FakeDeviceAuthenticator()),
+        if (clock != null) clockProvider.overrideWithValue(clock),
       ],
       child: child is WalletApp ? child : MaterialApp(home: child),
     ),
