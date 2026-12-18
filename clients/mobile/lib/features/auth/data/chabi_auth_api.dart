@@ -22,11 +22,21 @@ class ChabiAuthApi {
     );
   }
 
-  /// Returns the token payload: `access_token`, `refresh_token`, `expires_in`, ...
-  Future<Map<String, dynamic>> login({required String email, required String password}) async {
+  /// Returns the token payload: `access_token`, `refresh_token`, `expires_in`, ... and, on an application that tracks
+  /// devices, `device` (`{"id", "token"}`; the `chd_…` token only when this sign-in made a new device).
+  ///
+  /// [deviceToken] is the token an earlier sign-in on this phone returned: Chabi then knows the device (no new-device
+  /// email) and may skip the MFA step if the device was remembered. An unknown token is never an error: Chabi makes a
+  /// new device and returns its token.
+  Future<Map<String, dynamic>> login({required String email, required String password, String? deviceToken}) async {
     final response = await _client.post(
       '/api/v1/auth/login',
-      body: {'client_id': clientId, 'email': email, 'password': password},
+      body: {
+        'client_id': clientId,
+        'email': email,
+        'password': password,
+        if (deviceToken != null && deviceToken.isNotEmpty) 'device_token': deviceToken,
+      },
     );
     return response.json['data'] as Map<String, dynamic>;
   }
@@ -35,10 +45,24 @@ class ChabiAuthApi {
   /// with a six-digit TOTP code or a recovery code (Chabi ignores case, spaces and dashes in those). Returns the
   /// token payload as [login] does. A wrong code is `401 invalid_mfa_code` (the token can be tried again until it
   /// expires); an expired token is `401 invalid_mfa_token` (start again with the password).
-  Future<Map<String, dynamic>> loginMfa({required String mfaToken, required String code}) async {
+  ///
+  /// [deviceToken] as for [login]; [rememberDevice] asks Chabi to skip this step on the device for later password
+  /// sign-ins until its `trusted_until` (the tenant's `mfa_remember_days`; ignored when that is 0).
+  Future<Map<String, dynamic>> loginMfa({
+    required String mfaToken,
+    required String code,
+    String? deviceToken,
+    bool rememberDevice = false,
+  }) async {
     final response = await _client.post(
       '/api/v1/auth/login/mfa',
-      body: {'client_id': clientId, 'mfa_token': mfaToken, 'mfa_code': code},
+      body: {
+        'client_id': clientId,
+        'mfa_token': mfaToken,
+        'mfa_code': code,
+        if (deviceToken != null && deviceToken.isNotEmpty) 'device_token': deviceToken,
+        if (rememberDevice) 'remember_device': true,
+      },
     );
     return response.json['data'] as Map<String, dynamic>;
   }

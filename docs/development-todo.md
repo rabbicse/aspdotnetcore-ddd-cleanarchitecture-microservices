@@ -307,6 +307,10 @@ it (`CHABI_MFA_KEY` unset, `CHABI_MAILER=log`, wallet-app has no `webauthn_*`, `
   biometric app lock (`local_auth`); secure-storage options (Android: the package's default Keystore ciphers, since
   `encryptedSharedPreferences` is deprecated in flutter_secure_storage 10+, and no Auto Backup; iOS first-unlock
   this-device keychain). Branch `feature/mobile-auth-mfa`; see `clients/mobile/README.md`.
+- [x] Mobile: known devices (wallet-app's `track_devices`): the first sign-in's `device.token` kept in secure storage
+  across sign-out and sent as `device_token` on login and the MFA step (no new device and new-device email at every
+  sign-in), replaced when Chabi issues a new one; "Remember this device" at the MFA step (`remember_device`). Branch
+  `feature/mobile-device-token`.
 - [ ] Mobile passkeys: wait for Chabi (its docs disclaim native passkey sign-in); needs `assetlinks.json` and
   `apple-app-site-association` on a real domain. Documented under "Known limits" in `clients/mobile/README.md`.
 - [x] Playwright and Flutter tests for the new auth screens (Chabi mode: sign-up, sign-in with TOTP, sign-out). Web:

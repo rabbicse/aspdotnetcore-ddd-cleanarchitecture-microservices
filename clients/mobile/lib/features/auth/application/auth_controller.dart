@@ -24,8 +24,10 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     state = AsyncData(session);
   }
 
-  Future<void> completeMfa(MfaChallenge challenge, String code) async {
-    final session = await ref.read(authRepositoryProvider)!.completeMfa(challenge, code);
+  Future<void> completeMfa(MfaChallenge challenge, String code, {bool rememberDevice = false}) async {
+    final session = await ref
+        .read(authRepositoryProvider)!
+        .completeMfa(challenge, code, rememberDevice: rememberDevice);
     state = AsyncData(session);
   }
 

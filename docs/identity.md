@@ -150,8 +150,10 @@ Notes for clients:
   page too (`IDENTITY_WEB_URL`, default `http://localhost:13080`).
 - With `track_devices` on, a client that does not keep and send the `device.token` of its first sign-in makes a new
   device at every sign-in, and from the second device on each one sends the user a new-device email. The web app keeps
-  it in an httpOnly cookie; a native app keeps it in secure storage and sends it as `device_token` on
-  `/auth/login`, `/auth/login/mfa` and `/auth/passkey/finish`.
+  it in an httpOnly cookie; the mobile app keeps it in secure storage (`chabi_device_token`) and sends it as
+  `device_token` on `/auth/login` and `/auth/login/mfa`. Both keep it across sign-out (it names the device, not the
+  session), replace it when an answer carries a new one, and offer "Remember this device" (`remember_device`) at the
+  MFA step.
 - A server-side caller (the web app's route handlers) sends no `Origin`, so `allowed_origins` do not apply to it; the
   WebAuthn answers carry the page's origin, which Chabi checks against `webauthn_origins`. Serving the web app on
   another origin needs `IDENTITY_WEBAUTHN_ORIGINS` (and `IDENTITY_WEB_URL`) to match.

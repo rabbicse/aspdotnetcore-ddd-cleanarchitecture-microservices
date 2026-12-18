@@ -55,6 +55,11 @@ abstract final class StoreKeys {
   static const customerId = 'customer_id';
   static const session = 'chabi_session';
 
+  /// Chabi's device token (`chd_…`) from the first sign-in on this phone, sent as `device_token` with every later
+  /// sign-in so Chabi knows the device (no new-device email; "remember this device" at the MFA step). It names the
+  /// device, not the session: it survives sign-out.
+  static const deviceToken = 'chabi_device_token';
+
   /// `on` when the user turned the app lock on (biometrics or the device credential). A device setting: it
   /// survives sign-out.
   static const appLock = 'app_lock';
