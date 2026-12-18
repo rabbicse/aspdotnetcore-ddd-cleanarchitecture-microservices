@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/theme.dart';
 import '../../auth/domain/mfa.dart';
 import 'security_screen.dart';
 
@@ -91,7 +92,7 @@ class _CredentialsDialogState extends State<_CredentialsDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        TextButton(key: const Key('confirmCredentials'), onPressed: _submit, child: Text(widget.action)),
+        FilledButton(key: const Key('confirmCredentials'), onPressed: _submit, child: Text(widget.action)),
       ],
     );
   }
@@ -164,20 +165,30 @@ class _TotpSetupScreenState extends ConsumerState<TotpSetupScreen> {
                 Center(
                   child: Container(
                     key: const Key('totpQr'),
-                    color: Colors.white,
-                    padding: const EdgeInsets.all(12),
-                    child: QrImageView(data: setup.otpauthUri, size: 200, backgroundColor: Colors.white),
+                    decoration: BoxDecoration(color: TransitColors.porcelain, borderRadius: BorderRadius.circular(8)),
+                    padding: const EdgeInsets.all(14),
+                    child: QrImageView(
+                      data: setup.otpauthUri,
+                      size: 200,
+                      backgroundColor: TransitColors.porcelain,
+                      semanticsLabel: 'QR code for your authenticator app',
+                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: TransitColors.page),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: TransitColors.page,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                Text('Setup key', style: theme.textTheme.labelLarge),
+                Text(stationCase('Setup key'), style: TransitText.station),
                 Row(
                   children: [
                     Expanded(
                       child: SelectableText(
                         _grouped(setup.secret),
                         key: const Key('totpSecret'),
-                        style: theme.textTheme.titleMedium?.copyWith(fontFamily: 'monospace'),
+                        style: TransitText.mono.copyWith(fontSize: 17, color: TransitColors.porcelain),
                       ),
                     ),
                     IconButton(
@@ -208,10 +219,7 @@ class _TotpSetupScreenState extends ConsumerState<TotpSetupScreen> {
                   onFieldSubmitted: (_) => _confirm(),
                   validator: (v) => v != null && RegExp(r'^\d{6}$').hasMatch(v.trim()) ? null : 'Enter the 6 digits.',
                 ),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-                ],
+                if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
                 const SizedBox(height: 24),
                 FilledButton(
                   key: const Key('confirmTotp'),
@@ -252,14 +260,11 @@ class RecoveryCodesScreen extends StatelessWidget {
               'They are shown only now.',
             ),
             const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SelectableText(
-                  codes.join('\n'),
-                  key: const Key('recoveryCodes'),
-                  style: theme.textTheme.titleMedium?.copyWith(fontFamily: 'monospace', height: 1.6),
-                ),
+            Panel(
+              child: SelectableText(
+                codes.join('\n'),
+                key: const Key('recoveryCodes'),
+                style: TransitText.mono.copyWith(fontSize: 16, height: 1.7, color: TransitColors.porcelain),
               ),
             ),
             const SizedBox(height: 8),

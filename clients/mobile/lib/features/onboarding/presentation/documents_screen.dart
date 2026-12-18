@@ -4,12 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/list_group.dart';
+import '../../../core/ui/theme.dart';
 import '../application/onboarding_providers.dart';
 import '../data/document_picker.dart';
 import '../data/kyc_api.dart';
 import '../domain/customer.dart';
+import 'kyc_status_view.dart';
 
-/// Identity document, selfie and proof of address, uploaded straight to object storage with presigned URLs.
+/// The Identity tab: the KYC line, then the identity document, selfie and proof of address, uploaded straight to
+/// object storage with presigned URLs.
 class DocumentsScreen extends ConsumerStatefulWidget {
   const DocumentsScreen({super.key, required this.customerId});
 
@@ -51,22 +55,29 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   Widget build(BuildContext context) {
     final onFile = ref.watch(customerProvider(widget.customerId)).value?.documents ?? const <CustomerDocument>[];
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
       children: [
-        Text(
-          'Add your documents. Photos go straight to secure storage; we never keep them on this phone.',
-          style: Theme.of(context).textTheme.bodyMedium,
+        const ScreenHeading(
+          'Identity',
+          subtitle:
+              'Your KYC status and documents. Photos go straight to secure storage; nothing is kept on this phone.',
         ),
-        const SizedBox(height: 16),
-        for (final kind in DocumentKind.values)
-          _DocumentTile(
-            kind: kind,
-            done: _uploaded.contains(kind) || onFile.any((d) => d.kind == kind),
-            busy: _uploading == kind,
-            enabled: _uploading == null,
-            onCamera: () => _upload(kind, fromCamera: true),
-            onGallery: () => _upload(kind, fromCamera: false),
-          ),
+        const SizedBox(height: 20),
+        KycLinePanel(customerId: widget.customerId),
+        const SectionTitle('Documents', padding: EdgeInsets.fromLTRB(4, 28, 4, 10)),
+        ListGroup(
+          children: [
+            for (final kind in DocumentKind.values)
+              _DocumentTile(
+                kind: kind,
+                done: _uploaded.contains(kind) || onFile.any((d) => d.kind == kind),
+                busy: _uploading == kind,
+                enabled: _uploading == null,
+                onCamera: () => _upload(kind, fromCamera: true),
+                onGallery: () => _upload(kind, fromCamera: false),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -97,30 +108,41 @@ class _DocumentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        leading: Icon(_icon),
-        title: Text(kind.label),
-        subtitle: Text(done ? 'Uploaded' : 'Not uploaded yet'),
-        trailing: busy
-            ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (done) const Icon(Icons.check_circle, color: Colors.green),
-                  IconButton(
-                    tooltip: 'Take a photo',
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    onPressed: enabled ? onCamera : null,
-                  ),
-                  IconButton(
-                    tooltip: 'Choose from gallery',
-                    icon: const Icon(Icons.photo_library_outlined),
-                    onPressed: enabled ? onGallery : null,
-                  ),
-                ],
-              ),
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 16, right: 4),
+      leading: Icon(_icon, color: TransitColors.porcelain),
+      title: Text(kind.label),
+      subtitle: Row(
+        children: [
+          Icon(
+            done ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 14,
+            color: done ? TransitColors.porcelain : TransitColors.faint,
+          ),
+          const SizedBox(width: 6),
+          Flexible(child: Text(done ? 'Uploaded' : 'Not uploaded yet')),
+        ],
       ),
+      trailing: busy
+          ? const Padding(
+              padding: EdgeInsets.all(14),
+              child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: 'Take a photo',
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  onPressed: enabled ? onCamera : null,
+                ),
+                IconButton(
+                  tooltip: 'Choose from gallery',
+                  icon: const Icon(Icons.photo_library_outlined),
+                  onPressed: enabled ? onGallery : null,
+                ),
+              ],
+            ),
     );
   }
 }

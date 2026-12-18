@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/list_group.dart';
+import '../../../core/ui/theme.dart';
 import '../application/messages_provider.dart';
 import '../data/messages_api.dart';
 
@@ -15,31 +17,46 @@ class NotificationsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final messages = ref.watch(messagesProvider(customerId));
     Future<void> refresh() => ref.refresh(messagesProvider(customerId).future);
+    final theme = Theme.of(context);
+    final address = MessagesApi.addressOf(customerId);
 
     return RefreshIndicator(
       onRefresh: refresh,
-      child: switch (messages.value) {
-        null when messages.hasError => ListView(
-          children: [ErrorView(error: messages.error!, onRetry: () => ref.invalidate(messagesProvider(customerId)))],
-        ),
-        null => const Center(child: CircularProgressIndicator()),
-        [] => ListView(
-          padding: const EdgeInsets.all(32),
-          children: [
-            const Icon(Icons.inbox_outlined, size: 48),
-            const SizedBox(height: 12),
-            Text(
-              'No messages yet. Pull down to refresh.\nThey go to ${MessagesApi.addressOf(customerId)}',
-              textAlign: TextAlign.center,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+        children: [
+          const ScreenHeading('Inbox', subtitle: 'Emails the Notification service sent you, newest first.'),
+          const SizedBox(height: 8),
+          SelectableText(address, style: TransitText.mono),
+          const SizedBox(height: 20),
+          switch (messages.value) {
+            null when messages.hasError => ErrorView(
+              error: messages.error!,
+              onRetry: () => ref.invalidate(messagesProvider(customerId)),
             ),
-          ],
-        ),
-        final list => ListView.separated(
-          itemCount: list.length,
-          separatorBuilder: (_, _) => const Divider(height: 1),
-          itemBuilder: (context, i) => _MessageTile(message: list[i]),
-        ),
-      },
+            null => const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            [] => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+              child: Column(
+                children: [
+                  const Icon(Icons.inbox_outlined, size: 40, color: TransitColors.faint),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No messages yet. Pull down to refresh.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyLarge?.copyWith(color: TransitColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            final list => ListGroup(children: [for (final message in list) _MessageTile(message: message)]),
+          },
+        ],
+      ),
     );
   }
 }
@@ -51,13 +68,14 @@ class _MessageTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return ExpansionTile(
-      leading: const Icon(Icons.mail_outline),
-      title: Text(message.subject),
-      subtitle: Text(formatDateTime(message.receivedOn)),
+      leading: const Icon(Icons.mail_outline, color: TransitColors.porcelain),
+      title: Text(message.subject, style: theme.textTheme.titleMedium),
+      subtitle: Text(formatDateTime(message.receivedOn), style: theme.textTheme.bodySmall),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      children: [Text(message.body)],
+      children: [Text(message.body, style: theme.textTheme.bodyMedium)],
     );
   }
 }

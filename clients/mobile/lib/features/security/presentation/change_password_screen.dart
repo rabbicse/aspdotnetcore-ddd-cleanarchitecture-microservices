@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../core/ui/common_widgets.dart';
 import '../../auth/presentation/forgot_password_screen.dart';
 import 'security_screen.dart';
 
@@ -61,6 +62,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Text('Your other devices are signed out; this one stays signed in.', style: theme.textTheme.bodyLarge),
+                const SizedBox(height: 20),
                 TextFormField(
                   key: const Key('currentPassword'),
                   controller: _current,
@@ -71,10 +74,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                 ),
                 const SizedBox(height: 12),
                 NewPasswordFields(password: _password, confirm: _confirm),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-                ],
+                if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
                 const SizedBox(height: 24),
                 FilledButton(
                   key: const Key('savePassword'),

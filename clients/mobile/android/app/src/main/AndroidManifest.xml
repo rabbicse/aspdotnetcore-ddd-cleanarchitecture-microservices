@@ -7,7 +7,7 @@
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:label="Wallet"
+        android:label="Digital Wallet"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

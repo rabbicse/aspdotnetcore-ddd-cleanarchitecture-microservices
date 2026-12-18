@@ -412,14 +412,14 @@ void main() {
       );
 
       // Asked at once; cancelled, so it stays locked.
-      expect(find.text('Wallet is locked'), findsOneWidget);
+      expect(find.text('Digital Wallet is locked'), findsOneWidget);
       expect(authenticator.prompts, 1);
       expect(find.text('Not unlocked. Try again.'), findsOneWidget);
 
       authenticator.result = true;
       await tester.tap(find.byKey(const Key('unlock')));
       await pumpUntilFound(tester, find.text('We could not verify you'));
-      expect(find.text('Wallet is locked'), findsNothing);
+      expect(find.text('Digital Wallet is locked'), findsNothing);
 
       Future<void> background(Duration away) async {
         for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
@@ -433,11 +433,11 @@ void main() {
       }
 
       await background(const Duration(seconds: 30));
-      expect(find.text('Wallet is locked'), findsNothing);
+      expect(find.text('Digital Wallet is locked'), findsNothing);
 
       authenticator.result = false;
       await background(const Duration(minutes: 3));
-      expect(find.text('Wallet is locked'), findsOneWidget);
+      expect(find.text('Digital Wallet is locked'), findsOneWidget);
       expect(authenticator.prompts, 3);
     });
 
@@ -451,7 +451,7 @@ void main() {
       );
 
       expect(find.text('Open your wallet'), findsOneWidget);
-      expect(find.text('Wallet is locked'), findsNothing);
+      expect(find.text('Digital Wallet is locked'), findsNothing);
       expect(authenticator.prompts, 0);
     });
   });

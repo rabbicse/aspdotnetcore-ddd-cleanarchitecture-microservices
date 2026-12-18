@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -82,6 +83,7 @@ void main() {
     expect(find.text('No activity yet. Top up to get started.'), findsOneWidget);
     await tester.tap(find.text('Transfers'));
     await tester.pumpAndSettle();
+    await _showHistory(tester);
 
     expect(find.text('Sent to w2'), findsWidgets);
     expect(find.text('Received from w3'), findsOneWidget);
@@ -107,6 +109,9 @@ void main() {
 
     // An in-progress transfer opens its status screen.
     await tester.scrollUntilVisible(find.byKey(const Key('transfer-tr0')), -500, scrollable: _list);
+    // The board rows are taller than a list tile: scrolling back stops with the row half above the view.
+    await tester.ensureVisible(find.byKey(const Key('transfer-tr0')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('transfer-tr0')));
     await pumpUntilFound(tester, find.text('Money sent'));
     await tester.tap(find.text('Done'));
@@ -160,6 +165,7 @@ void main() {
     ];
     await tester.fling(_list, const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
+    await _showHistory(tester);
 
     expect(find.text('Payout pending'), findsOneWidget);
     expect(find.text('Failed'), findsOneWidget);
@@ -286,4 +292,12 @@ void main() {
 
     expect(backend.requests, isEmpty);
   });
+}
+
+/// The wallet's header (balance, live line, actions) fills most of the 800x600 test view, so the history rows start
+/// below it; bring the history's tabs to the top before looking for rows.
+Future<void> _showHistory(WidgetTester tester) async {
+  final context = tester.element(find.byKey(const Key('historyTabs')));
+  unawaited(Scrollable.ensureVisible(context, alignment: 0));
+  await tester.pumpAndSettle();
 }

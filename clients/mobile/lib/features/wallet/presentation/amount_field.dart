@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/ui/theme.dart';
 
 /// A taka amount input; the parsed value (minor units) comes from [parseTaka] on the controller's text.
 class AmountField extends StatelessWidget {
@@ -18,9 +19,11 @@ class AmountField extends StatelessWidget {
       key: const Key('amount'),
       controller: controller,
       autofocus: true,
+      style: Theme.of(context).textTheme.headlineMedium,
       decoration: InputDecoration(
         labelText: 'Amount',
         prefixText: '৳ ',
+        prefixStyle: Theme.of(context).textTheme.headlineMedium?.copyWith(color: TransitColors.muted),
         helperText: maxMinorUnits == null ? null : 'Available ${formatTaka(maxMinorUnits!)}',
       ),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),

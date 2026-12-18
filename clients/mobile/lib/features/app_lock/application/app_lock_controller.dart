@@ -35,7 +35,7 @@ class AppLockController extends AsyncNotifier<AppLockState> {
 
   /// Shows the system prompt; unlocks on success. Throws [DeviceAuthException] (shown by the lock screen).
   Future<bool> unlock() async {
-    final ok = await _prompt('Unlock Wallet');
+    final ok = await _prompt('Unlock Digital Wallet');
     if (ok) state = AsyncData(AppLockState(enabled: _enabled, locked: false));
     return ok;
   }
