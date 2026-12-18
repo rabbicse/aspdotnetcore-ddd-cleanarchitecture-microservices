@@ -111,7 +111,8 @@ browser's and the app's WebSocket use `/realtime/ws`, the mobile app derives eve
 message sandbox (a dev tool) and Chabi stay direct; `KYC_API_URL` / `WALLET_API_URL` bypass the gateway per service.
 
 Clients and tools: `clients/web` is a Next.js app (server-side proxy `/backend/{kyc,wallet,sandbox}`: kyc and wallet to
-the gateway (`GATEWAY_URL`), sandbox direct; overlay `web` depends on `gateway` and the scripts add it; `AUTH_MODE` `none|chabi`;
+the gateway (`GATEWAY_URL`), sandbox direct; overlay `web` depends on `gateway` and the scripts add it; `AUTH_MODE` `none|chabi`
+(chabi: MFA step, passkeys, `/security`, reset/verify pages, `proxy.ts` guards pages; `e2e/auth.spec.ts` with `E2E_AUTH_MODE=chabi`);
 `npm run lint` / `typecheck` / `test` / `build`; `web-ci.yml`; Playwright browser E2E of the six cases in `e2e/`,
 `E2E_WEB_URL=http://localhost:13080 npm run test:e2e`, skips if unset, accessible locators only; `web-e2e.yml`). `clients/mobile` is a Flutter app (Riverpod,
 `package:http`, feature folders `data/domain/application/presentation`; `flutter analyze`, `flutter test` (no backend),
@@ -169,7 +170,7 @@ dotnet ef migrations add <Name> \
   `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability` (with it the scripts add
   `compose.<svc>.observability.yml` for wallet/screening/payout/partners/notification/accounting/audit/analytics),
   `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
-  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app`), `gateway` (YARP, :18090),
+  `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app` and PATCHes its WebAuthn/`track_devices` settings and the tenant's `mfa_remember_days` every run; MFA (`CHABI_MFA_KEY`, required), passkeys, reset/verification links to the web app; with `notification` Chabi mails the sandbox: `compose.identity.notification.yml`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `partners` (partners-worker, no port; `wallet` and `payout` imply it), `notification`
   (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `accounting` (:18087 + accounting-worker), `web` (Next.js on :13080, implies `gateway`; Grafana keeps :13000),
   `realtime` (WebSocket push, :18086), `gateway` (YARP, :18090), `loadtest`. `all` = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability;

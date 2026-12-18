@@ -29,6 +29,7 @@ devops/
 │   ├── compose.gateway.yml      the YARP API gateway (:18090): /kyc, /wallet, /screening, /payout, /analytics, /accounting, /realtime
 │   ├── compose.gateway.observability.yml  gateway traces, metrics and logs over OTLP (added with gateway + observability)
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
+│   ├── compose.identity.notification.yml  Chabi's emails to the message sandbox over SMTP (added with identity + notification)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
 │   ├── compose.analytics.yml    KYC analytics (database "kyc") + the Analytics service: analytics-init, -consumer, -api (Go; :18085)
 │   ├── compose.analytics.observability.yml  analytics traces, Grafana ClickHouse plugin (added with analytics + observability)
@@ -249,6 +250,9 @@ as long as its overlay is in the list). `.env.example` has a `CHANGE_ME_*` place
 | `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` | minio | MinIO root (console login, `minio-init`); never given to a service |
 | `KYC_DOCUMENTS_S3_SECRET` | minio | secret key of MinIO user `kyc-documents` |
 | `GRAFANA_ADMIN_PASSWORD` | observability | Grafana `admin` |
+| `IDENTITY_DB_PASSWORD` | postgres, identity | role `identity` (Chabi's database) |
+| `CHABI_ADMIN_KEY` | identity | Chabi's root management key (`identity-init`, you) |
+| `CHABI_MFA_KEY` | identity | encrypts TOTP secrets and `mfa_token`s, keys the recovery-code hashes (32+ characters; changing it while anyone uses MFA locks them out) |
 
 Optional settings (commented out in `.env.example`, defaults shown):
 
@@ -266,6 +270,13 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `REALTIME_ALLOWED_ORIGINS` | realtime | `localhost:13080,127.0.0.1:13080,localhost:3000` | browser origins Realtime accepts besides its own host |
 | `REALTIME_MAX_CONNECTIONS_PER_USER` | realtime | `10` | WebSocket connections per signed-in user |
 | `WEB_AUTH_MODE` | web | `none` (`chabi` with the identity overlay) | `none`: demo customers, no sign-in; `chabi`: sign in through Chabi |
+| `IDENTITY_WEB_URL` | identity | `http://localhost:13080` | the web app's public URL: Chabi's reset and verification emails link to its `/reset-password` and `/verify-email` |
+| `IDENTITY_APP_ORIGINS`, `IDENTITY_WEBAUTHN_ORIGINS` | identity | `["http://localhost:13080","http://localhost:3000"]` | `wallet-app`'s browser origins and WebAuthn origins (JSON arrays; must list the origin the browser shows for security keys and passkeys) |
+| `IDENTITY_WEBAUTHN_RP_ID` | identity | `localhost` | `wallet-app`'s WebAuthn relying party ID (`http://` origins are allowed only with `localhost`) |
+| `IDENTITY_TRACK_DEVICES`, `IDENTITY_MFA_REMEMBER_DAYS` | identity | `true`, `14` | known devices for `wallet-app`; days a device chosen at the MFA step skips it (0 to 30) |
+| `CHABI_REQUIRE_EMAIL_VERIFICATION` | identity | `false` | refuse sign-in until the address is verified |
+| `CHABI_RATE_LIMIT_PER_MINUTE` | identity | `120` | Chabi's per-IP limit on sign-in and account routes (the web app's server is one IP for all its users) |
+| `CHABI_SMTP_FROM` | identity + notification | `identity@wallet.example` | sender of Chabi's emails in the message sandbox |
 | `PARTNERS_BANK_FAILURE_RATE` | partners | `0.2` | share of fake-bank requests that fail (`Partners__Bank__FailureRate`): declines, 503s and lost answers |
 | `PARTNERS_BANK_DECLINE_SHARE` | partners | `0.2` | share of those failures that are permanent declines (`Partners__Bank__DeclineShare`) |
 | `PARTNERS_BANK_SEED` | partners | none | fixed seed for a reproducible run (`Partners__Bank__Seed`) |
@@ -406,9 +417,18 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   in transaction mode (`CHABI_DB_PGBOUNCER=true`). Chabi migrates it on start. `CHABI_ADMIN_KEY` is its root key.
 - `identity-init` (every start, idempotent) creates tenant `wallet`, the permissions and the `operator` role, and the
   public application `wallet-app`, and prints its `client_id`: the audience the APIs accept. Copy it to
-  `WALLET_APP_CLIENT_ID` in `devops/.env` after the first start (`up.sh identity -- logs identity-init`).
-- Emails (verification, password reset) are written to Chabi's log (`CHABI_MAILER=log`). Token flow, roles and how to
-  get a dev token: [docs/identity.md](../docs/identity.md).
+  `WALLET_APP_CLIENT_ID` in `devops/.env` after the first start (`up.sh identity -- logs identity-init`). On every
+  run it also PATCHes `wallet-app` (`allowed_origins`, the WebAuthn relying party `webauthn_rp_id` /
+  `webauthn_origins`, `track_devices`) and the tenant's `mfa_remember_days`, so a changed `IDENTITY_*` setting reaches
+  an existing app.
+- Switched on: MFA (TOTP, recovery codes, security keys; `CHABI_MFA_KEY`, required), passwordless passkeys
+  (`CHABI_PASSKEYS=true`), known devices, and password-reset and email-verification links to the web app's
+  `/reset-password` and `/verify-email` pages (`IDENTITY_WEB_URL`). The table of settings is in
+  [docs/identity.md](../docs/identity.md#what-the-stack-switches-on).
+- Emails (verification, password reset, MFA and passkey changes, new devices) go to Chabi's log (`CHABI_MAILER=log`),
+  or, with the `notification` overlay too, to the message sandbox over SMTP (`compose.identity.notification.yml`,
+  added by the scripts): see them at <http://localhost:18099/?to=you@example.com>. Token flow, roles and how to get a
+  dev token: [docs/identity.md](../docs/identity.md).
 
 ### Wallet services, message sandbox and web client
 

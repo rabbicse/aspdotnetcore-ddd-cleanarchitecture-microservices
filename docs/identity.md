@@ -117,12 +117,46 @@ Auth__Audiences__0=$CLIENT_ID Auth__RequireHttpsMetadata=false`.
 
 `devops/compose/compose.identity.yml` (overlay `identity`, opt-in: not part of `all`; use `up.sh all identity`): Chabi on `127.0.0.1:18080`, built from its
 repository at `CHABI_GIT_REF` because it publishes no image yet; database `identity` on the shared PostgreSQL through
-PgBouncer; signing keys in volume `kyc-chabi-data`; emails go to the log. `identity-init` runs on every start. It also
+PgBouncer; signing keys in volume `kyc-chabi-data`; emails go to the log, or to the message sandbox when the
+`notification` overlay is on too (`compose.identity.notification.yml`, SMTP to `message-sandbox:1025`, added by the
+helper scripts). `identity-init` runs on every start. It also
 switches the KYC API's auth on (`Auth__*` on service `api`, audience `WALLET_APP_CLIENT_ID`), and the helper scripts
 add `compose.<svc>.identity.yml` for each of the `wallet`, `screening`, `payout` and `web` overlays that is on: the
 three APIs then require tokens too, and the web client signs users in through Chabi. A stack with this overlay needs
 tokens; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
 [devops/README.md](../devops/README.md#chabi-identity-provider).
+
+## What the stack switches on
+
+The `identity` overlay turns on the Chabi features below; the web client uses all of them
+([clients/web/README.md](../clients/web/README.md#sign-in)), the mobile app the ones it supports. The settings are
+shared by both clients, so their names stay put:
+
+| Feature | Chabi setting (compose) | Set by |
+|---|---|---|
+| Two-step sign-in: TOTP with 10 recovery codes, security keys as a second factor | `CHABI_MFA_KEY` (required, 32+ characters, `devops/.env`; never change it while anyone uses MFA) | `compose.identity.yml` |
+| Passwordless passkeys (browser apps) | `CHABI_PASSKEYS=true` | `compose.identity.yml` |
+| WebAuthn relying party of `wallet-app` (security keys and passkeys) | `webauthn_rp_id` = `IDENTITY_WEBAUTHN_RP_ID` (`localhost`), `webauthn_origins` = `IDENTITY_WEBAUTHN_ORIGINS` (`["http://localhost:13080","http://localhost:3000"]`; `http://` only with the ID `localhost`, `android:apk-key-hash:…` for an Android app) | `identity-init`, PATCH on every run |
+| Browser origins of `wallet-app` | `allowed_origins` = `IDENTITY_APP_ORIGINS` (same default) | `identity-init`, every run |
+| Known devices: device tokens, new-device email, "remember this device" at the MFA step | `track_devices` = `IDENTITY_TRACK_DEVICES` (`true`); tenant `mfa_remember_days` = `IDENTITY_MFA_REMEMBER_DAYS` (`14`, 0 turns remembering off) | `identity-init`, every run |
+| Password reset (`/api/v1/auth/password/forgot`, `/reset`; `chp_…`, 1 hour) | `CHABI_PASSWORD_RESET_URL` = `${IDENTITY_WEB_URL}/reset-password?token={token}` | `compose.identity.yml` |
+| Email verification (`/api/v1/auth/email-verification/request`, `/confirm`; `chv_…`, 24 hours) | `CHABI_EMAIL_VERIFICATION_URL` = `${IDENTITY_WEB_URL}/verify-email?token={token}`; `CHABI_REQUIRE_EMAIL_VERIFICATION` (`false`) | `compose.identity.yml` |
+| Emails visible in the message sandbox | `CHABI_MAILER=smtp`, `CHABI_SMTP_HOST=message-sandbox`, port 1025, `CHABI_SMTP_FROM` | `compose.identity.notification.yml` (identity + notification) |
+| Per-IP rate limit on sign-in and account routes | `CHABI_RATE_LIMIT_PER_MINUTE` (`120`; the web app calls Chabi from its server, so all web users share one IP) | `compose.identity.yml` |
+
+Notes for clients:
+
+- The link templates are global in Chabi (not per application): a mobile user's reset email links to the web app's
+  page too (`IDENTITY_WEB_URL`, default `http://localhost:13080`).
+- With `track_devices` on, a client that does not keep and send the `device.token` of its first sign-in makes a new
+  device at every sign-in, and from the second device on each one sends the user a new-device email. The web app keeps
+  it in an httpOnly cookie; a native app keeps it in secure storage and sends it as `device_token` on
+  `/auth/login`, `/auth/login/mfa` and `/auth/passkey/finish`.
+- A server-side caller (the web app's route handlers) sends no `Origin`, so `allowed_origins` do not apply to it; the
+  WebAuthn answers carry the page's origin, which Chabi checks against `webauthn_origins`. Serving the web app on
+  another origin needs `IDENTITY_WEBAUTHN_ORIGINS` (and `IDENTITY_WEB_URL`) to match.
+- An existing `devops/.env` needs `CHABI_MFA_KEY` added before the `identity` overlay starts again (Compose stops with
+  *Set CHABI_MFA_KEY*).
 
 ## Known gaps (Chabi)
 
@@ -131,8 +165,9 @@ tokens; the KYC E2E tests and k6 run without it (as `kyc-ci.yml` does). See
 - **No default role for self-registered users**: customers are recognised by audience and ownership, not by a role.
 - **Client-credentials tokens carry no roles or scopes, and `aud` is the caller itself**: fine today (no HTTP between
   services); a gateway or a back-office job would need audience and scopes for machine clients.
-- **MFA is opt-in per user** (TOTP with recovery codes, security keys as a second factor): a tenant or app cannot
-  require it, and the access token has no `amr`/`acr`, so an API cannot ask for MFA before moving money (no step-up).
+- **MFA is opt-in per user** (TOTP with recovery codes, security keys as a second factor; switched on in the stack,
+  enrolled on the web app's Security page): a tenant or app cannot require it, and the access token has no
+  `amr`/`acr`, so an API cannot ask for MFA before moving money (no step-up).
 - **Passkeys are browser-only**: passwordless sign-in (`CHABI_PASSKEYS=true`) is supported for browser apps; native
   Android/iOS/Flutter passkeys are a later stage in Chabi, and an account always starts with a password.
 - **API only, no hosted login page**: clients build their own sign-in screens, so both use direct login rather than

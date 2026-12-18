@@ -15,8 +15,11 @@ library: the whole client is a few small modules you can read in one sitting.
 | `/onboarding` | Register (`POST /api/customers`), then poll the KYC status until Screening (or an operator) decides. Optional document upload | KYC, MinIO |
 | `/wallet` | Balance, available balance (balance minus holds), ledger. Top up, send, withdraw; follow each transfer and withdrawal until its saga ends | Wallet |
 | `/notifications` | The customer's emails from the message sandbox (`customer-{id}@wallet.example`) | Message sandbox |
-| `/operator` | Demo back office: every customer, paged, with KYC's manual verify and reject (handy when Screening is not running) | KYC |
-| `/sign-in` | Chabi sign-in and registration (only with `AUTH_MODE=chabi`) | Chabi |
+| `/operator` | Demo back office: every customer, paged, with KYC's manual verify and reject (handy when Screening is not running). With Chabi, only for users with `kyc:read` or `kyc:review` (link and page) | KYC |
+| `/sign-in` | Chabi sign-in and registration; the second step for users with MFA (authenticator code, recovery code or security key); passkey sign-in (only with `AUTH_MODE=chabi`, like the pages below) | Chabi |
+| `/security` | Two-step sign-in with an authenticator app (QR code, recovery codes shown once, new codes, turn off), security keys, passkeys, change password, signed-in devices (sign one out), email verification status | Chabi |
+| `/forgot-password`, `/reset-password` | Ask for a reset link; set a new password with the token from the email (`?token=chp_…`) | Chabi |
+| `/verify-email` | Confirm the address with the token from the email (`?token=chv_…`, a button, so mail scanners cannot use it up); send a new link | Chabi |
 
 ### Things worth looking at
 
@@ -47,7 +50,9 @@ library: the whole client is a few small modules you can read in one sitting.
 browser ──/backend/kyc/*──────► Next.js route handler ──► GATEWAY_URL/kyc/*     ──► KYC API
         ──/backend/wallet/*───►  (app/backend/…)      ──► GATEWAY_URL/wallet/*  ──► Wallet API
         ──/backend/sandbox/*──►                        ──► SANDBOX_URL           (message sandbox, direct)
-        ──/api/session/*──────► sign in / out          ──► CHABI_URL             (Chabi, AUTH_MODE=chabi)
+        ──/api/session/*──────► sign in / out, MFA,    ──► CHABI_URL             (Chabi, AUTH_MODE=chabi)
+                                 passkeys, recovery
+        ──/api/account/*──────► security page          ──► CHABI_URL/api/v1/users/me/*
         ──WebSocket────────────────────────────────────► REALTIME_PUBLIC_URL     (gateway /realtime/ws ──► Realtime)
 ```
 
@@ -81,7 +86,39 @@ gateway's rate limit carries `Retry-After` and counts as retryable.
   the cookies stay and the next request tries again. The customer record comes from
   `GET /api/customers/me`; until KYC has it, the id registered from this browser is remembered per user. The wallet
   comes from `GET /api/wallets/me` (the wallet whose owner is the token's `sub`; `404` until it opens). The operator
-  page needs a user with Chabi's `operator` role.
+  page needs a user with Chabi's `operator` role: the link shows, and `/operator` opens, only for a token with
+  `kyc:read` or `kyc:review`.
+- **What Chabi switches on with the `identity` overlay** (`devops/compose/compose.identity.yml`, [docs/identity.md](../../docs/identity.md)):
+  - **Two-step sign-in (MFA).** A right password for a user with MFA is Chabi's `401 mfa_required`; the route
+    handler keeps its `mfa_token` in an httpOnly cookie (`wallet_mfa`, 5 minutes, path `/api/session`) and the page
+    asks for the second step: a code from the authenticator app or a recovery code (`POST /api/session/mfa` →
+    Chabi's `/auth/login/mfa`), or a **security key** (`/api/session/mfa/webauthn` for the challenge,
+    `navigator.credentials.get`, then the answer to `/api/session/mfa`). "Remember this browser" sends
+    `remember_device`, which skips the step for the tenant's `mfa_remember_days`.
+  - **Passkeys** (`CHABI_PASSKEYS=true`): "Sign in with a passkey" (`/api/session/passkey/start` and `/finish`) needs
+    no email or password and no second step. Passkeys and security keys are added on `/security`; wallet-app's
+    `webauthn_rp_id` (`localhost`) and `webauthn_origins` must list the page's origin (`IDENTITY_WEBAUTHN_ORIGINS`).
+    [`lib/webauthn.ts`](lib/webauthn.ts) converts Chabi's JSON options (base64url) to `ArrayBuffer`s and the
+    browser's answer back to `toJSON()` form, by hand, so browsers without `parseCreationOptionsFromJSON` work too.
+  - **Known devices.** wallet-app tracks devices: the first sign-in in a browser returns a device token, kept in the
+    httpOnly cookie `wallet_dt` (path `/api/session`, kept after sign-out: it names the browser) and sent with every
+    later sign-in, so a known browser gets no new-device email. The browser's `User-Agent` is passed on, so Chabi
+    names devices and sessions after it.
+  - **Password reset and email verification.** Chabi's emails link to `/reset-password?token=…` and
+    `/verify-email?token=…` (`IDENTITY_WEB_URL`); with the `notification` overlay they land in the message sandbox.
+  - **The security page** goes through `/api/account/{path}` → Chabi's `/api/v1/users/me/{path}`
+    ([`lib/server/account.ts`](lib/server/account.ts)): an allow-list of routes, each with the body fields it may
+    pass, the access token added on the server. The TOTP setup's `otpauth://` address is drawn as a QR code (SVG) on
+    the server (`qrcode`), so it goes to no third party. The secret and the recovery codes reach the page (they must
+    be shown once); tokens still never do.
+- **Route protection** ([`proxy.ts`](proxy.ts), Next.js 16's `middleware.ts`): with `AUTH_MODE=chabi` a page asked for
+  without a session redirects to `/sign-in?returnTo=<page>`, and the sign-in returns there; `returnTo` is honoured only
+  as a path on this site ([`lib/return-to.ts`](lib/return-to.ts)). `/operator` redirects users without the operator
+  permissions. With `AUTH_MODE=none` nothing changes.
+- **A session lost mid-use.** When Chabi refuses the refresh token (or a session was ended from another device), the
+  proxy answers `401` with `x-session: expired`; the page sends the user to sign-in and back afterwards.
+- **Signing out** ends the session at Chabi and removes what the browser kept for the user (`wallet-web:customer:*`,
+  `wallet-web:operations:*` in `localStorage`).
 - With `AUTH_MODE=none` there is no user, so both `/me` endpoints always answer `404`: the demo looks the wallet up
   by the picked customer instead (`GET /api/wallets?customerId=`). Either way, `404` means "no wallet yet".
 
@@ -143,7 +180,7 @@ and `WEB_GATEWAY_URL` / `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` / `WEB_SANDBOX_
 | `npm run dev` | Development server on port 3000 |
 | `npm run lint` | ESLint (Next.js core web vitals + TypeScript rules), no warnings allowed |
 | `npm run typecheck` | Generates route types, then `tsc --noEmit` |
-| `npm test` | Vitest: API client, money, idempotency, proxy and token helpers |
+| `npm test` | Vitest: API client, money, idempotency, proxy and token helpers, the Chabi sign-in, MFA, passkey, recovery and account route handlers (fetch mocked), WebAuthn conversion, `returnTo`, route protection |
 | `npm run build` | Production build (standalone output) |
 
 | `npm run test:e2e` | Playwright browser tests against a running stack (below); skipped unless `E2E_WEB_URL` is set |
@@ -164,11 +201,20 @@ text).
 | `transfers.spec.ts` | 4: two customers in two browser contexts; a transfer by customer id is cleared, both balances and ledgers move, "You sent" / "You received" emails. 5: over ৳50,000.00 the transfer is Rejected (`amount-over-limit`) and the hold released |
 | `withdrawals.spec.ts` | 6: an `OK-` bank reference is paid out, a `FAIL-` one fails and its hold is released; balances, ledger and emails |
 | `smoke.spec.ts` | Every page loads for a new visitor without console errors; the wallet screen's WebSocket to Realtime connects and gets its `hello` |
+| `auth.spec.ts` | Chabi mode only (`E2E_AUTH_MODE=chabi`): route protection and `returnTo`, sign-up, TOTP enrolment (codes computed in the test, RFC 6238, [`e2e/totp.ts`](e2e/totp.ts)), sign-in with a code and a recovery code, email verification and password reset through the sandbox's emails, passkeys and a security key on Chromium's virtual authenticator (CDP `WebAuthn.addVirtualAuthenticator`), password change |
 
 Every run registers new customers (names unique to the run), so the suite can run again and again on a long-lived
 stack. The tests wait with `expect(...).toPass()` and the Storyline budgets (onboarding 120 s, sagas 60 s, payouts
 240 s, emails 90 s), never fixed sleeps for an outcome. Run it against a stack **without** the `identity` overlay
 (`AUTH_MODE=none`): the tests play customers through the header's demo-customer picker, not Chabi.
+
+`auth.spec.ts` is the other way round: it runs only with `E2E_AUTH_MODE=chabi`, against a stack **with** the
+`identity` overlay (and `notification`, for the emails), and the six-case specs skip then:
+
+```bash
+devops/scripts/up.sh postgres notification web gateway identity    # first start: copy WALLET_APP_CLIENT_ID (identity-init's log)
+E2E_WEB_URL=http://localhost:13080 E2E_AUTH_MODE=chabi npx playwright test e2e/auth.spec.ts
+```
 
 ```bash
 # from the repository root: the stack, with the web app, the gateway and Realtime
@@ -199,10 +245,14 @@ on failure, uploads the report, the traces and the compose logs as the `web-e2e-
 ```text
 app/                       pages (server components that render one client screen each)
   backend/[service]/…      the proxy: KYC and Wallet through the gateway, the sandbox directly
-  api/session/…            sign in, register, sign out, who am I (Chabi mode)
+  api/session/…            sign in, register, sign out, who am I, MFA step, passkeys, reset, verification (Chabi mode)
+  api/account/[...path]    the security page's calls to Chabi's /users/me (allow-listed)
+  security, sign-in, forgot-password, reset-password, verify-email   the Chabi pages
+proxy.ts                   route protection (Chabi mode)
 components/                screens and UI building blocks (ui.tsx)
 lib/api/                   typed clients: http.ts (problem details), kyc.ts, wallet.ts, sandbox.ts
 lib/client/                identity (who am I acting as), polling, localStorage
-lib/server/                config, proxy helpers, Chabi calls, session cookies (server only)
-lib/money.ts, lib/idempotency.ts
+lib/server/                config, proxy helpers, Chabi calls, session cookies, sign-in and account handlers (server only)
+lib/webauthn.ts            WebAuthn JSON <-> ArrayBuffer (browser)
+lib/money.ts, lib/idempotency.ts, lib/return-to.ts
 ```
