@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The domain's only dependency is the DDD shared kernel (entities, aggregate roots, domain events, value objects),
+       which itself depends on nothing: no mediator, no EF Core, no event bus. DomainDependencyTests fails if it gains
+       another one. -->
+  <ItemGroup>
+    <PackageReference Include="Mehedi.Core.SharedKernel" />
+  </ItemGroup>
+
+</Project>

@@ -67,7 +67,7 @@ Optional variables (commented out in the template, defaults shown):
 | `REALTIME_ALLOWED_ORIGINS` | `localhost:13080,127.0.0.1:13080,localhost:3000` | Origins the WebSocket accepts |
 | `WEB_REALTIME_URL` | `ws://localhost:18086/ws` | WebSocket URL the browser uses |
 | `REALTIME_MAX_CONNECTIONS_PER_USER` | `10` | Connections per signed-in user |
-| `PAYOUT_FAKE_BANK_FAILURE_RATE` | `0.2` | Share of failed fake-bank calls |
+| `PARTNERS_BANK_FAILURE_RATE` | `0.2` | Share of failed fake-bank requests (Partners) |
 | `PAYOUT_MAX_ATTEMPTS` | `5` | Attempts before a payout fails |
 | `PAYOUT_STUCK_AFTER` | `00:15:00` | Pending age reported as stuck |
 | `GATEWAY_RATE_LIMIT_BURST`, `GATEWAY_RATE_LIMIT_PER_SECOND` | `100`, `50` | Token bucket per client |

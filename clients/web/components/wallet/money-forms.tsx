@@ -3,7 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/http";
-import type { Wallet } from "@/lib/api/wallet";
+import { waitForTopUp, type TopUp, type Wallet } from "@/lib/api/wallet";
 import { useIdentity } from "@/lib/client/identity";
 import { sendIdempotent, type IdempotencyKeys } from "@/lib/idempotency";
 import { formatMoney } from "@/lib/money";
@@ -52,42 +52,62 @@ function Outcome({ error, success }: { error: unknown; success: ReactNode }) {
   );
 }
 
+type TopUpOutcome = { topUp: TopUp; replayed: boolean };
+
 export function TopUpForm({ walletId, keys, onDone }: { walletId: string; keys: IdempotencyKeys; onDone: () => void }) {
   const [amount, setAmount] = useState<number | null>(null);
-  const { busy, error, result, run } = useSubmission<Awaited<ReturnType<typeof api.wallet.topUp>>>();
+  const { busy, error, result, run } = useSubmission<TopUpOutcome>();
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (amount === null) return;
     void run(async () => {
-      const topUp = await sendIdempotent(keys, "top-up", { walletId, amount }, (key) => api.wallet.topUp(walletId, amount, key));
+      // 202: the top-up is stored Pending; the card gateway (Partners) answers through Kafka, then Wallet credits it.
+      const accepted = await sendIdempotent(keys, "top-up", { walletId, amount }, (key) => api.wallet.topUp(walletId, amount, key));
+      const topUp = await waitForTopUp(api.wallet, accepted.topUpId);
       onDone();
-      return topUp;
+      return { topUp, replayed: accepted.replayed };
     });
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4">
-      <p className="text-sm text-muted">A demo card that always approves. The wallet is credited at once.</p>
+      <p className="text-sm text-muted">
+        A demo card that approves. The card is charged in the background; the wallet is credited once the gateway answers.
+      </p>
       <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <MoneyInput name="amount" onChange={setAmount} />
         <Button type="submit" busy={busy} disabled={amount === null}>
           Top up
         </Button>
       </div>
-      <Outcome
-        error={error}
-        success={
-          result && (
-            <Notice tone="ok" title={result.replayed ? "Already applied" : "Topped up"}>
-              {result.replayed
-                ? `The server had this request already and replayed its answer; nothing was credited twice. Balance ${formatMoney(result.balance)}.`
-                : `${formatMoney(result.amount)} added. Balance ${formatMoney(result.balance)}.`}
-            </Notice>
-          )
-        }
-      />
+      <Outcome error={error} success={result && <TopUpNotice outcome={result} />} />
     </form>
+  );
+}
+
+function TopUpNotice({ outcome: { topUp, replayed } }: { outcome: TopUpOutcome }) {
+  if (topUp.status === "Declined") {
+    return (
+      <Notice tone="warn" title="Card declined">
+        Nothing was charged or credited{topUp.declineReason ? ` (${topUp.declineReason})` : ""}.
+      </Notice>
+    );
+  }
+  if (topUp.status === "Pending") {
+    return (
+      <Notice tone="warn" title="Still processing">
+        The card gateway has not answered yet. The top-up goes on in the background; the balance updates when it is
+        credited. Submitting again with the same amount reuses the key and never charges twice.
+      </Notice>
+    );
+  }
+  return (
+    <Notice tone="ok" title={replayed ? "Already applied" : "Topped up"}>
+      {replayed
+        ? `The server had this request already and replayed its answer; nothing was credited twice.`
+        : `${formatMoney(topUp.amount)} added.`}
+    </Notice>
   );
 }
 

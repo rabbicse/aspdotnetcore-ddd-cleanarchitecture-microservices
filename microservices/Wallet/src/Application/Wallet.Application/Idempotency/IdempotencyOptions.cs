@@ -11,13 +11,6 @@ public sealed class IdempotencyOptions
     /// </summary>
     public TimeSpan KeyLifetime { get; set; } = TimeSpan.FromHours(24);
 
-    /// <summary>
-    /// How long a top-up in flight (card charged or being charged, credit not yet committed) holds its key (default 30
-    /// seconds; longer than the card gateway's timeout). A retry within the lease is answered 409 "in progress"; after
-    /// it, the retry resumes the top-up with the same top-up id.
-    /// </summary>
-    public TimeSpan InFlightLease { get; set; } = TimeSpan.FromSeconds(30);
-
     /// <summary>The expired keys' cleanup (<c>Idempotency:Cleanup</c>).</summary>
     public IdempotencyCleanupOptions Cleanup { get; set; } = new();
 }

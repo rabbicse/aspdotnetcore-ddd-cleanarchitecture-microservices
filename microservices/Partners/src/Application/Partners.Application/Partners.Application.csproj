@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Use cases go under UseCases/<Feature>/{Commands,Queries,...}, handled through Mehedi.Mediator (never MediatR).
+       IntegrationEvents holds the event contract (published events, consumed copies, their handlers). -->
+  <ItemGroup>
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+    <PackageReference Include="Mehedi.Application.SharedKernel" />
+    <PackageReference Include="Mehedi.EventBus.Abstractions" />
+    <PackageReference Include="Mehedi.Mediator" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Core\Partners.Domain\Partners.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

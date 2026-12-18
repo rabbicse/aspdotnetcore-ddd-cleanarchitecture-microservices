@@ -32,7 +32,7 @@ env:
   # matches names on it; the helper scripts would add it for "screening" anyway, and "screening" also brings Kafka
   # Connect + Debezium (change data capture into that index). Not needed: minio (documents), analytics, audit,
   # observability, web.
-  STORYLINE_OVERLAYS: postgres search wallet screening payout notification accounting
+  STORYLINE_OVERLAYS: postgres search wallet screening payout partners notification accounting
 
 jobs:
   storyline:

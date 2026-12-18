@@ -32,3 +32,13 @@ public sealed record PayoutSucceededIntegrationEvent(Guid PayoutId, Guid Withdra
 [EventName("payout.failed.v1")]
 public sealed record PayoutFailedIntegrationEvent(Guid PayoutId, Guid WithdrawalId, int Attempts, string ReasonCode)
     : IntegrationEvent;
+
+/// <summary><c>partners.card-charge-approved.v1</c> on <c>partners.card-charge-results</c>: the top-up is credited.</summary>
+[EventName("partners.card-charge-approved.v1")]
+public sealed record CardChargeApprovedIntegrationEvent(Guid TopUpId, long Amount, string Currency, string CardReference)
+    : IntegrationEvent;
+
+/// <summary><c>partners.card-charge-declined.v1</c> on <c>partners.card-charge-results</c>: the top-up is declined.</summary>
+[EventName("partners.card-charge-declined.v1")]
+public sealed record CardChargeDeclinedIntegrationEvent(Guid TopUpId, long Amount, string Currency, string ReasonCode)
+    : IntegrationEvent;

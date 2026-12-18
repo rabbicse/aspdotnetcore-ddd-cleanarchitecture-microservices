@@ -67,7 +67,8 @@ public sealed class StorylineTests : IClassFixture<StorylineFixture>
             _story.Ivan, message => message.Subject == "We could not verify your identity", "KYC rejected");
     }
 
-    // Case 3: a top-up is one local transaction, and the Idempotency-Key makes a retry safe.
+    // Case 3: a top-up is accepted (202 Pending), the card gateway in Partners answers through Kafka, and Wallet.Worker
+    // credits it once; the Idempotency-Key makes a retry of the request safe.
     [StorylineFact]
     public async Task A_top_up_is_credited_once_however_often_it_is_sent()
     {
@@ -78,15 +79,19 @@ public sealed class StorylineTests : IClassFixture<StorylineFixture>
         var path = $"/api/wallets/{walletId}/top-ups";
 
         using var first = await _api.PostWithKeyAsync(path, new { amount }, key);
-        await StorylineApi.ExpectStatusAsync(first, HttpStatusCode.Created, "top-up");
-        var topUp = await StorylineApi.ReadAsync<TopUpDto>(first);
-        Assert.Equal(before.Balance + amount, topUp.Balance);
+        await StorylineApi.ExpectStatusAsync(first, HttpStatusCode.Accepted, "top-up");
+        var accepted = await StorylineApi.ReadAsync<TopUpAcceptedDto>(first);
+        Assert.Equal("Pending", accepted.Status);
+
+        var topUp = await _api.WaitForTopUpAsync(accepted.TopUpId);
+        Assert.Equal("Completed", topUp.Status);
+        Assert.Equal(amount, topUp.Amount);
 
         using var replay = await _api.PostWithKeyAsync(path, new { amount }, key);
-        await StorylineApi.ExpectStatusAsync(replay, HttpStatusCode.Created, "replayed top-up");
+        await StorylineApi.ExpectStatusAsync(replay, HttpStatusCode.Accepted, "replayed top-up");
         Assert.True(replay.Headers.TryGetValues("Idempotency-Replayed", out var replayed) && replayed.Single() == "true",
             "A replay carries Idempotency-Replayed: true.");
-        Assert.Equal(topUp.TopUpId, (await StorylineApi.ReadAsync<TopUpDto>(replay)).TopUpId);
+        Assert.Equal(accepted.TopUpId, (await StorylineApi.ReadAsync<TopUpAcceptedDto>(replay)).TopUpId);
 
         using var reused = await _api.PostWithKeyAsync(path, new { amount = 5 }, key);
         await StorylineApi.ExpectStatusAsync(reused, HttpStatusCode.UnprocessableEntity, "same key, other body");

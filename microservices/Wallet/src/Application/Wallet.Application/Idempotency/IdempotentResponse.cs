@@ -15,12 +15,9 @@ public enum IdempotentOutcome
 
     /// <summary>The key was used before for a different request: refused (HTTP 422), nothing changed.</summary>
     KeyReused,
-
-    /// <summary>The same key and request are still being processed by an earlier request: refused (HTTP 409), retry later.</summary>
-    InProgress,
 }
 
-/// <summary>The answer to an idempotent command. <see cref="Body"/> is null for <see cref="IdempotentOutcome.KeyReused"/> and <see cref="IdempotentOutcome.InProgress"/>.</summary>
+/// <summary>The answer to an idempotent command. <see cref="Body"/> is null for <see cref="IdempotentOutcome.KeyReused"/>.</summary>
 public sealed record IdempotentResponse<T>(IdempotentOutcome Outcome, T? Body)
     where T : class;
 
@@ -32,8 +29,6 @@ public static class IdempotentResponse
     public static IdempotentResponse<T> Replayed<T>(T body) where T : class => new(IdempotentOutcome.Replayed, body);
 
     public static IdempotentResponse<T> KeyReused<T>() where T : class => new(IdempotentOutcome.KeyReused, null);
-
-    public static IdempotentResponse<T> InProgress<T>() where T : class => new(IdempotentOutcome.InProgress, null);
 }
 
 /// <summary>
@@ -57,23 +52,18 @@ public sealed class IdempotencyCheck<T>
 
     public string RequestHash { get; }
 
-    /// <summary>The row to reuse, if there is one: expired, or in flight with a lapsed lease (<see cref="CanResume"/>).</summary>
+    /// <summary>The expired row to reuse, if there is one.</summary>
     public IdempotencyRecord? Existing { get; }
 
-    /// <summary>The earlier answer (replayed, refused, or still in progress); null when the request should run.</summary>
+    /// <summary>The earlier answer (replayed, or refused); null when the request should run.</summary>
     public IdempotentResponse<T>? Answer { get; }
 
-    /// <summary>The same request was left in flight and its lease ran out: resume it with <see cref="IdempotencyRecord.ResourceId"/>.</summary>
-    public bool CanResume => Answer is null && Existing is { IsCompleted: false, ResourceId: not null } && !Expired;
-
-    private bool Expired { get; init; }
-
-    internal static IdempotencyCheck<T> Of(string key, string hash, IdempotencyRecord? existing, IdempotentResponse<T>? answer, bool expired) =>
-        new(key, hash, existing, answer) { Expired = expired };
+    internal static IdempotencyCheck<T> Of(string key, string hash, IdempotencyRecord? existing, IdempotentResponse<T>? answer) =>
+        new(key, hash, existing, answer);
 
     /// <summary>
     /// Stages the response with the key (a new row, or the expired one reused); saved by the same unit of work as the
-    /// change. A request that stored nothing before (transfers, withdrawals) uses this.
+    /// change.
     /// </summary>
     public void Remember(IIdempotencyStore store, Guid resourceId, int statusCode, T body, DateTime now, TimeSpan lifetime)
     {
@@ -85,26 +75,7 @@ public sealed class IdempotencyCheck<T>
             return;
         }
 
-        Existing.Restart(RequestHash, resourceId, now, lifetime);
-        Existing.Complete(statusCode, json);
-    }
-
-    /// <summary>
-    /// Stages an in-flight record for work done outside the database (a card charge), holding the key for
-    /// <paramref name="lease"/>; the caller commits it before doing the work. Returns the record to complete later.
-    /// </summary>
-    public IdempotencyRecord Begin(IIdempotencyStore store, Guid resourceId, DateTime now, TimeSpan lifetime, TimeSpan lease)
-    {
-        ArgumentNullException.ThrowIfNull(store);
-        if (Existing is null)
-        {
-            var record = IdempotencyRecord.InFlight(Key, RequestHash, resourceId, now, lifetime, lease);
-            store.Add(record);
-            return record;
-        }
-
-        Existing.Restart(RequestHash, resourceId, now, lifetime, lease);
-        return Existing;
+        Existing.Restart(RequestHash, resourceId, statusCode, json, now, lifetime);
     }
 }
 
@@ -129,9 +100,9 @@ public static class IdempotencyKeys
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonicalRequest, Json)));
 
     /// <summary>
-    /// Looks the key up. A completed record answers (replayed, or refused because the request differs); an in-flight
-    /// one answers "in progress" while its lease runs, and can be resumed after it; an expired one answers nothing and
-    /// is reused. Call it after the ownership check, so a replay never shows another user's answer.
+    /// Looks the key up. A stored record answers (replayed, or refused because the request differs); an expired one (or
+    /// one without a response, left by an older version) answers nothing and is reused. Call it after the ownership
+    /// check, so a replay never shows another user's answer.
     /// </summary>
     public static async Task<IdempotencyCheck<T>> CheckAsync<T>(
         IIdempotencyStore store, string scopedKey, string requestHash, DateTime now, CancellationToken cancellationToken)
@@ -141,27 +112,21 @@ public static class IdempotencyKeys
         var stored = await store.FindAsync(scopedKey, cancellationToken).ConfigureAwait(false);
         if (stored is null)
         {
-            return IdempotencyCheck<T>.Of(scopedKey, requestHash, null, null, expired: false);
+            return IdempotencyCheck<T>.Of(scopedKey, requestHash, null, null);
         }
 
-        if (stored.IsExpired(now))
+        if (stored.IsExpired(now) || !stored.IsCompleted)
         {
-            return IdempotencyCheck<T>.Of(scopedKey, requestHash, stored, null, expired: true);
+            return IdempotencyCheck<T>.Of(scopedKey, requestHash, stored, null);
         }
 
         if (!string.Equals(stored.RequestHash, requestHash, StringComparison.Ordinal))
         {
-            return IdempotencyCheck<T>.Of(scopedKey, requestHash, stored, IdempotentResponse.KeyReused<T>(), expired: false);
-        }
-
-        if (!stored.IsCompleted)
-        {
-            var answer = stored.IsLocked(now) || stored.ResourceId is null ? IdempotentResponse.InProgress<T>() : null;
-            return IdempotencyCheck<T>.Of(scopedKey, requestHash, stored, answer, expired: false);
+            return IdempotencyCheck<T>.Of(scopedKey, requestHash, stored, IdempotentResponse.KeyReused<T>());
         }
 
         var body = JsonSerializer.Deserialize<T>(stored.ResponseBody!, Json)
             ?? throw new InvalidOperationException($"The stored response for an idempotency key is not a {typeof(T).Name}.");
-        return IdempotencyCheck<T>.Of(scopedKey, requestHash, stored, IdempotentResponse.Replayed(body), expired: false);
+        return IdempotencyCheck<T>.Of(scopedKey, requestHash, stored, IdempotentResponse.Replayed(body));
     }
 }

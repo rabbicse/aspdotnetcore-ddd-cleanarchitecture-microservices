@@ -1,8 +1,12 @@
 # Wallet service (microservices/Wallet): wallets, top-ups, P2P transfers and withdrawals (docs/wallet/README.md).
 #   wallet-api     REST on wallet-api:8080, host http://localhost:${WALLET_API_PORT:-18081}; applies the migrations at
 #                  startup (Docker environment) and runs the outbox relay that publishes Wallet's events to Kafka
-#   wallet-worker  Kafka consumer group "wallet": kyc.customer-verified.v1 opens a wallet; screening.results and
-#                  payout.results drive the transfer and withdrawal sagas; failures are dead-lettered to wallet.dlq
+#                  (wallet.events, screening.requests, payout.requests, partners.card-charge-requests)
+#   wallet-worker  Kafka consumer group "wallet": kyc.customer-verified.v1 opens a wallet; partners.card-charge-results
+#                  completes or declines top-ups; screening.results and payout.results drive the transfer and
+#                  withdrawal sagas; failures are dead-lettered to wallet.dlq. It also rejects transfers left in
+#                  screening longer than WALLET_TRANSFER_TIMEOUT and reports stuck top-ups and withdrawals as metrics
+#                  (alerts TopUpsStuckPending / WithdrawalsStuckPending, devops/observability/alerts/wallet.rules.yml)
 #
 # Storage: database "wallet" (role "wallet", WALLET_DB_PASSWORD) on the shared PostgreSQL, created by
 # postgres/init/02-services.sh and reached through PgBouncer in transaction mode like KYC. Needs compose.postgres.yml,
@@ -37,8 +41,8 @@ services:
         condition: service_completed_successfully
       kafka:
         condition: service_started
-      # The relay publishes to wallet.events, screening.requests and payout.requests: the topics must exist with
-      # their documented partitions first.
+      # The relay publishes to wallet.events, screening.requests, payout.requests and partners.card-charge-requests:
+      # the topics must exist with their documented partitions first.
       kafka-init:
         condition: service_completed_successfully
     healthcheck:
@@ -64,6 +68,12 @@ services:
       ConnectionStrings__WalletConnection: "Host=pgbouncer;Port=6432;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
       ConnectionStrings__Kafka: "kafka:9092"
       Observability__Enabled: "false"
+      # A transfer still waiting for Screening after this is rejected ("screening-timeout") and its hold released.
+      Sagas__TransferTimeout: "${WALLET_TRANSFER_TIMEOUT:-00:10:00}"
+      # Top-ups and withdrawals are never failed on a timer (the card or the bank may still act); past these they
+      # count as stuck in the wallet.*.pending.stuck.count gauges and the alerts fire.
+      Sagas__Monitoring__TopUpStuckAfter: "${WALLET_TOPUP_STUCK_AFTER:-00:05:00}"
+      Sagas__Monitoring__WithdrawalStuckAfter: "${WALLET_WITHDRAWAL_STUCK_AFTER:-00:30:00}"
     depends_on:
       wallet-api:
         condition: service_healthy

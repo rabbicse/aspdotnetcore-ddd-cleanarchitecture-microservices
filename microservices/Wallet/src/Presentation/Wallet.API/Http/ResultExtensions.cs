@@ -44,9 +44,8 @@ internal static class ResultExtensions
     }
 
     /// <summary>
-    /// An idempotent command's answer: the response (first time or replayed, with <see cref="ReplayedHeader"/>), 422
-    /// when the key was used for a different request, or 409 (with <c>Retry-After</c>) while an earlier request with
-    /// the same key is still in flight.
+    /// An idempotent command's answer: the response (first time or replayed, with <see cref="ReplayedHeader"/>), or 422
+    /// when the key was used for a different request.
     /// </summary>
     public static IActionResult ToIdempotentActionResult<T>(
         this Result<IdempotentResponse<T>> result,
@@ -66,12 +65,6 @@ internal static class ResultExtensions
                         detail: "This Idempotency-Key was already used for a different request. Use a new key.",
                         statusCode: StatusCodes.Status422UnprocessableEntity,
                         title: "The idempotency key does not match the request.");
-                case IdempotentOutcome.InProgress:
-                    controller.Response.Headers.RetryAfter = "1";
-                    return controller.Problem(
-                        detail: "A request with this Idempotency-Key is still in progress. Retry it shortly with the same key.",
-                        statusCode: StatusCodes.Status409Conflict,
-                        title: "The request is still in progress.");
                 case IdempotentOutcome.Replayed:
                     controller.Response.Headers[ReplayedHeader] = "true";
                     break;

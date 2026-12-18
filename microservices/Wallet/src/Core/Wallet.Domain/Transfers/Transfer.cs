@@ -32,6 +32,12 @@ public sealed class Transfer : AggregateRoot<Guid>
     /// <summary>The longest reason code kept from Screening.</summary>
     public const int MaxReasonLength = 100;
 
+    /// <summary>
+    /// Wallet's own reason code for a transfer Screening did not answer in time (<c>Sagas:TransferTimeout</c>): the hold
+    /// is released as for a flagged transfer.
+    /// </summary>
+    public const string ScreeningTimeoutReason = "screening-timeout";
+
     /// <summary>For EF Core.</summary>
     private Transfer() { }
 
@@ -154,6 +160,16 @@ public sealed class Transfer : AggregateRoot<Guid>
             Id, FromWalletId, SenderCustomerId, Amount.MinorUnits, Amount.Currency, RejectionReason, now));
     }
 
+    /// <summary>
+    /// Screening did not answer in time: the transfer is rejected with <see cref="ScreeningTimeoutReason"/> and the
+    /// hold released (compensation), as for a flagged transfer. A screening result that arrives later is ignored.
+    /// </summary>
+    /// <exception cref="DomainException">The transfer is finished, or the wallet is not the sender's.</exception>
+    public void Expire(WalletAccount sender, TimeProvider clock) => Reject(sender, ScreeningTimeoutReason, clock);
+
+    /// <summary>Whether the transfer is still waiting for Screening and was requested at or before <paramref name="cutoff"/>.</summary>
+    public bool HasTimedOut(DateTime cutoff) => !IsFinished && CreatedOn <= cutoff;
+
     private void EnsureScreening()
     {
         if (IsFinished)
@@ -179,6 +195,12 @@ public sealed class Transfer : AggregateRoot<Guid>
 public interface ITransferRepository
 {
     Task<Transfer?> GetAsync(Guid transferId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The ids of up to <paramref name="limit"/> transfers still waiting for Screening that were requested at or before
+    /// <paramref name="cutoff"/>, oldest first.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FindWaitingSinceAsync(DateTime cutoff, int limit, CancellationToken cancellationToken);
 
     void Add(Transfer transfer);
 }

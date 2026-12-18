@@ -4,11 +4,11 @@
 > contract: [docs/api.md](docs/api.md). With auth on, a wallet is for its owner (the Chabi `sub` KYC recorded) and
 > operators only ([ownership](docs/api.md#ownership)).
 
-Owns the money. Opens a wallet for every verified customer, credits top-ups and orchestrates the two sagas that move money out of a wallet: peer-to-peer transfers (screened by Screening) and withdrawals (paid out by Payout). Holds instead of up-front debits, a double-entry ledger, idempotency keys and optimistic concurrency on `wallets.version`.
+Owns the money. Opens a wallet for every verified customer, credits top-ups once the card gateway approves them and orchestrates the two sagas that move money out of a wallet: peer-to-peer transfers (screened by Screening) and withdrawals (paid out by Payout). Holds instead of up-front debits, a double-entry ledger, idempotency keys and optimistic concurrency on `wallets.version`.
 
 Pattern it teaches: Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga**.
 
-Owns: `Wallet` (with `Hold`s, `Money` in BDT minor units), `Transfer` and `Withdrawal` (saga state), `LedgerEntry` (append only).
+Owns: `Wallet` (with `Hold`s, `Money` in BDT minor units), `TopUp`, `Transfer` and `Withdrawal` (saga state), `LedgerEntry` (append only).
 
 ## Core cases
 
@@ -17,15 +17,20 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
 - 1 Onboarding, cleared: Wallet.Worker consumes `kyc.customer-verified.v1`, records a `verified_customers` row and opens
   a wallet with a zero balance, owned by the event's `ownerId` (the Chabi `sub` that registered the customer) (both idempotent: a redelivery or a second verification opens nothing), publishing
   `wallet.opened.v1`.
-- 3 Top-up: `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`. The key is committed in flight with a new
-  top-up id, the fake card gateway is charged (always approves, idempotent by top-up id), then one local transaction
-  books the credit, the ledger posting (wallet +, card gateway -), the completed idempotency record and
-  `wallet.topped-up.v1` in the outbox. A retry resumes with the same top-up id: the card is charged once.
+- 3 Top-up (`TopUp`: Pending -> Completed | Declined): `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`
+  checks ownership, then the key, then stores in ONE transaction the pending top-up, the idempotency record (with its
+  `202` answer) and `wallet.card-charge-requested.v1` (topic `partners.card-charge-requests`, key topUpId) in the
+  outbox, and answers `202` with `Location: /api/top-ups/{topUpId}`. Wallet makes no HTTP call to the card gateway:
+  the gateway answers on `partners.card-charge-results`. `partners.card-charge-approved.v1` credits the wallet, posts
+  the ledger (wallet +, card gateway -) and publishes `wallet.topped-up.v1`; `partners.card-charge-declined.v1` marks
+  the top-up Declined and publishes `wallet.top-up-declined.v1` (reason code only). `GET /api/top-ups/{id}`. A top-up
+  is never failed on a timer (the card may still be charged): a long wait is an alert ([below](#saga-timeouts-and-stuck-sagas)).
 - 4-5 P2P transfer saga (`Transfer`: Screening -> Completed | Rejected): `POST /api/transfers` places a hold on the
   sender, stores the transfer and stages `wallet.transfer-screening-requested.v1`, then answers `202`.
   `screening.transfer-cleared.v1` captures the hold, credits the recipient, posts the ledger (sender -, recipient +)
   and publishes `wallet.transfer-completed.v1`; `screening.transfer-flagged.v1` releases the hold (compensation) and
-  publishes `wallet.transfer-rejected.v1` with Screening's reason code. `GET /api/transfers/{id}`.
+  publishes `wallet.transfer-rejected.v1` with Screening's reason code. A transfer still in screening after
+  `Sagas:TransferTimeout` (10 min) is rejected the same way with reason `screening-timeout`. `GET /api/transfers/{id}`.
 - 6 Withdrawal saga (`Withdrawal`: PayoutPending -> Completed | Failed): `POST /api/withdrawals` places a hold and stages
   `wallet.payout-requested.v1`. `payout.succeeded.v1` captures the hold and posts the ledger (wallet -, bank +),
   `wallet.withdrawal-completed.v1`; `payout.failed.v1` releases it, `wallet.withdrawal-failed.v1`.
@@ -37,13 +42,15 @@ Every path that changes money is idempotent, and the database backs each rule up
 
 | Entry point | Guard |
 |---|---|
-| `POST /api/wallets/{id}/top-ups`, `POST /api/transfers`, `POST /api/withdrawals` | `Idempotency-Key` per operation and wallet: replay (`Idempotency-Replayed: true`), `422` for another body, `409` while in flight; ownership checked first; keys expire after 24 h and Wallet.API deletes them ([docs/api.md](docs/api.md#idempotency)) |
-| Card charge (top-up) | keyed by the top-up id, committed with the key before the charge; a retry resumes with the same id |
+| `POST /api/wallets/{id}/top-ups`, `POST /api/transfers`, `POST /api/withdrawals` | `Idempotency-Key` per operation and wallet, stored in the same transaction as the change: replay (`Idempotency-Replayed: true`), `422` for another body, `409` for a racing second request with the same key; ownership checked first; keys expire after 24 h and Wallet.API deletes them ([docs/api.md](docs/api.md#idempotency)) |
+| Card charge request (top-up) | `partners.card-charge-requests` is keyed by, and carries, the top-up id for the card gateway to dedupe on; one request per top-up (same transaction as the top-up and its key) |
+| `partners.card-charge-approved/declined.v1` | inbox; a finished top-up ignores any later answer (a contradicting one is logged as a warning); an approval for another amount or currency fails (retried, then `wallet.dlq`) and credits nothing |
 | `kyc.customer-verified.v1` | inbox; a known customer or an existing wallet is left as is (no error); unique `wallets.customer_id` makes a racing second wallet a retried conflict, never a second wallet |
 | `screening.transfer-cleared/flagged.v1` | inbox; a finished transfer ignores any later result (a contradicting one is logged as a warning) |
 | `payout.succeeded/failed.v1` | inbox; a finished withdrawal ignores any later result (likewise) |
 | Hold capture or release | a hold closes once (`DomainException` otherwise); every change bumps `wallets.version`, so two results handled at once cannot both commit |
 | Ledger | unique `(posting_id, wallet_id)`: a top-up, transfer or withdrawal posts to a wallet once, whatever the code does |
+| Transfer timeout | `ExpireTransferCommand` re-checks the transfer under the wallet's version: a result that arrived meanwhile wins, and a timed-out transfer ignores a late result like any finished one |
 | Outgoing events | the outbox row's id is the event id (`event-id` header) on every relay attempt; `screening.requests` and `payout.requests` are keyed by, and carry, the transfer and withdrawal id for Screening and Payout to dedupe on |
 
 So a message redelivered after the inbox row is gone (`InboxRetention`) still changes nothing.
@@ -54,7 +61,8 @@ Produces:
 
 | Topic | Key | Events |
 |---|---|---|
-| `wallet.events` | walletId (the sender's for transfers) | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` |
+| `wallet.events` | walletId (the sender's for transfers) | `wallet.opened.v1`, `-topped-up.v1`, `-top-up-declined.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` |
+| `partners.card-charge-requests` | topUpId | `wallet.card-charge-requested.v1` (`topUpId`, `walletId`, `amount`, `currency`) |
 | `screening.requests` | transferId | `wallet.transfer-screening-requested.v1` |
 | `payout.requests` | withdrawalId | `wallet.payout-requested.v1` |
 
@@ -65,6 +73,7 @@ Consumes:
 | `kyc.customers` | `kyc.customer-verified.v1` |
 | `screening.results` | `screening.transfer-cleared.v1`, `screening.transfer-flagged.v1` |
 | `payout.results` | `payout.succeeded.v1`, `payout.failed.v1` |
+| `partners.card-charge-results` | `partners.card-charge-approved.v1` (`topUpId`, `amount`, `currency`, `cardReference`), `partners.card-charge-declined.v1` (`topUpId`, `amount`, `currency`, `reasonCode`) |
 
 Every message leaves through a transactional outbox and arrives through an idempotent inbox, with KYC's headers
 (`event-name`, `event-id`, `occurred-on`, W3C trace context). Its own PostgreSQL database (`wallet`); no HTTP calls to
@@ -79,7 +88,41 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
   `GET /api/me` echoes the caller. A wallet, its ledger and its transfers and withdrawals are for the wallet's owner and
   operators (`wallet:read`; `wallet:operate` to also move money); `GET /api/wallets/me` is the caller's own. See
   [docs/api.md](docs/api.md#ownership) and [docs/identity.md](../../docs/identity.md).
-- **Wallet.Worker**: runs the Kafka consumers. It is a web host only so it can answer `/health/live` and `/health/ready`.
+- **Wallet.Worker**: runs the Kafka consumers, the transfer timeout sweep and the stuck-saga monitor. It is a web host
+  only so it can answer `/health/live` and `/health/ready`.
+
+## Saga timeouts and stuck sagas
+
+Only a transfer is ended on a timer. Screening's answer moves no money outside Wallet, so giving up is safe; the card
+gateway and the bank do move money outside, so failing a top-up or a withdrawal on a timer could lose or duplicate it.
+Those are reported instead, and a person looks.
+
+- **Transfer timeout**: `TransferTimeoutService` (Wallet.Worker, `Sagas:TimeoutSweep`: `Enabled`, `Interval` 30 s,
+  `BatchSize` 100) finds transfers still in `Screening` since `Sagas:TransferTimeout` (10 min, `WALLET_TRANSFER_TIMEOUT`
+  in compose; indexed `(status, created_on)`) and sends `ExpireTransferCommand` for each: the transfer is rejected with
+  reason `screening-timeout`, the hold is released and `wallet.transfer-rejected.v1` is published. A full batch is
+  followed at once by the next one.
+- **Stuck top-ups and withdrawals**: `PendingSagaMonitor` (Wallet.Worker, `Sagas:Monitoring`: `Enabled`, `Interval`
+  30 s, `TopUpStuckAfter` 5 min / `WALLET_TOPUP_STUCK_AFTER`, `WithdrawalStuckAfter` 30 min /
+  `WALLET_WITHDRAWAL_STUCK_AFTER`) counts the waiting rows and reports, on meter `Wallet`:
+
+  | Instrument | Prometheus | Meaning |
+  |---|---|---|
+  | `wallet.topups.pending.count` | `wallet_topups_pending_count` | top-ups `Pending` |
+  | `wallet.topups.pending.stuck.count` | `wallet_topups_pending_stuck_count` | of those, older than `TopUpStuckAfter` |
+  | `wallet.topups.pending.oldest.age` (s) | `wallet_topups_pending_oldest_age_seconds` | age of the oldest pending top-up |
+  | `wallet.topups.pending.stuck.threshold` (s) | `wallet_topups_pending_stuck_threshold_seconds` | `TopUpStuckAfter` |
+  | `wallet.withdrawals.pending.count` | `wallet_withdrawals_pending_count` | withdrawals `PayoutPending` |
+  | `wallet.withdrawals.pending.stuck.count` | `wallet_withdrawals_pending_stuck_count` | of those, older than `WithdrawalStuckAfter` |
+  | `wallet.withdrawals.pending.oldest.age` (s) | `wallet_withdrawals_pending_oldest_age_seconds` | age of the oldest |
+  | `wallet.withdrawals.pending.stuck.threshold` (s) | `wallet_withdrawals_pending_stuck_threshold_seconds` | `WithdrawalStuckAfter` |
+
+  A count older than five intervals is not reported (the series go stale rather than repeat an old value); a change
+  to a non-zero stuck count is logged as a warning. The Prometheus alerts `TopUpsStuckPending` and
+  `WithdrawalsStuckPending` (`devops/observability/alerts/wallet.rules.yml`, promtool tests in
+  `wallet.rules.test.yml`) fire when a stuck count stays above zero for 2 minutes.
+
+Both are off in `Testing`.
 
 ## Persistence and messaging
 
@@ -89,7 +132,9 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 - **Write store**: `WalletDbContext` on PostgreSQL (`ConnectionStrings:WalletConnection`, database `wallet` through
   PgBouncer in transaction mode; no `EnableRetryOnFailure`). `Database:MigrateOnStartup=true` makes Wallet.API apply
   the migrations at startup (`InitialCreate`: outbox and inbox; `WalletCore`: the tables below; `WalletOwner`;
-  `IdempotencyExpiry`: key expiry and leases, unique ledger posting per wallet).
+  `IdempotencyExpiry`: key expiry, unique ledger posting per wallet; `AsyncTopUps`: `top_ups`, the
+  `(status, created_on)` indexes of transfers and withdrawals, and drops `idempotency_keys.locked_until`, deleting the
+  keys an older version left in flight).
 
   | Table | Holds |
   |---|---|
@@ -97,10 +142,11 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   | `wallets` | `balance_minor`, `currency`, `version` (concurrency token), unique `customer_id`, indexed `owner_id` |
   | `holds` | per wallet: amount, reason (`Transfer`/`Withdrawal`) and its id, `Open`/`Captured`/`Released` |
   | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`), each posting sums to zero |
-  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) |
-  | `idempotency_keys` | scoped key, request hash, resource id, stored status and body (null while in flight), `expires_on` (indexed), `locked_until`, `version` |
+  | `top_ups` | saga state: wallet, customer, amount, `Pending`/`Completed`/`Declined`, decline reason, card reference; indexed `(status, created_on)` |
+  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`); indexed `(status, created_on)` |
+  | `idempotency_keys` | scoped key, request hash, resource id, stored status and body, `expires_on` (indexed), `version` |
 
-- **Idempotency keys**: `Idempotency:KeyLifetime` (24 h), `Idempotency:InFlightLease` (30 s) and
+- **Idempotency keys**: `Idempotency:KeyLifetime` (24 h) and
   `Idempotency:Cleanup` (`Enabled`, `Interval` 15 min, `BatchSize` 1000). `IdempotencyKeyCleanupService`, a
   `BackgroundService` in Wallet.API (`AddIdempotencyKeyCleanup`; off in Testing), deletes expired keys in batches.
 - **Concurrency**: every change bumps `wallets.version`; `UnitOfWork` turns `DbUpdateConcurrencyException` and unique
@@ -111,7 +157,7 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   The outbox relay runs in Wallet.API (`Messaging:Outbox:RelayEnabled`, off in Wallet.Worker) and publishes to Kafka
   (`ConnectionStrings:Kafka` or `Messaging:Kafka:BootstrapServers`). The published events are declared in
   `Wallet.Application/IntegrationEvents`.
-- **Consuming**: Wallet.Worker runs consumer group `wallet` on the three topics above, behind the inbox (outermost
+- **Consuming**: Wallet.Worker runs consumer group `wallet` on the four topics above, behind the inbox (outermost
   filter, same database); failures are retried, then dead-lettered to `wallet.dlq` (`Messaging:Consumer`). The
   handlers (`WalletConsumers.cs`) send the matching command through the mediator and throw on any non-`Ok` result, so
   a message is never marked handled without its effect.
@@ -135,7 +181,7 @@ Wallet/
 │   │                                               # outbox, inbox, Kafka, migrations; OpenTelemetry
 │   └── Presentation/
 │       ├── Wallet.API/                             # OpenAPI, RFC 9457 errors, /health/*
-│       └── Wallet.Worker/                          # Kafka consumers behind the inbox; /health/* only
+│       └── Wallet.Worker/                          # Kafka consumers behind the inbox, transfer timeout, stuck-saga gauges; /health/* only
 └── tests/
     ├── Wallet.Domain.UnitTests/                    # aggregates, money, postings, DomainDependencyTests
     ├── Wallet.Application.UnitTests/               # handlers (NSubstitute, FixedTimeProvider), idempotency, mapper
@@ -145,7 +191,8 @@ Wallet/
     └── Wallet.Worker.Tests/                        # WebApplicationFactory: consumers through the dispatcher, inbox
 ```
 
-Not here yet: a real card gateway (and the reconciliation of top-ups left in flight longer than its key lifetime).
+Not here yet: a real card gateway (the gateway behind `partners.card-charge-*` is a fake), and an automatic
+resolution of top-ups or withdrawals left waiting (they alert; a person resolves them).
 
 ## Build and test
 

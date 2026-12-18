@@ -54,7 +54,7 @@ services:
     networks: [kyc-net]
     environment:
       ANALYTICS_KAFKA_BROKERS: "kafka:9092"
-      ANALYTICS_KAFKA_TOPICS: "kyc.customers,screening.requests,screening.results,wallet.events,payout.requests,payout.results"
+      ANALYTICS_KAFKA_TOPICS: "kyc.customers,screening.requests,screening.results,wallet.events,payout.requests,payout.results,partners.card-charge-requests,partners.card-charge-results,partners.bank-payment-requests,partners.bank-payment-results"
       ANALYTICS_KAFKA_GROUP_ID: "analytics"
       ANALYTICS_KAFKA_DEAD_LETTER_TOPIC: "analytics.dlq"
       ANALYTICS_CLICKHOUSE_ADDR: "clickhouse:9000"

@@ -2,6 +2,7 @@ using Mehedi.Application.SharedKernel.Enums;
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.EventBus;
 using Mehedi.Mediator;
+using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Application.UseCases.Withdrawals.Commands;
@@ -22,6 +23,31 @@ public sealed class CustomerVerifiedConsumer(IMediator mediator) : IIntegrationE
     {
         ArgumentNullException.ThrowIfNull(@event);
         var result = await mediator.Send(new OpenWalletCommand(@event.CustomerId, @event.OccurredOnUtc, @event.OwnerId), cancellationToken)
+            .ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+}
+
+/// <summary>Case 3: the card gateway's answer about a top-up credits the wallet or declines the top-up.</summary>
+public sealed class CardChargeResultConsumer(IMediator mediator) :
+    IIntegrationEventHandler<CardChargeApprovedIntegrationEvent>,
+    IIntegrationEventHandler<CardChargeDeclinedIntegrationEvent>
+{
+    public async Task HandleAsync(
+        CardChargeApprovedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(
+            new CompleteTopUpCommand(@event.TopUpId, @event.Amount, @event.Currency, @event.CardReference), cancellationToken)
+            .ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+
+    public async Task HandleAsync(
+        CardChargeDeclinedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(new DeclineTopUpCommand(@event.TopUpId, @event.ReasonCode), cancellationToken)
             .ConfigureAwait(false);
         ConsumerResult.EnsureSucceeded(result, context);
     }

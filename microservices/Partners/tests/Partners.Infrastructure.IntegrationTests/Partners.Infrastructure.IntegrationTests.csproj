@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- These tests start PostgreSQL in Docker (Testcontainers). Docker must be running. Every class is tagged
+       [Trait("Category", "Integration")], so the fast filter (Category!=Integration) skips them. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Infrastructures\Partners.Infrastructure\Partners.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -4,6 +4,7 @@ using Wallet.Application.Abstractions;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.SeedWork;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
@@ -151,6 +152,9 @@ internal sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
         builder.HasOne<Hold>().WithMany().HasForeignKey(transfer => transfer.HoldId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(transfer => transfer.HoldId).IsUnique();
 
+        // The timeout sweep looks for transfers still in Screening, oldest first.
+        builder.HasIndex(transfer => new { transfer.Status, transfer.CreatedOn });
+
         builder.Ignore(transfer => transfer.IsFinished);
         builder.Ignore(transfer => transfer.DomainEvents);
     }
@@ -184,15 +188,50 @@ internal sealed class WithdrawalConfiguration : IEntityTypeConfiguration<Withdra
         builder.HasOne<Hold>().WithMany().HasForeignKey(withdrawal => withdrawal.HoldId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(withdrawal => withdrawal.HoldId).IsUnique();
 
+        // The stuck-saga metrics count the withdrawals still waiting for Payout.
+        builder.HasIndex(withdrawal => new { withdrawal.Status, withdrawal.CreatedOn });
+
         builder.Ignore(withdrawal => withdrawal.IsFinished);
         builder.Ignore(withdrawal => withdrawal.DomainEvents);
     }
 }
 
+/// <summary><c>top_ups</c>: a top-up from a card, pending until the card gateway answers.</summary>
+internal sealed class TopUpConfiguration : IEntityTypeConfiguration<TopUp>
+{
+    public void Configure(EntityTypeBuilder<TopUp> builder)
+    {
+        builder.ToTable("top_ups");
+        builder.HasKey(topUp => topUp.Id);
+        builder.Property(topUp => topUp.Id).HasColumnName("id").ValueGeneratedNever();
+        builder.Property(topUp => topUp.WalletId).HasColumnName("wallet_id");
+        builder.Property(topUp => topUp.CustomerId).HasColumnName("customer_id");
+        builder.ComplexProperty(topUp => topUp.Amount, amount =>
+        {
+            amount.Property(money => money.MinorUnits).HasColumnName("amount_minor");
+            amount.Property(money => money.Currency).HasColumnName("currency")
+                .HasMaxLength(Columns.CurrencyLength).IsFixedLength();
+        });
+        builder.Property(topUp => topUp.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(Columns.EnumLength);
+        builder.Property(topUp => topUp.DeclineReason).HasColumnName("decline_reason").HasMaxLength(TopUp.MaxReasonLength);
+        builder.Property(topUp => topUp.CardReference).HasColumnName("card_reference").HasMaxLength(TopUp.MaxReferenceLength);
+        builder.Property(topUp => topUp.CreatedOn).HasColumnName("created_on");
+        builder.Property(topUp => topUp.UpdatedOn).HasColumnName("updated_on");
+
+        builder.HasOne<WalletAccount>().WithMany().HasForeignKey(topUp => topUp.WalletId).OnDelete(DeleteBehavior.Restrict);
+
+        // The stuck-saga metrics count the pending top-ups.
+        builder.HasIndex(topUp => new { topUp.Status, topUp.CreatedOn });
+
+        builder.Ignore(topUp => topUp.IsFinished);
+        builder.Ignore(topUp => topUp.DomainEvents);
+    }
+}
+
 /// <summary>
-/// <c>idempotency_keys</c>: a request with an <c>Idempotency-Key</c>, in flight or with its response. The key is the
+/// <c>idempotency_keys</c>: a request with an <c>Idempotency-Key</c> and its response. The key is the
 /// primary key, so two requests that store the same key at once cannot both commit; <c>version</c> is the
-/// optimistic-concurrency token, so two requests cannot both take over or complete one record. <c>expires_on</c> is
+/// optimistic-concurrency token, so two requests cannot both reuse one expired record. <c>expires_on</c> is
 /// indexed for the cleanup job.
 /// </summary>
 internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<IdempotencyRecord>
@@ -210,7 +249,6 @@ internal sealed class IdempotencyRecordConfiguration : IEntityTypeConfiguration<
         builder.Property(record => record.ResponseBody).HasColumnName("response_body");
         builder.Property(record => record.CreatedOn).HasColumnName("created_on");
         builder.Property(record => record.ExpiresOn).HasColumnName("expires_on");
-        builder.Property(record => record.LockedUntil).HasColumnName("locked_until");
         builder.Property(record => record.Version).HasColumnName("version").IsConcurrencyToken();
         builder.HasIndex(record => record.ExpiresOn);
         builder.Ignore(record => record.IsCompleted);

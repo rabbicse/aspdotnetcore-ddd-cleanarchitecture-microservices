@@ -9,23 +9,27 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Payout.Application;
 using Payout.Application.Abstractions.Bank;
+using Payout.Application.IntegrationEvents;
+using Payout.Application.UseCases.Payouts.Answers;
 using Payout.Application.UseCases.Payouts.Commands;
 using Payout.Application.UseCases.Payouts.Processing;
-using Payout.Infrastructure.Bank;
 using Payout.Infrastructure.Persistence;
 using Payout.Infrastructure.Processing;
 using PayoutAggregate = Payout.Domain.Payouts.Payout;
 
 namespace Payout.Infrastructure.IntegrationTests;
 
-/// <summary>Payout.Worker's services (consumer, processor) on the test container, with a fake clock.</summary>
+/// <summary>
+/// Payout.Worker's services (consumers, processor) on the test container, with a fake clock. The test plays the bank:
+/// it reads the requests from the outbox and answers through <see cref="AnswerAsync"/>.
+/// </summary>
 public sealed class PostgresHarness : IAsyncDisposable
 {
     public static readonly DateTimeOffset Start = new(2026, 12, 16, 10, 0, 0, TimeSpan.Zero);
 
     private readonly ServiceProvider _services;
 
-    public PostgresHarness(PostgresFixture database, IBankClient bank)
+    public PostgresHarness(PostgresFixture database)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -44,7 +48,6 @@ public sealed class PostgresHarness : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(Clock);
-        services.AddSingleton(bank);
         services.AddApplications();
         services.AddPayoutInfrastructureServices(configuration);
         services.AddPayoutConsumers(configuration);
@@ -93,52 +96,30 @@ public sealed class PostgresHarness : IAsyncDisposable
         return await scope.ServiceProvider.GetRequiredService<PayoutDbContext>().Set<OutboxMessage>().AsNoTracking().ToListAsync();
     }
 
-    public Task<DispatchOutcome> DispatchAsync(string eventName, IntegrationEvent @event)
+    public Task<DispatchOutcome> DispatchAsync(string eventName, IntegrationEvent @event, string topic = PayoutTopics.PayoutRequests)
     {
         var serializer = _services.GetRequiredService<IEventSerializer>();
         var message = new IncomingMessage(
-            "payout.requests",
+            topic,
             @event.EventId.ToString(),
             serializer.Serialize(@event, @event.GetType()),
             new Dictionary<string, string> { [EventHeaders.EventName] = eventName });
         return _services.GetRequiredService<IMessageDispatcher>().DispatchAsync(message, "payout", CancellationToken.None);
     }
 
-    /// <summary>A new <see cref="FakeBank"/> over the container's database, as a restarted worker gets one.</summary>
-    public FakeBank NewFakeBank(FakeBankOptions options, Random? random = null) => new(
-        Options.Create(options),
-        _services.GetRequiredService<FakeBankLedger>(),
-        Clock,
-        _services.GetRequiredService<ILogger<FakeBank>>(),
-        random);
+    /// <summary>The bank's answer, recorded as the consumer of <c>partners.bank-payment-results</c> does.</summary>
+    public async Task<BankAnswerResult> AnswerAsync(Guid payoutId, int attempt, BankOutcome outcome, string? detail = null)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        detail ??= outcome switch
+        {
+            BankOutcome.Accepted => "FB-" + payoutId.ToString("N")[..8],
+            BankOutcome.Declined => BankErrorCodes.AccountClosed,
+            _ => BankErrorCodes.Unavailable,
+        };
+        return await scope.ServiceProvider.GetRequiredService<ISender>()
+            .Send(new RecordBankAnswerCommand(payoutId, attempt, outcome, detail));
+    }
 
     public ValueTask DisposeAsync() => _services.DisposeAsync();
-}
-
-/// <summary>A bank that accepts everything, after running an optional hook (to act while a call is in flight).</summary>
-public sealed class HookedBank(Func<BankPayoutRequest, Task>? onCall = null) : IBankClient
-{
-    private int _calls;
-
-    public int Calls => Volatile.Read(ref _calls);
-
-    public async Task<BankPayoutResponse> PayAsync(BankPayoutRequest request, CancellationToken cancellationToken)
-    {
-        Interlocked.Increment(ref _calls);
-        if (onCall is not null)
-        {
-            await onCall(request);
-        }
-
-        return BankPayoutResponse.Accepted("FB-" + request.IdempotencyKey.ToString("N")[..8]);
-    }
-}
-
-/// <summary>A bank whose behaviour the test sets at run time (to wrap the real FakeBank, which needs the harness).</summary>
-public sealed class DelegatingBank : IBankClient
-{
-    public Func<BankPayoutRequest, CancellationToken, Task<BankPayoutResponse>>? Handler { get; set; }
-
-    public Task<BankPayoutResponse> PayAsync(BankPayoutRequest request, CancellationToken cancellationToken) =>
-        (Handler ?? throw new InvalidOperationException("No bank behaviour set."))(request, cancellationToken);
 }

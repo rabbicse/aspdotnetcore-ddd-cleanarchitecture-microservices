@@ -29,6 +29,7 @@ below**. Risk scoring, case management, multiple currencies, fees, chargebacks a
 | **Notification** | ✅ Done ([README](../../microservices/Notification/README.md)) | `Notification` | Consumer only: fan-out, idempotent inbox, retries, dead-letter topic |
 | **Audit** | ✅ Done | `AuditEntry` (append only) | Written in **Go**, stores to **ClickHouse**. Consumes every topic and keeps one row per event from the envelope only (id, name, subject, time, trace), never the payload. Idempotent by event id, append-only grants. See [`microservices/Audit`](../../microservices/Audit/README.md) |
 | **Analytics** | ✅ Done ([README](../../microservices/Analytics/README.md)) | facts and daily aggregates (read model only) | Written in **Go**, stores to **ClickHouse**. Consumes every domain topic and keeps ids, statuses, amounts and times (never the name), then refreshable materialized views roll them up per day: volumes, transfer outcomes, KYC funnel, payout success and latency. Built from the event contract, not CDC; counts business ids, so a redelivery never double counts. Grafana dashboard *Wallet business* |
+| **Partners** | ✅ Done ([README](../../microservices/Partners/README.md)) | `CardCharge`, `BankPayment` (the partners' memory) | The external partners, faked: a card gateway and a bank, reached **only through Kafka** (request and result topics keyed by the partner's idempotency key). Worker only. The fake bank fails about 1 request in 5 (declines, 503s, lost answers); both are idempotent per key in database `partners` |
 | **Accounting** | ✅ Done ([README](../../microservices/Accounting/README.md)) | `JournalEntry` (append only), chart of accounts | General ledger from the integration events: balanced entries checked by the database, reversals instead of edits, stable entry ids per business id (any arrival order posts the same ledger), trial balance and reconciliation with Wallet and Payout |
 | **Identity + gateway** | 🔌 Identity: compose overlay; ✅ gateway: `microservices/Gateway` | — | [Chabi](../identity.md) tokens verified by each API, YARP gateway |
 
@@ -36,7 +37,7 @@ Rules every service follows, the same as KYC:
 
 - Clean Architecture layers (`Domain → Application → Infrastructure → API`) and a Domain with no package dependencies.
 - Its **own PostgreSQL database**. One Postgres server in compose, one database per service; no service reads another's.
-- **Kafka is the only link** between services. No service calls another over HTTP.
+- **Kafka is the only link** between services, the partners included (Partners). No service calls another over HTTP.
 - Every event leaves through a **transactional outbox** and arrives through an **idempotent inbox** (the event id is
   stored in the same transaction as the change it causes), so at-least-once delivery is safe.
 - No personal data in events, with one deliberate exception: `kyc.customer-created.v1` and `-updated.v1` carry the
@@ -54,10 +55,10 @@ driven from the web or mobile client. The storyline E2E test
 |---|---|---|---|
 | 1 | **Onboarding, cleared**: register → screened → verified → wallet opened → "welcome" notification | KYC, Screening, Wallet, Notification | Choreography; outbox + inbox at every hop |
 | 2 | **Onboarding, flagged**: name matches the sanctions list → KYC rejects → "rejected" notification | KYC, Screening, Notification | Choreography, failure branch |
-| 3 | **Top-up**: fake card always succeeds, wallet credited | Wallet, Notification | One local ACID transaction, `Idempotency-Key` |
+| 3 | **Top-up**: `202 Pending` → the fake card gateway (Partners) approves over Kafka → wallet credited | Wallet, Partners, Notification | Request/result over Kafka, `Idempotency-Key`, one local transaction per step |
 | 4 | **P2P transfer**: sender's funds held → transfer screened → both wallets posted | Wallet, Screening, Notification | Orchestrated saga; two wallets + ledger in one local transaction |
 | 5 | **Transfer flagged**: over the limit or recipient sanctioned → hold released, transfer rejected | Wallet, Screening, Notification | Saga compensation |
-| 6 | **Withdrawal**: funds held → bank payout → hold captured; **the fake bank fails 1 in 5** → hold released | Wallet, Payout, Notification | Orchestrated saga with compensation; retry with backoff |
+| 6 | **Withdrawal**: funds held → bank payout → hold captured; **the fake bank (Partners) fails 1 in 5** → hold released | Wallet, Payout, Partners, Notification | Orchestrated saga with compensation; retry with backoff |
 
 ### 1–2. Onboarding (choreography)
 
@@ -84,13 +85,16 @@ No service is in charge. Each reacts to the event before it.
 Out of scope: a verified customer who changes their details goes back to `Pending` and is screened again, but their
 wallet stays open meanwhile. Freezing it would be the next step.
 
-### 3. Top-up (one local transaction)
+### 3. Top-up (request and result over Kafka)
 
-`POST /api/wallets/{id}/top-ups` with an `Idempotency-Key` header. A fake card gateway always approves. The key is
-first committed "in flight" with a new top-up id, then the gateway is charged with that id (its idempotency key), then
-one database transaction credits the wallet, writes a ledger entry, completes the key and adds `wallet.topped-up.v1` to
-the outbox. Sending the same key again returns the first result and changes nothing; while it is in flight it gets
-`409`. Keys expire after 24 h.
+`POST /api/wallets/{id}/top-ups` with an `Idempotency-Key` header. One transaction stores the key with its `202`
+answer, a `TopUp` in `Pending` and `wallet.card-charge-requested.v1` (topic `partners.card-charge-requests`, the top-up
+id is the gateway's idempotency key) in the outbox. The fake card gateway in Partners approves (or declines) and
+answers on `partners.card-charge-results`; Wallet.Worker then credits the wallet, writes the ledger and publishes
+`wallet.topped-up.v1` in one transaction, or marks the top-up `Declined` (`wallet.top-up-declined.v1`).
+`GET /api/top-ups/{id}` shows where it stands. Sending the same key again returns the same `202` and changes nothing.
+Keys expire after 24 h. A top-up whose answer never comes is not failed (the card may have been charged): it is
+reported (`TopUpsStuckPending`).
 
 ### 4–5. P2P transfer (orchestrated saga)
 
@@ -125,9 +129,11 @@ Both wallets live in the Wallet database, so posting a transfer is an ordinary A
 1. `POST /api/withdrawals` (with `Idempotency-Key`) places a hold, creates the `Withdrawal` in `PayoutPending` and
    publishes `wallet.payout-requested.v1` to `payout.requests`. It answers `202 Accepted`; `GET /api/withdrawals/{id}`
    shows where it stands.
-2. Payout stores a `Payout` keyed by the withdrawal id (a duplicate request is ignored) and calls the fake bank with
-   the payout id as its idempotency key; a timeout is an unknown outcome and is asked again with the same key. The bank
-   times out or fails about 1 call in 5. Transient failures are retried with exponential backoff and jitter, up to 5
+2. Payout stores a `Payout` keyed by the withdrawal id (a duplicate request is ignored) and asks the fake bank in
+   Partners through Kafka (`payout.bank-payment-requested.v1` on `partners.bank-payment-requests`, answers on
+   `partners.bank-payment-results`), with the payout id as its idempotency key on every attempt; no answer within the
+   timeout is an unknown outcome and is asked again with the same key. The bank loses its answer or fails about 1
+   request in 5. Transient failures are retried with exponential backoff and jitter, up to 5
    attempts by default; a decline is not retried. The payouts table is the work queue (`SKIP LOCKED` claims with
    leases), so a restart loses nothing.
 3. It publishes `payout.succeeded.v1` or, when attempts run out or the bank declines, `payout.failed.v1`.
@@ -161,9 +167,13 @@ The full contract (payload fields, headers, dead-letter topics, partitions, vers
 | `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) |
 | `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening, Accounting, Audit, Analytics |
 | `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics |
-| `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Accounting, Audit, Analytics |
+| `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-top-up-declined.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Accounting, Audit, Analytics, Realtime |
 | `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout, Accounting, Audit, Analytics |
 | `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet, Accounting, Audit, Analytics |
+| `partners.card-charge-requests` | topUpId | Wallet | `wallet.card-charge-requested.v1` | Partners, Audit, Analytics |
+| `partners.card-charge-results` | topUpId | Partners | `partners.card-charge-approved.v1`, `-declined.v1` | Wallet, Audit, Analytics |
+| `partners.bank-payment-requests` | payoutId | Payout | `payout.bank-payment-requested.v1` | Partners, Audit, Analytics |
+| `partners.bank-payment-results` | payoutId | Partners | `partners.bank-payment-accepted.v1`, `-declined.v1`, `-unavailable.v1` | Payout, Audit, Analytics |
 | `audit.dlq` | original key | Audit | a message the audit trail can never store (no event id, bad name), plus the error | (inspect by hand) |
 | `notification.dlq` | original key | Notification | the original message plus the last error | (inspect by hand) |
 | `accounting.dlq` | original key | Accounting | the original message plus the last error | (inspect by hand) |

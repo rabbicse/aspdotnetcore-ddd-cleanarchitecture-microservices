@@ -17,7 +17,7 @@ public sealed class PendingPayoutStatisticsTests(PostgresFixture database) : IAs
     [Fact]
     public async Task Without_pending_payouts_the_count_is_empty()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
 
         var statistics = await harness.Services.GetRequiredService<PendingPayoutMonitor>().RefreshAsync(CancellationToken.None);
 
@@ -27,7 +27,7 @@ public sealed class PendingPayoutStatisticsTests(PostgresFixture database) : IAs
     [Fact]
     public async Task Counts_pending_stuck_and_unknown_payouts_and_ignores_final_ones()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         var oldUnknown = await harness.RequestAsync();     // Start: stuck once 15 minutes have passed
         harness.Clock.Advance(TimeSpan.FromMinutes(1));
         var oldFinal = await harness.RequestAsync();       // old, but succeeded: not counted
@@ -55,7 +55,7 @@ public sealed class PendingPayoutStatisticsTests(PostgresFixture database) : IAs
     [Fact]
     public async Task The_stuck_cutoff_is_inclusive()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         await harness.RequestAsync();
         await using var scope = harness.Services.CreateAsyncScope();
         var reader = scope.ServiceProvider.GetRequiredService<IPendingPayoutStatisticsReader>();

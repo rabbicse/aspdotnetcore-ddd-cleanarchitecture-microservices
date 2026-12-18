@@ -1,0 +1,16 @@
+# The partners overlay with observability: traces, metrics and logs from partners-worker over OTLP to the OpenTelemetry
+# Collector (Jaeger, Prometheus, Loki; see compose.observability.yml). The helper scripts add this file when both the
+# partners and observability overlays are selected. The Prometheus job label is "partners/partners-worker".
+
+services:
+  partners-worker:
+    environment:
+      Observability__Enabled: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4317"
+      OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+      OTEL_SERVICE_NAME: "partners-worker"
+      Observability__ServiceName: "partners-worker"
+      OTEL_RESOURCE_ATTRIBUTES: "deployment.environment.name=docker,service.namespace=partners"
+    depends_on:
+      otel-collector:
+        condition: service_started

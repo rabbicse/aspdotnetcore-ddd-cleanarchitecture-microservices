@@ -12,13 +12,12 @@ using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
-using Wallet.Infrastructure.Payments;
 using Wallet.Infrastructure.Persistence;
 
 namespace Wallet.Infrastructure.UnitTests;
 
 /// <summary>
-/// The <c>idempotency_keys</c> table (expiry, cleanup, in-flight records) and the database's last line against a double
+/// The <c>idempotency_keys</c> table (expiry, cleanup, reuse) and the database's last line against a double
 /// posting, on SQLite (the same rules run on PostgreSQL in Wallet.Infrastructure.IntegrationTests).
 /// </summary>
 public class IdempotencyStoreTests
@@ -83,12 +82,12 @@ public class IdempotencyStoreTests
     }
 
     [Fact]
-    public async Task Two_requests_cannot_both_take_over_or_complete_one_in_flight_record()
+    public async Task Two_requests_cannot_both_reuse_one_expired_record()
     {
         await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
         await using (var scope = store.CreateScope())
         {
-            Keys(scope).Add(IdempotencyRecord.InFlight("k", "h", Guid.NewGuid(), Now.AddMinutes(-5), TimeSpan.FromHours(24), TimeSpan.FromSeconds(30)));
+            Keys(scope).Add(IdempotencyRecord.Completed("k", "h", Guid.NewGuid(), 202, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
@@ -96,38 +95,11 @@ public class IdempotencyStoreTests
         await using var second = store.CreateScope();
         var a = await Keys(first).FindAsync("k", CancellationToken.None);
         var b = await Keys(second).FindAsync("k", CancellationToken.None);
-        a!.TakeOver(Now, TimeSpan.FromSeconds(30));
-        b!.TakeOver(Now, TimeSpan.FromSeconds(30));
+        a!.Restart("h1", Guid.NewGuid(), 202, "{}", Now, TimeSpan.FromHours(24));
+        b!.Restart("h2", Guid.NewGuid(), 202, "{}", Now, TimeSpan.FromHours(24));
 
         await UnitOfWork(first).SaveChangesAsync();
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(second).SaveChangesAsync());
-    }
-
-    [Fact]
-    public async Task Release_ends_the_lease_of_the_version_it_names_only()
-    {
-        await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
-        await using (var scope = store.CreateScope())
-        {
-            Keys(scope).Add(IdempotencyRecord.InFlight("k", "h", Guid.NewGuid(), Now, TimeSpan.FromHours(24), TimeSpan.FromSeconds(30)));
-            await UnitOfWork(scope).SaveChangesAsync();
-        }
-
-        await using (var scope = store.CreateScope())
-        {
-            await Keys(scope).ReleaseAsync("k", version: 7, Now, CancellationToken.None); // someone else's version: no-op
-            Assert.True((await Keys(scope).FindAsync("k", CancellationToken.None))!.IsLocked(Now));
-        }
-
-        await using (var scope = store.CreateScope())
-        {
-            await Keys(scope).ReleaseAsync("k", version: 0, Now, CancellationToken.None);
-        }
-
-        await using var read = store.CreateScope();
-        var record = await Keys(read).FindAsync("k", CancellationToken.None);
-        Assert.False(record!.IsLocked(Now));
-        Assert.Equal(1, record.Version);
     }
 
     [Fact]
@@ -195,23 +167,6 @@ public class IdempotencyStoreTests
         Assert.Contains(keys.GetIndexes(), index => index.Properties.Single().Name == nameof(IdempotencyRecord.ExpiresOn));
         Assert.Contains(ledger.GetIndexes(), index => index.IsUnique
             && index.Properties.Select(p => p.Name).SequenceEqual([nameof(LedgerEntry.PostingId), nameof(LedgerEntry.WalletId)]));
-    }
-
-    [Fact]
-    public async Task The_fake_card_gateway_charges_a_top_up_once_and_refuses_another_amount_for_it()
-    {
-        var gateway = new FakeCardGateway();
-        var topUpId = Guid.NewGuid();
-
-        var first = await gateway.ChargeAsync(topUpId, 5_000, "BDT", CancellationToken.None);
-        var again = await gateway.ChargeAsync(topUpId, 5_000, "BDT", CancellationToken.None);
-        var other = await gateway.ChargeAsync(topUpId, 6_000, "BDT", CancellationToken.None);
-
-        Assert.True(first.Approved);
-        Assert.Equal(first, again);
-        Assert.False(other.Approved);
-        Assert.Equal(FakeCardGateway.IdempotencyMismatch, other.DeclineReason);
-        Assert.Equal(1, gateway.ChargeCount);
     }
 
     private static async Task CompleteAsync(AsyncServiceScope scope, Guid transferId)

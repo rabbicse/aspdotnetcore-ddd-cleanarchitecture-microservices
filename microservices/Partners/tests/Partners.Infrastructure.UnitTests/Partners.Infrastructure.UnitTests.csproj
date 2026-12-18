@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The fakes end to end through the unit of work and the outbox, the mapper and the consumer settings. SQLite in
+       memory: no Docker needed. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Infrastructures\Partners.Infrastructure\Partners.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

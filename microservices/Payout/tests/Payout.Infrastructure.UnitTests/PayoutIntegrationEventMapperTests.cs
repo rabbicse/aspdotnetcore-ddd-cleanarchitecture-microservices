@@ -62,4 +62,24 @@ public class PayoutIntegrationEventMapperTests
         Assert.Null(_mapper.Map(new PayoutRequestedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Now)));
         Assert.Null(_mapper.Map(new PayoutAttemptFailedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), 1, "timeout", Now, Now)));
     }
+
+    [Fact]
+    public void An_attempt_asks_the_bank_on_partners_bank_payment_requests_keyed_by_the_payout_id()
+    {
+        var payoutId = Guid.NewGuid();
+
+        var first = _mapper.Map(new PayoutBankPaymentRequestedDomainEvent(payoutId, Guid.NewGuid(), 1, 25_000, "BDT", "OK-1", Now));
+        var second = _mapper.Map(new PayoutBankPaymentRequestedDomainEvent(payoutId, Guid.NewGuid(), 2, 25_000, "BDT", "OK-1", Now));
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal(("partners.bank-payment-requests", payoutId.ToString()), (first.Topic, first.Key));
+        Assert.Equal(first.Key, second.Key); // the same key, the bank's idempotency key, on every attempt
+        var request = Assert.IsType<BankPaymentRequestedIntegrationEvent>(first.Event);
+        Assert.Equal((payoutId, 1, 25_000L, "BDT", "OK-1"),
+            (request.PayoutId, request.Attempt, request.Amount, request.Currency, request.BeneficiaryRef));
+        Assert.Equal(StableEventId.For("payout.bank-payment-requested.v1", $"{payoutId:D}:1"), first.Event.EventId);
+        Assert.NotEqual(first.Event.EventId, second.Event.EventId); // one event per attempt
+        Assert.Equal(Now, first.Event.OccurredOnUtc);
+    }
 }

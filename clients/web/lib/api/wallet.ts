@@ -23,15 +23,27 @@ export interface LedgerEntry {
   createdOn: string;
 }
 
-export interface TopUpResult {
+export type TopUpStatus = "Pending" | "Completed" | "Declined";
+
+/** The answer to a top-up request (202): the top-up is stored Pending; the card gateway answers over Kafka. */
+export interface TopUpAccepted {
+  topUpId: string;
+  status: TopUpStatus;
+  /** True when the server answered with the stored result of an earlier request with the same key. */
+  replayed: boolean;
+}
+
+/** A top-up: GET /api/top-ups/{topUpId}. The wallet's balance changes only once it is Completed. */
+export interface TopUp {
   topUpId: string;
   walletId: string;
   amount: number;
   currency: string;
-  balance: number;
-  availableBalance: number;
-  /** True when the server answered with the stored result of an earlier request with the same key. */
-  replayed: boolean;
+  status: TopUpStatus;
+  /** The card gateway's reason code when Declined. */
+  declineReason?: string | null;
+  createdOn: string;
+  updatedOn: string;
 }
 
 export type TransferStatus = "Screening" | "Completed" | "Rejected";
@@ -60,6 +72,7 @@ export interface Withdrawal {
   updatedOn: string;
 }
 
+export const isFinalTopUp = (status: TopUpStatus) => status !== "Pending";
 export const isFinalTransfer = (status: TransferStatus) => status !== "Screening";
 export const isFinalWithdrawal = (status: WithdrawalStatus) => status !== "PayoutPending";
 
@@ -93,13 +106,21 @@ export function walletApi(http: HttpClient) {
       return (await http.request<LedgerEntry[]>("wallet", `/api/wallets/${id(walletId)}/ledger?limit=${limit}`)).data;
     },
 
-    async topUp(walletId: string, amount: number, key: string): Promise<TopUpResult> {
-      const response = await http.request<Omit<TopUpResult, "replayed">>(
+    /**
+     * Requests a top-up (202): the card is charged asynchronously (Wallet -> Kafka -> Partners -> Kafka -> Wallet).
+     * Follow it with {@link getTopUp} or {@link waitForTopUp}.
+     */
+    async topUp(walletId: string, amount: number, key: string): Promise<TopUpAccepted> {
+      const response = await http.request<Omit<TopUpAccepted, "replayed">>(
         "wallet",
         `/api/wallets/${id(walletId)}/top-ups`,
         { method: "POST", body: { amount }, headers: idempotency(key) },
       );
-      return { ...response.data, replayed: response.headers.get("Idempotency-Replayed") === "true" };
+      return { topUpId: response.data.topUpId, status: response.data.status, replayed: response.headers.get("Idempotency-Replayed") === "true" };
+    },
+
+    async getTopUp(topUpId: string): Promise<TopUp> {
+      return (await http.request<TopUp>("wallet", `/api/top-ups/${id(topUpId)}`)).data;
     },
 
     async createTransfer(
@@ -139,3 +160,30 @@ export function walletApi(http: HttpClient) {
 }
 
 export type WalletApi = ReturnType<typeof walletApi>;
+
+export interface WaitOptions {
+  /** How long to keep asking before giving up (the top-up is then still Pending). Default 30 s. */
+  timeoutMs?: number;
+  /** The pause between two reads. Default 1 s. */
+  intervalMs?: number;
+  /** For tests. */
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+/**
+ * Polls a top-up until the card gateway's answer has been applied (Completed or Declined), or the timeout passes;
+ * returns the last state read, which is still Pending after a timeout (the top-up goes on server-side).
+ */
+export async function waitForTopUp(
+  api: Pick<WalletApi, "getTopUp">,
+  topUpId: string,
+  { timeoutMs = 30_000, intervalMs = 1_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }: WaitOptions = {},
+): Promise<TopUp> {
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    const topUp = await api.getTopUp(topUpId);
+    if (isFinalTopUp(topUp.status) || now() + intervalMs > deadline) return topUp;
+    await sleep(intervalMs);
+  }
+}

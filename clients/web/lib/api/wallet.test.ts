@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createHttpClient } from "./http";
 import { json, problem, stubFetch } from "./test-fetch";
-import { walletApi } from "./wallet";
+import { waitForTopUp, walletApi } from "./wallet";
 
 const wallet = {
   walletId: "w1",
@@ -38,21 +38,45 @@ describe("walletApi", () => {
     expect(await walletApi(createHttpClient(stub.fetch)).getMyWallet()).toBeNull();
   });
 
-  it("tops up with the Idempotency-Key and the amount in minor units", async () => {
-    const body = { topUpId: "t1", walletId: "w1", amount: 2500, currency: "BDT", balance: 12500, availableBalance: 10000 };
-    const stub = stubFetch(json(201, body));
+  it("requests a top-up with the Idempotency-Key and the amount in minor units (202)", async () => {
+    const stub = stubFetch(json(202, { topUpId: "t1", status: "Pending" }));
     const result = await walletApi(createHttpClient(stub.fetch)).topUp("w1", 2500, "key-1");
     expect(stub.calls[0].url).toBe("/backend/wallet/api/wallets/w1/top-ups");
     expect(stub.calls[0].init.method).toBe("POST");
     expect((stub.calls[0].init.headers as Record<string, string>)["Idempotency-Key"]).toBe("key-1");
     expect(stub.calls[0].init.body).toBe('{"amount":2500}');
-    expect(result).toEqual({ ...body, replayed: false });
+    expect(result).toEqual({ topUpId: "t1", status: "Pending", replayed: false });
   });
 
   it("notices a replayed top-up", async () => {
-    const stub = stubFetch(json(201, { topUpId: "t1" }, { "Idempotency-Replayed": "true" }));
+    const stub = stubFetch(json(202, { topUpId: "t1", status: "Pending" }, { "Idempotency-Replayed": "true" }));
     const result = await walletApi(createHttpClient(stub.fetch)).topUp("w1", 2500, "key-1");
     expect(result.replayed).toBe(true);
+  });
+
+  it("polls a top-up until the card gateway's answer is applied", async () => {
+    const topUp = { topUpId: "t1", walletId: "w1", amount: 2500, currency: "BDT", createdOn: "x", updatedOn: "x" };
+    const stub = stubFetch(json(200, { ...topUp, status: "Pending" }), json(200, { ...topUp, status: "Completed" }));
+    const api = walletApi(createHttpClient(stub.fetch));
+    const done = await waitForTopUp(api, "t1", { sleep: async () => {} });
+    expect(done.status).toBe("Completed");
+    expect(stub.calls.map((call) => call.url)).toEqual(["/backend/wallet/api/top-ups/t1", "/backend/wallet/api/top-ups/t1"]);
+  });
+
+  it("gives up waiting after the timeout and returns the pending top-up", async () => {
+    let clock = 0;
+    const pending = { topUpId: "t1", walletId: "w1", amount: 2500, currency: "BDT", status: "Pending" as const, createdOn: "x", updatedOn: "x" };
+    const api = { getTopUp: async () => pending };
+    const result = await waitForTopUp(api, "t1", {
+      timeoutMs: 3000,
+      intervalMs: 1000,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    expect(result.status).toBe("Pending");
+    expect(clock).toBeLessThanOrEqual(3000);
   });
 
   it("starts a transfer and reads its status", async () => {

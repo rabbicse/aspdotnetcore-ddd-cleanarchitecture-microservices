@@ -17,7 +17,7 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database, ITestOutputH
     [Fact]
     public async Task A_claim_skips_rows_another_transaction_has_locked_instead_of_waiting()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         var locked = await harness.RequestAsync();
         var free1 = await harness.RequestAsync();
         var free2 = await harness.RequestAsync();
@@ -48,7 +48,7 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database, ITestOutputH
     [Fact]
     public async Task Competing_processors_never_claim_the_same_payout()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         const int Payouts = 200;
         for (var i = 0; i < Payouts; i++)
         {
@@ -81,10 +81,9 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database, ITestOutputH
     }
 
     [Fact]
-    public async Task Competing_processors_pay_each_payout_exactly_once()
+    public async Task Competing_processors_ask_the_bank_once_per_payout_and_attempt()
     {
-        var bank = new HookedBank(_ => Task.Delay(5));
-        await using var harness = new PostgresHarness(database, bank);
+        await using var harness = new PostgresHarness(database);
         const int Payouts = 60;
         var seeding = Stopwatch.StartNew();
         for (var i = 0; i < Payouts; i++)
@@ -104,17 +103,17 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database, ITestOutputH
         })));
         output.WriteLine($"{Payouts} payouts by 4 processors took {stopwatch.ElapsedMilliseconds} ms");
 
-        Assert.Equal(Payouts, bank.Calls);
         var outbox = await harness.OutboxAsync();
-        Assert.Equal(Payouts, outbox.Count);
-        Assert.All(outbox, message => Assert.Equal("payout.succeeded.v1", message.EventName));
+        Assert.Equal(Payouts, outbox.Count); // one request each: the payouts now await their answers
+        Assert.All(outbox, message => Assert.Equal(
+            ("partners.bank-payment-requests", "payout.bank-payment-requested.v1"), (message.Topic, message.EventName)));
         Assert.Equal(Payouts, outbox.Select(message => message.Key).Distinct().Count());
     }
 
     [Fact]
     public async Task A_leased_payout_is_claimed_again_only_after_the_lease_ends()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         var requested = await harness.RequestAsync();
 
         Assert.Single(await harness.ClaimAsync("processor-a", 10));
@@ -128,7 +127,7 @@ public sealed class PayoutClaimStoreTests(PostgresFixture database, ITestOutputH
     [Fact]
     public async Task A_payout_that_is_not_due_yet_is_not_claimed()
     {
-        await using var harness = new PostgresHarness(database, new HookedBank());
+        await using var harness = new PostgresHarness(database);
         await harness.RequestAsync();
 
         Assert.Empty(await harness.ClaimAsync("processor-a", 10, now: harness.Now.AddSeconds(-1)));

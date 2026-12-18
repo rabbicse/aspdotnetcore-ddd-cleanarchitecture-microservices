@@ -8,7 +8,7 @@ joins the system through the event contract (topic, key and headers), not throug
 
 | | |
 |---|---|
-| Reads | every domain topic in compose: `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` (`AUDIT_KAFKA_TOPICS`; the binary's default is `kyc.customers` only) |
+| Reads | every domain topic in compose: `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` and the four `partners.*` topics (`AUDIT_KAFKA_TOPICS`; the binary's default is `kyc.customers` only) |
 | Writes | ClickHouse database `audit`, table `audit_events_v2` (version 1, `audit_events`, is copied in once; see [Upgrading](#upgrading-from-audit_events)) |
 | Publishes | `audit.dlq`, only for messages that can never be audited |
 | Processes | `audit-consumer` (Kafka → ClickHouse), `audit-api` (read-only HTTP) |

@@ -43,6 +43,8 @@ func TestDecodeMapsEveryPushedEvent(t *testing.T) {
 			[]string{customer}, []string{wallet}, func(n push.Notification) bool { return n.WalletID == wallet }},
 		{push.WalletToppedUp, `{"walletId":"` + wallet + `","customerId":"` + customer + `","topUpId":"` + topUp + `","amount":150000,"currency":"BDT","balance":150000}`,
 			"Completed", []string{customer}, []string{wallet}, func(n push.Notification) bool { return n.TopUpID == topUp }},
+		{push.TopUpDeclined, `{"walletId":"` + wallet + `","customerId":"` + customer + `","topUpId":"` + topUp + `","amount":150000,"currency":"BDT","reasonCode":"card-declined"}`,
+			"Declined", []string{customer}, []string{wallet}, func(n push.Notification) bool { return n.TopUpID == topUp }},
 		{push.TransferCompleted, `{"transferId":"` + transfer + `","senderWalletId":"` + wallet + `","senderCustomerId":"` + customer +
 			`","recipientWalletId":"` + wallet2 + `","recipientCustomerId":"` + recipient + `","amount":5,"currency":"BDT"}`,
 			"Completed", []string{customer, recipient}, []string{wallet, wallet2},

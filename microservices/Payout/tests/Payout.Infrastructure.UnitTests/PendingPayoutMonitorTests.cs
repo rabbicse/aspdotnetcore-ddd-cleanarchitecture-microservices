@@ -1,3 +1,4 @@
+using Payout.Application.Abstractions.Bank;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Payout.Application.UseCases.Payouts.Monitoring;
@@ -32,18 +33,17 @@ public sealed class PendingPayoutMonitorTests
     [Fact]
     public async Task Counts_pending_payouts_older_than_StuckAfter_as_stuck_and_ignores_final_ones()
     {
-        // The first call throws: the outcome is unknown, so the payout stays pending and is asked again later.
-        var bank = new ScriptedBank().ThenThrow(new InvalidOperationException("connection reset"));
-        await using var harness = new ProcessorHarness(bank);
+        // The first payout's request is out and unanswered: its outcome is unknown, so it stays pending.
+        await using var harness = new ProcessorHarness();
         var monitor = harness.Services.GetRequiredService<PendingPayoutMonitor>();
 
-        await harness.RequestAsync("OK-unknown");
-        Assert.Equal([PayoutAttemptOutcome.RetryScheduled], await harness.Processor().ProcessDueAsync(CancellationToken.None));
+        var unknown = await harness.RequestAsync("OK-unknown");
+        Assert.Equal([PayoutAttemptOutcome.Requested], await harness.Processor().ProcessDueAsync(CancellationToken.None));
 
         harness.Clock.Advance(TimeSpan.FromMinutes(10));
-        await harness.RequestAsync("OK-recent");
+        var recent = await harness.RequestAsync("OK-recent");
         harness.Clock.Advance(TimeSpan.FromMinutes(5)); // the first one is exactly 15 minutes old now: stuck
-        await harness.RequestAsync("OK-new");
+        var fresh = await harness.RequestAsync("OK-new");
 
         var statistics = await monitor.RefreshAsync(CancellationToken.None);
 
@@ -58,11 +58,13 @@ public sealed class PendingPayoutMonitorTests
         Assert.Equal(1, gauges[PendingPayoutMonitor.OutcomeUnknownCountName]);
         Assert.Equal(900, gauges[PendingPayoutMonitor.OldestAgeName]);
 
-        // The bank accepts every call from now on (the retry included): final payouts no longer count.
+        // The bank accepts every request from now on: final payouts no longer count.
         harness.Clock.Advance(TimeSpan.FromMinutes(1));
         var outcomes = await harness.Processor().ProcessDueAsync(CancellationToken.None);
-        Assert.Equal(3, outcomes.Count);
-        Assert.All(outcomes, outcome => Assert.Equal(PayoutAttemptOutcome.Succeeded, outcome));
+        Assert.Equal(3, outcomes.Count); // the first one's deadline has passed (a timeout), the others start
+        await harness.AnswerAsync(unknown.PayoutId, 1, BankOutcome.Accepted);
+        await harness.AnswerAsync(recent.PayoutId, 1, BankOutcome.Accepted);
+        await harness.AnswerAsync(fresh.PayoutId, 1, BankOutcome.Accepted);
 
         Assert.Equal(PendingPayoutStatistics.None, await monitor.RefreshAsync(CancellationToken.None));
     }

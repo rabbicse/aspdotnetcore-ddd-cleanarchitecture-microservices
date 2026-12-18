@@ -20,8 +20,17 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 | `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime | in use |
 | `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics | in use |
 | `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics | in use |
+| `partners.card-charge-requests` | topUpId | 3 | 7 days | Wallet | Partners (fake card gateway), Audit, Analytics | in use |
+| `partners.card-charge-results` | topUpId | 3 | 7 days | Partners | Wallet, Audit, Analytics | in use |
+| `partners.bank-payment-requests` | payoutId | 3 | 7 days | Payout | Partners (fake bank), Audit, Analytics | in use |
+| `partners.bank-payment-results` | payoutId | 3 | 7 days | Partners | Payout, Audit, Analytics | in use |
 
 Dead-letter topics are listed under [Dead letters](#dead-letters).
+
+**Every hop between components goes through Kafka**, the partners included: the card gateway and the bank are not
+called over HTTP or in-process. They run in the Partners service ([microservices/Partners](../microservices/Partners/README.md)),
+which Wallet and Payout reach only through the four `partners.*` topics, as request/result pairs keyed by the
+partner's idempotency key (the top-up id, the payout id).
 
 Why these numbers:
 
@@ -114,6 +123,9 @@ Types used below: `uuid` = lower-case UUID string; `string`; `int` = 32-bit inte
 - **Analytics reads payloads but drops what is personal.** Its payload types have no field for `firstName`,
   `lastName`, `ownerId`, `beneficiaryRef` or `bankReference`, so they are never decoded, and it refuses free text in
   reason codes and statuses ([microservices/Analytics](../microservices/Analytics/README.md#personal-data)).
+- **Partners reads the beneficiary reference, and keeps none of it.** `payout.bank-payment-requested.v1` carries
+  `beneficiaryRef` (as `wallet.payout-requested.v1` does) because the bank needs the destination; the fake bank looks
+  only at its demo prefix and neither stores nor logs it. Its results carry ids, a code and the bank's reference.
 - **Accounting reads money events only.** Its payload types have no field for `beneficiaryRef` or `bankReference`;
   it stores ids, amounts, currencies and times
   ([microservices/Accounting](../microservices/Accounting/README.md#posting-rules)).
@@ -203,12 +215,19 @@ Screening's inbox for requests.
 | `wallet.transfer-rejected.v1` | screening flagged a transfer; the hold was released | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `amount` long, `currency` string, `reasonCode` string (from screening) |
 | `wallet.withdrawal-completed.v1` | the bank paid out; the hold was captured | `withdrawalId` uuid, `walletId` uuid, `customerId` uuid, `amount` long, `currency` string |
 | `wallet.withdrawal-failed.v1` | the payout failed; the hold was released | `withdrawalId` uuid, `walletId` uuid, `customerId` uuid, `amount` long, `currency` string, `reasonCode` string (from payout) |
+| `wallet.top-up-declined.v1` | the card gateway declined a top-up; nothing was credited | `walletId` uuid, `customerId` uuid, `topUpId` uuid, `amount` long, `currency` string, `reasonCode` string (from the card gateway) |
 
 Key: `walletId`; for the transfer events, `senderWalletId`.
 
+A top-up is asynchronous: `POST .../top-ups` answers `202` once the top-up is stored `Pending` and
+`wallet.card-charge-requested.v1` is in the outbox; `wallet.topped-up.v1` (credited) or `wallet.top-up-declined.v1`
+follows the card gateway's answer. `wallet.top-up-declined.v1` was added later (additive): consumers that do not know
+it skip it. `wallet.transfer-rejected.v1`'s `reasonCode` is Screening's, or Wallet's own `screening-timeout` when
+Screening has not answered within `Sagas:TransferTimeout` (the hold is released; a late screening result is ignored).
+
 Source: `microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/WalletIntegrationEvents.cs` (also
-the two request events). Notification emails the customer on each of the six events (sender and recipient on
-`wallet.transfer-completed.v1`). Accounting posts a journal entry for each money event (not `wallet.opened.v1`) and
+the two request events). Notification emails the customer on each of the first six events (sender and recipient on
+`wallet.transfer-completed.v1`); it does not handle `wallet.top-up-declined.v1` yet. Accounting posts a journal entry for each money event (not `wallet.opened.v1`) and
 compares the `balance` of `wallet.topped-up.v1` with its sub-ledger
 ([posting rules](../microservices/Accounting/README.md#posting-rules)).
 
@@ -226,6 +245,59 @@ idempotency key (a duplicate request is ignored).
 `payout.results` event ids are stable, derived from the payout id and the event name, so a result is always the same
 event. `attempts` can exceed Payout's `MaxAttempts`: a payout whose last attempt timed out is asked again until the bank
 answers definitively; `attempts-exhausted` follows only a definitive "not processed" answer.
+
+### `partners.card-charge-requests` (Wallet, in use)
+
+| Event | When | Payload |
+|---|---|---|
+| `wallet.card-charge-requested.v1` | a top-up was accepted (`Pending`) and the card must be charged | `topUpId` uuid, `walletId` uuid, `amount` long, `currency` string |
+
+`topUpId` is the card gateway's **idempotency key**: one top-up id is charged at most once, whatever the number of
+requests. Wallet stages the request once, with the top-up, in one transaction; the outbox may relay it more than once
+(same `event-id`), and Partners' inbox and its `fake_card.charges` table (primary key `top_up_id`) absorb the copies.
+No card data: the showcase has none, and a real gateway would get a token, never a card number.
+
+### `partners.card-charge-results` (Partners, in use)
+
+| Event | When | Payload |
+|---|---|---|
+| `partners.card-charge-approved.v1` | the card was charged | `topUpId` uuid, `amount` long, `currency` string, `cardReference` string (the gateway's reference, `fake-card-{topUpId:N}`) |
+| `partners.card-charge-declined.v1` | the charge was refused; nothing was taken | `topUpId` uuid, `amount` long, `currency` string, `reasonCode` string (`card-declined`, or `idempotency-key-mismatch` for a known top-up id sent with another amount or currency) |
+
+Source: `microservices/Partners/src/Application/Partners.Application/IntegrationEvents/PartnersIntegrationEvents.cs`.
+The answer for a top-up id is decided once and stored; a repeated request **re-sends the stored answer under the same
+`event-id`** (derived from the event name and the top-up id), so Wallet's inbox drops the copy. The one exception is
+`idempotency-key-mismatch`, which is not stored and gets a new id each time. Wallet credits the top-up on approval
+(`wallet.topped-up.v1`) and marks it declined otherwise (`wallet.top-up-declined.v1`); a result for a finished top-up
+is ignored.
+
+### `partners.bank-payment-requests` (Payout, in use)
+
+| Event | When | Payload |
+|---|---|---|
+| `payout.bank-payment-requested.v1` | an attempt of a payout starts | `payoutId` uuid, `attempt` int (1, 2, ...), `amount` long, `currency` string, `beneficiaryRef` string (at most 128 characters) |
+
+`payoutId` is the bank's **idempotency key**, the same on every attempt: the bank pays one key at most once and
+answers a repeated key with its first definitive answer. Each attempt is a new event (its `event-id` is derived from
+the payout id and the attempt). Payout owns the retries: it waits `Payout:Processor:BankTimeout` for an answer; no
+answer is an **unknown outcome** (the bank may have paid), so it asks again with the same key after its backoff, and
+never fails a payout on an unknown outcome.
+
+### `partners.bank-payment-results` (Partners, in use)
+
+| Event | When | Payload |
+|---|---|---|
+| `partners.bank-payment-accepted.v1` | the bank paid | `payoutId` uuid, `attempt` int (the attempt the answer was first given for), `bankReference` string |
+| `partners.bank-payment-declined.v1` | the bank refused for good | `payoutId` uuid, `attempt` int, `code` string (`account-closed`, or `idempotency-key-reused` for a known key sent with another amount or currency) |
+| `partners.bank-payment-unavailable.v1` | the bank did not process the attempt (a 503): nothing was paid, try later | `payoutId` uuid, `attempt` int, `code` string (`unavailable`) |
+
+Source: `microservices/Partners/src/Application/Partners.Application/IntegrationEvents/PartnersIntegrationEvents.cs`.
+Accepted and declined are **definitive for the key**: stored in `fake_bank.payments` and re-sent for every later
+attempt under the same `event-id` (derived from the event name and the payout id). Unavailable is not stored and holds
+for its attempt only (`event-id` from the payout id and the attempt); Payout ignores one for an attempt that is not its
+latest. To simulate a timeout the fake bank pays, stores the acceptance and sends **nothing**: only Payout's next
+attempt with the same key learns of the payment. Payout maps the outcome to `payout.succeeded.v1` /
+`payout.failed.v1`; the bank's code stays in Payout as the payout's `lastError`.
 
 ### `payout.results` (Payout, in use)
 
@@ -259,6 +331,7 @@ is the one who must act, and `dlq-source-topic` says where the message came from
 | `payout.dlq` | Payout.Worker (group `payout`) | 1 | 30 days | in use |
 | `notification.dlq` | Notification.Worker (group `notification`) | 1 | 30 days | in use |
 | `accounting.dlq` | Accounting.Worker (group `accounting`) | 1 | 30 days | in use |
+| `partners.dlq` | Partners.Worker (group `partners`) | 1 | 30 days | in use |
 | `audit.dlq` | Audit: only messages that can never be audited (no event id, unversioned name, bad time) | 1 | 30 days | in use |
 | `analytics.dlq` | Analytics (group `analytics`): a bad envelope or a payload that breaks this contract; unknown event names are skipped, not dead-lettered | 1 | 30 days | in use |
 
@@ -280,7 +353,7 @@ A dead-lettered message keeps the original **key, payload and event headers** (`
 ## Versioning
 
 - **Wire names are `<area>.<event>.v<n>`**: lower case, kebab-case event, the producing service's area first
-  (`kyc.`, `screening.`, `wallet.`, `payout.`). Audit rejects a name without a version suffix.
+  (`kyc.`, `screening.`, `wallet.`, `payout.`, `partners.`). Audit rejects a name without a version suffix.
 - **Additive changes keep the name.** Adding an optional field is not breaking: consumers ignore fields they don't know
   (the default for System.Text.Json and Go's `encoding/json`), and a consumer must not fail on an unknown field.
 - **A breaking change is a new event**: removing or renaming a field, changing a type or a meaning, or making a field

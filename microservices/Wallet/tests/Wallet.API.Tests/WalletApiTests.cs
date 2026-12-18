@@ -4,6 +4,7 @@ using Mehedi.EventBus.Outbox;
 using Mehedi.Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Application.UseCases.Withdrawals.Commands;
@@ -83,34 +84,68 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
     // ---- top-ups --------------------------------------------------------------------------------
 
     [Fact]
-    public async Task A_top_up_credits_the_wallet_and_shows_in_the_ledger()
+    public async Task A_top_up_is_accepted_pending_and_credits_the_wallet_once_the_card_is_charged()
     {
         var walletId = await OpenWalletAsync();
         using var client = factory.CreateClient();
 
         using var response = await TopUpAsync(client, walletId, 5_000, "top-up-1");
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         Assert.False(response.Headers.Contains("Idempotency-Replayed"));
-        var topUp = await response.Content.ReadFromJsonAsync<TopUpBody>();
-        Assert.NotNull(topUp);
-        Assert.Equal(walletId, topUp.WalletId);
-        Assert.Equal(5_000, topUp.Amount);
-        Assert.Equal("BDT", topUp.Currency);
-        Assert.Equal(5_000, topUp.Balance);
-        Assert.Equal(5_000, topUp.AvailableBalance);
+        var accepted = await response.Content.ReadFromJsonAsync<AcceptedTopUp>();
+        Assert.NotNull(accepted);
+        Assert.Equal("Pending", accepted.Status);
+        Assert.Equal($"/api/top-ups/{accepted.TopUpId}", response.Headers.Location?.OriginalString);
 
+        // Nothing is credited before the card gateway answers; the charge request waits in the outbox.
+        var pending = await client.GetFromJsonAsync<TopUpBody>($"/api/top-ups/{accepted.TopUpId}");
+        Assert.Equal(new TopUpBody(accepted.TopUpId, walletId, 5_000, "BDT", "Pending", null, pending!.CreatedOn, pending.UpdatedOn), pending);
+        Assert.Equal(0, (await client.GetFromJsonAsync<WalletBody>($"/api/wallets/{walletId}"))!.Balance);
+        Assert.Empty((await client.GetFromJsonAsync<LedgerLine[]>($"/api/wallets/{walletId}/ledger"))!);
+        var charge = Assert.Single(await OutboxAsync(), m => m.EventName == "wallet.card-charge-requested.v1" && m.Key == accepted.TopUpId.ToString());
+        Assert.Equal("partners.card-charge-requests", charge.Topic);
+
+        await factory.ApproveTopUpAsync(accepted.TopUpId, 5_000); // what Wallet.Worker does on partners.card-charge-approved.v1
+
+        var completed = await client.GetFromJsonAsync<TopUpBody>($"/api/top-ups/{accepted.TopUpId}");
+        Assert.Equal("Completed", completed!.Status);
         var wallet = await client.GetFromJsonAsync<WalletBody>($"/api/wallets/{walletId}");
         Assert.Equal(5_000, wallet!.Balance);
         Assert.Equal(1, wallet.Version);
-
-        var ledger = await client.GetFromJsonAsync<LedgerLine[]>($"/api/wallets/{walletId}/ledger?limit=50");
-        var line = Assert.Single(ledger!);
-        Assert.Equal(topUp.TopUpId, line.PostingId);
+        var line = Assert.Single((await client.GetFromJsonAsync<LedgerLine[]>($"/api/wallets/{walletId}/ledger?limit=50"))!);
+        Assert.Equal(accepted.TopUpId, line.PostingId);
         Assert.Equal("TopUp", line.Kind);
         Assert.Equal(5_000, line.Amount);
-
         Assert.Contains(await OutboxAsync(), m => m.EventName == "wallet.topped-up.v1" && m.Key == walletId.ToString());
+    }
+
+    [Fact]
+    public async Task A_declined_card_leaves_the_balance_and_shows_the_reason()
+    {
+        var walletId = await OpenWalletAsync();
+        using var client = factory.CreateClient();
+        using var response = await TopUpAsync(client, walletId, 5_000, "declined");
+        var accepted = await response.Content.ReadFromJsonAsync<AcceptedTopUp>();
+
+        await SendAsync(new DeclineTopUpCommand(accepted!.TopUpId, "card-declined")); // on partners.card-charge-declined.v1
+
+        var declined = await client.GetFromJsonAsync<TopUpBody>($"/api/top-ups/{accepted.TopUpId}");
+        Assert.Equal("Declined", declined!.Status);
+        Assert.Equal("card-declined", declined.DeclineReason);
+        Assert.Equal(0, (await client.GetFromJsonAsync<WalletBody>($"/api/wallets/{walletId}"))!.Balance);
+        Assert.Contains(await OutboxAsync(), m => m.EventName == "wallet.top-up-declined.v1" && m.Key == walletId.ToString());
+    }
+
+    [Fact]
+    public async Task An_unknown_top_up_is_404()
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(new Uri($"/api/top-ups/{Guid.NewGuid()}", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]
@@ -122,12 +157,12 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
         using var first = await TopUpAsync(client, walletId, 5_000, "same-key");
         using var second = await TopUpAsync(client, walletId, 5_000, "same-key");
 
-        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
         Assert.Equal("true", Assert.Single(second.Headers.GetValues("Idempotency-Replayed")));
-        Assert.Equal(await first.Content.ReadFromJsonAsync<TopUpBody>(), await second.Content.ReadFromJsonAsync<TopUpBody>());
-        var wallet = await client.GetFromJsonAsync<WalletBody>($"/api/wallets/{walletId}");
-        Assert.Equal(5_000, wallet!.Balance);
-        Assert.Single((await client.GetFromJsonAsync<LedgerLine[]>($"/api/wallets/{walletId}/ledger"))!);
+        Assert.Equal(first.Headers.Location, second.Headers.Location);
+        var accepted = await first.Content.ReadFromJsonAsync<AcceptedTopUp>();
+        Assert.Equal(accepted, await second.Content.ReadFromJsonAsync<AcceptedTopUp>());
+        Assert.Single(await OutboxAsync(), m => m.EventName == "wallet.card-charge-requested.v1" && m.Key == accepted!.TopUpId.ToString());
     }
 
     [Fact]
@@ -141,8 +176,6 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, second.StatusCode);
         Assert.Equal("application/problem+json", second.Content.Headers.ContentType?.MediaType);
-        var wallet = await client.GetFromJsonAsync<WalletBody>($"/api/wallets/{walletId}");
-        Assert.Equal(5_000, wallet!.Balance);
     }
 
     [Fact]
@@ -190,7 +223,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
         var sender = await OpenWalletAsync();
         var recipient = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, sender, 10_000, "seed")).Dispose();
+        await factory.FundAsync(client, sender, 10_000, "seed");
 
         using var response = await TransferAsync(client, sender, recipient, 2_500, "transfer-1");
 
@@ -224,7 +257,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
         var sender = await OpenWalletAsync();
         var recipient = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, sender, 10_000, "seed")).Dispose();
+        await factory.FundAsync(client, sender, 10_000, "seed");
         using var response = await TransferAsync(client, sender, recipient, 2_500, "transfer-1");
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedTransfer>();
 
@@ -243,7 +276,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
         var sender = await OpenWalletAsync();
         var recipient = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, sender, 1_000, "seed")).Dispose();
+        await factory.FundAsync(client, sender, 1_000, "seed");
 
         using var response = await TransferAsync(client, sender, recipient, 2_500, "too-much");
 
@@ -254,7 +287,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
         Assert.Equal(1, wallet.Version);
 
         // Nothing was stored for the key either: after a top-up the same key works.
-        (await TopUpAsync(client, sender, 5_000, "seed-2")).Dispose();
+        await factory.FundAsync(client, sender, 5_000, "seed-2");
         using var retry = await TransferAsync(client, sender, recipient, 2_500, "too-much");
         Assert.Equal(HttpStatusCode.Accepted, retry.StatusCode);
     }
@@ -265,7 +298,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
         var sender = await OpenWalletAsync();
         var recipient = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, sender, 10_000, "seed")).Dispose();
+        await factory.FundAsync(client, sender, 10_000, "seed");
 
         using var first = await TransferAsync(client, sender, recipient, 2_500, "transfer-1");
         using var second = await TransferAsync(client, sender, recipient, 2_500, "transfer-1");
@@ -284,7 +317,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
     {
         var sender = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, sender, 10_000, "seed")).Dispose();
+        await factory.FundAsync(client, sender, 10_000, "seed");
 
         using var unknown = await TransferAsync(client, sender, Guid.NewGuid(), 100, "a");
         using var same = await TransferAsync(client, sender, sender, 100, "b");
@@ -314,7 +347,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
     {
         var walletId = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, walletId, 10_000, "seed")).Dispose();
+        await factory.FundAsync(client, walletId, 10_000, "seed");
 
         using var response = await WithdrawAsync(client, walletId, 4_000, "bank-ref-1", "withdraw-1");
 
@@ -337,7 +370,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
     {
         var walletId = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, walletId, 10_000, "seed")).Dispose();
+        await factory.FundAsync(client, walletId, 10_000, "seed");
         using var response = await WithdrawAsync(client, walletId, 4_000, "bank-ref-1", "withdraw-1");
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedWithdrawal>();
 
@@ -356,7 +389,7 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
     {
         var walletId = await OpenWalletAsync();
         using var client = factory.CreateClient();
-        (await TopUpAsync(client, walletId, 1_000, "seed")).Dispose();
+        await factory.FundAsync(client, walletId, 1_000, "seed");
 
         using var tooMuch = await WithdrawAsync(client, walletId, 4_000, "bank-ref-1", "a");
         using var unknown = await WithdrawAsync(client, Guid.NewGuid(), 100, "bank-ref-1", "b");
@@ -411,7 +444,10 @@ public class WalletApiTests(WalletAPIFactory factory) : IClassFixture<WalletAPIF
     private sealed record WalletBody(
         Guid WalletId, Guid CustomerId, long Balance, long AvailableBalance, string Currency, int Version, DateTime OpenedOn);
 
-    private sealed record TopUpBody(Guid TopUpId, Guid WalletId, long Amount, string Currency, long Balance, long AvailableBalance);
+    private sealed record AcceptedTopUp(Guid TopUpId, string Status);
+
+    private sealed record TopUpBody(
+        Guid TopUpId, Guid WalletId, long Amount, string Currency, string Status, string? DeclineReason, DateTime CreatedOn, DateTime UpdatedOn);
 
     private sealed record LedgerLine(Guid EntryId, Guid PostingId, string Kind, long Amount, DateTime CreatedOn);
 

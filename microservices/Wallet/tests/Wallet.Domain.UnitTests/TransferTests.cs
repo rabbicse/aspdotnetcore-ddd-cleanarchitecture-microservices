@@ -134,4 +134,25 @@ public class TransferTests
         var transfer = Transfer.Request(Guid.NewGuid(), sender, recipient, Money.Of(amount), _clock);
         return (sender, recipient, transfer);
     }
+
+    [Fact]
+    public void Expiring_rejects_with_screening_timeout_and_releases_the_hold()
+    {
+        var clock = new FixedTimeProvider();
+        var sender = Wallets.WithBalance(10_000, clock);
+        var recipient = Wallets.WithBalance(0, clock);
+        var transfer = Transfer.Request(Guid.NewGuid(), sender, recipient, Money.Of(2_500), clock);
+        var requestedAt = clock.Now.UtcDateTime;
+
+        Assert.False(transfer.HasTimedOut(requestedAt.AddSeconds(-1)));
+        Assert.True(transfer.HasTimedOut(requestedAt));
+
+        transfer.Expire(sender, clock);
+
+        Assert.Equal(TransferStatus.Rejected, transfer.Status);
+        Assert.Equal("screening-timeout", transfer.RejectionReason);
+        Assert.Equal(Money.Of(10_000), sender.AvailableBalance);
+        Assert.False(transfer.HasTimedOut(requestedAt.AddHours(1))); // finished: never again
+        Assert.Throws<Wallet.Domain.SeedWork.DomainException>(() => transfer.Expire(sender, clock));
+    }
 }
