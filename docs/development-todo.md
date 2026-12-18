@@ -20,6 +20,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - **Wallet, Notification, Screening and Payout implement their core cases** (cases 1–6 of the [wallet design](wallet/README.md)), with unit, API/worker and Testcontainers tests and CI. KYC.Worker consumes Screening's customer results (group `kyc-screening`), and KYC limits a customer's token to their own record.
 - **Clients:** the Next.js web client (`clients/web`, overlay `web` on :13080) and the Flutter app (`clients/mobile`; Android and iOS built in CI).
 - **Compose runs everything:** overlays `wallet`, `screening`, `payout`, `notification` (with the Go message sandbox) and `web` are in `all`; `identity` stays opt-in and turns auth on for every API and Chabi sign-in for the web client.
+- **KYC is event sourced** (branch `feature/kyc-event-sourcing`, ADR 0006): customers live in their EventStoreDB streams; see section 13.
 - **Shared infrastructure is ready:** one Postgres database per service, Kafka topics created up front, MinIO for documents.
 - **Storyline E2E:** `tests/Storyline.EndToEndTests` runs all six cases against the compose stack (`storyline-e2e.yml`).
 - **Analytics** (Go, ClickHouse; branch `feature/analytics-service`) builds cross-service business analytics from the integration events (overlay `analytics`, API on :18085, Grafana dashboard *Wallet business*).
@@ -219,45 +220,51 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Archify diagrams: the system and event diagrams draw the message sandbox and `audit_events_v2`; the system design set is in `docs/system-design/`.
 - [x] CLAUDE.md: generalize from "KYC is the only service".
 
-## 13. KYC: full event sourcing on EventStoreDB (next)
+## 13. KYC: full event sourcing on EventStoreDB (branch `feature/kyc-event-sourcing`)
 
-Today EventStoreDB is a write-only side log, not event sourcing: `Customer` lives in PostgreSQL/SQL Server through EF
-Core, the unit of work stages integration events in the outbox in the same transaction, and only *after* the commit
-`UnitOfWork.DispatchAsync` appends the domain events to `customer-{id}` (best effort: a crash or an EventStoreDB outage
-in that window loses them from the stream; `LogDispatchFailed`). Nothing reads the stream back (no `ReadStreamAsync`,
-no subscription), yet README and the manual say "event sourcing". Goal: the stream becomes the source of truth.
+EventStoreDB used to be a write-only side log (customers in PostgreSQL/SQL Server through EF Core, the domain events
+appended after the commit, best effort, never read back). Now the stream is the source of truth; the decisions are in
+`microservices/KYC/docs/adr/0006-event-sourced-customer.md`.
 
-- [ ] ADR `microservices/KYC/docs/adr/0006-event-sourced-customer.md`: the decisions below, the trade-offs, and why the
-  Postgres outbox goes (no shared transaction with EventStoreDB).
-- [ ] Domain: `Customer` rehydrates from its events (`Apply`/`When` per event, a `Version`); the seven events
-  (created, updated, verified, rejected, deleted, document requested/uploaded) carry everything state needs. Domain
-  stays dependency-free (`DomainDependencyTests`).
-- [ ] Write: an event-sourced `ICustomerRepository` (read stream → rehydrate; append with the expected revision →
-  409 on a conflict, as today). Pick the client: `EventStore.Client.Grpc.Streams` 23.3.9 is the legacy line; check
-  the maintained KurrentDB .NET client (.NET 10, never 11.x).
-- [ ] Publishing: a catch-up subscription (`$ce-customer`) maps domain events to the *same* integration events on
-  `kyc.customers` (key, headers, payloads unchanged; `docs/events.md` byte-compatible), with a deterministic
-  `event-id` from the stored event id so every consumer's inbox dedupes redeliveries; checkpoint in Postgres;
-  at least once. Decide the host (API or Worker) and how it shares the relay's leases.
-- [ ] Idempotency keys keep their HTTP semantics (`docs/idempotency.md`): e.g. customer id derived from
-  (caller, key) so a repeated create hits `StreamState.NoStream` and replays; payload hash for the 422.
-- [ ] One live customer per owner without the relational index `UX_Customer_OwnerId_Live`: a reservation stream
-  `customer-owner-{ownerId}` appended with an expected state, released on delete; keep the 409 and the job's
-  permanent failure (`OwnerAlreadyHasCustomerException`).
-- [ ] Screening results consumer: the aggregate append and the inbox mark can no longer share a transaction;
-  rely on deterministic event ids and idempotent-by-state transitions, and say so in the ADR.
-- [ ] `ICustomerSnapshotReader` rehydrates from the stream (projections in KYC.Worker unchanged); lists still come from
-  Mongo/Elasticsearch, never from the event store.
-- [ ] Relational write DB keeps idempotency keys, inbox, checkpoint and the job store; drop the `Customer` /
-  `CustomerDocument` tables with migrations for BOTH providers, or keep SQL Server only for those tables. Decide
-  whether the `mssql` overlay still makes sense.
-- [ ] One-off, idempotent import of existing rows into streams (the server has ~100 customers whose streams may be
-  incomplete), run before the switch.
-- [ ] Tests: rehydration, concurrency, idempotent create, owner reservation, subscription mapping and ids (unit);
-  an in-memory event store for `KycApiFactory`; Testcontainers EventStoreDB tests; `KYC.EndToEndTests` and the
-  storyline must pass unchanged (HTTP and Kafka contracts stay the same).
-- [ ] Docs: KYC architecture/configuration/testing, root CLAUDE.md write path, README, manual chapters 2–3, the
-  system-design diagrams.
+- [x] ADR 0006: KurrentDB.Client 1.6.1 (not the legacy `EventStore.Client.Grpc.Streams`) against the EventStoreDB
+  24.10 server; the publisher in KYC.API with its checkpoint in the write DB; legacy tables renamed and imported,
+  `mssql` overlay kept; the screening consumer without a shared transaction. The Postgres outbox stays as the publisher's
+  staging table, so the relay and the Kafka contract are untouched.
+- [x] Domain: `Customer.Rehydrate`, `Apply`/`Mutate` per event, `Version`, `MarkCommitted`; events carry the full
+  state they set (plus internal `CustomerImportedDomainEvent`). Domain stays dependency-free.
+- [x] Write: `EventSourcedCustomerRepository` / `EventSourcedUnitOfWork` (expected revision; a conflict is
+  `ConcurrencyConflictException`, `409`).
+- [x] Publishing: `CustomerEventPublisher`, a catch-up subscription to `$all` with the server-side prefix filter
+  `customer-` (no `$ce-customer` projection needed), stages the same integration events with the stored event id as
+  outbox id and `event-id`, in one transaction with its checkpoint; one replica by lease. Verified on the server:
+  headers, key and payload of `kyc.customers` unchanged, nothing republished after the switch.
+- [x] Idempotency keys: records in the first event's metadata, `idempotency_keys` as a repaired index; a keyed
+  registration derives the customer id from the key; replay, `422`, in-flight `409` unchanged.
+- [x] One live customer per owner: reservation stream `customerowner-{ownerId}` (not `customer-owner-`, which would
+  fall under the publisher's `customer-` prefix), released on delete, with a grace period for a reservation whose
+  customer stream never appeared; `409` and the job's permanent failure kept.
+- [x] Screening results consumer: append first, then the inbox mark; redeliveries absorbed by idempotent-by-state
+  transitions; conflicts retried.
+- [x] `ICustomerSnapshotReader` rehydrates from the stream; lists stay on Mongo/Elasticsearch.
+- [x] Relational write DB: idempotency index, checkpoint, outbox, inbox (and the job store); migration
+  `EventSourcedCustomers` for BOTH providers renames `Customer`/`CustomerDocument` to `legacy_*`. The `mssql` overlay
+  still makes sense for that relational part.
+- [x] One-off, idempotent import (`LegacyCustomerImport`, `EventSourcing:ImportLegacyCustomers`, on in `Docker`).
+  Rehearsed on the server with a throwaway stack: rows written by the old version, then the new images on the same
+  data; streams already complete were left alone.
+- [x] Tests: rehydration, concurrency, idempotent create, owner reservation, publisher lease/checkpoint/ids, serializer,
+  import (unit, in-memory event store); `KycApiFactory` on the real write side over the in-memory store; Testcontainers
+  EventStoreDB tests for both providers (full integration suite 121/121 on the server); `KYC.EndToEndTests` 8/8
+  against the switched stack.
+- [ ] Storyline E2E (`tests/Storyline.EndToEndTests`) on the full wallet stack: not run yet for this branch.
+- [x] Docs: KYC architecture/configuration/testing/api/review findings, KYC README, EventStore project README, root
+  CLAUDE.md and README, `docs/idempotency.md`, manual chapters 2, 3, 7 and 13.
+- [ ] The system-design diagrams (`docs/system-design`) still show the old write path; regenerate them.
+- [ ] The manual PDF (`docs/manual/digital-wallet-manual.pdf`) needs rebuilding for the changed chapters.
+- [ ] Later: a migration that drops `legacy_customers` / `legacy_customer_documents` once every deployment has run
+  the import (both providers).
+- [ ] Deploy to the server (`~/work/kyc`): the import runs at the API's start; the worker needs
+  `ConnectionStrings__EventStoreDbConnection` (in `devops/compose/compose.yml` now).
 
 ## Mehedi.\* package change list (for you)
 

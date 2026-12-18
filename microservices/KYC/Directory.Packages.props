@@ -34,8 +34,9 @@
   </ItemGroup>
 
   <ItemGroup Label="Application / infrastructure libraries">
-    <PackageVersion Include="EventStore.Client.Grpc.Streams" Version="23.3.9" />
     <PackageVersion Include="FluentValidation" Version="12.2.0" />
+    <!-- The maintained KurrentDB (formerly EventStoreDB) client (ADR 0006); the server is EventStoreDB 24.10. -->
+    <PackageVersion Include="KurrentDB.Client" Version="1.6.1" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
     <PackageVersion Include="ClickHouse.Client" Version="7.14.0" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />

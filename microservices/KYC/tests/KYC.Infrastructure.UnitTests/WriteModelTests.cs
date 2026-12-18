@@ -58,27 +58,15 @@ public class WriteModelTests
     }
 
     [Fact]
-    public void Domain_events_are_not_persisted()
+    public void Customers_are_not_in_the_relational_model_they_live_in_their_streams()
     {
         using var context = CreateContext();
 
-        var customer = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Customer));
+        var model = context.GetService<IDesignTimeModel>().Model;
 
-        Assert.NotNull(customer);
-        Assert.Null(customer.FindProperty(nameof(Customer.DomainEvents)));
-    }
-
-    [Fact]
-    public void The_address_is_stored_inside_the_customer_table()
-    {
-        using var context = CreateContext();
-
-        var customer = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(Customer));
-
-        Assert.NotNull(customer);
-        Assert.Equal(nameof(Customer), customer.GetTableName());
-        var address = customer.FindNavigation(nameof(Customer.Address));
-        Assert.NotNull(address);
-        Assert.True(address.TargetEntityType.IsOwned());
+        Assert.Null(model.FindEntityType(typeof(Customer)));
+        Assert.Equal(
+            ["event_subscription_checkpoints", "idempotency_keys", "inbox_messages", "outbox_messages"],
+            model.GetEntityTypes().Select(entity => entity.GetTableName()!).Order(StringComparer.Ordinal));
     }
 }

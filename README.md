@@ -34,7 +34,7 @@
 - 🔁 **Sagas with compensation:** Wallet orchestrates transfers (hold → screen → capture) and withdrawals (hold → pay out), and releases the hold when a step fails.
 - 📬 **Outbox and inbox:** every event commits with the change that caused it; every consumer dedupes by event id; dead letters per service.
 - 🔑 **Idempotency at three layers:** `Idempotency-Key` on requests, inbox plus state checks on messages, fixed keys on partner calls ([rules](docs/idempotency.md)).
-- 📚 **DDD, Clean Architecture, CQRS:** rich aggregates, a dependency-free domain, separate read models (MongoDB, Elasticsearch, ClickHouse).
+- 📚 **DDD, Clean Architecture, CQRS, event sourcing:** rich aggregates, a dependency-free domain, KYC's customer event sourced on EventStoreDB, separate read models (MongoDB, Elasticsearch, ClickHouse).
 - 💸 **Double-entry ledgers:** the wallet's postings sum to zero; Accounting keeps an append-only general ledger with a trial balance.
 - 🏦 **An unreliable bank, handled:** `SKIP LOCKED` work queue, retries with backoff and jitter; a timeout means "ask again", never "failed".
 - 🔍 **CDC with Debezium:** Screening's sanctions index on Elasticsearch follows its PostgreSQL tables.
@@ -85,7 +85,7 @@ All six run in CI against the full stack ([storyline E2E](tests/Storyline.EndToE
 
 | Service | Stack | Role |
 |---|---|---|
-| [KYC](microservices/KYC/README.md) | C# · PostgreSQL / SQL Server, EventStoreDB, MongoDB, Elasticsearch | Customer onboarding; the reference service for every pattern |
+| [KYC](microservices/KYC/README.md) | C# · EventStoreDB (event sourced), PostgreSQL / SQL Server, MongoDB, Elasticsearch | Customer onboarding; the reference service for every pattern |
 | [Screening](microservices/Screening/README.md) | C# · PostgreSQL, Elasticsearch, Debezium | Sanctions screening of customers and transfers |
 | [Wallet](microservices/Wallet/README.md) | C# · PostgreSQL | Wallets, top-ups, transfer and withdrawal sagas |
 | [Payout](microservices/Payout/README.md) | C# · PostgreSQL | Pays withdrawals through a flaky fake bank |
@@ -134,7 +134,7 @@ More (idempotency layers, KYC onboarding, Clean Architecture inside a service, d
 - 🧭 **[Wiki](docs/wiki/Home.md):** getting started, concepts, a page per service, roadmap.
 - 📨 **[Event contract](docs/events.md)** · 🔑 **[Idempotency](docs/idempotency.md)** · 🪪 **[Identity](docs/identity.md)** · 🐳 **[DevOps](devops/README.md)**
 - 🏛 **KYC deep dive:** [architecture](microservices/KYC/docs/architecture.md), [API](microservices/KYC/docs/api.md), [testing](microservices/KYC/docs/testing.md), [decisions](microservices/KYC/docs/adr).
-- 🗺 **What's next:** [development to-do](docs/development-todo.md). In progress: KYC moves to full event sourcing on EventStoreDB.
+- 🗺 **What's next:** [development to-do](docs/development-todo.md).
 
 ## 📦 Built on Mehedi.* packages
 

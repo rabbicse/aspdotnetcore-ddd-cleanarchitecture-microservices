@@ -1,8 +1,8 @@
-using EventStore.Client;
-using KYC.EventStore.EventStoreDB.Infrastructure.Repositories;
-using Mehedi.Application.SharedKernel.Services;
+using KurrentDB.Client;
+using KYC.Write.Infrastructure.EventSourcing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KYC.EventStore.EventStoreDB.Infrastructure;
 
@@ -11,7 +11,8 @@ public static class DependencyInjection
     public const string ConnectionStringName = "EventStoreDbConnection";
 
     /// <summary>
-    /// Registers the EventStoreDB client (singleton, disposed with the container) and the event store repository.
+    /// Registers the KurrentDB client (singleton, disposed with the container) and the customer streams' store
+    /// (<see cref="IEventStreamStore"/>). Required by both hosts: the customers live in their streams (ADR 0006).
     /// </summary>
     /// <exception cref="InvalidOperationException">The <c>ConnectionStrings:EventStoreDbConnection</c> setting is missing.</exception>
     public static IServiceCollection AddEventStoreInfrastructureServices(
@@ -22,11 +23,12 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException(
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
 
-        var settings = EventStoreClientSettings.Create(connectionString);
+        // esdb:// (EventStoreDB) and kurrentdb:// connection strings are both accepted by the client.
+        var settings = KurrentDBClientSettings.Create(connectionString);
 
         // Registered through a factory so the container owns (and disposes) the client.
-        return services
-            .AddSingleton(_ => new EventStoreClient(settings))
-            .AddScoped<IEventStoreRepository, EventStoreRepository>();
+        services.TryAddSingleton(_ => new KurrentDBClient(settings));
+        services.Replace(ServiceDescriptor.Singleton<IEventStreamStore, KurrentEventStreamStore>());
+        return services;
     }
 }

@@ -9,10 +9,10 @@ namespace KYC.Domain.Aggregates.CustomerAggregate;
 /// </summary>
 public interface ICustomerRepository
 {
-    /// <summary>Starts tracking a new customer.</summary>
+    /// <summary>Starts tracking a new customer; the unit of work stores it.</summary>
     Task AddAsync(Customer customer, CancellationToken cancellationToken = default);
 
-    /// <summary>Loads a customer for modification, or null when none has the id.</summary>
+    /// <summary>Loads a customer for modification, or null when none has the id or it is deleted.</summary>
     Task<Customer?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -27,7 +27,4 @@ public interface ICustomerRepository
     /// so a registration that raced past this check fails its save with <see cref="OwnerAlreadyHasCustomerException"/>.
     /// </remarks>
     Task<bool> ExistsForOwnerAsync(string ownerId, CancellationToken cancellationToken = default);
-
-    /// <summary>Marks a customer for removal.</summary>
-    void Remove(Customer customer);
 }

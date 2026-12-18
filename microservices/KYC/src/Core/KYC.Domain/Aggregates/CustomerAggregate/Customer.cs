@@ -13,7 +13,9 @@ namespace KYC.Domain.Aggregates.CustomerAggregate;
 /// <see cref="Verify">verified</see> or <see cref="Reject">rejected</see>. Changing the details of a verified or
 /// rejected customer sends it back to pending, because what was checked is no longer what is on file.
 /// A <see cref="Delete">deleted</see> customer accepts no further changes.</para>
-/// <para>Every state change raises a domain event. Value objects (<see cref="PersonName"/>, <see cref="DateOfBirth"/>,
+/// <para>Event sourced (ADR 0006): every state change is a domain event, built by the behaviour, applied to the state
+/// by <see cref="Mutate"/> and stored in the customer's stream; <see cref="Rehydrate"/> rebuilds a customer by replaying
+/// its stream through the same <see cref="Mutate"/>. Value objects (<see cref="PersonName"/>, <see cref="DateOfBirth"/>,
 /// <see cref="ValueObjects.Address"/>) validate themselves, so the aggregate only guards its own rules.</para>
 /// </remarks>
 public sealed class Customer : AggregateRoot<Guid>
@@ -36,23 +38,12 @@ public sealed class Customer : AggregateRoot<Guid>
 
     private readonly List<CustomerDocument> _documents = [];
 
-    /// <summary>Required by EF Core. Not usable from application code.</summary>
+    /// <summary>An empty customer, given its id and state by its first event.</summary>
     private Customer()
     {
         Name = null!;
         DateOfBirth = null!;
         Address = Address.Empty;
-    }
-
-    private Customer(Guid id, PersonName name, DateOfBirth dateOfBirth, Address address, string? ownerId, DateTime now)
-        : base(id)
-    {
-        Name = name;
-        DateOfBirth = dateOfBirth;
-        Address = address;
-        Status = KYCStatus.Pending;
-        OwnerId = ownerId;
-        DetailsChangedAt = now;
     }
 
     public PersonName Name { get; private set; }
@@ -78,12 +69,31 @@ public sealed class Customer : AggregateRoot<Guid>
     /// <summary>
     /// When the details on file (name, date of birth, address) were submitted: at registration, then at every update
     /// that changed them (UTC). A screening result about older details is stale (<see cref="WasChangedAfter"/>).
-    /// Null only for customers stored before this was recorded.
+    /// Null only for customers registered before this was recorded.
     /// </summary>
     public DateTime? DetailsChangedAt { get; private set; }
 
     /// <summary>The documents the customer has supplied or is supplying, in the order they were requested.</summary>
     public IReadOnlyList<CustomerDocument> Documents => _documents.AsReadOnly();
+
+    /// <summary>
+    /// Rebuilds a customer from its stored events, oldest first. <see cref="AggregateRoot{TId}.Version"/> is then the
+    /// revision of the last one, and nothing is pending.
+    /// </summary>
+    /// <exception cref="ArgumentException">The history is empty, or does not start with the customer's registration (or import).</exception>
+    public static Customer Rehydrate(IEnumerable<IDomainEvent> history)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        var events = history as IReadOnlyList<IDomainEvent> ?? history.ToList();
+        if (events.Count == 0 || events[0] is not (CustomerCreatedDomainEvent or CustomerImportedDomainEvent))
+        {
+            throw new ArgumentException("A customer's history starts with its registration or its import.", nameof(history));
+        }
+
+        var customer = new Customer();
+        customer.LoadFromHistory(events);
+        return customer;
+    }
 
     /// <summary>Registers a new, pending customer and raises <see cref="CustomerCreatedDomainEvent"/>.</summary>
     /// <param name="address">The address, or null when the customer supplied none.</param>
@@ -92,9 +102,14 @@ public sealed class Customer : AggregateRoot<Guid>
     /// The user registering the customer (the token's <c>sub</c>), or null without authentication. At most
     /// <see cref="MaxOwnerIdLength"/> characters.
     /// </param>
+    /// <param name="id">
+    /// The new customer's id, or null for a new random one. A registration that carries an idempotency key passes the id
+    /// derived from it, so a repeat of the same registration lands on the same stream.
+    /// </param>
     /// <exception cref="DomainException">The owner id is blank or too long.</exception>
     public static Customer Register(
-        PersonName name, DateOfBirth dateOfBirth, Address? address, TimeProvider clock, string? ownerId = null)
+        PersonName name, DateOfBirth dateOfBirth, Address? address, TimeProvider clock, string? ownerId = null,
+        Guid? id = null)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(dateOfBirth);
@@ -105,9 +120,15 @@ public sealed class Customer : AggregateRoot<Guid>
             throw new DomainException($"An owner id must be 1 to {MaxOwnerIdLength} characters.");
         }
 
-        var now = Now(clock);
-        var customer = new Customer(Guid.NewGuid(), name, dateOfBirth, address ?? Address.Empty, ownerId, now);
-        customer.Raise(new CustomerCreatedDomainEvent(customer, now));
+        if (id == Guid.Empty)
+        {
+            throw new ArgumentException("A customer id must not be empty.", nameof(id));
+        }
+
+        var customer = new Customer();
+        customer.Apply(new CustomerCreatedDomainEvent(
+            id ?? Guid.NewGuid(), name.FirstName, name.LastName, dateOfBirth.Value, address ?? Address.Empty, Now(clock),
+            ownerId));
 
         return customer;
     }
@@ -130,15 +151,8 @@ public sealed class Customer : AggregateRoot<Guid>
             return;
         }
 
-        var now = Now(clock);
-        Name = name;
-        DateOfBirth = dateOfBirth;
-        Address = address;
-        Status = KYCStatus.Pending;
-        RejectionReason = null;
-        DetailsChangedAt = now;
-
-        Raise(new CustomerUpdatedDomainEvent(this, now));
+        Apply(new CustomerUpdatedDomainEvent(
+            Id, name.FirstName, name.LastName, dateOfBirth.Value, address, Now(clock)));
     }
 
     /// <summary>
@@ -166,9 +180,7 @@ public sealed class Customer : AggregateRoot<Guid>
 
         EnsurePending("verified");
 
-        Status = KYCStatus.Verified;
-
-        Raise(new CustomerVerifiedDomainEvent(Id, Now(clock), OwnerId));
+        Apply(new CustomerVerifiedDomainEvent(Id, Now(clock), OwnerId));
     }
 
     /// <summary>
@@ -203,10 +215,7 @@ public sealed class Customer : AggregateRoot<Guid>
             throw new DomainException($"The rejection reason must not be longer than {MaxRejectionReasonLength} characters.");
         }
 
-        Status = KYCStatus.Rejected;
-        RejectionReason = trimmed;
-
-        Raise(new CustomerRejectedDomainEvent(Id, trimmed, Now(clock)));
+        Apply(new CustomerRejectedDomainEvent(Id, trimmed, Now(clock)));
     }
 
     /// <summary>
@@ -221,9 +230,8 @@ public sealed class Customer : AggregateRoot<Guid>
             return;
         }
 
-        IsDeleted = true;
-
-        Raise(new CustomerDeletedDomainEvent(this, Now(clock)));
+        Apply(new CustomerDeletedDomainEvent(
+            Id, Name.FirstName, Name.LastName, DateOfBirth.Value, Address, Status, Now(clock)));
     }
 
     /// <summary>
@@ -263,13 +271,10 @@ public sealed class Customer : AggregateRoot<Guid>
             throw new DomainException($"A customer can have at most {MaxDocuments} documents.");
         }
 
-        var now = Now(clock);
-        var document = new CustomerDocument(Guid.NewGuid(), kind, type, size, now);
-        _documents.Add(document);
+        var documentId = Guid.NewGuid();
+        Apply(new CustomerDocumentUploadRequestedDomainEvent(Id, documentId, kind, type, size, Now(clock)));
 
-        Raise(new CustomerDocumentUploadRequestedDomainEvent(Id, document.Id, kind, type, size, now));
-
-        return document;
+        return _documents[^1];
     }
 
     /// <summary>
@@ -301,10 +306,76 @@ public sealed class Customer : AggregateRoot<Guid>
                 "The stored file does not match the declared document: upload it again with the declared type and size.");
         }
 
-        var now = Now(clock);
-        document.MarkUploaded(now);
+        Apply(new CustomerDocumentUploadedDomainEvent(Id, document.Id, document.Kind, Now(clock)));
+    }
 
-        Raise(new CustomerDocumentUploadedDomainEvent(Id, document.Id, document.Kind, now));
+    /// <inheritdoc />
+    protected override void Mutate(IDomainEvent domainEvent)
+    {
+        switch (domainEvent)
+        {
+            case CustomerCreatedDomainEvent created:
+                RestoreId(created.Id);
+                SetDetails(created);
+                Status = KYCStatus.Pending;
+                OwnerId = created.OwnerId;
+                break;
+
+            case CustomerUpdatedDomainEvent updated:
+                SetDetails(updated);
+                Status = KYCStatus.Pending;
+                RejectionReason = null;
+                break;
+
+            case CustomerVerifiedDomainEvent:
+                Status = KYCStatus.Verified;
+                break;
+
+            case CustomerRejectedDomainEvent rejected:
+                Status = KYCStatus.Rejected;
+                RejectionReason = rejected.Reason;
+                break;
+
+            case CustomerDeletedDomainEvent:
+                IsDeleted = true;
+                break;
+
+            case CustomerDocumentUploadRequestedDomainEvent requested:
+                _documents.Add(new CustomerDocument(
+                    requested.DocumentId, requested.Kind, requested.ContentType, requested.Size, requested.OccurredOn));
+                break;
+
+            case CustomerDocumentUploadedDomainEvent uploaded:
+                _documents.Find(d => d.Id == uploaded.DocumentId)?.MarkUploaded(uploaded.OccurredOn);
+                break;
+
+            case CustomerImportedDomainEvent imported:
+                RestoreId(imported.Id);
+                Name = PersonName.Restore(imported.FirstName, imported.LastName);
+                DateOfBirth = DateOfBirth.Restore(imported.Dob);
+                Address = imported.Address;
+                Status = imported.Status;
+                RejectionReason = imported.RejectionReason;
+                IsDeleted = imported.IsDeleted;
+                OwnerId = imported.OwnerId;
+                DetailsChangedAt = imported.DetailsChangedAt;
+                _documents.Clear();
+                _documents.AddRange(imported.Documents.Select(d => CustomerDocument.Restore(
+                    d.DocumentId, d.Kind, d.ContentType, d.Size, d.Status, d.RequestedAt, d.UploadedAt)));
+                break;
+
+            default:
+                throw new ArgumentException($"A customer does not know the event {domainEvent.MessageType}.", nameof(domainEvent));
+        }
+    }
+
+    /// <summary>The details a registration or an update submitted; they were submitted when the event happened.</summary>
+    private void SetDetails(CustomerBaseDomainEvent details)
+    {
+        Name = PersonName.Restore(details.FirstName, details.LastName);
+        DateOfBirth = DateOfBirth.Restore(details.Dob);
+        Address = details.Address;
+        DetailsChangedAt = details.OccurredOn;
     }
 
     private static string NormaliseContentType(string? contentType) =>

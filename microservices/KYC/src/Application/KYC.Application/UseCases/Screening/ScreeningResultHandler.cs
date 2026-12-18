@@ -10,8 +10,10 @@ namespace KYC.Application.UseCases.Screening;
 /// <summary>
 /// Applies Screening's customer results (onboarding cases 1 and 2, docs/wallet/README.md): cleared verifies the
 /// customer, flagged rejects it with a reason derived from the reason code. Runs in KYC.Worker (consumer group
-/// <c>kyc-screening</c>) behind the inbox, so the change, its outbox messages (<c>kyc.customer-verified.v1</c> or
-/// <c>kyc.customer-rejected.v1</c>) and the inbox mark commit in one transaction.
+/// <c>kyc-screening</c>) behind the inbox. The decision is appended to the customer's stream (and later published as
+/// <c>kyc.customer-verified.v1</c> or <c>kyc.customer-rejected.v1</c>); the inbox mark commits after it, in the write
+/// database. The two share no transaction (ADR 0006): a result redelivered after the append finds the customer
+/// decided and changes nothing, and a concurrent change makes the append fail, so the consumer retries.
 /// </summary>
 /// <remarks>
 /// <para>A result that no longer applies is acknowledged and changes nothing:</para>

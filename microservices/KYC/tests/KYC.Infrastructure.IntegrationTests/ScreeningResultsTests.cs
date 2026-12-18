@@ -7,8 +7,9 @@ using KYC.Domain.Enums;
 using KYC.Domain.SeedWork;
 using KYC.Domain.ValueObjects;
 using KYC.Infrastructure.IntegrationTests.Fixtures;
+using KYC.EventStore.EventStoreDB.Infrastructure;
+using KYC.Write.Infrastructure.EventSourcing;
 using KYC.Write.Infrastructure.Persistence;
-using Mehedi.Application.SharedKernel.Services;
 using Mehedi.EventBus;
 using Mehedi.EventBus.Outbox;
 using Mehedi.Mediator;
@@ -19,24 +20,24 @@ using Microsoft.Extensions.DependencyInjection;
 namespace KYC.Infrastructure.IntegrationTests;
 
 /// <summary>
-/// KYC.Worker's screening-results path against a real database: the message goes through the real dispatcher, the
-/// inbox filter (its transaction), the handler and the unit of work (which joins that transaction), so the customer's
-/// new state, its outbox message and the inbox mark commit together. Run once per write provider.
+/// KYC.Worker's screening-results path against a real EventStoreDB and database: the message goes through the real
+/// dispatcher, the inbox filter (its transaction), the handler and the event-sourced unit of work. There is no shared
+/// transaction (ADR 0006): the decision is appended to the customer's stream, then the inbox mark commits; a redelivery
+/// after a crash between the two is absorbed by the idempotent transitions. Run once per write provider.
 /// </summary>
 [Trait("Category", "Integration")]
-public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
+public abstract class ScreeningResultsTests(IWriteStoreFixture sql, EventStoreDbFixture eventStore)
 {
     private const string Consumer = "kyc-screening";
 
     private ServiceProvider BuildProvider()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(sql.Settings).Build();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(sql.Settings).AddInMemoryCollection(eventStore.Settings).Build();
 
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
-        services.AddSingleton<RecordingEventStore>();
-        services.AddSingleton<IEventStoreRepository>(provider => provider.GetRequiredService<RecordingEventStore>());
         services.AddMediator(typeof(RecordingCreatedHandler).Assembly);
         services.AddSingleton<DispatchedEvents>();
         services.AddSingleton<IIntegrationEventMapper, CustomerIntegrationEventMapper>();
@@ -45,6 +46,7 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
             .AddInbox<ApplicationDbContext>()
             .AddHandler<CustomerClearedIntegrationEvent, ScreeningResultHandler>()
             .AddHandler<CustomerFlaggedIntegrationEvent, ScreeningResultHandler>());
+        services.AddEventStoreInfrastructureServices(configuration);
         sql.AddWriteInfrastructure(services, configuration);
 
         return services.BuildServiceProvider();
@@ -77,18 +79,16 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
         return provider.GetRequiredService<IMessageDispatcher>().DispatchAsync(message, Consumer, CancellationToken.None);
     }
 
-    private async Task<Customer> LoadAsync(Guid id)
+    private static async Task<Customer> LoadAsync(ServiceProvider provider, Guid id)
     {
-        await using var context = sql.CreateContext();
-        return await context.Customers.AsNoTracking().SingleAsync(c => c.Id == id);
+        await using var scope = provider.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<ICustomerRepository>().GetByIdIncludingDeletedAsync(id))!;
     }
 
-    private async Task<List<string>> OutboxEventNamesAsync(Guid id)
-    {
-        await using var context = sql.CreateContext();
-        return await context.Set<OutboxMessage>().AsNoTracking()
-            .Where(m => m.Key == id.ToString()).Select(m => m.EventName).ToListAsync();
-    }
+    /// <summary>The event types of the customer's stream, oldest first.</summary>
+    private static async Task<List<string>> StreamEventTypesAsync(ServiceProvider provider, Guid id) =>
+        (await provider.GetRequiredService<IEventStreamStore>().ReadStreamAsync(CustomerStreams.Customer(id), default))
+        .Select(e => e.EventType).ToList();
 
     private async Task<int> InboxRowsAsync(Guid eventId)
     {
@@ -97,7 +97,7 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
     }
 
     [Fact]
-    public async Task Cleared_verifies_the_customer_and_stages_the_verified_event_with_the_inbox_mark()
+    public async Task Cleared_verifies_the_customer_and_appends_the_verified_event_then_marks_the_inbox()
     {
         using var provider = BuildProvider();
         var id = await RegisterAsync(provider);
@@ -106,27 +106,23 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
         var outcome = await DeliverAsync(provider, cleared, id);
 
         Assert.Equal(DispatchOutcome.Handled, outcome);
-        Assert.Equal(KYCStatus.Verified, (await LoadAsync(id)).Status);
-        Assert.Equal(1, (await OutboxEventNamesAsync(id)).Count(name => name == "kyc.customer-verified.v1"));
+        Assert.Equal(KYCStatus.Verified, (await LoadAsync(provider, id)).Status);
+        Assert.Equal(["CustomerCreatedDomainEvent", "CustomerVerifiedDomainEvent"], await StreamEventTypesAsync(provider, id));
         Assert.Equal(1, await InboxRowsAsync(cleared.EventId));
-
-        // Domain events went out after the inbox transaction committed (event store append).
-        Assert.Contains(provider.GetRequiredService<RecordingEventStore>().Stored,
-            e => e.AggregateId == id.ToString() && e.MessageType == "CustomerVerifiedDomainEvent");
     }
 
     [Fact]
-    public async Task Flagged_rejects_the_customer_with_the_reason_and_stages_the_rejected_event()
+    public async Task Flagged_rejects_the_customer_with_the_reason_and_appends_the_rejected_event()
     {
         using var provider = BuildProvider();
         var id = await RegisterAsync(provider);
 
         await DeliverAsync(provider, new CustomerFlaggedIntegrationEvent(Guid.NewGuid(), id, ScreeningReasons.SanctionsMatch), id);
 
-        var customer = await LoadAsync(id);
+        var customer = await LoadAsync(provider, id);
         Assert.Equal(KYCStatus.Rejected, customer.Status);
         Assert.Equal("Failed sanctions screening", customer.RejectionReason);
-        Assert.Equal(1, (await OutboxEventNamesAsync(id)).Count(name => name == "kyc.customer-rejected.v1"));
+        Assert.Equal(1, (await StreamEventTypesAsync(provider, id)).Count(type => type == "CustomerRejectedDomainEvent"));
     }
 
     [Fact]
@@ -139,7 +135,7 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
         await DeliverAsync(provider, cleared, id);
         await DeliverAsync(provider, cleared, id);
 
-        Assert.Equal(1, (await OutboxEventNamesAsync(id)).Count(name => name == "kyc.customer-verified.v1"));
+        Assert.Equal(1, (await StreamEventTypesAsync(provider, id)).Count(type => type == "CustomerVerifiedDomainEvent"));
         Assert.Equal(1, await InboxRowsAsync(cleared.EventId));
     }
 
@@ -153,8 +149,8 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
 
         await DeliverAsync(provider, flagged, id);
 
-        Assert.Equal(KYCStatus.Verified, (await LoadAsync(id)).Status);
-        Assert.DoesNotContain("kyc.customer-rejected.v1", await OutboxEventNamesAsync(id));
+        Assert.Equal(KYCStatus.Verified, (await LoadAsync(provider, id)).Status);
+        Assert.DoesNotContain("CustomerRejectedDomainEvent", await StreamEventTypesAsync(provider, id));
         Assert.Equal(1, await InboxRowsAsync(flagged.EventId)); // acknowledged, not retried
     }
 
@@ -168,8 +164,8 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
 
         await DeliverAsync(provider, stale, id);
 
-        Assert.Equal(KYCStatus.Pending, (await LoadAsync(id)).Status);
-        Assert.DoesNotContain("kyc.customer-verified.v1", await OutboxEventNamesAsync(id));
+        Assert.Equal(KYCStatus.Pending, (await LoadAsync(provider, id)).Status);
+        Assert.DoesNotContain("CustomerVerifiedDomainEvent", await StreamEventTypesAsync(provider, id));
         Assert.Equal(1, await InboxRowsAsync(stale.EventId));
     }
 
@@ -188,9 +184,9 @@ public abstract class ScreeningResultsTests(IWriteStoreFixture sql)
 }
 
 [Trait("Category", "Integration")]
-public sealed class PostgresScreeningResultsTests(PostgresFixture postgres)
-    : ScreeningResultsTests(postgres), IClassFixture<PostgresFixture>;
+public sealed class PostgresScreeningResultsTests(PostgresFixture postgres, EventStoreDbFixture eventStore)
+    : ScreeningResultsTests(postgres, eventStore), IClassFixture<PostgresFixture>, IClassFixture<EventStoreDbFixture>;
 
 [Trait("Category", "Integration")]
-public sealed class SqlServerScreeningResultsTests(SqlServerFixture sql)
-    : ScreeningResultsTests(sql), IClassFixture<SqlServerFixture>;
+public sealed class SqlServerScreeningResultsTests(SqlServerFixture sql, EventStoreDbFixture eventStore)
+    : ScreeningResultsTests(sql, eventStore), IClassFixture<SqlServerFixture>, IClassFixture<EventStoreDbFixture>;

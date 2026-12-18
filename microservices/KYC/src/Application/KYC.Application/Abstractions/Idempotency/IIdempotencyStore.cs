@@ -2,7 +2,8 @@ namespace KYC.Application.Abstractions.Idempotency;
 
 /// <summary>
 /// The response to a request that carried an <c>Idempotency-Key</c>, kept so a retry gets the same answer and changes
-/// nothing. Saved by the same unit of work (the same transaction) as the change the request made.
+/// nothing. Saved by the same unit of work as the change the request made: in the metadata of the change's events
+/// (atomic with the change) and in the <c>idempotency_keys</c> index.
 /// </summary>
 /// <param name="Key">
 /// SHA-256 (hex) of the scoped key <c>{operation}:{owner}:{Idempotency-Key}</c> (<see cref="IdempotencyKeys.Scope"/>):
@@ -16,15 +17,25 @@ namespace KYC.Application.Abstractions.Idempotency;
 public sealed record IdempotencyRecord(
     string Key, string Operation, string RequestHash, int StatusCode, string ResponseBody, DateTime CreatedOn);
 
-/// <summary>Port for the <c>idempotency_keys</c> table of the write database.</summary>
+/// <summary>Port for the stored idempotency records (the <c>idempotency_keys</c> index of the write database).</summary>
 public interface IIdempotencyStore
 {
     /// <summary>The stored response for <paramref name="key"/> (the hashed, scoped key), or null.</summary>
     Task<IdempotencyRecord?> FindAsync(string key, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Like <see cref="FindAsync(string, CancellationToken)"/>, and when the index has no record, also looks for one stored
+    /// with the changes of the aggregate <paramref name="aggregateId"/> (the change was stored, but the process stopped
+    /// before the index was written). A record found that way is written to the index too. Records past their lifetime
+    /// are not returned.
+    /// </summary>
+    Task<IdempotencyRecord?> FindAsync(string key, Guid aggregateId, CancellationToken cancellationToken) =>
+        FindAsync(key, cancellationToken);
+
+    /// <summary>
     /// Staged; saved by the next <c>IUnitOfWork.SaveChangesAsync</c>, with the change. When another request stored the
-    /// same key first, that save throws <see cref="IdempotencyKeyInUseException"/> and nothing is saved.
+    /// same key first (it changed the same aggregate at the same moment), that save throws
+    /// <see cref="IdempotencyKeyInUseException"/> and nothing is saved.
     /// </summary>
     void Add(IdempotencyRecord record);
 }

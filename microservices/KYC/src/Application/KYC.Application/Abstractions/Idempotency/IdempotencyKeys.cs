@@ -85,8 +85,12 @@ public static class IdempotencyKeys
     }
 
     /// <summary>The earlier answer for this key, if there is one: replayed, or refused because the request differs.</summary>
+    /// <param name="recoverFrom">
+    /// The aggregate the request changes, when known: a record stored with its changes but missing from the index (the
+    /// process stopped in between) is found there too. See <see cref="IIdempotencyStore.FindAsync(string, Guid, CancellationToken)"/>.
+    /// </param>
     public static async Task<IdempotentResponse<T>?> FindAsync<T>(
-        IIdempotencyStore store, IdempotencyContext? context, CancellationToken cancellationToken)
+        IIdempotencyStore store, IdempotencyContext? context, CancellationToken cancellationToken, Guid? recoverFrom = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         if (context is null)
@@ -94,7 +98,9 @@ public static class IdempotencyKeys
             return null;
         }
 
-        var stored = await store.FindAsync(context.Key, cancellationToken).ConfigureAwait(false);
+        var stored = recoverFrom is { } aggregateId
+            ? await store.FindAsync(context.Key, aggregateId, cancellationToken).ConfigureAwait(false)
+            : await store.FindAsync(context.Key, cancellationToken).ConfigureAwait(false);
         if (stored is null)
         {
             return null;
@@ -126,6 +132,22 @@ public static class IdempotencyKeys
 
         var json = body is null ? string.Empty : JsonSerializer.Serialize(body, Json);
         store.Add(new IdempotencyRecord(context.Key, context.Operation, context.RequestHash, statusCode, json, now));
+    }
+
+    /// <summary>
+    /// An id derived from the key (a version 8 UUID from the SHA-256 of the hashed scoped key and
+    /// <paramref name="purpose"/>): every request with the same key and operation gets the same id, so the second one
+    /// lands on the stream the first one created.
+    /// </summary>
+    public static Guid DeriveId(IdempotencyContext context, string purpose)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(purpose);
+
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{purpose}:{context.Key}")).AsSpan(0, 16).ToArray();
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80); // version 8 (custom)
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80); // RFC 9562 variant
+        return new Guid(bytes, bigEndian: true);
     }
 
     private static string Sha256(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));

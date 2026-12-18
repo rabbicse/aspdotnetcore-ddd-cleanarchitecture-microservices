@@ -63,9 +63,13 @@ stateDiagram-v2
 - **When the details were submitted.** `DetailsChangedAt` is set at registration and by every `UpdateDetails` that
   changes something; `WasChangedAfter(instant)` tells whether a check made at that instant (a screening result) was about
   details the customer has since replaced. Null only for customers stored before the column existed.
+- **Event sourced** ([ADR 0006](adr/0006-event-sourced-customer.md)). The aggregate's state is the fold of its events:
+  every behavior builds its event and applies it (`Apply` → `Mutate`), and `Customer.Rehydrate(history)` rebuilds a
+  customer from its stream (which starts with `CustomerCreatedDomainEvent`, or `CustomerImportedDomainEvent` for a
+  customer copied from the old relational tables). `Version` is the revision of the last stored event (-1 for a new
+  customer); the unit of work appends with it as the expected revision.
 - The aggregate never touches infrastructure: the repository (`ICustomerRepository`) and `IUnitOfWork` are ports it owns.
-  EF Core maps the value objects as complex properties/owned types onto the original `Customer` columns, and a global
-  query filter hides soft-deleted customers (`GetByIdIncludingDeletedAsync` sees them, for a repeated delete).
+  `GetByIdAsync` does not return deleted customers; `GetByIdIncludingDeletedAsync` does, for a repeated delete.
 
 ## Request pipeline
 
@@ -85,8 +89,9 @@ sequenceDiagram
     participant A as CustomersController
     participant H as CreateCustomerCommandHandler
     participant D as Customer (aggregate)
-    participant S as Write DB (PostgreSQL or SQL Server)
     participant E as EventStoreDB
+    participant P as Event publisher (API)
+    participant S as Write DB (PostgreSQL or SQL Server)
     participant R as Outbox relay (API)
     participant K as Kafka
     participant W as KYC.Worker
@@ -96,15 +101,17 @@ sequenceDiagram
     A->>H: Send(CreateCustomerCommand) after validation
     H->>D: Customer.Register(...)
     D-->>D: raises CustomerCreatedDomainEvent
-    H->>S: AddAsync + outbox_messages row + SaveChangesAsync (one transaction)
-    H->>E: append event to stream customer-{id} (after the commit)
+    H->>E: reserve customerowner-{ownerId}, append to customer-{id} (expected revision)
+    H->>S: idempotency_keys index row (when the request had a key)
     H-->>A: Result.Success(id)
     A-->>C: 201 Created + Location
+    E->>P: catch-up subscription to $all (prefix customer-)
+    P->>S: outbox_messages row + checkpoint (one transaction)
     R->>S: claim pending outbox messages (lease)
     R->>K: publish kyc.customer-created.v1 to topic kyc.customers
     R->>S: mark published (or schedule a retry with backoff)
     K->>W: deliver (consumer group kyc-projections)
-    W->>S: inbox check, load the customer's current state
+    W->>E: inbox check (write DB), rebuild the customer from its stream
     W->>M: upsert the projections, invalidate the cache
     W->>S: record the event in inbox_messages (commit)
 ```
@@ -112,11 +119,22 @@ sequenceDiagram
 Key points:
 
 - The aggregate is the only place that decides whether a customer is valid.
-- The integration event is written to the `outbox_messages` table **in the same transaction** as the customer, so a
-  rolled-back write is never announced and a committed one is never lost. The outbox is the
-  [Mehedi.EventBus.Outbox](https://github.com/rabbicse/mehedi.eventbus.outbox) package; the unit of work stages events
-  with its `IOutbox`.
-- The relay (a hosted service of that package, running in the API) delivers messages to Kafka through
+- **The stream is the source of truth** ([ADR 0006](adr/0006-event-sourced-customer.md)). The unit of work appends the
+  aggregate's new events to `customer-{id}` with its `Version` as the expected revision: a concurrent change of the same
+  customer makes the append fail (`ConcurrencyConflictException`, `409`), and nothing is stored. Events are stored in a
+  PascalCase JSON shape compatible with what the old side log wrote; their metadata carries the W3C trace context and,
+  on the first event of a change, the idempotency records ([below](#idempotency)).
+- **Publishing.** `CustomerEventPublisher`, a hosted service in the API, follows the store with a catch-up subscription
+  to `$all` (server-side prefix filter `customer-`, no system projection needed). For each event, in one relational
+  transaction, it maps it with the same `IIntegrationEventMapper` as before, stages the integration event with
+  [Mehedi.EventBus.Outbox](https://github.com/rabbicse/mehedi.eventbus.outbox)'s `IOutbox` (the outbox row's id is the
+  stored event's id, so a redelivered event is skipped) and moves its checkpoint (`event_subscription_checkpoints`).
+  A committed change is therefore never lost, and an event that was never stored is never announced. Only one replica
+  publishes at a time: the checkpoint row carries a lease (`EventSourcing:Publisher:LeaseDuration`), and every move of
+  the checkpoint is fenced by it. A new checkpoint starts at the current end of the store (the hosts create it at
+  startup), so events the old side log appended are not published again. The trace parent stored with the event
+  becomes the parent of the staging, so the trace continues from the request to Kafka.
+- The relay (a hosted service of the outbox package, running in the API) delivers messages to Kafka through
   Mehedi.EventBus.Kafka, in order per customer, with leases and exponential backoff. A broker outage delays events; it
   never fails the request.
 - The read side is updated by **KYC.Worker** from those events, not by the request. See [the worker](#read-side-worker)
@@ -152,22 +170,21 @@ flowchart LR
     c --> inbox{"Inbox filter<br/>event seen?"}
     inbox -->|yes| skip["skip, commit offset"]
     inbox -->|no| h["CustomerProjectionHandler<br/>(Application)"]
-    h -->|"ICustomerSnapshotReader"| sql[("Write DB")]
+    h -->|"ICustomerSnapshotReader"| esdb[("EventStoreDB<br/>customer-{id}")]
     h --> p1["MongoCustomerProjection"] --> mongo[("MongoDB")]
     h --> p2["SearchCustomerProjection"] --> es[("Elasticsearch")]
     h --> p3["AnalyticsCustomerProjection"] --> ch[("ClickHouse")]
     h --> cache[("Cache: remove keys")]
-    h --> mark["inbox_messages row<br/>same transaction"]
+    h --> mark["inbox_messages row<br/>(write DB)"]
 ```
 
 - **Events carry at most the name** (only `kyc.customer-created.v1` and `-updated.v1`, for Screening; see
   [ADR 0005](adr/0005-projections-from-the-outbox.md)), so a projection cannot be built from the event alone. The
-  handler loads the customer's **current state** from the write database (`ICustomerSnapshotReader`, soft-deleted customers included) and
+  handler loads the customer's **current state** by rebuilding it from its stream (`ICustomerSnapshotReader`, soft-deleted customers included) and
   every `ICustomerProjection` writes that state. A late, repeated or reordered event therefore converges on the same
   result: the projections are idempotent upserts and deletes keyed by customer id.
 - **Inbox.** `Mehedi.EventBus.Outbox`'s inbox filter runs around the handler. It skips an event the consumer group has
-  already handled, and records a handled one in `inbox_messages` (key: event id + consumer) in the same transaction as
-  the handler's database work. The API's relay deletes inbox rows after `Messaging:Outbox:InboxRetention` (30 days).
+  already handled, and records a handled one in `inbox_messages` (key: event id + consumer) in the write database. The API's relay deletes inbox rows after `Messaging:Outbox:InboxRetention` (30 days).
 - **Failures are retried, not swallowed.** A projection that throws fails the message: the consumer retries it with
   backoff (`Messaging:Consumer:MaxAttempts`, 5) and then moves it to `kyc.customers.dlq` with the error in its headers.
   The offset is committed only after the handler (or the dead-letter write) succeeds.
@@ -190,28 +207,31 @@ sequenceDiagram
     participant H as ScreeningResultHandler
     participant D as Customer
     participant U as Unit of work
+    participant E as EventStoreDB
     participant S as Write DB
 
     K->>I: screening.customer-cleared.v1 / -flagged.v1 (group kyc-screening)
     I->>S: seen this event id for kyc-screening? (yes: skip)
     I->>S: BEGIN
     I->>H: handle
-    H->>S: load the customer (deleted ones are not found)
+    H->>E: rebuild the customer (deleted ones are not found)
     H->>H: unknown, stale, already decided? acknowledge, change nothing
     H->>D: Verify() / Reject("Failed sanctions screening")
-    H->>U: SaveChangesAsync: joins the open transaction
-    U->>S: customer + outbox_messages (kyc.customer-verified.v1 / -rejected.v1)
+    H->>U: SaveChangesAsync
+    U->>E: append CustomerVerified / CustomerRejected (expected revision)
     I->>S: inbox_messages row, COMMIT
-    U-->>U: after the commit: domain events (metrics, EventStoreDB when configured)
+    Note over E,S: the API's publisher stages kyc.customer-verified.v1 / -rejected.v1 from the stream
 ```
 
 - **Through the aggregate and the unit of work**, like a manual decision: `Verify`, or `Reject` with a reason derived
   from the reason code (`sanctions-match` → "Failed sanctions screening"; another code → "Failed screening (code)").
-  The integration events go out through the outbox; the API's relay publishes them (the worker's relay stays off).
-- **One transaction.** The inbox filter opens a transaction around the handler. The unit of work sees it
-  (`Database.CurrentTransaction`) and joins it instead of starting its own, so the customer, the outbox messages and the
-  inbox mark commit together or not at all. Its in-process dispatch is deferred to that commit
-  (`ApplicationDbContext.AfterCommit`, run by an EF Core transaction interceptor; a rollback drops it).
+  The integration events are staged by the API's publisher from the stream and published by its relay (the worker's
+  relay stays off).
+- **No shared transaction** ([ADR 0006](adr/0006-event-sourced-customer.md)). The append to EventStoreDB and the inbox
+  mark (the inbox filter's transaction in the write database) cannot commit together. The append comes first; if the
+  worker stops before the inbox commits, the result is redelivered and the transitions' idempotency by state absorbs
+  it (the customer is no longer pending: acknowledged, no second event). A concurrent change of the customer between
+  the load and the append (`ConcurrencyConflictException`) fails the message, which is retried and reloads the customer.
 - **No-ops, acknowledged without a change (logged):** the customer is unknown or deleted; the customer is not pending any
   more (already in that state, decided by an earlier result or by an operator); the result is **stale**; the aggregate
   refuses with a `DomainException` (a rule, so a retry could never succeed). So a duplicate result, redelivered under
@@ -229,8 +249,7 @@ sequenceDiagram
   `Messaging:Consumer`, with its own group (`kyc-screening`), topic (`screening.results`) and dead-letter topic;
   `Enabled=false` turns it off. See [configuration](configuration.md).
 - The manual `verify` / `reject` endpoints stay, for operators and demos.
-- The worker appends the resulting domain events to EventStoreDB when `ConnectionStrings:EventStoreDbConnection` is
-  set; without it they are only dispatched in-process.
+- The worker needs `ConnectionStrings:EventStoreDbConnection` (both hosts read and append the customers' streams).
 
 ## Ownership
 
@@ -252,21 +271,24 @@ access through `ICurrentCaller` (`KYC.Application/Abstractions/Identity`):
   it). `GET /api/customers/me` looks the caller's customer up by owner in MongoDB (sparse index `ownerId_1`, created on
   first use); like every read it is eventually consistent.
 - **One customer per user:** registering while the user already owns a customer that is not deleted is a `409`. A
-  query (`ExistsForOwnerAsync`) gives the usual answer before the insert; the database guarantees it: the unique
-  filtered index `UX_Customer_OwnerId_Live` on `OwnerId` covers the customers that have an owner and are not deleted
-  (PostgreSQL partial index `WHERE "OwnerId" IS NOT NULL AND NOT "IsDeleted"`, SQL Server filtered index
-  `WHERE [OwnerId] IS NOT NULL AND [IsDeleted] = 0`). Two registrations of one user that both pass the query (different
-  `Idempotency-Key`s, no key, or the sync and `/async` paths at once) cannot both commit: the unit of work recognises
-  the loser's violation through the provider's `IUniqueViolationDetector` (PostgreSQL SQLSTATE `23505` with the
-  constraint name, SQL Server error `2601`/`2627` naming the index), rolls it back and throws
-  `OwnerAlreadyHasCustomerException`; `POST /api/customers` answers the same `409`, and a `CreateCustomerJob` fails for
-  good (status `Failed`, no retries). A deleted customer keeps its owner but leaves the index, so the user may register
-  again. The migration (`OneCustomerPerOwner`) stops with an error and changes nothing if an owner already has two live
-  customers; soft delete all but one of each, then migrate again.
+  check (`ExistsForOwnerAsync`) gives the usual answer first; the event store guarantees it with a **reservation
+  stream** per owner, `customerowner-{ownerId}` ([ADR 0006](adr/0006-event-sourced-customer.md); the name keeps it out
+  of the `customer-` prefix the publisher follows). Before appending a new owned customer, the unit of work appends
+  `CustomerOwnerReserved` (customer id only) with the reservation stream's expected revision. Two registrations of one
+  user that both pass the check (different `Idempotency-Key`s, no key, or the sync and `/async` paths at once) cannot
+  both reserve: the loser's append fails, it finds the owner held and throws `OwnerAlreadyHasCustomerException`, and
+  its customer is never appended. `POST /api/customers` answers the same `409`, and a `CreateCustomerJob` fails for
+  good (status `Failed`, no retries). Deleting a customer appends `CustomerOwnerReleased`, so the user may register
+  again. A reservation whose customer stream does not exist (the process stopped between the two appends) holds only
+  for `EventSourcing:OwnerReservationGrace` (30 s); after that the next registration takes it over. Before event
+  sourcing the unique index `UX_Customer_OwnerId_Live` enforced the rule; its migration (`OneCustomerPerOwner`) still
+  stops with an error if an owner had two live customers.
 - **Jobs** store their owner (`jobs.jobs.owner`, `''` for none) and `GET /api/jobs/{id}` lets the owner and operators
   read them. Idempotency keys are unique per kind **and owner**, so one user's key never returns or blocks another's job.
-- **Only in verification.** The owner id is in `kyc.customer-verified.v1` (and its domain event in EventStoreDB) so the
-  Wallet service can tie the wallet to the same user; it is in no other event, domain or integration.
+- **Only in verification**, as far as other services can see: the owner id is in `kyc.customer-verified.v1` so the
+  Wallet service can tie the wallet to the same user, and in no other integration event. Inside KYC's event store the
+  registration (`CustomerCreatedDomainEvent`) and the import carry it too, because the stream is the customer's only
+  record; the reservation stream's name contains it. None of them is published.
 
 ## Search (Elasticsearch)
 
@@ -302,11 +324,11 @@ access through `ICurrentCaller` (`KYC.Application/Abstractions/Identity`):
 
 | Store | Role | Why |
 |---|---|---|
-| PostgreSQL (default) or SQL Server (EF Core) | Source of truth for writes, the outbox and the worker's inbox | Transactions, constraints |
+| EventStoreDB | **Source of truth** for customers: one stream per customer (`customer-{id}`), one reservation stream per owner (`customerowner-{ownerId}`) | Optimistic concurrency per stream, full history, catch-up subscriptions ([ADR 0006](adr/0006-event-sourced-customer.md)) |
+| PostgreSQL (default) or SQL Server (EF Core) | The idempotency index, the publisher's checkpoint, the outbox and the worker's inbox; the pre-event-sourcing tables `legacy_customers` / `legacy_customer_documents` | Transactions, constraints |
 | MongoDB | Denormalized read model | Fast reads shaped like the API response |
 | Elasticsearch | Full-text search index (names, status, city, country only) | Typo-tolerant, prefix and ranked search |
 | DistCache (default) or Redis, picked by `Cache:Provider`; both via the StackExchange.Redis client | Cache in front of MongoDB | Offload hot reads |
-| EventStoreDB | Append-only audit trail of domain events | History and replay |
 | Kafka | Integration events to other services | Decoupling |
 | PostgreSQL | Background job store (schema `jobs`) | Background jobs (`POST /api/customers/async`); see [below](#background-jobs) |
 | ClickHouse (optional) | Analytics fact table of customer events, no personal data | Fast aggregates over the whole history ([analytics](#analytics)) |
@@ -318,7 +340,8 @@ The write side is split so that the database is a deployment choice (`Database:P
 
 | Project | Contains |
 |---|---|
-| `KYC.Write.Infrastructure` | Everything provider-agnostic: `ApplicationDbContext` (with the `outbox_messages` and `inbox_messages` tables of Mehedi.EventBus.Outbox), the entity configurations, `CustomerRepository`, `CustomerSnapshotReader`, `UnitOfWork` and `AddWriteStore(...)`, which also registers the outbox and its relay |
+| `KYC.Write.Infrastructure` | Everything provider-agnostic: the event-sourced write side (`EventSourcing/`: `IEventStreamStore` and its in-memory implementation for tests, the event serializer, `EventSourcedCustomerRepository`, `EventSourcedUnitOfWork`, `OwnerReservations`, the idempotency store and index, `CustomerSnapshotReader`, the publisher and its checkpoint, the legacy import); `ApplicationDbContext` (`idempotency_keys`, `event_subscription_checkpoints`, and the `outbox_messages` and `inbox_messages` tables of Mehedi.EventBus.Outbox); and `AddWriteStore(...)`, which also registers the outbox and its relay |
+| `KYC.EventStore.EventStoreDB.Infrastructure` | `KurrentEventStreamStore`, the `IEventStreamStore` on EventStoreDB through KurrentDB.Client (`AddEventStoreInfrastructureServices`) |
 | `KYC.Write.Postgres.Infrastructure` | `UseNpgsql` (`AddPostgresWriteInfrastructureServices`) and the PostgreSQL migrations. **Default** |
 | `KYC.Write.MsSql.Infrastructure` | `UseSqlServer` (`AddSqlServerWriteInfrastructureServices`) and the SQL Server migrations |
 
@@ -330,10 +353,18 @@ belongs to the configured provider. The mapping sticks to types both providers s
 default string, `Guid` and `DateTime` mappings), and a unit test per provider fails when the model and that provider's
 migration snapshot drift apart, so every model change needs a migration in **both** projects.
 
-Neither provider enables `EnableRetryOnFailure()`: the unit of work dispatches domain events inside the execution
-strategy's block, and a retry would run it again with the events already cleared. On PostgreSQL the API is meant to
-reach the database through PgBouncer in transaction pooling mode; the write side keeps no session state, and each unit
-of work is one explicit transaction.
+Neither provider enables `EnableRetryOnFailure()`: the publisher, the idempotency index and the inbox open their own
+transactions, which an execution strategy would refuse or re-run. On PostgreSQL the API is meant to reach the database
+through PgBouncer in transaction pooling mode; the write side keeps no session state.
+
+**Migration from the relational customers.** Until ADR 0006 the customers lived in the tables `Customer` and
+`CustomerDocument`, and EventStoreDB was a best-effort side log. The migration `EventSourcedCustomers` (both providers)
+renames them to `legacy_customers` and `legacy_customer_documents`, keeping every row, and adds
+`event_subscription_checkpoints`. With `EventSourcing:ImportLegacyCustomers=true` (set in `Docker`), the hosts run
+`LegacyCustomerImport` at startup: every legacy row whose stream does not rebuild to the same state gets a
+`CustomerImportedDomainEvent` (the whole row; internal, never published), and the owner of every live customer is
+reserved. It is idempotent: a second run finds every stream matching and appends nothing. The legacy tables can be
+dropped by a later migration once every deployment has imported them.
 
 ## Background jobs
 
@@ -397,8 +428,8 @@ different machines agree on "now".
 
 Delivery is **at least once**: a worker that dies after the use case committed but before the job was marked
 succeeded leaves the job to be retried, so handlers must tolerate a repeat. `CreateCustomerJobHandler` does: it registers
-the customer under the idempotency key `job:{jobId}` (scoped by the owner, stored in `idempotency_keys` in the same
-transaction as the customer), so a repeat finds the first run's answer and succeeds with the same customer id rather
+the customer under the idempotency key `job:{jobId}` (scoped by the owner, stored with the registration's event and
+indexed in `idempotency_keys`; the customer id is derived from the key), so a repeat finds the first run's answer and succeeds with the same customer id rather
 than registering a second customer or failing on "already have one". An `Idempotency-Key` on the request prevents
 duplicate jobs from client retries: the job row is the record (unique per kind, owner and key, with a `request_hash` of
 the payload, so the same key with another body is refused); the maintenance loop clears keys older than
@@ -414,7 +445,7 @@ Every request and every message can arrive more than once; none of them may then
 
 | Path | How a repeat is made harmless |
 |---|---|
-| `POST /api/customers`, document `POST`s | Optional `Idempotency-Key` ([API](api.md#idempotency)). The use case looks the scoped key up first (after the ownership check), stages the answer with `IIdempotencyStore`, and the unit of work saves it with the change in one transaction. The table's primary key is the SHA-256 of `{operation}:{owner}:{key}`, so a second request with the key, at the same moment, fails at its insert: the unit of work rolls back and throws `IdempotencyKeyInUseException` (API `409`). Same key, other request hash: `422`. |
+| `POST /api/customers`, document `POST`s | Optional `Idempotency-Key` ([API](api.md#idempotency)). The use case looks the scoped key up first (after the ownership check) and stages the answer with `IIdempotencyStore`; the unit of work stores it **in the metadata of the change's first event**, so the answer and the change are appended atomically, then writes it to the `idempotency_keys` index (primary key: SHA-256 of `{operation}:{owner}:{key}`). A keyed registration derives the customer id from the key (`IdempotencyKeys.DeriveId`), so a second request with the key, at the same moment, appends to the same, already created stream and fails: the unit of work repairs the index from the stream and throws `IdempotencyKeyInUseException` (API `409`). A lookup that misses the index reads the stream's metadata (the process stopped before the index write) and repairs the index. Same key, other request hash: `422`. |
 | `POST /api/customers/async` | The key is stored with the job (`ON CONFLICT (kind, owner, idempotency_key) DO NOTHING`), with a hash of the payload; a repeat returns the same job id. |
 | `CreateCustomerJob` (at least once) | Registers under the key `job:{jobId}`; a re-run replays the stored customer id. |
 | `PUT`, `verify`, `reject`, `DELETE`, `complete` | Idempotent by state in the aggregate (see [domain model](#domain-model)): a repeat raises no event, so nothing is published twice. |
@@ -422,27 +453,31 @@ Every request and every message can arrive more than once; none of them may then
 | `kyc.customers` → projections | The inbox skips a repeated event id. Beyond that, projections write the customer's **current** state (upsert or delete by id), so a late, repeated or reordered event, whatever its id, converges on the same read model. ClickHouse dedupes rows by event id (`ReplacingMergeTree`). |
 | `screening.results` → `ScreeningResultHandler` | The inbox skips a repeated event id; a result for a customer that is no longer pending (a duplicate under another id, or a later contradiction) or a stale one is acknowledged without a change. |
 
-`idempotency_keys` lives in the write database (both providers, own migration). Records hold hashes, the status code
+`idempotency_keys` lives in the write database (both providers, own migration); since ADR 0006 it is an index over the
+records stored with the events. Records hold hashes, the status code
 and an ids-only body, never personal data. `IdempotencyKeyCleanup`, a hosted service in the API
 (`AddIdempotencyKeyCleanup`), deletes records older than `Idempotency:KeyLifetime` (24 h) every
 `Idempotency:CleanupInterval` (1 h), one `DELETE` per run; several API instances may run it at once. A key is therefore
 answered for at least its lifetime. Only successful answers are stored, so a failed request can be retried with the
-same key.
+same key. An expired key no longer answers, also not from the stream: a registration with it gets a new customer id.
 
 ## Consistency
 
 The write and read models are **eventually consistent by construction**, and the code is honest about it:
 
-- Integration events to Kafka are **reliable**: they go through the transactional outbox, so a broker outage only
-  delays them (at-least-once delivery; consumers dedupe on the `event-id` header, KYC.Worker with its inbox).
+- Integration events to Kafka are **reliable**: the publisher stages them from the event store into the transactional
+  outbox together with its checkpoint, so a broker or database outage only delays them (at-least-once delivery;
+  consumers dedupe on the `event-id` header, KYC.Worker with its inbox).
 - Every read model (MongoDB, Elasticsearch, ClickHouse, the cache) is updated by KYC.Worker from those events. A failed
   projection is **retried** and, after the last attempt, parked in `kyc.customers.dlq`; nothing is silently skipped.
 - Screening's decision reaches the customer the same way: a customer is `Pending` until the worker has applied the
   result (and the read side shows it after the next projection). Poll `GET /api/customers/me` or the customer.
-- A read can therefore lag a write by the relay's poll interval (0.5 s), the broker hop and the projection, plus
+- A read can therefore lag a write by the subscription hop, the relay's poll interval (0.5 s), the broker hop and the
+  projection, plus
   Elasticsearch's refresh interval (about one second) for search. Clients that need their own write back immediately
   use the `201` response, not a read.
-- The event store append (EventStoreDB) still runs in the API right after the commit and is best effort.
+- The write model itself is strongly consistent per customer: a request reads the stream, and its append succeeds only
+  if nobody appended since (`409` otherwise).
 
 See [ADR 0005](adr/0005-projections-from-the-outbox.md).
 

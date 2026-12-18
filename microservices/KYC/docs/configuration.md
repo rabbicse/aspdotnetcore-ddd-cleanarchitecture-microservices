@@ -14,7 +14,13 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `ConnectionStrings:SqlConnection` | SQL Server write model (**required** when the provider is `SqlServer`) | `Server=localhost,1433;Database=Kyc;User Id=sa;Password=...;TrustServerCertificate=True;` |
 | `ConnectionStrings:NoSqlConnection` | MongoDB read model | `mongodb://localhost:27017` |
 | `ConnectionStrings:CacheConnection` | The cache server selected by `Cache:Provider` (a StackExchange.Redis configuration string) | `localhost:16379,password=CHANGE_ME,abortConnect=false` |
-| `ConnectionStrings:EventStoreDbConnection` | EventStoreDB | `esdb://localhost:2113?tls=false` |
+| `ConnectionStrings:EventStoreDbConnection` | EventStoreDB, where the customers live (**required** by the API and the worker; `esdb://` or `kurrentdb://`) | `esdb://localhost:2113?tls=false` |
+| `EventSourcing:Publisher:Enabled` | Run the event publisher (store → outbox) in this process | `true` in the API; `false` in `Testing` |
+| `EventSourcing:Publisher:SubscriptionName` | Name of the publisher's checkpoint row (`event_subscription_checkpoints`) | `kyc-customer-events` |
+| `EventSourcing:Publisher:LeaseDuration` | How long one API replica holds the publishing lease without renewing it | `00:00:30` |
+| `EventSourcing:Publisher:RetryDelay` | Wait before resubscribing after a failure, or before trying for a lease another replica holds | `00:00:05` |
+| `EventSourcing:OwnerReservationGrace` | How long a reservation of an owner whose customer stream does not exist (yet) still holds | `00:00:30` |
+| `EventSourcing:ImportLegacyCustomers` | At startup, copy the customers of the pre-event-sourcing tables into streams (idempotent; see [architecture](architecture.md#write-store-one-model-two-providers)) | `false`; `true` in `Docker` |
 | `ConnectionStrings:Kafka` | Kafka bootstrap servers | `localhost:29092` |
 | `ConnectionStrings:JobsConnection` | PostgreSQL for the background job store (**required**; connect directly, not through PgBouncer in transaction mode, because workers hold a `LISTEN` session) | `Host=localhost;Port=5432;Database=kyc_jobs;Username=postgres;Password=...;` |
 | `BackgroundJobs:Enabled` | Run job workers in this process (`false`: jobs can still be queued and read; another instance runs them) | `true`; `false` in `Testing` |
@@ -86,11 +92,11 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Messaging:ScreeningConsumer:*` | Any other consumer setting (`MaxAttempts`, `InitialBackoff`, `CreateMissingTopics`, ...); unset ones are taken from `Messaging:Consumer` | |
 
 KYC.Worker reads the same keys as the API for the write database, MongoDB, the cache, Elasticsearch (optional there:
-without `ConnectionStrings:Elasticsearch` it does not maintain the index), analytics and observability. EventStoreDB is
-optional too: with `ConnectionStrings:EventStoreDbConnection` the worker appends the verifications and rejections that
-screening results cause to the customer's stream; without it they are only in the write database and the outbox. It
-does not use the job store. Its outbox relay stays off (`Messaging:Outbox:RelayEnabled=false`): the outbox messages it
-writes are published by the API's relay (same database).
+without `ConnectionStrings:Elasticsearch` it does not maintain the index), analytics and observability. It needs
+`ConnectionStrings:EventStoreDbConnection`: it rebuilds customers from their streams for the projections and appends
+the verifications and rejections that screening results cause. It does not use the job store and does not publish:
+the API's publisher stages those events from the store, and the API's relay sends them (the worker's relay stays off,
+`Messaging:Outbox:RelayEnabled=false`).
 
 A missing required setting fails fast at startup with a message that names the key.
 

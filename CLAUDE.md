@@ -177,21 +177,30 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   `GlobalExceptionHandler`. Expected failures return `Result<T>` (mapped to HTTP in `API/Http/ResultExtensions.cs`);
   exceptions are for programmer/infrastructure errors.
 - **Infrastructure**: one project per technology, each with a `DependencyInjection.cs` `Add*InfrastructureServices`
-  extension that `Program.cs` composes. The write side is `KYC.Write.Infrastructure` (provider-agnostic DbContext, mappings,
-  repository, unit of work, snapshot reader, and the `outbox_messages`/`inbox_messages` tables of Mehedi.EventBus.Outbox)
-  plus one thin project per database with `Use*` and its own migrations:
+  extension that `Program.cs` composes. **The customer is event sourced** (ADR 0006): its stream `customer-{id}` in
+  EventStoreDB is the source of truth. `KYC.Write.Infrastructure/EventSourcing` holds `IEventStreamStore` (in-memory
+  implementation for tests; `KurrentEventStreamStore` on KurrentDB.Client in `KYC.EventStore.EventStoreDB.Infrastructure`,
+  required by both hosts), the event serializer, repository, unit of work, owner reservations, idempotency store and
+  index, snapshot reader, the publisher and the legacy import. The relational write database (provider-agnostic
+  `ApplicationDbContext`) keeps only `idempotency_keys`, `event_subscription_checkpoints` and the
+  `outbox_messages`/`inbox_messages` tables of Mehedi.EventBus.Outbox (plus the renamed `legacy_customers` /
+  `legacy_customer_documents`), with one thin project per database with `Use*` and its own migrations:
   `KYC.Write.Postgres.Infrastructure` (default) and `KYC.Write.MsSql.Infrastructure`. `Database:Provider` (`Postgres` |
   `SqlServer`) picks one in `KYC.Hosting/WriteStoreRegistration.cs` (`AddWriteInfrastructureServices`). Never add
-  `EnableRetryOnFailure` (it would re-run the unit of work's dispatch); Postgres is reached through PgBouncer in
-  transaction mode, so keep the write side free of session state.
+  `EnableRetryOnFailure` (the publisher, index and inbox run their own transactions); Postgres is reached through
+  PgBouncer in transaction mode, so keep the write side free of session state.
 
 ### Write and read paths (CQRS)
 
-- Write: handler builds the aggregate → the unit of work maps its domain events (`IIntegrationEventMapper` → topic, key,
-  event) and stages them with Mehedi.EventBus.Outbox's `IOutbox` → EF Core saves customer and `outbox_messages` rows in one
-  transaction (**PostgreSQL** or SQL Server) → after the commit, domain events go to EventStoreDB (stream `customer-{id}`).
-  The package's relay (hosted in the API) publishes to Kafka topic `kyc.customers` through Mehedi.EventBus.Kafka, keyed by
-  customer id, with leases, ordering and backoff. Integration events derive from `Mehedi.EventBus.IntegrationEvent` with
+- Write: handler loads (rehydrates) or builds the aggregate → the unit of work appends its new events to
+  `customer-{id}` with the aggregate's `Version` as expected revision (a concurrent change: `ConcurrencyConflictException`,
+  `409`; a new owned customer first appends `CustomerOwnerReserved` to `customerowner-{ownerId}`) → in-process dispatch.
+  `CustomerEventPublisher` (hosted in the API, one replica by lease) follows `$all` (prefix `customer-`) and, per event,
+  maps it (`IIntegrationEventMapper` → topic, key, event; outbox id = stored event id) and stages it with
+  Mehedi.EventBus.Outbox's `IOutbox` in one transaction with its checkpoint. The package's relay (hosted in the API)
+  publishes to Kafka topic `kyc.customers` through Mehedi.EventBus.Kafka, keyed by customer id, with leases, ordering
+  and backoff. The event store's `CustomerCreated`/`CustomerImported` events also hold the owner id internally; they are
+  never published as such. Integration events derive from `Mehedi.EventBus.IntegrationEvent` with
   versioned `[EventName("kyc.customer-*.v1")]`; headers carry `event-name`, `event-id`, `occurred-on` and the W3C trace
   context. Integration events carry ids, statuses and times only, with one deliberate exception:
   `kyc.customer-created.v1` and `kyc.customer-updated.v1` also carry the customer's name (`firstName`, `lastName`) so
@@ -201,12 +210,12 @@ Dependencies point inward: `KYC.API` / `KYC.Worker` → Infrastructures → `KYC
   the owner id. A consumer that stores the name (Screening) owns its retention; the Audit service reads
   only the envelope (key and `event-*` headers), never the payload.
 - Projections: **KYC.Worker** consumes `kyc.customers` (group `kyc-projections`) behind the package's inbox filter
-  (`inbox_messages` in the write DB, same transaction). `CustomerProjectionHandler` (Application) reloads the customer's
-  current state (`ICustomerSnapshotReader`) and runs every `ICustomerProjection` (Mongo, Elasticsearch, ClickHouse), then
+  (`inbox_messages` in the write DB). `CustomerProjectionHandler` (Application) rebuilds the customer's current state from
+  its stream (`ICustomerSnapshotReader`) and runs every `ICustomerProjection` (Mongo, Elasticsearch, ClickHouse), then
   invalidates the cache. Projections must be idempotent and must throw on failure (retry, then `kyc.customers.dlq`).
 - Screening results: KYC.Worker also consumes `screening.results` (group `kyc-screening`, `Messaging:ScreeningConsumer`,
-  dead letters `kyc.dlq`): cleared → `Verify`, flagged → `Reject`. The unit of work joins the inbox transaction (customer,
-  outbox and inbox mark commit together). Results with `occurred-on` before `Customer.DetailsChangedAt` are stale and
+  dead letters `kyc.dlq`): cleared → `Verify`, flagged → `Reject`. No shared transaction: the append comes first, then
+  the inbox mark; a redelivery is absorbed by the transitions' idempotency by state. Results with `occurred-on` before `Customer.DetailsChangedAt` are stale and
   ignored. See "Screening results" in `docs/architecture.md`.
 - Ownership: `Customer.OwnerId` is the registering token's `sub`; use cases decide access through `ICurrentCaller`.
   Customers reach only their own customer, documents and jobs (`403` otherwise); operators (`kyc:read` or `kyc:review`)

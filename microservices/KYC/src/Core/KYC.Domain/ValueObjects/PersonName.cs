@@ -8,13 +8,6 @@ public sealed class PersonName : ValueObject
     /// <summary>Maximum length of each part of the name.</summary>
     public const int MaxLength = 100;
 
-    /// <summary>Required by EF Core.</summary>
-    private PersonName()
-    {
-        FirstName = string.Empty;
-        LastName = string.Empty;
-    }
-
     private PersonName(string firstName, string lastName)
     {
         FirstName = firstName;
@@ -31,6 +24,9 @@ public sealed class PersonName : ValueObject
     /// <exception cref="DomainException">A part is blank or longer than <see cref="MaxLength"/>.</exception>
     public static PersonName Create(string? firstName, string? lastName) =>
         new(Validate(firstName, "First name"), Validate(lastName, "Last name"));
+
+    /// <summary>A name that was validated when it was first recorded (rebuilt from a stored event).</summary>
+    internal static PersonName Restore(string firstName, string lastName) => new(firstName, lastName);
 
     public override string ToString() => FullName;
 

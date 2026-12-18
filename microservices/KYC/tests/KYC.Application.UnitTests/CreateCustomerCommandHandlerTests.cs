@@ -249,6 +249,47 @@ public class CreateCustomerCommandHandlerTests
         Assert.Empty(_saved);
     }
 
+    [Fact]
+    public async Task A_keyed_registration_takes_the_id_derived_from_the_key_and_one_without_a_key_a_new_one()
+    {
+        var keyed = await _handler.Handle(WithKey("signup-6"), CancellationToken.None);
+        var unkeyed = await _handler.Handle(ValidCommand(), CancellationToken.None);
+
+        var context = IdempotencyKeys.For(CreateCustomerCommand.Operation, null, "signup-6", new { })!; // the id depends on the key only
+        Assert.Equal(IdempotencyKeys.DeriveId(context, CreateCustomerCommand.Operation), keyed.Value.Body!.Id);
+        Assert.NotEqual(keyed.Value.Body!.Id, unkeyed.Value.Body!.Id);
+    }
+
+    [Fact]
+    public async Task A_key_whose_record_expired_registers_under_a_new_id_not_on_the_old_stream()
+    {
+        var context = IdempotencyKeys.For(CreateCustomerCommand.Operation, null, "signup-7", new { })!;
+        var derived = IdempotencyKeys.DeriveId(context, CreateCustomerCommand.Operation);
+        // The key's customer exists, but its record is gone (past the key lifetime).
+        var existing = Customer.Register(
+            Domain.ValueObjects.PersonName.Create("Ada", "Lovelace"),
+            Domain.ValueObjects.DateOfBirth.Create(new DateOnly(1990, 5, 17), new FixedTimeProvider(Now)), null,
+            new FixedTimeProvider(Now), id: derived);
+        _repository.GetByIdIncludingDeletedAsync(derived, Arg.Any<CancellationToken>()).Returns(existing);
+
+        var result = await _handler.Handle(WithKey("signup-7"), CancellationToken.None);
+
+        Assert.Equal(IdempotentOutcome.Created, result.Value.Outcome);
+        Assert.NotEqual(derived, result.Value.Body!.Id);
+    }
+
+    [Fact]
+    public async Task A_registration_that_meets_a_concurrent_change_of_its_stream_is_a_conflict()
+    {
+        _unitOfWork.SaveChangesAsync(Arg.Any<CancellationToken>())
+            .Returns<bool>(_ => throw new ConcurrencyConflictException());
+
+        var result = await _handler.Handle(WithKey("signup-8"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Conflict, result.Status);
+        Assert.Empty(_saved);
+    }
+
     private static IEnumerable<string> IdempotencyKeysOf(CreateCustomerCommand command) =>
         [IdempotencyKeys.For(CreateCustomerCommand.Operation, null, command.IdempotencyKey, new { })!.Key];
 }

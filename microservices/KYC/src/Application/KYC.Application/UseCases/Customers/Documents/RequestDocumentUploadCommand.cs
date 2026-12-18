@@ -59,8 +59,8 @@ public sealed class RequestDocumentUploadCommandValidator : AbstractValidator<Re
 }
 
 /// <remarks>
-/// With an idempotency key (scoped by the caller) the document id is stored with the document, in the same
-/// transaction. A retry gets the same document back: 201 with a freshly signed upload URL while it is still pending
+/// With an idempotency key (scoped by the caller) the document id is stored with the document (in its event's
+/// metadata). A retry gets the same document back: 201 with a freshly signed upload URL while it is still pending
 /// (the first URL may have expired), or 409 once it has been uploaded (a new URL would let the checked file be
 /// overwritten). Ownership is checked before any replay.
 /// </remarks>
@@ -97,7 +97,8 @@ public sealed class RequestDocumentUploadCommandHandler(
             caller.UserId,
             request.IdempotencyKey,
             new { request.CustomerId, request.Kind, request.ContentType, request.Size });
-        var earlier = await IdempotencyKeys.FindAsync<StoredDocumentUpload>(idempotency, key, cancellationToken);
+        var earlier = await IdempotencyKeys.FindAsync<StoredDocumentUpload>(
+            idempotency, key, cancellationToken, recoverFrom: customer.Id);
         if (earlier is not null)
         {
             return Replay(customer, earlier);
@@ -125,6 +126,10 @@ public sealed class RequestDocumentUploadCommandHandler(
         catch (IdempotencyKeyInUseException)
         {
             return Result<IdempotentResponse<DocumentUploadResponse>>.Conflict(IdempotencyMessages.InUse);
+        }
+        catch (ConcurrencyConflictException conflict)
+        {
+            return Result<IdempotentResponse<DocumentUploadResponse>>.Conflict(conflict.Message);
         }
 
         if (!saved)

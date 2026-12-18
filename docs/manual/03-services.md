@@ -17,9 +17,9 @@ documents and its own analytics. Source: `microservices/KYC` (solution `KYC.slnx
 
 | | |
 |---|---|
-| Owns | `Customer` aggregate (with `CustomerDocument`s): `Pending → Verified / Rejected`, soft delete |
-| Hosts | `KYC.API` (HTTP, outbox relay, job workers, idempotency cleanup) and `KYC.Worker` (projections and screening results) |
-| Data | PostgreSQL `kyc` (or SQL Server), MongoDB read model, DistCache/Redis, EventStoreDB, Elasticsearch `kyc-customers`, ClickHouse `kyc`, MinIO `kyc-documents`, job store schema `jobs` |
+| Owns | `Customer` aggregate (with `CustomerDocument`s), event sourced: `Pending → Verified / Rejected`, soft delete |
+| Hosts | `KYC.API` (HTTP, event publisher, outbox relay, job workers, idempotency cleanup) and `KYC.Worker` (projections and screening results) |
+| Data | EventStoreDB (the customers' streams, source of truth), PostgreSQL `kyc` or SQL Server (idempotency index, publisher checkpoint, outbox, inbox), MongoDB read model, DistCache/Redis, Elasticsearch `kyc-customers`, ClickHouse `kyc`, MinIO `kyc-documents`, job store schema `jobs` |
 | Produces | `kyc.customers` (`kyc.customer-created/updated/verified/rejected/deleted/document-uploaded.v1`) |
 | Consumes | `kyc.customers` (group `kyc-projections`, dead letters `kyc.customers.dlq`); `screening.results` (group `kyc-screening`, dead letters `kyc.dlq`) |
 | Ports | API `127.0.0.1:8080` in compose; `http://localhost:5085` from the IDE |
@@ -65,8 +65,9 @@ the same customer.
 ### 3.1.2 Screening results
 
 KYC.Worker's second consumer group `kyc-screening` reads `screening.results`: `screening.customer-cleared.v1` calls
-`Verify`, `screening.customer-flagged.v1` calls `Reject("Failed sanctions screening")`. The inbox filter opens a
-transaction; the unit of work joins it, so the customer, the outbox rows and the inbox mark commit together. A result
+`Verify`, `screening.customer-flagged.v1` calls `Reject("Failed sanctions screening")`. The decision is appended to the
+customer's stream, then the inbox mark commits (there is no shared transaction with the event store; a redelivery is
+absorbed because the customer is no longer pending), and the API's publisher announces it. A result
 for an unknown or deleted customer, a customer no longer pending, or a **stale** result (its `occurred-on` is before
 the customer's `DetailsChangedAt`) is acknowledged without change. Failures retry and then go to `kyc.dlq`.
 
@@ -75,9 +76,11 @@ the customer's `DetailsChangedAt`) is acknowledged without change. Failures retr
 | Key | Purpose |
 |---|---|
 | `Database:Provider` | `Postgres` (default) or `SqlServer` |
-| `ConnectionStrings:PostgresConnection` / `SqlConnection` | Write model (PgBouncer: `No Reset On Close=true;Max Auto Prepare=0`) |
+| `ConnectionStrings:EventStoreDbConnection` | The customers' streams (**required** by API and worker), e.g. `esdb://eventstore:2113?tls=false` |
+| `ConnectionStrings:PostgresConnection` / `SqlConnection` | Idempotency index, publisher checkpoint, outbox and inbox (PgBouncer: `No Reset On Close=true;Max Auto Prepare=0`) |
+| `EventSourcing:*` | `Publisher:Enabled`, `Publisher:LeaseDuration` (30 s), `OwnerReservationGrace` (30 s), `ImportLegacyCustomers` (`true` in `Docker`) |
 | `ConnectionStrings:JobsConnection` | Job store, **directly** to PostgreSQL (`LISTEN` needs a session) |
-| `ConnectionStrings:NoSqlConnection`, `CacheConnection`, `EventStoreDbConnection`, `Kafka`, `Elasticsearch`, `ClickHouse` | The other stores |
+| `ConnectionStrings:NoSqlConnection`, `CacheConnection`, `Kafka`, `Elasticsearch`, `ClickHouse` | The other stores |
 | `Cache:Provider` | `DistCache` (default) or `Redis` |
 | `BackgroundJobs:*` | `Enabled`, `Concurrency` (4), `PollInterval` (5 s), `LeaseDuration` (1 min), `MaxAttempts` (5), backoff, `RetentionPeriod` (7 days), `IdempotencyKeyLifetime` (24 h) |
 | `Idempotency:KeyLifetime` / `CleanupInterval` / `CleanupEnabled` | 24 h / 1 h / on (off in `Testing`) |

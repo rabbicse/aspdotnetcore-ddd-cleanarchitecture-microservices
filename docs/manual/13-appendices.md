@@ -18,7 +18,7 @@
 | Projection | A read model built from events (KYC's MongoDB documents, Elasticsearch index, ClickHouse tables) |
 | CQRS | Commands change the write model (PostgreSQL / SQL Server); queries read projections, never the write database |
 | Eventual consistency | Reads lag writes by the relay poll, the broker hop and the projection (ADR 0005) |
-| Event store | EventStoreDB stream `customer-{id}`: KYC's domain events, appended after the commit |
+| Event store | EventStoreDB stream `customer-{id}`: KYC's domain events, the source of truth for the customer (event sourcing) |
 | PgBouncer | Connection pooler in front of PostgreSQL, in transaction mode |
 | CDC | Change data capture: Debezium streams Screening's `sanctions_entries` and `screening_checks` changes into internal topics `screening.cdc.*` |
 | Chabi | The identity provider (Go, separate repository) that issues the RS512 JWTs the APIs verify |

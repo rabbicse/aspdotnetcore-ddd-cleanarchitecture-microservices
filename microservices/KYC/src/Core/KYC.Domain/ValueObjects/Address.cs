@@ -15,9 +15,6 @@ public sealed class Address : ValueObject
     /// <summary>An address with no information, used when a customer supplies none.</summary>
     public static Address Empty => new(null, null, null, null, null);
 
-    /// <summary>Required by EF Core.</summary>
-    private Address() { }
-
     public Address(string? street, string? city, string? state, string? country, string? zipcode)
     {
         Street = Normalize(street);

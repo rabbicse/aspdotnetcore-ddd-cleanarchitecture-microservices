@@ -7,7 +7,7 @@ namespace KYC.Domain.SeedWork;
 /// <typeparam name="TId">The identifier type.</typeparam>
 public abstract class Entity<TId> : IEquatable<Entity<TId>> where TId : IEquatable<TId>
 {
-    /// <summary>Required by EF Core when materialising an entity. Not usable from domain code.</summary>
+    /// <summary>For entities rebuilt from stored events (see <see cref="RestoreId"/>). Not usable from domain code.</summary>
     protected Entity() => Id = default!;
 
     protected Entity(TId id)
@@ -18,6 +18,13 @@ public abstract class Entity<TId> : IEquatable<Entity<TId>> where TId : IEquatab
 
     /// <summary>The identity of the entity. It never changes after creation.</summary>
     public TId Id { get; private set; }
+
+    /// <summary>Sets the id of an entity rebuilt from its history (the first event names it). Not for domain logic.</summary>
+    protected void RestoreId(TId id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        Id = id;
+    }
 
     public bool Equals(Entity<TId>? other) =>
         other is not null && other.GetType() == GetType() && Id.Equals(other.Id);

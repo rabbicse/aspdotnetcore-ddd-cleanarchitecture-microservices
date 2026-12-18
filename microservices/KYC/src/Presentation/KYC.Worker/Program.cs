@@ -7,6 +7,7 @@ using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.Search.Elasticsearch.Infrastructure;
 using KYC.Worker;
+using KYC.Write.Infrastructure;
 using KYC.Write.Infrastructure.Persistence;
 using Mehedi.EventBus.Outbox;
 
@@ -18,7 +19,9 @@ var configuration = builder.Configuration;
 
 // ---- Application and stores --------------------------------------------------------------------
 builder.Services.AddApplications();
-builder.Services.AddWriteInfrastructureServices(configuration); // snapshot reader and inbox table; Database:Provider
+// The customers live in their EventStoreDB streams (ADR 0006): loaded for screening results and for the projections.
+builder.Services.AddEventStoreInfrastructureServices(configuration);
+builder.Services.AddWriteInfrastructureServices(configuration); // repository, snapshot reader, inbox table; Database:Provider
 builder.Services.AddReadInfrastructureServices(configuration);  // MongoDB read model
 builder.Services.AddCacheInfrastructureServices(configuration); // invalidated after each projection
 
@@ -31,13 +34,6 @@ if (!string.IsNullOrWhiteSpace(configuration.GetConnectionString(KYC.Search.Elas
 
 builder.Services.AddAnalyticsFeedServices(configuration); // only when Analytics:Enabled
 
-// The event store is optional too: with ConnectionStrings:EventStoreDbConnection, the verifications and rejections
-// screening results cause are appended to the customer's stream like the API's changes.
-if (!string.IsNullOrWhiteSpace(configuration.GetConnectionString(KYC.EventStore.EventStoreDB.Infrastructure.DependencyInjection.ConnectionStringName)))
-{
-    builder.Services.AddEventStoreInfrastructureServices(configuration);
-}
-
 // ---- Consuming ---------------------------------------------------------------------------------
 // The inbox is the outermost filter: a redelivered event is skipped, and a handled one is marked in the same
 // transaction as the handler's database work. Failures are retried with backoff, then dead-lettered
@@ -49,4 +45,8 @@ builder.Services.AddEventDrivenInfrastructureServices(configuration)
 builder.AddObservability();
 
 var host = builder.Build();
+
+// The publisher's checkpoint must exist before this process appends (screening decisions); idempotent (ADR 0006).
+await host.Services.InitializeCustomerEventStoreAsync();
+
 host.Run();
