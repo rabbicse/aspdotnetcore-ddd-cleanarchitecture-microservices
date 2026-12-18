@@ -19,3 +19,21 @@ export function writeJson(key: string, value: unknown): void {
     // Storage is a convenience here; the app still works for this visit.
   }
 }
+
+/**
+ * Removes every key that starts with one of the prefixes: what one signed-in user left in this browser (their
+ * customer id, their wallet's operations), so the next user of the browser does not see it.
+ */
+export function removeByPrefix(...prefixes: string[]): void {
+  try {
+    const storage = window.localStorage;
+    const doomed: string[] = [];
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
+      if (key !== null && prefixes.some((prefix) => key.startsWith(prefix))) doomed.push(key);
+    }
+    for (const key of doomed) storage.removeItem(key);
+  } catch {
+    // Storage unavailable: nothing to clear.
+  }
+}

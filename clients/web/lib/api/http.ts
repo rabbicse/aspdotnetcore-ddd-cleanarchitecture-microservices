@@ -6,6 +6,17 @@
 
 export type Service = "kyc" | "wallet" | "sandbox";
 
+/**
+ * Fired on `window` when the server says the session is gone (a `401` with `x-session: expired`: Chabi refused the
+ * refresh token, or the session was ended elsewhere). lib/client/identity.tsx then sends the user to sign-in.
+ * Never fired with AUTH_MODE=none.
+ */
+export const sessionExpiredEvent = "wallet:session-expired";
+
+export function notifySessionExpired(): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(sessionExpiredEvent));
+}
+
 export interface ProblemDetails {
   type?: string;
   title?: string;
@@ -96,6 +107,7 @@ export function createHttpClient(fetchImpl?: Fetch, baseUrl = ""): HttpClient {
       }
 
       const data = await readBody(response);
+      if (response.status === 401 && response.headers.get("x-session") === "expired") notifySessionExpired();
       if (!response.ok) {
         const problem: ProblemDetails = isObject(data) ? (data as ProblemDetails) : {};
         throw new ApiError(response.status, { status: response.status, ...problem });

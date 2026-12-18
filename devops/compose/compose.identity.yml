@@ -2,7 +2,13 @@
 # tokens. The APIs verify them locally against its JWKS (docs/identity.md).
 #   chabi          REST on chabi:8080, host http://localhost:${CHABI_PORT:-18080}; signing keys in volume kyc-chabi-data
 #   identity-init  one-shot, every start: tenant "wallet", the operator role and its permissions, and the public
-#                  application "wallet-app", whose client_id it prints (devops/identity/identity-init.sh)
+#                  application "wallet-app", whose client_id it prints (devops/identity/identity-init.sh); patches
+#                  wallet-app's WebAuthn relying party and known devices and the tenant's mfa_remember_days each time
+#
+# Switched on: MFA (TOTP + recovery codes, security keys as a second factor; CHABI_MFA_KEY), passwordless passkeys
+# (CHABI_PASSKEYS=true, browser apps), password reset and email verification with links to the web app's pages
+# (IDENTITY_WEB_URL). Emails go to Chabi's log, or to the message sandbox when the notification overlay is on too
+# (compose.identity.notification.yml, added by the helper scripts).
 #
 # Storage: database "identity" (role "identity", IDENTITY_DB_PASSWORD) on the shared PostgreSQL, created by
 # postgres/init/02-services.sh and reached through PgBouncer in transaction mode (CHABI_DB_PGBOUNCER=true). Needs
@@ -44,7 +50,22 @@ services:
       CHABI_DB_MAX_OPEN_CONNS: "20"
       # REST only: no gRPC listener.
       CHABI_GRPC_ADDR: ""
-      # Emails (verification, password reset) go to the log: development only.
+      # Encrypts TOTP secrets and mfa_tokens, keys the recovery-code hashes. Without it nobody can turn MFA on and users
+      # who have it cannot sign in; it cannot change while anyone uses MFA (Chabi's docs/deployment.md).
+      CHABI_MFA_KEY: "${CHABI_MFA_KEY:?Set CHABI_MFA_KEY in devops/.env (32+ random characters: openssl rand -base64 32)}"
+      # Passwordless sign-in with passkeys (browser apps; wallet-app's webauthn_rp_id/webauthn_origins from identity-init).
+      CHABI_PASSKEYS: "true"
+      # Links in the emails: the web app's pages, which post the token back to Chabi. Global (not per application),
+      # so the mobile app's users get the same web links.
+      CHABI_PASSWORD_RESET_URL: "${IDENTITY_WEB_URL:-http://localhost:13080}/reset-password?token={token}"
+      CHABI_EMAIL_VERIFICATION_URL: "${IDENTITY_WEB_URL:-http://localhost:13080}/verify-email?token={token}"
+      # true refuses sign-in until the address is verified (and stops registration from revealing taken addresses).
+      CHABI_REQUIRE_EMAIL_VERIFICATION: "${CHABI_REQUIRE_EMAIL_VERIFICATION:-false}"
+      # Per client IP. The web app calls Chabi from its server, so every web user shares the web container's budget.
+      CHABI_RATE_LIMIT_PER_MINUTE: "${CHABI_RATE_LIMIT_PER_MINUTE:-120}"
+      CHABI_RATE_LIMIT_BURST: "${CHABI_RATE_LIMIT_BURST:-40}"
+      # Emails (verification, password reset, MFA changes, new device) go to the log: development only.
+      # compose.identity.notification.yml sends them to the message sandbox instead.
       CHABI_MAILER: log
       CHABI_LOG_FORMAT: json
     ports:
@@ -77,6 +98,12 @@ services:
     environment:
       CHABI_URL: "http://chabi:8080"
       CHABI_ADMIN_KEY: "${CHABI_ADMIN_KEY:?Set CHABI_ADMIN_KEY in devops/.env}"
+      # wallet-app's settings, applied on every run (empty: the script's defaults).
+      IDENTITY_APP_ORIGINS: "${IDENTITY_APP_ORIGINS:-}"
+      IDENTITY_WEBAUTHN_RP_ID: "${IDENTITY_WEBAUTHN_RP_ID:-localhost}"
+      IDENTITY_WEBAUTHN_ORIGINS: "${IDENTITY_WEBAUTHN_ORIGINS:-}"
+      IDENTITY_TRACK_DEVICES: "${IDENTITY_TRACK_DEVICES:-true}"
+      IDENTITY_MFA_REMEMBER_DAYS: "${IDENTITY_MFA_REMEMBER_DAYS:-14}"
     depends_on:
       chabi:
         condition: service_healthy

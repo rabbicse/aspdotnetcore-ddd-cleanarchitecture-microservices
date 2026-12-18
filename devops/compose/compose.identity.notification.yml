@@ -1,0 +1,18 @@
+# Chabi's emails (password reset, email verification, MFA and passkey changes, new-device sign-ins) go to the message
+# sandbox over SMTP instead of Chabi's log, so they show at http://localhost:${MESSAGE_SANDBOX_HTTP_PORT:-18099}/?to=<address>
+# and GET /api/messages?to=<address>. The helper scripts add this file when both the "identity" and the
+# "notification" overlays are on (the sandbox comes from compose.notification.yml).
+#
+# The sandbox speaks plain SMTP without authentication on message-sandbox:1025 inside the network; Chabi uses STARTTLS
+# only when a server offers it, and the sandbox does not.
+services:
+  chabi:
+    environment:
+      CHABI_MAILER: smtp
+      CHABI_SMTP_HOST: message-sandbox
+      CHABI_SMTP_PORT: "1025"
+      # Envelope sender and From header (Chabi uses the value for both, so a bare address).
+      CHABI_SMTP_FROM: "${CHABI_SMTP_FROM:-identity@wallet.example}"
+    depends_on:
+      message-sandbox:
+        condition: service_healthy

@@ -11,7 +11,8 @@
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
     "minio" adds MinIO object storage (bucket kyc-documents).
-    "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
+    "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app); with
+              "notification" too, Chabi's emails go to the message sandbox.
     "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
     "audit" adds the audit trail (Go consumer + API on ClickHouse).
     "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
@@ -95,6 +96,9 @@ foreach ($svc in 'wallet', 'screening', 'payout', 'accounting', 'web', 'realtime
     $overlays += "$svc.identity"
     $want["$svc.identity"] = $want[$svc] -and $want.identity
 }
+# Chabi's emails to the message sandbox (SMTP) instead of its log.
+$overlays += 'identity.notification'
+$want['identity.notification'] = $want.identity -and $want.notification
 if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
 $overlays += 'analytics', 'audit', 'observability'
 # Each service's OTLP export, after compose.observability.yml (the collector) and the service's own file.

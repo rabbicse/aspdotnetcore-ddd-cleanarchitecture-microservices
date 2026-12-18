@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "@/lib/api";
 import type { Customer } from "@/lib/api/kyc";
-import { useIdentity } from "@/lib/client/identity";
+import { isOperator, useIdentity } from "@/lib/client/identity";
 import { usePoll } from "@/lib/client/use-poll";
 import { Button, Card, ErrorNotice, Input, Notice, PageHeader, ShortId, Spinner, StatusBadge } from "./ui";
 
@@ -11,9 +11,30 @@ const pageSize = 20;
 
 /**
  * Back office (demo): every KYC customer, with KYC's manual verify and reject. Useful when Screening is not running.
- * With Chabi on, this needs a token with the operator role (kyc:read, kyc:review).
+ * With Chabi on, this needs a token with the operator role (kyc:read, kyc:review); others see a notice and no list
+ * (proxy.ts also sends them away before the page renders).
  */
 export function OperatorScreen() {
+  const identity = useIdentity();
+  if (identity.mode === "chabi" && !isOperator(identity)) {
+    return (
+      <>
+        <PageHeader title="Operator" description="The back office: KYC review of every customer." />
+        {identity.ready ? (
+          <Notice tone="warn" title="Operators only">
+            This page needs KYC&apos;s operator permissions (kyc:read or kyc:review). Give your user the operator role in Chabi, then
+            sign in again.
+          </Notice>
+        ) : (
+          <Spinner label="Loading…" />
+        )}
+      </>
+    );
+  }
+  return <OperatorConsole />;
+}
+
+function OperatorConsole() {
   const identity = useIdentity();
   const [page, setPage] = useState(1);
   const customers = usePoll(`customers:${page}`, () => api.kyc.listCustomers(page, pageSize), { intervalMs: 5000 });

@@ -293,15 +293,15 @@ compensation), talking to the others over Kafka only.
 **Identity (Chabi supports more than we switch on).** Chabi has TOTP MFA with recovery codes, security keys as a second
 factor, passwordless passkeys (`CHABI_PASSKEYS`), password reset and email verification; the compose stack sets none of
 it (`CHABI_MFA_KEY` unset, `CHABI_MAILER=log`, wallet-app has no `webauthn_*`, `redirect_uris` or `track_devices`, and
-`identity-init` never updates an existing app).
+`identity-init` never updates an existing app). Since switched on for the stack and the web client (ticked below).
 
-- [ ] Compose and `identity-init`: `CHABI_MFA_KEY`, `CHABI_PASSKEYS=true`, password-reset and email-verification URLs,
+- [x] Compose and `identity-init`: `CHABI_MFA_KEY`, `CHABI_PASSKEYS=true`, password-reset and email-verification URLs,
   Chabi's mail to the message sandbox over SMTP; patch wallet-app on every run (`webauthn_rp_id`, `webauthn_origins`,
-  `track_devices`), tenant `mfa_remember_days`.
-- [ ] Web: MFA challenge at sign-in (TOTP or recovery code, security key), a Security page (enrol TOTP with a QR code,
+  `track_devices`), tenant `mfa_remember_days`. (Settings table: [identity.md](identity.md#what-the-stack-switches-on).)
+- [x] Web: MFA challenge at sign-in (TOTP or recovery code, security key), a Security page (enrol TOTP with a QR code,
   recovery codes, security keys, passkeys, change password, sessions), passkey sign-in, forgot / reset password, email
   verification.
-- [ ] Web: route protection on the server (`middleware.ts`) with `returnTo`; a refused refresh mid-use sends the user to
+- [x] Web: route protection on the server (`proxy.ts`, Next.js 16's name for `middleware.ts`) with `returnTo`; a refused refresh mid-use sends the user to
   sign-in; sign-out clears the per-user `localStorage`; the operator link and page only for operators.
 - [x] Mobile: MFA challenge at sign-in, TOTP enrolment with recovery codes, forgot password, change password; a
   biometric app lock (`local_auth`); secure-storage options (Android: the package's default Keystore ciphers, since
@@ -309,8 +309,10 @@ it (`CHABI_MFA_KEY` unset, `CHABI_MAILER=log`, wallet-app has no `webauthn_*`, `
   this-device keychain). Branch `feature/mobile-auth-mfa`; see `clients/mobile/README.md`.
 - [ ] Mobile passkeys: wait for Chabi (its docs disclaim native passkey sign-in); needs `assetlinks.json` and
   `apple-app-site-association` on a real domain. Documented under "Known limits" in `clients/mobile/README.md`.
-- [ ] Playwright and Flutter tests for the new auth screens (Chabi mode: sign-up, sign-in with TOTP, sign-out).
-  Flutter done (faked HTTP and biometrics: MFA step, forgot/reset, Security screen, app lock); Playwright open.
+- [x] Playwright and Flutter tests for the new auth screens (Chabi mode: sign-up, sign-in with TOTP, sign-out). Web:
+  `clients/web/e2e/auth.spec.ts` (`E2E_AUTH_MODE=chabi`; TOTP, recovery code, reset and verification emails,
+  passkeys and a security key on the virtual authenticator). Flutter: faked HTTP and biometrics (MFA step,
+  forgot/reset, Security screen, app lock).
 
 **Sign-in style.** Both clients use Chabi's direct login, not authorization code + PKCE. With Chabi API-only (no hosted
 login page) the password is typed into our own UI either way, so PKCE adds no protection here; revisit when Chabi gains

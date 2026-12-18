@@ -8,6 +8,8 @@ export interface AccessClaims {
   sub: string;
   /** Seconds since the epoch. */
   exp: number;
+  /** Chabi's session id (the `id` in `GET /api/v1/users/me/sessions`); empty when the token has none. */
+  sid: string;
   roles: string[];
   permissions: string[];
 }
@@ -23,6 +25,7 @@ export function readClaims(token: string): AccessClaims | null {
     return {
       sub: claims.sub,
       exp: claims.exp,
+      sid: typeof claims.sid === "string" ? claims.sid : "",
       roles: strings(claims.roles),
       permissions: strings(claims.permissions),
     };

@@ -8,7 +8,8 @@
 #   "redis" switches the cache from DistCache (default) to Redis.
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
 #   "minio" adds MinIO object storage (bucket kyc-documents).
-#   "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app).
+#   "identity" adds Chabi, the identity provider (+ identity-init: tenant, operator role, wallet-app); with
+#             "notification" too, Chabi's emails go to the message sandbox.
 #   "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
 #   "audit" adds the audit trail (Go consumer + API on ClickHouse).
 #   "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
@@ -112,6 +113,8 @@ if [[ $want_identity -eq 1 ]]; then
     var="want_$svc"; [[ ${!var} -eq 1 ]] && files+=(-f "$compose_dir/compose.$svc.identity.yml")
   done
 fi
+# Chabi's emails to the message sandbox (SMTP) instead of its log.
+[[ $want_identity -eq 1 && $want_notification -eq 1 ]] && files+=(-f "$compose_dir/compose.identity.notification.yml")
 # ClickHouse serves both analytics and the audit trail.
 [[ $want_analytics -eq 1 || $want_audit -eq 1 ]] && files+=(-f "$compose_dir/compose.clickhouse.yml")
 [[ $want_analytics -eq 1 ]]     && files+=(-f "$compose_dir/compose.analytics.yml")
