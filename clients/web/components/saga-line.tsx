@@ -30,9 +30,8 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
   const ink = lineInk[saga.line];
   const reached = saga.outcome === "arrived" ? n - 1 : saga.at;
 
-  const train: CSSProperties = failed
-    ? { left: `${x(n - 1)}%`, top: ROW2 }
-    : { left: `${x(reached)}%`, top: ROW1 };
+  // The train rides a full-width carriage moved with a transform (percentages of the line, not of the dot).
+  const train: CSSProperties = { transform: failed ? `translate(${x(n - 1)}%, ${ROW2}px)` : `translate(${x(reached)}%, ${ROW1}px)` };
 
   return (
     <div role="img" aria-label={describeSaga(saga)} className={cx("relative w-full select-none", className)} style={{ height: failed ? 108 : 46 }}>
@@ -41,7 +40,7 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
       <span
         aria-hidden
         className="track-fill absolute h-1 rounded-full"
-        style={{ left: `${x(0)}%`, width: `${x(reached) - x(0)}%`, top: ROW1 - 2, background: ink }}
+        style={{ left: `${x(0)}%`, width: `${x(n - 1) - x(0)}%`, top: ROW1 - 2, background: ink, transform: `scaleX(${reached / Math.max(1, n - 1)})` }}
       />
 
       {failed && (
@@ -91,11 +90,12 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
       )}
 
       {/* The train. */}
-      <span
-        aria-hidden
-        className="train absolute z-20 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-midnight"
-        style={{ ...train, background: failed ? "var(--alert)" : ink }}
-      />
+      <span aria-hidden className="train pointer-events-none absolute left-0 top-0 z-20 h-0 w-full" style={train}>
+        <span
+          className="absolute left-0 top-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-midnight"
+          style={{ background: failed ? "var(--alert)" : ink }}
+        />
+      </span>
     </div>
   );
 }
@@ -195,7 +195,7 @@ function CompactLine({ saga, className }: { saga: Saga; className?: string }) {
       <span
         aria-hidden
         className="track-fill absolute top-[6px] h-1 rounded-full"
-        style={{ left: `${x(0)}%`, width: `${x(failed ? saga.at : reached) - x(0)}%`, background: ink }}
+        style={{ left: `${x(0)}%`, width: `${x(n - 1) - x(0)}%`, background: ink, transform: `scaleX(${(failed ? saga.at : reached) / Math.max(1, n - 1)})` }}
       />
       {failed && (
         <>

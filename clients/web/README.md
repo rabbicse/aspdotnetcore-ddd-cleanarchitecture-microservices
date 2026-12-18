@@ -1,4 +1,4 @@
-# Taka Wallet: web client
+# Digital Wallet: web client
 
 The browser front end of the [digital-wallet showcase](../../docs/wallet/README.md). It drives the six core cases
 end to end against the real services: register with KYC, get screened and verified, watch the wallet open, top up,
@@ -7,11 +7,62 @@ send money to another customer, withdraw to a bank, and read the notifications t
 Next.js (App Router, TypeScript strict), React 19 and Tailwind CSS. No UI kit, no state library, no data-fetching
 library: the whole client is a few small modules you can read in one sitting.
 
+## Design: Midnight Transit
+
+Money moves like a metro network: every operation is a line whose stations are the backend's real states, and the
+customer watches the train reach its terminus. The direction contract is
+[`.impeccable/surfaces/clients-web.md`](../../.impeccable/surfaces/clients-web.md); the product record is
+[`PRODUCT.md`](../../PRODUCT.md).
+
+- **Palette** ([`app/globals.css`](app/globals.css), Tailwind 4 tokens under `@theme`). Midnight enamel ground
+  (`#070C22` page, `#0B1230` panels, `#1B2550` rules), porcelain `#F4F1EA` for text and the only action colour (primary
+  buttons are porcelain fills with midnight text). Line inks, strictly assigned: green `#22B14C` money in (top-up,
+  transfer received), amber `#FFC20E` transfer out, cobalt `#2F6BFF` withdrawal to a bank, porcelain for identity (KYC).
+  Scarlet `#E21D2D` only for alerts: rejected, failed, declined, destructive. Muted text is porcelain mixed into the
+  panel colour, never grey. Dark only.
+- **Type.** Overpass for everything (self-hosted through `next/font`), uppercase and tracked for station names,
+  section titles and buttons; Overpass Mono only for ids, keys and the developer panel. Tabular figures wherever money
+  appears.
+- **Shell** ([`components/app-shell.tsx`](components/app-shell.tsx)). A station rail on the left (the wordmark with
+  its interchange mark, the pages as stations on one line, and "Service status": realtime Live or Polling, and the
+  local time); the banner with "Acting as" (or the signed-in user and Sign out) and the Developer toggle. Below
+  1024 px the rail becomes a top bar and a bottom tab bar.
+- **The saga line** ([`components/saga-line.tsx`](components/saga-line.tsx), stations from
+  [`lib/saga.ts`](lib/saga.ts)). KYC: Registered → Screening → Verified | Rejected. Top-up: Requested → Charging →
+  Credited | Declined. Transfer: Requested → Held → Screening → Posted | Rejected → Released. Withdrawal: Requested →
+  Held → Paying out → Paid | Failed → Released. The current station is a ring with a slow pulse; when the state moves
+  on, the train travels to the next station (220 ms, exponential ease-out) and the station fills; a failure branches
+  off at 45° in scarlet, with dashes to "Released" where a hold is given back. Stations come only from what the client
+  reads (statuses, reason codes) or sent itself. Reduced motion: no travel, no pulse.
+- **Where it shows.** The overview's network map of the six cases (each case plate links to its screen; "you are here"
+  on the identity line); the KYC status; the wallet's live line (the newest operation in flight, else the newest one);
+  the departures board (transfers and withdrawals: line chip, direction, counterparty, the line in miniature, amount,
+  status badge, time, and a reason code as a service alert); and the arrival board, the status panel under each money
+  form, where at the terminus one outcome owns the panel.
+
+## Developer panel
+
+The button **Developer** in the banner (or the <kbd>`</kbd> key, outside text fields) opens a panel docked on the
+right (a drawer below 1280 px, a bottom sheet on phones); it remembers whether it was open (`localStorage`). It is a
+journal of what this browser sends and receives, newest first, tagged with the line's ink:
+
+- every call the app makes: through the gateway (`/backend/kyc|wallet/…` shown as `/kyc|wallet/…`), to the message
+  sandbox, to this app's own route handlers (`/api/session/…`, `/api/account/…`, `/api/realtime`) and the document
+  upload to object storage (host and path only: the query holds the presigned signature), with method, status, time
+  in ms, `Idempotency-Key`, `X-Correlation-Id` (the gateway's, from the response), `traceparent` when present, and
+  `Idempotency-Replayed`;
+- every realtime push (event, status, ids) and each socket open and close.
+
+It is fed by an in-memory bus, [`lib/devbus.ts`](lib/devbus.ts), that the fetch layer (`lib/api/http.ts`,
+`lib/client/session-api.ts`, the upload in `lib/api/kyc.ts`) and `lib/client/use-realtime.ts` write to. No backend
+endpoint, nothing stored. Only those headers are ever kept: no bodies (passwords, codes), no cookies, no
+`Authorization` (the browser never holds a token for the APIs anyway). Pause stops recording; Clear empties it.
+
 ## Pages
 
 | Page | What it does | Backend |
 |---|---|---|
-| `/` Overview | Where the customer is in the journey: registered → screened → verified → wallet open | KYC, Wallet |
+| `/` Overview | The network map of the six cases, and where the customer is in the journey: registered → screened → verified → wallet open | KYC, Wallet |
 | `/onboarding` | Register (`POST /api/customers`), then poll the KYC status until Screening (or an operator) decides. Optional document upload | KYC, MinIO |
 | `/wallet` | Balance, available balance (balance minus holds). Top up, send, withdraw. Transfers (sent and received) and withdrawals from Wallet's history API, each followed until its saga ends; the ledger. "Load more" on all three | Wallet |
 | `/notifications` | The customer's emails from the message sandbox (`customer-{id}@wallet.example`) | Message sandbox |
@@ -189,7 +240,7 @@ and `WEB_GATEWAY_URL` / `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` / `WEB_SANDBOX_
 | `npm run dev` | Development server on port 3000 |
 | `npm run lint` | ESLint (Next.js core web vitals + TypeScript rules), no warnings allowed |
 | `npm run typecheck` | Generates route types, then `tsc --noEmit` |
-| `npm test` | Vitest: API client, money, idempotency, proxy and token helpers, the Chabi sign-in, MFA, passkey, recovery and account route handlers (fetch mocked), WebAuthn conversion, `returnTo`, route protection |
+| `npm test` | Vitest: API client, money, idempotency, saga lines, the developer journal (and that it never keeps a token), proxy and token helpers, the Chabi sign-in, MFA, passkey, recovery and account route handlers (fetch mocked), WebAuthn conversion, `returnTo`, route protection |
 | `npm run build` | Production build (standalone output) |
 
 | `npm run test:e2e` | Playwright browser tests against a running stack (below); skipped unless `E2E_WEB_URL` is set |
@@ -262,10 +313,12 @@ app/                       pages (server components that render one client scree
   api/account/[...path]    the security page's calls to Chabi's /users/me (allow-listed)
   security, sign-in, forgot-password, reset-password, verify-email   the Chabi pages
 proxy.ts                   route protection (Chabi mode)
-components/                screens and UI building blocks (ui.tsx)
+components/                screens, the shell (app-shell.tsx), the saga line, the network map, the developer panel, UI building blocks (ui.tsx)
 lib/api/                   typed clients: http.ts (problem details), kyc.ts, wallet.ts, sandbox.ts
 lib/client/                identity (who am I acting as), polling, history paging, localStorage
 lib/server/                config, proxy helpers, Chabi calls, session cookies, sign-in and account handlers (server only)
 lib/webauthn.ts            WebAuthn JSON <-> ArrayBuffer (browser)
+lib/saga.ts                stations of each saga line, from statuses
+lib/devbus.ts              the developer panel's journal (in memory)
 lib/money.ts, lib/idempotency.ts, lib/return-to.ts, lib/history.ts
 ```

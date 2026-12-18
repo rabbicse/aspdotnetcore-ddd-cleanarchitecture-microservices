@@ -133,9 +133,7 @@ input[type="file"]::file-selector-button {
 }
 
 .train {
-  transition:
-    left 220ms var(--ease-out-expo),
-    top 220ms var(--ease-out-expo);
+  transition: transform 220ms var(--ease-out-expo);
 }
 
 .station-fill {
@@ -145,7 +143,8 @@ input[type="file"]::file-selector-button {
 }
 
 .track-fill {
-  transition: width 220ms var(--ease-out-expo);
+  transform-origin: left center;
+  transition: transform 220ms var(--ease-out-expo);
 }
 
 @keyframes here-pulse {
