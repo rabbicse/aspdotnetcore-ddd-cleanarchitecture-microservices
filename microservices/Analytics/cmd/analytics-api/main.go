@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/microservices/Analytics/internal/api"
 	"github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/microservices/Analytics/internal/application"
@@ -72,8 +74,34 @@ func run(log *slog.Logger) error {
 	}
 
 	handler := api.NewHandler(application.NewQueries(store, time.Now), store.Ready, guard, log)
-	return platform.Serve(ctx, log, cfg.HTTPAddr, otelhttp.NewHandler(handler, "analytics-api",
-		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method + " " + r.Pattern })))
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		return platform.Serve(ctx, log, cfg.HTTPAddr, otelhttp.NewHandler(handler, "analytics-api",
+			otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return r.Method + " " + r.Pattern })))
+	})
+
+	// Case 1's gap: customers KYC verified longer ago than ANALYTICS_ONBOARDING_STUCK_AFTER without a wallet.opened.v1
+	// (gauges analytics.onboarding.*, alert VerifiedCustomersWithoutWallet). Every replica reports the same number.
+	if cfg.Onboarding.Enabled {
+		shutdownMetrics, err := telemetry.SetupMetrics(ctx, "analytics-api", cfg.Onboarding.Interval)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = shutdownMetrics(flushCtx)
+		}()
+
+		monitor := application.NewOnboardingMonitor(store, cfg.Onboarding.Interval, cfg.Onboarding.StuckAfter, time.Now, log)
+		if err := telemetry.RegisterOnboardingGauges(otel.Meter(telemetry.MeterName), monitor); err != nil {
+			return err
+		}
+		group.Go(func() error { return monitor.Run(ctx) })
+		log.Info("onboarding check on", "interval", cfg.Onboarding.Interval.String(), "stuckAfter", cfg.Onboarding.StuckAfter.String())
+	}
+
+	return group.Wait()
 }
 
 func envOr(name, fallback string) string {

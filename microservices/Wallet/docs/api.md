@@ -21,7 +21,7 @@ indexed) and on `verified_customers`. A customer registered with auth off has no
 only operators can use it. The application decides through `ICurrentCaller`
 (`Wallet.Application/Abstractions/Identity`; the API's implementation is `HttpCurrentCaller`):
 
-| Caller | Reads (wallet, ledger, top-up, transfer, withdrawal) | Moves money (top-up, transfer, withdrawal) |
+| Caller | Reads (wallet, ledger, history, top-up, transfer, withdrawal) | Moves money (top-up, transfer, withdrawal) |
 |---|---|---|
 | The wallet's owner (token `sub` = `ownerId`) | yes | yes |
 | An operator with `wallet:read` | any wallet | only their own |
@@ -29,8 +29,9 @@ only operators can use it. The application decides through `ICurrentCaller`
 | Any other signed-in user | `403` | `403` |
 | Anyone, with auth off (`Development`, `Docker`, `Testing`) | yes | yes |
 
-- `GET /api/wallets/{id}`, `.../ledger`, `POST .../top-ups` and `GET /api/top-ups/{id}`: the wallet's owner (or an
-  operator, as above).
+- `GET /api/wallets/{id}`, `.../ledger`, `.../transfers`, `.../withdrawals`, `POST .../top-ups` and
+  `GET /api/top-ups/{id}`: the wallet's owner (or an operator, as above). The recipient of a transfer sees it in its
+  own wallet's `.../transfers`, not through the sender's.
 - `POST /api/transfers`: the owner of `fromWalletId`. The recipient can be anyone's wallet.
 - `GET /api/transfers/{id}`: the owner of the sender's **or** of the recipient's wallet, so both sides can follow it.
 - `POST /api/withdrawals` and `GET /api/withdrawals/{id}`: the wallet's owner.
@@ -50,12 +51,22 @@ only operators can use it. The application decides through `ICurrentCaller`
 | `GET /api/wallets?customerId={id}` | `200` WalletResponse (owner, operator) or WalletSummary (anyone else) | `400` empty id, `404` no wallet |
 | `GET /api/wallets/{walletId}` | `200` WalletResponse | `403`, `404` |
 | `GET /api/wallets/{walletId}/ledger?limit=50` | `200` LedgerEntryResponse[] (newest first) | `400` limit outside 1..500, `403`, `404` |
+| `GET /api/wallets/{walletId}/transfers?limit=50&offset=0` | `200` TransferResponse[] sent **and** received (newest first) | `400` limit outside 1..500 or offset < 0, `403`, `404` |
+| `GET /api/wallets/{walletId}/withdrawals?limit=50&offset=0` | `200` WithdrawalResponse[] (newest first) | `400` limit outside 1..500 or offset < 0, `403`, `404` |
 | `POST /api/wallets/{walletId}/top-ups` | `202` `{ topUpId, status: "Pending" }` + `Location: /api/top-ups/{topUpId}` | `400`, `403`, `404`, `409`, `422` |
 | `GET /api/top-ups/{topUpId}` | `200` TopUpResponse | `403`, `404` |
 | `POST /api/transfers` | `202` `{ transferId, status: "Screening" }` + `Location` | `400`, `403`, `404`, `409`, `422` |
 | `GET /api/transfers/{transferId}` | `200` TransferResponse | `403`, `404` |
 | `POST /api/withdrawals` | `202` `{ withdrawalId, status: "PayoutPending" }` + `Location` | `400`, `403`, `404`, `409`, `422` |
 | `GET /api/withdrawals/{withdrawalId}` | `200` WithdrawalResponse | `403`, `404` |
+
+**History** (`.../transfers`, `.../withdrawals`): the wallet's transfers and withdrawals in every state, ordered by
+`createdOn` then id, both descending, read from the saga tables (indexes `(from_wallet_id, created_on)`,
+`(to_wallet_id, created_on)`, `(wallet_id, created_on)`). Paged like the ledger with `limit` (default 50, at most 500)
+plus `offset` (how many of the newest to skip); a page shorter than `limit` is the last. Offset paging: a transfer
+that arrives between two requests shifts the next page by one, so a client that pages deep re-reads from `offset=0`
+or drops duplicates by id. In a transfer, the wallet is the sender when `fromWalletId` is its id and the recipient
+when `toWalletId` is.
 
 There is no endpoint to open a wallet: Wallet.Worker opens one when KYC publishes `kyc.customer-verified.v1` (case 1).
 A client that just got verified polls `GET /api/wallets/me` (or `GET /api/wallets?customerId=`) until it answers `200`.

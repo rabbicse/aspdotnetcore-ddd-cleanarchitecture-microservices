@@ -86,7 +86,9 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
 - **Wallet.API**: wallets, top-ups, transfers, withdrawals. Clients reach it through the gateway (`/wallet/...`, prefix
   stripped; see [Gateway](../Gateway/README.md)); its host port is for local debugging.
   Every endpoint but `/health/*` requires a Chabi access token (`Auth:*`, off in `Development`, `Docker` and `Testing`);
-  `GET /api/me` echoes the caller. A wallet, its ledger and its transfers and withdrawals are for the wallet's owner and
+  `GET /api/me` echoes the caller. A wallet's history is `GET /api/wallets/{id}/transfers` (sent and received) and
+  `GET /api/wallets/{id}/withdrawals`, newest first, paged with `limit` / `offset` like the ledger.
+  A wallet, its ledger and its transfers and withdrawals are for the wallet's owner and
   operators (`wallet:read`; `wallet:operate` to also move money); `GET /api/wallets/me` is the caller's own. See
   [docs/api.md](docs/api.md#ownership) and [docs/identity.md](../../docs/identity.md).
 - **Wallet.Worker**: runs the Kafka consumers, the transfer timeout sweep and the stuck-saga monitor. It is a web host
@@ -125,6 +127,13 @@ Those are reported instead, and a person looks.
 
 Both are off in `Testing`.
 
+**Onboarding (case 1) has no gauge here, on purpose.** Wallet.Worker records the verified customer and opens the
+wallet in one transaction, so `verified_customers` never holds a customer without a wallet: a verification that never
+arrived (KYC's outbox, wallet-worker down or behind, `wallet.dlq`) leaves no row to count. The gap is computed by the
+Analytics service, which reads both `kyc.customer-verified.v1` and `wallet.opened.v1` from the contract: alert
+`VerifiedCustomersWithoutWallet` ([Analytics README](../Analytics/README.md#onboarding-check)). Its runbook starts
+here: wallet-worker's consumer on `kyc.customers` (group `wallet`) and `wallet.dlq`.
+
 ## Persistence and messaging
 
 Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstractions` / `.Kafka` 3.2.0 and
@@ -135,7 +144,8 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   the migrations at startup (`InitialCreate`: outbox and inbox; `WalletCore`: the tables below; `WalletOwner`;
   `IdempotencyExpiry`: key expiry, unique ledger posting per wallet; `AsyncTopUps`: `top_ups`, the
   `(status, created_on)` indexes of transfers and withdrawals, and drops `idempotency_keys.locked_until`, deleting the
-  keys an older version left in flight).
+  keys an older version left in flight; `WalletHistoryIndexes`: `(from_wallet_id, created_on)` and
+  `(to_wallet_id, created_on)` on transfers, `(wallet_id, created_on)` on withdrawals, for the history lists).
 
   | Table | Holds |
   |---|---|
@@ -144,7 +154,7 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   | `holds` | per wallet: amount, reason (`Transfer`/`Withdrawal`) and its id, `Open`/`Captured`/`Released` |
   | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`), each posting sums to zero |
   | `top_ups` | saga state: wallet, customer, amount, `Pending`/`Completed`/`Declined`, decline reason, card reference; indexed `(status, created_on)` |
-  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`); indexed `(status, created_on)` |
+  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`); indexed `(status, created_on)`, and per wallet and `created_on` for the history |
   | `idempotency_keys` | scoped key, request hash, resource id, stored status and body, `expires_on` (indexed), `version` |
 
 - **Idempotency keys**: `Idempotency:KeyLifetime` (24 h) and

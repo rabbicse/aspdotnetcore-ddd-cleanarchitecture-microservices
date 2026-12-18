@@ -55,6 +55,15 @@ type API struct {
 	ClickHouse ClickHouse
 	HTTPAddr   string
 	Auth       Auth
+	Onboarding Onboarding
+}
+
+// Onboarding configures the verified-without-wallet check (gauges analytics.onboarding.*, alert
+// VerifiedCustomersWithoutWallet).
+type Onboarding struct {
+	Enabled    bool          // ANALYTICS_ONBOARDING_MONITOR (default true)
+	Interval   time.Duration // ANALYTICS_ONBOARDING_INTERVAL: how often the facts are checked (default 30s)
+	StuckAfter time.Duration // ANALYTICS_ONBOARDING_STUCK_AFTER: verified this long ago with no wallet yet (default 15m)
 }
 
 // DefaultTopics are every domain topic of docs/events.md.
@@ -91,7 +100,7 @@ func LoadConsumer() (Consumer, error) {
 	}, nil
 }
 
-// LoadAPI reads ANALYTICS_CLICKHOUSE_*, ANALYTICS_HTTP_ADDR and ANALYTICS_AUTH_*.
+// LoadAPI reads ANALYTICS_CLICKHOUSE_*, ANALYTICS_HTTP_ADDR, ANALYTICS_AUTH_* and ANALYTICS_ONBOARDING_*.
 func LoadAPI() (API, error) {
 	ch, err := loadClickHouse("ANALYTICS_CLICKHOUSE_READER_USER", "analytics_reader", "ANALYTICS_CLICKHOUSE_READER_PASSWORD")
 	if err != nil {
@@ -101,7 +110,30 @@ func LoadAPI() (API, error) {
 	if err != nil {
 		return API{}, err
 	}
-	return API{ClickHouse: ch, HTTPAddr: env("ANALYTICS_HTTP_ADDR", ":8080"), Auth: auth}, nil
+	onboarding, err := loadOnboarding()
+	if err != nil {
+		return API{}, err
+	}
+	return API{ClickHouse: ch, HTTPAddr: env("ANALYTICS_HTTP_ADDR", ":8080"), Auth: auth, Onboarding: onboarding}, nil
+}
+
+func loadOnboarding() (Onboarding, error) {
+	enabled, err := boolVar("ANALYTICS_ONBOARDING_MONITOR", true)
+	if err != nil {
+		return Onboarding{}, err
+	}
+	interval, err := durationVar("ANALYTICS_ONBOARDING_INTERVAL", 30*time.Second)
+	if err != nil {
+		return Onboarding{}, err
+	}
+	stuck, err := durationVar("ANALYTICS_ONBOARDING_STUCK_AFTER", 15*time.Minute)
+	if err != nil {
+		return Onboarding{}, err
+	}
+	if interval < time.Second || stuck < time.Second {
+		return Onboarding{}, errors.New("ANALYTICS_ONBOARDING_INTERVAL and ANALYTICS_ONBOARDING_STUCK_AFTER must be at least 1s")
+	}
+	return Onboarding{Enabled: enabled, Interval: interval, StuckAfter: stuck}, nil
 }
 
 func loadAuth() (Auth, error) {

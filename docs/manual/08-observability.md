@@ -112,7 +112,7 @@ The *Wallet business* dashboard needs the `grafana-clickhouse-datasource` plugin
 (`GF_PLUGINS_PREINSTALL_SYNC`, needs internet once) when both `analytics` and `observability` are on. Grafana runs
 with the `jaegerEnableGrpcEndpoint` feature toggle, because Jaeger 2 serves only its `api/v3` query API.
 
-## 8.6 Alerts: `PayoutsStuckPending`
+## 8.6 Alerts: stuck sagas and onboarding
 
 Prometheus loads `devops/observability/alerts/*.rules.yml`. **There is no Alertmanager**: firing alerts show at
 <http://localhost:19090/alerts>, in Grafana (*Wallet services*, panel *Firing alerts*, and Alerting → Alert rules) and
@@ -124,13 +124,16 @@ as the `ALERTS` series, but are not sent anywhere. To route them, add an Alertma
 | `PayoutsStuckPending` (severity `warning`) | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, 15 min): usually the bank keeps timing out, or payout-worker is not processing. Its Wallet hold stays open. |
 | `TopUpsStuckPending` (severity `warning`) | `max(wallet_topups_pending_stuck_count) > 0` | 2m | A top-up has waited for the card gateway's answer longer than `WALLET_TOPUP_STUCK_AFTER` (`Sagas:Monitoring:TopUpStuckAfter`, 5 min). Wallet never fails it on a timer; look at partners-worker and the `partners.card-charge-*` topics. |
 | `WithdrawalsStuckPending` (severity `warning`) | `max(wallet_withdrawals_pending_stuck_count) > 0` | 2m | A withdrawal has been `PayoutPending` longer than `WALLET_WITHDRAWAL_STUCK_AFTER` (`Sagas:Monitoring:WithdrawalStuckAfter`, 30 min); usually `PayoutsStuckPending` fires too. |
+| `CustomersStuckPending` (severity `warning`) | `max(kyc_customers_pending_stuck_count) > 0` | 5m | A customer has been Pending longer than `KYC_PENDING_STUCK_AFTER` (`Monitoring:PendingCustomers:StuckAfter`, 15 min), counted by kyc-worker from the MongoDB read model: Screening's result is not arriving. |
+| `VerifiedCustomersWithoutWallet` (severity `warning`) | `max(analytics_onboarding_verified_without_wallet_count) > 0` | 5m | A customer was verified longer ago than `ANALYTICS_ONBOARDING_STUCK_AFTER` (15 min) with no `wallet.opened.v1`. Computed by analytics-api from the event facts, because Wallet never sees a verification that did not reach it. |
 
 The threshold lives in the service (`StuckAfter`), not in the rule; `max`, not `sum`, because every worker replica
 reports the same table. The rules are unit-tested with promtool, and Prometheus reloads them through its lifecycle API:
 
 ```bash
 cd devops/observability/alerts
-docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml wallet.rules.test.yml
+docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules \
+  analytics.rules.test.yml kyc.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
 curl -X POST http://localhost:19090/-/reload
 ```
 

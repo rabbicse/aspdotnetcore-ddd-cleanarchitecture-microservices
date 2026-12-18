@@ -1,0 +1,66 @@
+# promtool unit tests for kyc.rules.yml. Run (from devops/observability/alerts):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules kyc.rules.test.yml
+rule_files:
+  - kyc.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # two worker replicas report the same count; the alert fires once (max) after 5 minutes stuck.
+  - interval: 30s
+    input_series:
+      - series: 'kyc_customers_pending_stuck_count{job="kyc/kyc-worker", instance="a"}'
+        values: '0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kyc_customers_pending_stuck_count{job="kyc/kyc-worker", instance="b"}'
+        values: '0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CustomersStuckPending
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: CustomersStuckPending
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 6m
+        alertname: CustomersStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: kyc
+            exp_annotations:
+              summary: "1 customer(s) Pending longer than the stuck threshold"
+              description: >-
+                KYC has customers neither verified nor rejected after Monitoring:PendingCustomers:StuckAfter. Check that
+                Screening consumes kyc.customers (screening-worker, screening.dlq) and publishes on screening.results, that
+                kyc-worker consumes screening.results (group kyc-screening, kyc.dlq), and the KYC outbox
+                (outbox_messages_pending); list them with db.CustomerQueryModel.find({status: "Pending"}).sort({pendingSince: 1})
+                in MongoDB database KYC.
+
+  # a blip shorter than the "for" never fires; a resolved backlog clears the alert; a stale series (no count) does not fire.
+  - interval: 30s
+    input_series:
+      - series: 'kyc_customers_pending_stuck_count{job="kyc/kyc-worker", instance="a"}'
+        values: '0 2 2 2 2 0 3 3 3 3 3 3 3 3 3 3 3 3 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: CustomersStuckPending
+        exp_alerts: []
+      - eval_time: 8m30s
+        alertname: CustomersStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: kyc
+            exp_annotations:
+              summary: "3 customer(s) Pending longer than the stuck threshold"
+              description: >-
+                KYC has customers neither verified nor rejected after Monitoring:PendingCustomers:StuckAfter. Check that
+                Screening consumes kyc.customers (screening-worker, screening.dlq) and publishes on screening.results, that
+                kyc-worker consumes screening.results (group kyc-screening, kyc.dlq), and the KYC outbox
+                (outbox_messages_pending); list them with db.CustomerQueryModel.find({status: "Pending"}).sort({pendingSince: 1})
+                in MongoDB database KYC.
+      - eval_time: 9m30s
+        alertname: CustomersStuckPending
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CustomersStuckPending
+        exp_alerts: []

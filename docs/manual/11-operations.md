@@ -141,6 +141,15 @@ partners-worker and the `partners.card-charge-*` topics, then
 `WithdrawalsStuckPending` (usually with `PayoutsStuckPending`). Neither is ever failed on a timer; only a transfer
 waiting for Screening is rejected after 10 minutes (`screening-timeout`).
 
+Onboarding has two alerts of its own. `CustomersStuckPending`: a customer Pending longer than 15 minutes, so
+Screening's result is not arriving; check screening-worker (and its Elasticsearch index), `screening.dlq`, then
+kyc-worker's group `kyc-screening` and `kyc.dlq`; list them with
+`db.CustomerQueryModel.find({status: "Pending"}).sort({pendingSince: 1})` in MongoDB database `KYC`. An operator can
+still decide by hand (`kyc:review`). `VerifiedCustomersWithoutWallet`: a customer verified more than 15 minutes ago with
+no `wallet.opened.v1`; check KYC's outbox, wallet-worker's group `wallet` on `kyc.customers` and `wallet.dlq`, then that
+analytics-consumer is not behind (the alert is computed by analytics-api from its facts; the query is in
+`microservices/Analytics/README.md`, *Onboarding check*).
+
 ## 11.6 Search, CDC and analytics
 
 | Symptom | Cause and fix |

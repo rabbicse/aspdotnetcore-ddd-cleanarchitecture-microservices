@@ -87,6 +87,10 @@ services:
       ANALYTICS_CLICKHOUSE_DATABASE: "analytics"
       ANALYTICS_CLICKHOUSE_DAILY_DATABASE: "analytics_daily"
       ANALYTICS_CLICKHOUSE_READER_PASSWORD: "${ANALYTICS_CLICKHOUSE_READER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_READER_PASSWORD in devops/.env}"
+      # Customers verified longer ago than this without a wallet.opened.v1 are reported (gauge
+      # analytics.onboarding.verified_without_wallet.count, alert VerifiedCustomersWithoutWallet; exported with the
+      # observability overlay).
+      ANALYTICS_ONBOARDING_STUCK_AFTER: "${ANALYTICS_ONBOARDING_STUCK_AFTER:-15m}"
     depends_on:
       # The consumer creates the tables and views; the API's user may only read.
       analytics-consumer:

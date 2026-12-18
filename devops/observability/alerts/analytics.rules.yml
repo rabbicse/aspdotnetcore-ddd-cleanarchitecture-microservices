@@ -1,0 +1,35 @@
+# Prometheus alerting rules computed by the Analytics service (loaded through rule_files in ../prometheus.yml, mounted
+# at /etc/prometheus/alerts). No Alertmanager: firing alerts show in Prometheus (/alerts) and Grafana only.
+#
+# Onboarding, Wallet's side (case 1): KYC verifies a customer (kyc.customer-verified.v1) and Wallet.Worker opens the
+# wallet (wallet.opened.v1). Wallet cannot report the gap itself: it records the verified customer and opens the
+# wallet in one transaction, so its database never holds a verified customer without a wallet; a verification that
+# never reached it (KYC's outbox stuck, wallet-worker down or behind, the event dead-lettered to wallet.dlq) is not
+# in its database at all. KYC does not know about wallets. Analytics reads both topics from the event contract and
+# joins them by customer id in its facts, so analytics-api computes the gap every ANALYTICS_ONBOARDING_INTERVAL (30 s):
+# customers verified longer ago than ANALYTICS_ONBOARDING_STUCK_AFTER (15 min) with no wallet.opened.v1.
+#
+# What it can and cannot tell: it is exact for what analytics has ingested. If analytics-consumer is behind on
+# wallet.events by more than the threshold but not on kyc.customers, it reports a gap that is not there (check
+# analytics.dlq and the consumer's logs before Wallet's); if Wallet is not deployed at all, every verified customer is
+# reported, which is true. Analytics down: the series go stale and nothing fires (there is no gauge to compare).
+#
+# Unit tests: analytics.rules.test.yml (promtool test rules; see devops/README.md "Alerts").
+
+groups:
+  - name: analytics
+    rules:
+      - alert: VerifiedCustomersWithoutWallet
+        expr: max(analytics_onboarding_verified_without_wallet_count) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "{{ $value }} verified customer(s) without a wallet after the threshold"
+          description: >-
+            KYC verified customers longer ago than ANALYTICS_ONBOARDING_STUCK_AFTER and no wallet.opened.v1 followed.
+            Check that kyc.customer-verified.v1 left KYC (outbox_messages_pending of kyc-api), that wallet-worker consumes
+            kyc.customers (group wallet; wallet.dlq for dead-lettered verifications) and that wallet-api's relay
+            publishes wallet.events; then that analytics-consumer is not behind (analytics.dlq). List them in ClickHouse
+            with the query in microservices/Analytics/README.md, "Onboarding check".

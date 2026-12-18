@@ -1,0 +1,37 @@
+# Prometheus alerting rules for onboarding, KYC's side (case 1-2; loaded through rule_files in ../prometheus.yml, mounted
+# at /etc/prometheus/alerts). No Alertmanager: firing alerts show in Prometheus (/alerts) and Grafana only.
+#
+# A customer is Pending from registration (or from a change of details) until Screening's result verifies or rejects
+# it (or an operator does). Nothing ends that wait on a timer: verifying someone because Screening was slow, or
+# rejecting them for it, would both be wrong. So a long wait is an alert for a person.
+#
+# The threshold is applied in kyc-worker (Monitoring:PendingCustomers:StuckAfter, KYC_PENDING_STUCK_AFTER, default
+# 15 minutes), which counts the Pending customers in the MongoDB read model every 30 s; the rule only asks whether any
+# is stuck. max, not sum: every worker replica reports the same collection.
+#
+# The other half of onboarding, a verified customer whose wallet never opened, is VerifiedCustomersWithoutWallet in
+# analytics.rules.yml: only a service that reads both KYC's and Wallet's events can see it.
+#
+# Unit tests: kyc.rules.test.yml (promtool test rules; see devops/README.md "Alerts").
+
+groups:
+  - name: kyc
+    rules:
+      # A customer still Pending after the threshold: Screening never answered on screening.results (screening-worker
+      # down or behind, its Elasticsearch index behind so it keeps retrying, the event dead-lettered), the KYC
+      # publisher or outbox relay is stuck, or kyc-worker is not consuming screening.results. An operator can still
+      # decide by hand (kyc:review).
+      - alert: CustomersStuckPending
+        expr: max(kyc_customers_pending_stuck_count) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: kyc
+        annotations:
+          summary: "{{ $value }} customer(s) Pending longer than the stuck threshold"
+          description: >-
+            KYC has customers neither verified nor rejected after Monitoring:PendingCustomers:StuckAfter. Check that
+            Screening consumes kyc.customers (screening-worker, screening.dlq) and publishes on screening.results, that
+            kyc-worker consumes screening.results (group kyc-screening, kyc.dlq), and the KYC outbox
+            (outbox_messages_pending); list them with db.CustomerQueryModel.find({status: "Pending"}).sort({pendingSince: 1})
+            in MongoDB database KYC.

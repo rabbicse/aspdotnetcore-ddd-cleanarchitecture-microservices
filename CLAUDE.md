@@ -18,7 +18,8 @@ drops the name, `ownerId`, `beneficiaryRef` and `bankReference` (never decoded),
 (`ReplacingMergeTree` by event id, append only) and lets refreshable materialized views recompute daily aggregates
 per business id in `analytics_daily` (so nothing double counts); read API `/api/analytics/*` on :18085 (optional
 `analytics:read`), Grafana dashboard *Wallet business*; dead letters `analytics.dlq`; users from
-`devops/clickhouse/analytics-init.sh`. KYC's own `/api/analytics/*` (database `kyc`) is a separate, internal projection.
+`devops/clickhouse/analytics-init.sh`; analytics-api also computes case 1's gap (verified, no `wallet.opened.v1`:
+alert `VerifiedCustomersWithoutWallet`; kyc-worker's Pending gauges drive `CustomersStuckPending`). KYC's own `/api/analytics/*` (database `kyc`) is a separate, internal projection.
 
 `microservices/Realtime` (**Go**, own `go.mod`, README, `realtime-ci.yml`; same test commands) pushes live updates over
 WebSocket (`GET /ws`, :18086; the gateway's `/realtime/ws`): ids and statuses of a user's own KYC and wallet events,
@@ -46,7 +47,8 @@ cases (`docs/wallet/README.md`) and documented in its own README:
   request in one transaction, and the top-up id is the gateway's idempotency key; ledger `(posting_id, wallet_id)` is
   unique). HTTP contract `microservices/Wallet/docs/api.md`.
   Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
-  it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`.
+  it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`;
+  history `GET /api/wallets/{id}/transfers` (sent and received) and `.../withdrawals` (newest first, `limit`/`offset`).
 - **Screening**: screens names from `kyc.customer-created/updated.v1` against a fictional sanctions list and transfers from
   `screening.requests` (over 50,000 BDT, recipient flagged, sender flagged); results on `screening.results`; read API
   `GET /api/screenings` (`screening:read`). Stores the normalised name only; Screening.API's `ScreenedNamePurgeService` erases it (NULL) 30 days after the check (`NameRetention:*`), and the worker at once on `kyc.customer-deleted.v1` (`ForgetCustomerNameCommand`). No `screening:review` (not granted). One check

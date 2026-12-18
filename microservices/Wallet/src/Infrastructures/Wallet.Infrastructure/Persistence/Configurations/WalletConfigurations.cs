@@ -155,6 +155,10 @@ internal sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
         // The timeout sweep looks for transfers still in Screening, oldest first.
         builder.HasIndex(transfer => new { transfer.Status, transfer.CreatedOn });
 
+        // A wallet's transfer history (GET /api/wallets/{id}/transfers), newest first, one index per direction.
+        builder.HasIndex(transfer => new { transfer.FromWalletId, transfer.CreatedOn });
+        builder.HasIndex(transfer => new { transfer.ToWalletId, transfer.CreatedOn });
+
         builder.Ignore(transfer => transfer.IsFinished);
         builder.Ignore(transfer => transfer.DomainEvents);
     }
@@ -190,6 +194,9 @@ internal sealed class WithdrawalConfiguration : IEntityTypeConfiguration<Withdra
 
         // The stuck-saga metrics count the withdrawals still waiting for Payout.
         builder.HasIndex(withdrawal => new { withdrawal.Status, withdrawal.CreatedOn });
+
+        // A wallet's withdrawal history (GET /api/wallets/{id}/withdrawals), newest first.
+        builder.HasIndex(withdrawal => new { withdrawal.WalletId, withdrawal.CreatedOn });
 
         builder.Ignore(withdrawal => withdrawal.IsFinished);
         builder.Ignore(withdrawal => withdrawal.DomainEvents);

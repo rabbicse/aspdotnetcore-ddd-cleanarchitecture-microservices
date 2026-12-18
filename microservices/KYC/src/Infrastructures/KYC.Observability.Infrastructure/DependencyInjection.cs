@@ -1,5 +1,7 @@
 using System.Reflection;
 using KYC.Application.Abstractions;
+using KYC.Application.UseCases.Customers.Monitoring;
+using KYC.Observability.Infrastructure.Monitoring;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.Configuration;
@@ -38,6 +40,35 @@ public static class DependencyInjection
 
     public const string OtlpEndpointVariable = "OTEL_EXPORTER_OTLP_ENDPOINT";
     public const string OtlpProtocolVariable = "OTEL_EXPORTER_OTLP_PROTOCOL";
+
+    /// <summary>
+    /// Registers KYC.Worker's stuck-onboarding metrics: <see cref="PendingCustomerMonitor"/> (gauges
+    /// <c>kyc.customers.pending.*</c> on the <c>KYC</c> meter), counted every <c>Monitoring:PendingCustomers:Interval</c>
+    /// unless <c>Monitoring:PendingCustomers:Enabled=false</c>. The monitor is a singleton either way, so tests can drive
+    /// it by hand. Needs an <see cref="IPendingCustomerStatisticsReader"/> (the MongoDB read side registers one).
+    /// </summary>
+    public static IServiceCollection AddPendingCustomerMonitor(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions<PendingCustomerMonitoringOptions>()
+            .Bind(configuration.GetSection(PendingCustomerMonitoringOptions.SectionName))
+            .Validate(options => options.Interval > TimeSpan.Zero && options.StuckAfter > TimeSpan.Zero,
+                "Monitoring:PendingCustomers:Interval and StuckAfter must be positive.")
+            .ValidateOnStart();
+
+        services.AddMetrics();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<PendingCustomerMonitor>();
+
+        if (configuration.GetValue($"{PendingCustomerMonitoringOptions.SectionName}:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<PendingCustomerMonitor>());
+        }
+
+        return services;
+    }
 
     /// <summary>Adds OpenTelemetry to the application (see <see cref="AddObservabilityServices"/>).</summary>
     public static TBuilder AddObservability<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder

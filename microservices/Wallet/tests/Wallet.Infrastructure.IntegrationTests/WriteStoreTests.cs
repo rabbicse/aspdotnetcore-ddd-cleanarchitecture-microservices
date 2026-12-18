@@ -16,6 +16,7 @@ using Wallet.Application.UseCases.Withdrawals.Commands;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
+using Wallet.Domain.Withdrawals;
 using Wallet.Infrastructure.Persistence;
 
 namespace Wallet.Infrastructure.IntegrationTests;
@@ -245,6 +246,34 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
             .FindWaitingSinceAsync(DateTime.UtcNow.AddMinutes(-10), 100, CancellationToken.None);
 
         Assert.Contains(transferId, due);
+    }
+
+    [Fact]
+    public async Task A_wallets_history_lists_both_directions_newest_first_on_the_history_indexes()
+    {
+        var mine = await db.OpenWalletAsync();
+        var other = await db.OpenWalletAsync();
+        await db.FundAsync(mine, 10_000, "seed");
+        await db.FundAsync(other, 10_000, "seed");
+        var sent = (await db.SendAsync(new RequestTransferCommand(mine, other, 100, "h1"))).Value.Body!.TransferId;
+        var received = (await db.SendAsync(new RequestTransferCommand(other, mine, 200, "h2"))).Value.Body!.TransferId;
+        var withdrawal = (await db.SendAsync(new RequestWithdrawalCommand(mine, 300, "OK-1", "h3"))).Value.Body!.WithdrawalId;
+        await db.ScalarAsync<int>("UPDATE transfers SET created_on = now() - interval '1 hour' WHERE id = @t RETURNING 1", ("t", sent));
+
+        await using var scope = db.CreateScope();
+        var transfers = scope.ServiceProvider.GetRequiredService<ITransferRepository>();
+        var page1 = await transfers.ListByWalletAsync(mine, 0, 1, CancellationToken.None);
+        var page2 = await transfers.ListByWalletAsync(mine, 1, 1, CancellationToken.None);
+        var withdrawals = await scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>()
+            .ListByWalletAsync(mine, 0, 10, CancellationToken.None);
+
+        Assert.Equal([received], page1.Select(transfer => transfer.Id));
+        Assert.Equal([sent], page2.Select(transfer => transfer.Id));
+        Assert.Equal([withdrawal], withdrawals.Select(item => item.Id));
+        foreach (var index in new[] { "IX_transfers_from_wallet_id_created_on", "IX_transfers_to_wallet_id_created_on", "IX_withdrawals_wallet_id_created_on" })
+        {
+            Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM pg_indexes WHERE indexname = @i", ("i", index)));
+        }
     }
 
     [Fact]

@@ -91,6 +91,10 @@ that queued it.
 | `kyc.customers.registered` | counter | `{customer}` | | customers registered |
 | `kyc.customers.verified` | counter | `{customer}` | | customers that passed verification |
 | `kyc.customers.rejected` | counter | `{customer}` | | customers that failed verification |
+| `kyc.customers.pending.count` | gauge | `{customer}` | | customers Pending (kyc-worker, from the read model) |
+| `kyc.customers.pending.stuck.count` | gauge | `{customer}` | | of those, Pending longer than `Monitoring:PendingCustomers:StuckAfter` |
+| `kyc.customers.pending.oldest.age` | gauge | `s` | | how long the longest-waiting Pending customer has waited |
+| `kyc.customers.pending.stuck.threshold` | gauge | `s` | | `Monitoring:PendingCustomers:StuckAfter` |
 | `outbox.messages.published` | counter | `{message}` | `event.name`, `messaging.destination.name` | messages the broker accepted |
 | `outbox.messages.failed` | counter | `{message}` | as above | failed publish attempts |
 | `outbox.messages.dead_lettered` | counter | `{message}` | as above | messages given up on after `Messaging:Outbox:MaxAttempts` |
@@ -105,6 +109,17 @@ The customer counters are incremented by `CustomerMetricsHandler` (Application) 
 the domain events the unit of work dispatches **after** the commit, so a rolled-back change is never counted. With
 observability off the port is a no-op. The outbox gauges are measured by the relay (one count query) at most every
 `Messaging:Outbox:MetricsInterval`, and only while something collects them.
+
+The `kyc.customers.pending.*` gauges are KYC.Worker's stuck-onboarding count (`PendingCustomerMonitor`,
+KYC.Observability.Infrastructure, the same pattern as Wallet's `PendingSagaMonitor`): every
+`Monitoring:PendingCustomers:Interval` (30 s) one aggregation over the MongoDB read model's Pending customers (index
+`status_pendingSince`, created on the first count) counts them and those whose `pendingSince` (when the details now
+on file were submitted; set by the projection, not in the HTTP responses) is older than `StuckAfter` (15 min,
+`KYC_PENDING_STUCK_AFTER` in compose). The gauges report the last count, never query MongoDB themselves, and go silent
+when the count is older than five intervals. A customer projected before `pendingSince` existed counts as Pending but
+not as stuck until its next event re-projects it. Off with `Monitoring:PendingCustomers:Enabled=false`. Every worker
+replica reports the same numbers: aggregate with `max`. The Prometheus alert `CustomersStuckPending`
+(`devops/observability/alerts/kyc.rules.yml`) fires when the stuck count stays above zero for 5 minutes.
 
 Plus the standard instruments: ASP.NET Core (`http.server.request.duration`, ...), HttpClient
 (`http.client.request.duration`, ...) and .NET runtime (`dotnet.gc.*`, `dotnet.thread_pool.*`, ...).

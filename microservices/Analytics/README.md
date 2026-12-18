@@ -12,7 +12,7 @@ Like the [audit trail](../Audit/README.md) it is written in **Go** and joins the
 | Reads | every domain topic: `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` and the four `partners.*` request/result topics (group `analytics`; it has no decoder for the partners events yet, so it skips them) |
 | Writes | ClickHouse database `analytics` (facts) and `analytics_daily` (aggregates) |
 | Publishes | `analytics.dlq`, only for messages that break the contract |
-| Processes | `analytics-consumer` (Kafka → ClickHouse), `analytics-api` (read-only HTTP, host port 18085) |
+| Processes | `analytics-consumer` (Kafka → ClickHouse), `analytics-api` (read-only HTTP, host port 18085; also the [onboarding check](#onboarding-check), alert `VerifiedCustomersWithoutWallet`) |
 | Dashboard | Grafana → *Wallet business* (with the observability overlay) |
 
 ## Why events, not CDC
@@ -276,6 +276,51 @@ wallets, top-up volume, transfer rejection rate, payout success rate), daily vol
 screenings, the KYC funnel by registration day and payouts with attempts and latency. Open
 <http://localhost:13000/d/wallet-business>.
 
+## Onboarding check
+
+Case 1 has two halves in two services: KYC verifies the customer (`kyc.customer-verified.v1`) and Wallet.Worker opens
+the wallet (`wallet.opened.v1`). Neither can see the gap between them. Wallet records the verified customer and opens
+the wallet in one transaction, so its database never holds a verified customer without a wallet, and a verification
+that never reached it (KYC's outbox stuck, wallet-worker down or behind, the event dead-lettered to `wallet.dlq`) is not
+in its database at all; KYC knows nothing of wallets. This service reads both events from the contract, so it is the
+one place the gap can be computed truthfully.
+
+`analytics-api` checks every `ANALYTICS_ONBOARDING_INTERVAL` (30 s): customers whose first `kyc.customer-verified.v1`
+is older than `ANALYTICS_ONBOARDING_STUCK_AFTER` (15 min) with no `wallet.opened.v1` for their customer id, both fact
+tables read with `FINAL` (a redelivery counts once; a customer verified again after a change of details counts from
+the first verification; a wallet opened at any time closes it). It reports on meter `Analytics`, over OTLP (only when
+`OTEL_EXPORTER_OTLP_ENDPOINT` is set, i.e. with the observability overlay):
+
+| Instrument | Prometheus | Meaning |
+|---|---|---|
+| `analytics.onboarding.verified_without_wallet.count` | `analytics_onboarding_verified_without_wallet_count` | verified longer ago than the threshold, no wallet |
+| `analytics.onboarding.verified_without_wallet.oldest.age` (s) | `..._oldest_age_seconds` | how long the longest-waiting one has been verified |
+| `analytics.onboarding.verified_without_wallet.threshold` (s) | `..._threshold_seconds` | `ANALYTICS_ONBOARDING_STUCK_AFTER` |
+
+A check older than five intervals is not reported (the series go stale instead of repeating it). The Prometheus alert
+`VerifiedCustomersWithoutWallet` (`devops/observability/alerts/analytics.rules.yml`, promtool tests in
+`analytics.rules.test.yml`) fires when the count stays above zero for 5 minutes.
+
+The limits, stated plainly: the answer is exact for what analytics has ingested. If `analytics-consumer` is behind on
+`wallet.events` by more than the threshold but not on `kyc.customers`, it reports a gap that is not there (look at
+`analytics.dlq` and the consumer's logs first); with Wallet not deployed, every verified customer is reported, which is
+true. Rejected alternatives: Kafka consumer-group lag of `wallet` on `kyc.customers` (the stack has no lag exporter,
+and lag says "behind", not "this customer has no wallet"); `wallet.dlq` (no metric, and it mixes every event Wallet
+consumes); comparing KYC's verified count with Wallet's wallet count (deleted and re-pending customers make the
+numbers differ without a missing wallet).
+
+List them (as `analytics_reader`):
+
+```sql
+SELECT customer_id, min(occurred_on) AS verified_on
+FROM analytics.customer_events FINAL
+WHERE event_name = 'kyc.customer-verified.v1'
+GROUP BY customer_id
+HAVING verified_on <= now() - INTERVAL 15 MINUTE
+   AND customer_id NOT IN (SELECT customer_id FROM analytics.wallet_operations FINAL WHERE operation = 'wallet-opened')
+ORDER BY verified_on;
+```
+
 ## Analytics here and in KYC
 
 KYC has analytics of its own (`/api/analytics/*` on the KYC API, ClickHouse database `kyc`, overlay `analytics`). They
@@ -297,7 +342,7 @@ service answers cross-service questions from the public contract.
 cmd/analytics-consumer     Kafka → facts; migrates; health on :8081
 cmd/analytics-api          read-only HTTP on :8080
 internal/domain/facts      fact types and validation (standard library only)
-internal/application       Ingestor (contract decoding, dedupe, reject), Queries (ranges, overview), ports
+internal/application       Ingestor (contract decoding, dedupe, reject), Queries (ranges, overview), OnboardingMonitor, ports
 internal/infrastructure    clickhouse (facts.sql, daily.sql, store, reader), kafka (franz-go consumer, DLQ), telemetry
 internal/api               handlers, problem details, JWT verification
 internal/testsupport       Testcontainers ClickHouse (runs the real init script) and Kafka
@@ -321,7 +366,9 @@ internal/testsupport       Testcontainers ClickHouse (runs the real init script)
 | `ANALYTICS_KAFKA_BATCH_SIZE` / `_MAX_BACKOFF` | `500` / `30s` | |
 | `ANALYTICS_HTTP_ADDR` / `ANALYTICS_HEALTH_ADDR` | `:8080` / `:8081` | |
 | `ANALYTICS_AUTH_ENABLED` | `false` | then `ANALYTICS_AUTH_AUTHORITY`, `ANALYTICS_AUTH_AUDIENCES` (comma separated) are required; `ANALYTICS_AUTH_ISSUER` defaults to the authority; `ANALYTICS_AUTH_CLOCK_SKEW` `5s` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | traces (the consumer continues each event's `traceparent`) |
+| `ANALYTICS_ONBOARDING_MONITOR` | `true` | the API's [onboarding check](#onboarding-check) |
+| `ANALYTICS_ONBOARDING_INTERVAL` / `_STUCK_AFTER` | `30s` / `15m` | how often it checks; how long a verified customer may wait for a wallet |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | traces (the consumer continues each event's `traceparent`); the API's onboarding gauges |
 | `ANALYTICS_LOG_LEVEL` | `info` | `debug` logs every batch |
 
 ## Running
