@@ -107,8 +107,8 @@ partner calls. A timeout is "unknown", never "failed". [Rules](docs/idempotency.
 <td valign="top">
 
 **📚 CQRS and event sourcing**<br>
-KYC writes through EF Core to PostgreSQL (or SQL Server), appends every domain event to EventStoreDB, and reads from a
-MongoDB read model behind a cache.
+KYC's customer is event sourced: each customer is a stream in EventStoreDB, appended with the expected revision; a
+subscription stages its integration events into the outbox, and reads come from a MongoDB read model behind a cache.
 
 </td>
 <td valign="top">

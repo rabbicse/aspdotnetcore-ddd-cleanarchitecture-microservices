@@ -90,8 +90,9 @@ every new request, for example a UUID): `POST /api/customers`, `POST /api/custom
   returns someone else's answer.
 - **"Same body"** means the same meaningful fields (the details for a registration; kind, type and size for an
   upload; the customer and document for a completion), compared by a SHA-256 hash salted with the key.
-- **Storage.** The answer is stored with the change, in the same transaction, in `idempotency_keys` of the write
-  database (key and request as SHA-256 hashes, the status and the ids-only body; no personal data). Only successful
+- **Storage.** The answer is stored atomically with the change, in the metadata of the customer stream's event in
+  EventStoreDB, and indexed in `idempotency_keys` of the write database (key and request as SHA-256 hashes, the status
+  and the ids-only body; no personal data). A registration with a key gets a customer id derived from the key. Only successful
   answers are stored: a `4xx`/`5xx` is not, so a retry after one runs again.
 - **Expiry.** Keys answer for at least 24 hours (`Idempotency:KeyLifetime`); the API deletes older ones hourly
   (`Idempotency:CleanupInterval`). After that the key is new again.

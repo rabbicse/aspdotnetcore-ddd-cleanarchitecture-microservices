@@ -5,9 +5,9 @@ the patterns that make large systems maintainable:
 
 - **Domain-Driven Design** — an aggregate (`Customer`) that enforces its own rules, plus value objects and domain events
 - **Clean Architecture** — dependencies point inward: `API → Infrastructure → Application → Domain`
-- **CQRS** — writes go to PostgreSQL (or SQL Server), reads come from MongoDB, joined by domain events
+- **CQRS** — writes append to the customer's event stream, reads come from MongoDB, joined by integration events
 - **Event-driven architecture** — domain events inside the service, integration events (Kafka) to other services
-- **Event store** — every domain event is appended to EventStoreDB
+- **Event sourcing** — each customer is a stream in EventStoreDB, the source of truth; appends use the expected revision ([ADR 0006](docs/adr/0006-event-sourced-customer.md))
 - **Distributed caching** ([DistCache](https://github.com/rabbicse/distcache) by default, or Redis; `Cache:Provider`) and **background jobs** (a purpose-built PostgreSQL queue: `SKIP LOCKED` claims, `LISTEN/NOTIFY`, leases, retries)
 
 ```mermaid
@@ -16,16 +16,15 @@ flowchart LR
     client -->|GET /api/customers| api
     api -->|Mehedi.Mediator| app[Application<br/>handlers · validation]
     app --> domain[Domain<br/>Customer aggregate]
-    app -->|write| sql[(PostgreSQL / SQL Server)]
-    app -->|outbox row, same transaction| sql
-    sql -.->|domain event| es[(EventStoreDB)]
+    app -->|append, expected revision| es[(EventStoreDB<br/>customer-id streams)]
+    es -.->|subscription: outbox row + checkpoint| sql[(PostgreSQL / SQL Server)]
     sql -.->|outbox relay| kafka{{Kafka<br/>kyc.customers}}
     kafka -->|inbox| worker[KYC.Worker]
     worker -->|project current state| mongo[(MongoDB<br/>read model)]
     worker -.-> search[(Elasticsearch)]
     worker -.->|invalidate| cache
     screening{{Kafka<br/>screening.results}} -->|inbox| worker
-    worker -->|verify / reject, outbox row| sql
+    worker -->|rebuild; verify / reject appended| es
     app -->|cache-aside reads| cache[(DistCache)]
     cache -.-> mongo
     api -->|background jobs| jobs[(PostgreSQL<br/>job store)]
@@ -84,7 +83,7 @@ KYC/
 │   ├── Core/KYC.Domain/                         Customer aggregate, Address value object, domain events (no dependencies)
 │   ├── Application/KYC.Application/             Commands, queries, handlers, validators, pipeline behaviors
 │   ├── Infrastructures/
-│   │   ├── KYC.Write.Infrastructure/            EF Core write model: DbContext, mappings, unit of work, outbox and inbox tables
+│   │   ├── KYC.Write.Infrastructure/            Event-sourced write side (repository, unit of work, publisher, legacy import); DbContext with the idempotency, checkpoint, outbox and inbox tables
 │   │   ├── KYC.Write.Postgres.Infrastructure/   PostgreSQL provider + migrations (default)
 │   │   ├── KYC.Write.MsSql.Infrastructure/      SQL Server provider + migrations
 │   │   ├── KYC.Read.Mongo.Infrastructure/       MongoDB read model and its projection (run by KYC.Worker)
@@ -92,9 +91,9 @@ KYC/
 │   │   ├── KYC.Cache.Infrastructure/           ICacheService (cache-aside), shared by both cache providers
 │   │   ├── KYC.Cache.DistCache.Infrastructure/ DistCache provider (default)
 │   │   ├── KYC.Cache.Redis.Infrastructure/     Redis provider (Cache:Provider=Redis)
-│   │   └── KYC.EventStore.EventStoreDB.Infrastructure/   Appends domain events to EventStoreDB
+│   │   └── KYC.EventStore.EventStoreDB.Infrastructure/   The customers' streams on EventStoreDB (KurrentDB.Client)
 │   └── Presentation/
-│       ├── KYC.API/                             Controllers, error handling, health checks, Program.cs; runs the outbox relay
+│       ├── KYC.API/                             Controllers, error handling, health checks, Program.cs; runs the event publisher and the outbox relay
 │       ├── KYC.Worker/                          Consumes kyc.customers (updates every read model) and screening.results (verifies / rejects) through the inbox
 │       └── KYC.Hosting/                         Composition shared by both hosts (write database, cache server)
 ├── tests/

@@ -78,9 +78,9 @@ Every customer and wallet belongs to the user who registered it:
 - An unknown id is `404` for everyone; an existing one that is not the caller's is `403`.
 - On `POST`s the ownership check comes **before** the idempotency replay, so another user's `Idempotency-Key` never
   returns the owner's stored answer. Keys are scoped per caller.
-- **One customer per user** is enforced by the database: the unique filtered index `UX_Customer_OwnerId_Live` on
-  `OwnerId` for customers that have an owner and are not deleted (both providers). The loser of a race gets the same
-  `409`.
+- **One customer per user** is enforced by the event store: a reservation stream per owner
+  (`customerowner-{ownerId}`), appended with an expected revision before the customer, and released on delete. The
+  loser of a race gets the same `409`.
 - A customer registered with auth off has no owner, and neither has its wallet: only operators can use them.
 - `GET /api/wallets?customerId=` lets any signed-in user look up a wallet to address a transfer; a caller who is
   neither owner nor operator gets only `{walletId, customerId, currency}`.

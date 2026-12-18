@@ -51,7 +51,7 @@ src/Infrastructures/
   KYC.Read.Mongo.Infrastructure             MongoDB read model and its projection
   KYC.EventDriven.Infrastructure            event bus on Kafka and the outbox settings
   KYC.Cache.Infrastructure (+ .DistCache, .Redis)   cache-aside over the Redis protocol
-  KYC.EventStore.EventStoreDB.Infrastructure        appends domain events to EventStoreDB
+  KYC.EventStore.EventStoreDB.Infrastructure        the customers' streams on EventStoreDB (KurrentDB.Client)
   KYC.BackgroundJobs.Infrastructure         purpose-built PostgreSQL job store
   KYC.Search.Elasticsearch.Infrastructure   customer search index
   KYC.Analytics.ClickHouse.Infrastructure   KYC's internal analytics
@@ -132,13 +132,14 @@ Behaviors are added in order with `AddOpenBehavior` and constrain `TRequest : IR
 
 **Write path (KYC).**
 
-1. The handler builds or loads the aggregate and calls a method on it.
-2. The unit of work maps the aggregate's domain events through `IIntegrationEventMapper` (topic, key, event) and
-   stages them with Mehedi.EventBus.Outbox's `IOutbox`.
-3. EF Core saves the customer and the `outbox_messages` rows **in one transaction** (PostgreSQL or SQL Server).
-4. After the commit, domain events are dispatched in-process (only `CustomerMetricsHandler` listens) and appended to
-   EventStoreDB (stream `customer-{id}`).
-5. The outbox relay (hosted in the API) publishes to Kafka topic `kyc.customers`, keyed by customer id, with leases,
+1. The handler builds the aggregate, or loads it by replaying its stream `customer-{id}`, and calls a method on it.
+2. The unit of work appends the new domain events to the stream in EventStoreDB with the aggregate's version as the
+   expected revision (a concurrent change of the same customer is a `409`), then dispatches them in-process (only
+   `CustomerMetricsHandler` listens).
+3. The event publisher (hosted in the API) follows the store with a catch-up subscription. For each event it maps it
+   through `IIntegrationEventMapper` (topic, key, event) and stages it with Mehedi.EventBus.Outbox's `IOutbox`, **in
+   one transaction** with its checkpoint (PostgreSQL or SQL Server).
+4. The outbox relay (hosted in the API) publishes to Kafka topic `kyc.customers`, keyed by customer id, with leases,
    ordering and backoff.
 
 **Read path (KYC).** Queries never touch the write database. They use cache-aside: look in the cache (DistCache by
@@ -147,7 +148,7 @@ cache keys after it has projected a change. List pages are cached under a *gener
 next list request start a new generation.
 
 **Projections (KYC.Worker).** Consumer group `kyc-projections` reads `kyc.customers` behind the inbox filter.
-`CustomerProjectionHandler` reloads the customer's **current state** from the write database
+`CustomerProjectionHandler` rebuilds the customer's **current state** from its stream
 (`ICustomerSnapshotReader`) and runs every `ICustomerProjection` (MongoDB, Elasticsearch, ClickHouse), then invalidates
 the cache. Because projections write the current snapshot, a late, repeated or reordered event converges on the same
 read model. Projections must be idempotent and must throw on failure (retry, then `kyc.customers.dlq`).
@@ -156,11 +157,27 @@ read model. Projections must be idempotent and must throw on failure (retry, the
 
 ## 2.5 Event sourcing in KYC
 
-KYC is state-based for its write model (EF Core rows are the source of truth) and **additionally appends every domain
-event to EventStoreDB**, one stream per aggregate (`customer-{id}`). This gives an append-only history of each
-customer that can be replayed inside the service. The append runs right after the commit and is best effort; with
-`ConnectionStrings:EventStoreDbConnection` set, KYC.Worker also appends the verifications and rejections caused by
-screening results. The event store holds the full domain events; integration events on Kafka are deliberately thinner.
+KYC's `Customer` is **fully event sourced** (KYC ADR 0006): its stream `customer-{id}` in EventStoreDB is the only
+record of the customer. The aggregate's state is the fold of its events (`Customer.Rehydrate`), and its `Version` is
+the revision of its last event.
+
+- **Optimistic concurrency.** Every append carries the expected revision; when another request appended first, nothing
+  is stored and the caller gets a `409` to reload and retry.
+- **One customer per user** without a unique index: a reservation stream per owner, `customerowner-{ownerId}`, takes a
+  `CustomerOwnerReserved` event before the customer is appended (expected revision again), and a delete releases it.
+- **Idempotency records** travel in the metadata of the change's first event, so the answer and the change are
+  stored atomically; the `idempotency_keys` table is an index over them, repaired from the stream when a write to it
+  was lost. A keyed registration derives the customer id from the key, so two requests with the same key collide on
+  one stream.
+- **Publishing without dual writes.** A catch-up subscription to `$all` (prefix filter `customer-`) in the API stages
+  each event's integration event into the outbox in one relational transaction with its checkpoint; one replica
+  publishes at a time (a lease on the checkpoint row). The Kafka contract is unchanged.
+- **No shared transaction in the worker.** A screening result is appended to the stream before the inbox mark
+  commits; a redelivery after a crash in between is absorbed by the transitions' idempotency by state.
+- **Migration.** The former tables `Customer` / `CustomerDocument` are renamed to `legacy_*`, and a one-off,
+  idempotent import (`EventSourcing:ImportLegacyCustomers`) gives every legacy customer a stream that rebuilds to its row.
+
+The event store holds the full domain events; integration events on Kafka are deliberately thinner.
 
 ## 2.6 Transactional outbox and idempotent inbox
 
@@ -169,7 +186,9 @@ screening results. The event store holds the full domain events; integration eve
 The classic bug in event-driven systems is the *dual write*: save to the database, then publish to Kafka. If the
 process dies between the two, the database says something happened and nobody else ever hears about it. The fix:
 
-- **Outbox.** The handler saves the aggregate and an `outbox_messages` row in the same transaction. The relay
+- **Outbox.** The handler saves the aggregate and an `outbox_messages` row in the same transaction (in KYC, whose
+  write model is the event store, the publisher stages the row from the stored event together with its checkpoint).
+  The relay
   (`Messaging:Outbox:RelayEnabled`, on in each API, off in workers and in `Testing`) claims pending rows with a lease,
   publishes them in order per key, marks them published or schedules a retry with exponential backoff. Published rows
   are deleted after `PublishedRetention` (7 days). The outbox row's primary key is the event id, so a second,
@@ -286,7 +305,7 @@ The write and read models are **eventually consistent by construction** (KYC ADR
 | SQL Server 2022 (optional) | KYC | Alternative write store (`Database:Provider=SqlServer`); jobs stay in PostgreSQL |
 | MongoDB 7 | KYC | Denormalised read model |
 | DistCache or Redis 7 | KYC | Cache-aside in front of MongoDB (both speak the Redis protocol) |
-| EventStoreDB | KYC | Append-only domain event history |
+| EventStoreDB | KYC | The customers' write model: one event stream per customer (the source of truth) |
 | Elasticsearch 8.15 | KYC, Screening | Customer search; sanctions matching and check search |
 | ClickHouse 25.8 | KYC (`kyc`), Audit (`audit`), Analytics (`analytics`, `analytics_daily`) | Analytics and the audit trail |
 | MinIO | KYC | Documents and photos in the private bucket `kyc-documents` |
