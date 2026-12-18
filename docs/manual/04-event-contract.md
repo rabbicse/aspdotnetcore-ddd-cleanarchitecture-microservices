@@ -11,12 +11,20 @@ created up front by `kafka-init` from `devops/kafka/topics.txt`. Change the two 
 
 | Topic | Key | Partitions | Retention | Producer | Consumers |
 |---|---|---|---|---|---|
-| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated), Wallet (verified), Notification (rejected), Audit, Analytics, Realtime (verified, rejected, deleted) |
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated, deleted), Wallet (verified), Notification (rejected), Audit, Analytics, Realtime (verified, rejected, deleted) |
 | `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics |
 | `screening.results` | customerId or transferId | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics |
 | `wallet.events` | walletId (transfers: the sender's) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime |
 | `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics |
 | `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics |
+| `partners.card-charge-requests` | topUpId | 3 | 7 days | Wallet | Partners (fake card gateway), Audit, Analytics |
+| `partners.card-charge-results` | topUpId | 3 | 7 days | Partners | Wallet, Audit, Analytics |
+| `partners.bank-payment-requests` | payoutId | 3 | 7 days | Payout | Partners (fake bank), Audit, Analytics |
+| `partners.bank-payment-results` | payoutId | 3 | 7 days | Partners | Payout, Audit, Analytics |
+
+Every hop between components goes through Kafka, the partners included: the card gateway and the bank run in the
+Partners service, which Wallet and Payout reach only through the four `partners.*` topics, as request/result pairs
+keyed by the partner's idempotency key (the top-up id, the payout id).
 
 Why these numbers:
 
@@ -136,9 +144,14 @@ Screening's inbox for requests.
 | `wallet.opened.v1` | A wallet opened for a verified customer, balance zero | `walletId`, `customerId`, `currency` |
 | `wallet.topped-up.v1` | A top-up was credited | `walletId`, `customerId`, `topUpId`, `amount`, `currency`, `balance` (after the credit) |
 | `wallet.transfer-completed.v1` | A transfer posted to both wallets | `transferId`, `senderWalletId`, `senderCustomerId`, `recipientWalletId`, `recipientCustomerId`, `amount`, `currency` |
-| `wallet.transfer-rejected.v1` | Screening flagged a transfer; the hold was released | `transferId`, `senderWalletId`, `senderCustomerId`, `amount`, `currency`, `reasonCode` |
+| `wallet.transfer-rejected.v1` | Screening flagged a transfer, or did not answer within `Sagas:TransferTimeout` (`screening-timeout`); the hold was released | `transferId`, `senderWalletId`, `senderCustomerId`, `amount`, `currency`, `reasonCode` |
 | `wallet.withdrawal-completed.v1` | The bank paid out; the hold was captured | `withdrawalId`, `walletId`, `customerId`, `amount`, `currency` |
 | `wallet.withdrawal-failed.v1` | The payout failed; the hold was released | `withdrawalId`, `walletId`, `customerId`, `amount`, `currency`, `reasonCode` |
+| `wallet.top-up-declined.v1` | The card gateway declined a top-up; nothing was credited (added later, additive) | `walletId`, `customerId`, `topUpId`, `amount`, `currency`, `reasonCode` |
+
+A top-up is asynchronous: `POST .../top-ups` answers `202` once the `Pending` top-up and
+`wallet.card-charge-requested.v1` are stored; `wallet.topped-up.v1` or `wallet.top-up-declined.v1` follows the card
+gateway's answer.
 
 ### 4.4.5 `payout.requests` (Wallet)
 
@@ -156,6 +169,23 @@ Screening's inbox for requests.
 Event ids are stable, derived from the payout id and the event name. `attempts` can exceed `MaxAttempts`, because a
 payout whose last attempt timed out is asked again until the bank answers definitively.
 
+### 4.4.7 The partners topics (Wallet, Payout, Partners)
+
+| Topic | Event | Payload |
+|---|---|---|
+| `partners.card-charge-requests` | `wallet.card-charge-requested.v1` | `topUpId`, `walletId`, `amount`, `currency` |
+| `partners.card-charge-results` | `partners.card-charge-approved.v1` | `topUpId`, `amount`, `currency`, `cardReference` |
+| | `partners.card-charge-declined.v1` | `topUpId`, `amount`, `currency`, `reasonCode` (`card-declined`, `idempotency-key-mismatch`) |
+| `partners.bank-payment-requests` | `payout.bank-payment-requested.v1` (one per attempt) | `payoutId`, `attempt`, `amount`, `currency`, `beneficiaryRef` |
+| `partners.bank-payment-results` | `partners.bank-payment-accepted.v1` | `payoutId`, `attempt`, `bankReference` |
+| | `partners.bank-payment-declined.v1` | `payoutId`, `attempt`, `code` (`account-closed`, `idempotency-key-reused`) |
+| | `partners.bank-payment-unavailable.v1` | `payoutId`, `attempt`, `code` (`unavailable`) |
+
+The top-up id and the payout id are the partners' idempotency keys. A definitive answer is stored by Partners and
+re-sent for a repeated key under the same `event-id` (derived from the event name and the key), so the caller's inbox
+drops the copy. Payout waits `BankTimeout` for an answer; no answer is an unknown outcome, asked again with the same
+key, never failed.
+
 ## 4.5 Dead letters
 
 A consumer retries a failing message with backoff; after the last attempt it publishes it to a dead-letter topic and
@@ -172,6 +202,7 @@ with `Messaging:Consumer:DeadLetterTopic`.
 | `payout.dlq` | Payout.Worker, group `payout` |
 | `notification.dlq` | Notification.Worker, group `notification` |
 | `accounting.dlq` | Accounting.Worker, group `accounting` |
+| `partners.dlq` | Partners.Worker, group `partners` |
 | `audit.dlq` | Audit: messages that can never be audited |
 | `analytics.dlq` | Analytics: a bad envelope or a payload that breaks the contract |
 

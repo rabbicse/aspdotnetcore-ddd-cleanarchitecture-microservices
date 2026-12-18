@@ -70,7 +70,8 @@ overrides the env file.
 | `search` | Elasticsearch 8.15 |
 | `minio` | MinIO + `minio-init` (bucket `kyc-documents`) |
 | `identity` | Chabi + `identity-init`; turns auth on for every API in the list (opt-in, not in `all`) |
-| `wallet`, `screening`, `payout` | Each service's API and worker; `screening` implies `search` and adds Kafka Connect/Debezium + `debezium-init` |
+| `wallet`, `screening`, `payout` | Each service's API and worker; `screening` implies `search` and adds Kafka Connect/Debezium + `debezium-init`; `wallet` and `payout` imply `partners` |
+| `partners` | Partners.Worker: the fake card gateway and fake bank, reached only through Kafka |
 | `notification` | Notification.Worker + the message sandbox |
 | `accounting` | Accounting API + worker |
 | `web` | The Next.js web client |
@@ -80,7 +81,7 @@ overrides the env file.
 | `audit` | The audit trail (adds `compose.clickhouse.yml`) |
 | `observability` | OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana (and each service's OTLP export) |
 | `loadtest` | k6 (profile `loadtest`) |
-| `all` | `postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability` |
+| `all` | `postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability` |
 
 Common combinations:
 
@@ -164,15 +165,17 @@ curl -s $WALLET/api/wallets/$WA       # balance 0, availableBalance 0, currency 
 ### Step 3: top up, and replay the same request (case 3)
 
 ```bash
-curl -s -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: topup-1' -d '{"amount":1000000}'                 # 201, 10,000 BDT
+TU=$(curl -s -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: topup-1' -d '{"amount":1000000}' | jq -r .topUpId)   # 202 Pending, 10,000 BDT
+curl -s $WALLET/api/top-ups/$TU | jq .status       # poll: "Pending", then "Completed" once Partners approves
 curl -si -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: topup-1' -d '{"amount":1000000}' | grep -i replayed   # Idempotency-Replayed: true
 curl -s -o /dev/null -w '%{http_code}\n' -X POST $WALLET/api/wallets/$WA/top-ups \
   -H 'Content-Type: application/json' -H 'Idempotency-Key: topup-1' -d '{"amount":5}'   # 422
 ```
 
-The card was charged once and the wallet credited once.
+The top-up is asynchronous: Wallet asks Partners' card gateway over Kafka and credits the wallet when it approves.
+The card was charged once and the wallet credited once; the replay answers the original `202`.
 
 ### Step 4: a cleared transfer (case 4)
 
@@ -190,7 +193,7 @@ A transfer above 50,000 BDT is flagged; fund it first so the hold can be placed.
 
 ```bash
 curl -s -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: topup-2' -d '{"amount":6000000}'
+  -H 'Idempotency-Key: topup-2' -d '{"amount":6000000}'   # wait until it is Completed (GET /api/top-ups/{id})
 T2=$(curl -s -X POST $WALLET/api/transfers -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: transfer-2' \
   -d "{\"fromWalletId\":\"$WA\",\"toWalletId\":\"$WB\",\"amount\":5000001}" | jq -r .transferId)
@@ -269,4 +272,4 @@ dotnet run --launch-profile http          # http://localhost:5085
 Run KYC.Worker next to it (it fills the read models), with its own user-secrets. Use `localhost:29092` for Kafka from
 the host and `kafka:9092` from containers; PgBouncer is `16432`, PostgreSQL directly `15432`. The other services'
 local URLs: Wallet `5185`/`5186`, Screening `5385`/`5386` (expects Elasticsearch on `localhost:19200`), Payout
-`5485`/`5486`, Notification.Worker `5286`, Gateway `5190`.
+`5485`/`5486`, Partners.Worker `5885`, Notification.Worker `5286`, Gateway `5190`.

@@ -92,7 +92,7 @@ with `data` (API clients), `domain` (models), `application` (providers) and `pre
 | Sign in | Email and password against Chabi, or create an account (`AUTH_MODE=chabi` only) | `/api/v1/auth/register`, `/login`, `/refresh`, `/logout` |
 | Open your wallet | Register as a KYC customer | `POST /api/customers` |
 | Wallet tab | KYC status, then the wallet: balance, available balance, money on hold, ledger | `GET /api/customers/{id}` (or `/me`), `GET /api/wallets?customerId=` (or `/me`), ledger |
-| Top up | Case 3; shows a replayed request | `POST /api/wallets/{id}/top-ups` |
+| Top up | Case 3: `202 Pending`, then follows the top-up until Completed or Declined; shows a replayed request | `POST /api/wallets/{id}/top-ups`, `GET /api/top-ups/{id}` |
 | Send money | Cases 4–5: recipient by customer id or wallet id; follows the transfer | `POST /api/transfers`, `GET /api/transfers/{id}` |
 | Withdraw | Case 6: to a bank reference; follows the payout | `POST /api/withdrawals`, `GET /api/withdrawals/{id}` |
 | Documents tab | Identity document, selfie, proof of address from camera or gallery, straight to object storage | `POST .../documents` → `PUT` presigned URL → `POST .../complete` |

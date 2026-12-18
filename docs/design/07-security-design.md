@@ -48,6 +48,7 @@ flowchart LR
     PAY["Payout API / Worker"]
     ACC["Accounting API / Worker"]
     NOT["Notification Worker"]
+    PAR["Partners Worker (fake card gateway, fake bank)"]
     GO["Analytics, Audit, Realtime (Go)"]
   end
 
@@ -64,8 +65,6 @@ flowchart LR
   end
 
   subgraph Fakes["External fakes"]
-    Card["Fake card gateway (in Wallet)"]
-    Bank["Fake bank (fake_bank.payments)"]
     SMTP["Message sandbox (SMTP + inbox)"]
   end
 
@@ -75,11 +74,10 @@ flowchart LR
   Web -. "sign-in" .-> Chabi
   Web -- "TB5: presigned URL" --> S3
   GW -- "TB2" --> KYC & WAL & SCR & PAY & ACC & GO
-  KYC & WAL & SCR & PAY & ACC & NOT & GO -- "TB3" --> Kafka
-  KYC & WAL & SCR & PAY & ACC & NOT & GO -- "TB4" --> PG & ES & CH & Cache
+  KYC & WAL & SCR & PAY & ACC & NOT & PAR & GO -- "TB3" --> Kafka
+  KYC & WAL & SCR & PAY & ACC & NOT & PAR & GO -- "TB4" --> PG & ES & CH & Cache
   KYC -- "TB4" --> S3
-  WAL -- "TB6" --> Card
-  PAY -- "TB6" --> Bank
+  Kafka -- "TB6: requests and results" --> PAR
   NOT -- "TB6" --> SMTP
   KYC & WAL & SCR & PAY & ACC & GW & GO -. "TB7: JWKS fetch" .-> Chabi
 ```
@@ -91,7 +89,7 @@ flowchart LR
 | TB3 | Services and Kafka | Inside the compose network; events are trusted by contract, but consumers validate payloads and deduplicate by event id |
 | TB4 | Services and their stores | Each service reaches only its own database with its own role |
 | TB5 | Client and object storage | Only through short-lived presigned URLs minted by KYC for one object |
-| TB6 | Services and external partners (fakes) | Partners may time out or lie about outcomes; every call carries an idempotency key |
+| TB6 | Services and external partners (fakes) | Partners may time out or lie about outcomes; every request carries an idempotency key. The card gateway and the bank (Partners) are reached only through Kafka request and result topics; SMTP directly |
 | TB7 | Services and Chabi | Only the public JWKS is fetched; no service calls Chabi per request |
 
 The web and mobile clients reach the APIs only through the gateway (web through its own server-side proxy
@@ -275,8 +273,9 @@ privilege. "Residual" lists what is not mitigated or depends on deployment.
 
 | | Threat | Mitigation | Residual |
 |---|---|---|---|
-| T | Double payout or double charge on retry or crash | Top-up commits its key in flight with the top-up id before charging the card; the fake bank's idempotency is durable (`fake_bank.payments`); an unknown outcome is asked again with the same key, never failed (`PayoutIdempotencyTests`) | Real partners may not honour idempotency keys the same way |
-| D | Partner slow or failing | Timeouts, exponential backoff with jitter, `SKIP LOCKED` claims with leases; Prometheus alert `PayoutsStuckPending` | — |
+| T | Double payout or double charge on retry or crash | The top-up, its key and the charge request (keyed by top-up id) commit in one transaction; each payout attempt and its bank request commit together; Partners keeps its idempotency durable (`fake_card.charges`, `fake_bank.payments`) and re-sends the first answer; an unknown outcome is asked again with the same key, never failed (`PayoutIdempotencyTests`, Partners' `FakeBankTests`, `CardGatewayTests`) | Real partners may not honour idempotency keys the same way |
+| D | Partner slow or failing | Answer deadline (`BankTimeout`), exponential backoff with jitter, `SKIP LOCKED` claims with leases; Prometheus alerts `PayoutsStuckPending`, `TopUpsStuckPending`, `WithdrawalsStuckPending` | — |
+| S | A forged answer on a `partners.*-results` topic | Inside the compose network only; Payout ignores an answer for an unknown payout and a 503 for an older attempt; a finished top-up or payout ignores later answers | Kafka has no ACLs or authentication (TB3) |
 | I | Emails to real people | Notifications go to the synthetic `customer-{customerId}@wallet.example` through the message sandbox; the sandbox renders HTML in a sandboxed `<iframe>` under a strict CSP | — |
 
 ### TB7: services to Chabi

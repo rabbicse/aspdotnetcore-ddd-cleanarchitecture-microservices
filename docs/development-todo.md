@@ -136,7 +136,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - `GET /api/transfers/{id}`.
 - [x] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
 - [x] Screening: the 30-day name purge job (`ScreenedNamePurgeService` in Screening.API, batched and replica-safe; CDC removes the name from the search index).
-- [ ] Screening: consume `kyc.customer-deleted.v1` and erase the name at once.
+- [x] Screening: consume `kyc.customer-deleted.v1` and erase the name at once (`ForgetCustomerNameCommand`).
 - [x] Screening: sanctions list as a table (`sanctions_entries`, demo seed) with an admin API (`/api/sanctions`, `screening:admin`, idempotent `POST`); fuzzy matching on Elasticsearch (`ISanctionsMatcher`, deterministic `SanctionsMatchRule`: one typo in words of 6+ letters, score >= 0.9) with the matched entry and score on the check; `GET /api/screenings/search` and `/api/sanctions/search`.
   - Debezium (Kafka Connect, overlay `screening`) streams the two tables to `screening.cdc.*`; Screening.Worker indexes them with the LSN as external version.
   - Customer screening waits until the index has caught up with the table and retries while Elasticsearch is down (never a false "cleared"); Worker readiness reflects it.
@@ -173,7 +173,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics; `kyc:review` on verify, reject, delete; a customer reaches only their own customer, documents and jobs).
 - [x] YARP gateway: routes every API and the realtime WebSocket, prefix stripped; correlation id, per-client rate limits, body limit, CORS, active health checks, OpenTelemetry; JWT check at the edge with `identity` (`microservices/Gateway`).
 - [x] Clients switch to the gateway: the web proxy sends KYC and Wallet calls to `{GATEWAY_URL}/kyc|/wallet` (and maps the rewritten `Location` back to `/backend/...`), live updates go to `/realtime/ws`, the mobile app derives every API from `GATEWAY_URL`; the sandbox and Chabi stay direct; overlay `web` depends on `gateway`.
-- [ ] Redraw the diagrams that still show the clients calling KYC and Wallet directly (`docs/system-design`, `docs/design/04-c4`).
+- [x] Redraw the diagrams that showed the clients calling KYC and Wallet directly and the partners in-process (`docs/system-design`, `docs/wallet/diagrams`, `docs/design/04-c4`, `docs/diagrams`, the data ERDs): the gateway hop in every client sequence, Partners as its own service over Kafka, the transfer timeout; a new top-up sequence.
 
 ## 10. Root compose
 
@@ -187,7 +187,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - [x] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history, notifications (`web-ci.yml`).
 - [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS built unsigned on `macos-latest`, on manual runs only).
-- [ ] Both call the gateway only.
+- [x] Both call the gateway only (the message sandbox and Chabi stay direct).
 - [x] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications (`microservices/Realtime`, Go; overlay `realtime`, :18086; the wallet screens re-read on a push and poll less; branch `feature/realtime-push`).
   - A small push service consumes `wallet.events` and `kyc.customers` from Kafka and pushes each signed-in user their own events (by token `sub`, through the gateway); clients reconnect with backoff and fall back to polling.
   - Events stay ids and statuses only: the client re-reads the resource through the API after a push.

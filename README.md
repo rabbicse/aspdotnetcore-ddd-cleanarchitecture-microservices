@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/system-design/README.md#0-system-landscape"><img src="docs/system-design/system-landscape.svg" width="100%" alt="Digital Wallet reference architecture: Next.js and Flutter clients; the YARP API gateway and Chabi identity; KYC, Wallet, Payout, Screening, Accounting and Notification on .NET 10 and Realtime, Audit and Analytics in Go, each with its data stores; Apache Kafka as the event bus; observability with OpenTelemetry, Jaeger, Prometheus, Loki and Grafana; platform with Docker Compose, GitHub Actions, PgBouncer, Debezium and k6"></a>
+  <a href="docs/system-design/README.md#0-system-landscape"><img src="docs/system-design/system-landscape.svg" width="100%" alt="Digital Wallet reference architecture: Next.js and Flutter clients; the YARP API gateway and Chabi identity; KYC, Wallet, Payout, Partners, Screening, Accounting and Notification on .NET 10 and Realtime, Audit and Analytics in Go, each with its data stores; Apache Kafka as the event bus; observability with OpenTelemetry, Jaeger, Prometheus, Loki and Grafana; platform with Docker Compose, GitHub Actions, PgBouncer, Debezium and k6"></a>
 </p>
 
 ## ✨ What's inside
@@ -73,10 +73,10 @@ Then open:
 |---|---|---|---|
 | 1 | Onboarding | Register → Screening clears the name → KYC verifies → Wallet opens a wallet → welcome email | Choreography |
 | 2 | Onboarding, flagged | A sanctioned name → KYC rejects → "we could not verify you" email | Failure branch |
-| 3 | Top-up | A fake card; credited once however often the client retries | `Idempotency-Key` |
-| 4 | Transfer | Hold → Screening checks it → both wallets post together | Orchestrated saga |
+| 3 | Top-up | `202 Pending` → a fake card gateway (Partners) answers over Kafka → credited once however often the client retries | `Idempotency-Key`, request/result |
+| 4 | Transfer | Hold → Screening checks it → both wallets post together (no answer in 10 min → rejected, hold released) | Orchestrated saga |
 | 5 | Transfer, flagged | Over 50,000 BDT or a flagged party → hold released | Compensation |
-| 6 | Withdrawal | Hold → Payout calls a bank that fails 1 call in 5 → retried → captured or released | Retries + compensation |
+| 6 | Withdrawal | Hold → Payout asks a bank (Partners, over Kafka) that fails 1 request in 5 → retried → captured or released | Retries + compensation |
 
 All six run in CI against the full stack ([storyline E2E](tests/Storyline.EndToEndTests/README.md)); the design is in
 [docs/wallet](docs/wallet/README.md).
@@ -88,14 +88,15 @@ All six run in CI against the full stack ([storyline E2E](tests/Storyline.EndToE
 | [KYC](microservices/KYC/README.md) | C# · EventStoreDB (event sourced), PostgreSQL / SQL Server, MongoDB, Elasticsearch | Customer onboarding; the reference service for every pattern |
 | [Screening](microservices/Screening/README.md) | C# · PostgreSQL, Elasticsearch, Debezium | Sanctions screening of customers and transfers |
 | [Wallet](microservices/Wallet/README.md) | C# · PostgreSQL | Wallets, top-ups, transfer and withdrawal sagas |
-| [Payout](microservices/Payout/README.md) | C# · PostgreSQL | Pays withdrawals through a flaky fake bank |
+| [Payout](microservices/Payout/README.md) | C# · PostgreSQL | Pays withdrawals through a flaky fake bank, asked over Kafka |
+| [Partners](microservices/Partners/README.md) | C# · PostgreSQL | The fake card gateway and bank, reached only through Kafka |
 | [Notification](microservices/Notification/README.md) | C# · PostgreSQL | Emails customers about onboarding and money |
 | [Accounting](microservices/Accounting/README.md) | C# · PostgreSQL | General ledger, trial balance, reconciliation |
 | [Gateway](microservices/Gateway/README.md) | C# · YARP | One entry point: routes, rate limits, CORS, edge auth |
 | [Audit](microservices/Audit/README.md) | Go · ClickHouse | Append-only trail of every event's envelope |
 | [Analytics](microservices/Analytics/README.md) | Go · ClickHouse | Business facts and daily aggregates |
 | [Realtime](microservices/Realtime/README.md) | Go · Kafka | Live updates to the clients over WebSocket |
-| [Web](clients/web/README.md) · [Mobile](clients/mobile/README.md) | Next.js · Flutter | The customer apps |
+| [Web](clients/web/README.md) · [Mobile](clients/mobile/README.md) | Next.js · Flutter | The customer apps, through the gateway |
 
 Services talk only through Kafka ([event contract](docs/events.md)); each owns its database, solution or Go module,
 Dockerfile and CI workflow. Identity is [Chabi](https://github.com/rabbicse/chabi) (Go, RS512 JWTs).
@@ -115,11 +116,11 @@ Dockerfile and CI workflow. Identity is [Chabi](https://github.com/rabbicse/chab
 </tr>
 <tr>
 <td valign="top">
-<a href="docs/system-design/transfer-saga.svg"><img src="docs/system-design/transfer-saga.svg" alt="P2P transfer saga: hold, screening, capture or release, notifications and journal entries"></a>
+<a href="docs/system-design/transfer-saga.svg"><img src="docs/system-design/transfer-saga.svg" alt="P2P transfer saga: hold, screening, capture or release (also after a screening timeout), notifications and journal entries"></a>
 <p align="center"><b>Transfer saga</b> · <a href="docs/system-design/transfer-saga.html">interactive</a></p>
 </td>
 <td valign="top">
-<a href="docs/system-design/withdrawal-saga.svg"><img src="docs/system-design/withdrawal-saga.svg" alt="Withdrawal saga: Payout claims with SKIP LOCKED, retries the fake bank with the same key, then Wallet captures or releases and Accounting posts"></a>
+<a href="docs/system-design/withdrawal-saga.svg"><img src="docs/system-design/withdrawal-saga.svg" alt="Withdrawal saga: Payout claims with SKIP LOCKED, asks the fake bank in Partners over Kafka with the same key on every attempt, then Wallet captures or releases and Accounting posts"></a>
 <p align="center"><b>Withdrawal saga</b> · <a href="docs/system-design/withdrawal-saga.html">interactive</a></p>
 </td>
 </tr>
@@ -169,6 +170,7 @@ More (idempotency layers, KYC onboarding, Clean Architecture inside a service, d
 | [![Screening](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/screening-ci.yml) | [![Realtime](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/realtime-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/realtime-ci.yml) | [![Storyline E2E](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/storyline-e2e.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/storyline-e2e.yml) |
 | [![Payout](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/payout-ci.yml) | [![Message sandbox](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/message-sandbox-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/message-sandbox-ci.yml) | |
 | [![Notification](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/notification-ci.yml) | | |
+| [![Partners](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/partners-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/partners-ci.yml) | | |
 | [![Accounting](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/accounting-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/accounting-ci.yml) | | |
 | [![Gateway](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/gateway-ci.yml/badge.svg?branch=master)](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/actions/workflows/gateway-ci.yml) | | |
 

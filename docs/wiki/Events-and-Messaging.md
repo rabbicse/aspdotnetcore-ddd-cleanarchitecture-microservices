@@ -28,6 +28,13 @@ the reference.
 | `wallet.events` | walletId (sender's for transfers) | Wallet | Notification, Accounting, Audit, Analytics, Realtime |
 | `payout.requests` | withdrawalId | Wallet | Payout, Accounting, Audit, Analytics |
 | `payout.results` | withdrawalId | Payout | Wallet, Accounting, Audit, Analytics |
+| `partners.card-charge-requests` | topUpId | Wallet | Partners, Audit, Analytics |
+| `partners.card-charge-results` | topUpId | Partners | Wallet, Audit, Analytics |
+| `partners.bank-payment-requests` | payoutId | Payout | Partners, Audit, Analytics |
+| `partners.bank-payment-results` | payoutId | Partners | Payout, Audit, Analytics |
+
+The card gateway and the bank (the [[Partners Service]]) are reached only through these request and result topics,
+keyed by the partner's idempotency key.
 
 - **Key = the aggregate** the events are about, so one customer's, wallet's, transfer's or withdrawal's events are read
   in order.
@@ -71,8 +78,8 @@ the reference.
 ## Dead letters
 
 - A message that keeps failing is retried with backoff, then parked on **one dead-letter topic per consuming service**:
-  `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `accounting.dlq`,
-  `audit.dlq`, `analytics.dlq`.
+  `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `partners.dlq`, `notification.dlq`,
+  `accounting.dlq`, `audit.dlq`, `analytics.dlq`.
 - A dead letter keeps the key, payload and event headers and adds `dlq-error`, `dlq-source-topic`,
   `dlq-source-position`, `dlq-consumer` and `dlq-attempts`.
 - Nothing replays them automatically: inspect, fix, replay.

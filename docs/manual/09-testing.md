@@ -31,7 +31,8 @@ Conventions across the .NET services:
 | KYC | `KYC.Domain.UnitTests`, `KYC.Application.UnitTests`, `KYC.Infrastructure.UnitTests`, `KYC.API.Tests` (status codes, problem details, auth and ownership for every protected endpoint, idempotency replay/`422`/`409`) | `KYC.Infrastructure.IntegrationTests`: write side per provider (PostgreSQL and SQL Server), screening results through the real inbox and outbox, jobs, MongoDB, DistCache and Redis, Elasticsearch, ClickHouse |
 | Wallet | Domain, Application, Infrastructure (SQLite), `Wallet.API.Tests`, `Wallet.Worker.Tests` | `Wallet.Infrastructure.IntegrationTests` (PostgreSQL) |
 | Screening | Domain (normalisation, matching, rules), Application, Infrastructure (SQLite), API, Worker | PostgreSQL (migrations, publication, inbox + outbox, concurrent purges) and Elasticsearch (matching, near misses, versioned indexing) |
-| Payout | Domain (lifecycle, retry schedule), Infrastructure (processor with a scripted bank, lease expiry mid-call, crash after the bank call), API, Worker | PostgreSQL: `SKIP LOCKED`, leases, outbox atomicity, fake bank under concurrent calls, crash recovery |
+| Payout | Domain (lifecycle, retry schedule), Infrastructure (processor and bank answers on SQLite with a fake clock: timeouts, unknown outcomes, stale answers, lease fencing), API, Worker | PostgreSQL: `SKIP LOCKED`, leases, outbox atomicity, idempotent payouts, pending statistics |
+| Partners | Domain (aggregates, fake bank rules), Infrastructure (both fakes end to end on SQLite: re-sent answers, key mismatch, `FLAKY-`, lost answer; mapper; migrations), Worker (consumers through the inbox) | PostgreSQL: migrations, inbox + outbox round trip |
 | Notification | Domain, Application (templates, money, fan-out), Infrastructure, Worker | PostgreSQL + Mailpit + Kafka: a failed attempt survives the inbox rollback, a crash resends with the same `Message-ID`, dead letters |
 | Accounting | Domain, Application, API and Worker on SQLite | PostgreSQL (balance trigger, append-only triggers) |
 | Gateway | `Gateway.API.Tests`: the real gateway on Kestrel in front of fake services (routing, headers, `502`, `413`, `429`, CORS, WebSockets, edge auth) | — |
@@ -75,10 +76,10 @@ core cases across services, speaking HTTP like a client, and references no produ
 |---|---|---|
 | `Onboarding_cleared_…` | 1 | Two customers cleared, verified, get a BDT wallet and a welcome email |
 | `Onboarding_flagged_…` | 2 | *Ivan Sanctioned* is flagged, rejected, gets no wallet and a "could not verify" email |
-| `A_top_up_is_credited_once_…` | 3 | `201`; the same key replays (`Idempotency-Replayed: true`); other body `422`; charged once |
+| `A_top_up_is_credited_once_…` | 3 | `202 Pending` → `Completed` once Partners' card gateway answers over Kafka; the same key replays the `202` (`Idempotency-Replayed: true`); other body `422`; credited once; email |
 | `A_transfer_cleared_…` | 4 | `202 Screening` → `Completed`; both balances moved; "sent" and "received" emails |
 | `A_transfer_over_the_limit_…` | 5 | Over 50,000 BDT → `Rejected` / `amount-over-limit`; hold released |
-| `Withdrawals_are_paid_out_or_compensated` | 6 | `OK-` paid; `FAIL-` failed and released; `FLAKY-` paid after 3 attempts; the Payout API agrees |
+| `Withdrawals_are_paid_out_or_compensated` | 6 | `OK-` paid; `FAIL-` failed and released; `FLAKY-` paid after 3 attempts (each a request to Partners' fake bank over Kafka); the Payout API agrees |
 | `Moving_more_than_the_available_balance_…` | rule | `409`, nothing held |
 | `Every_wallets_ledger_sums_to_its_balance` | ledger | Signed entries sum to the balance; a transfer's legs cancel out |
 | `Accounting_posts_balanced_entries_…` | ledger | Balanced `top-up`, `transfer-hold` and `transfer-completed` entries; trial balance balanced; no mismatch |
@@ -88,7 +89,7 @@ withdrawals 180 s, emails 90 s), never a fixed sleep; reruns against a stack tha
 skip unless a `STORYLINE_*_URL` variable is set; unset ones default to the compose host ports.
 
 ```bash
-devops/scripts/up.sh postgres wallet screening payout notification accounting   # or: up.sh all
+devops/scripts/up.sh postgres wallet screening payout partners notification accounting   # or: up.sh all
 STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests
 ```
 
