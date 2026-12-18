@@ -99,7 +99,7 @@ export function Overview() {
         <NetworkMap here={here} />
       </section>
 
-      <div className="mt-6 grid gap-6 @[60rem]:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+      <div className="mt-6 grid gap-6 @[60rem]:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] [&>*]:min-w-0">
         <Card title="Your journey">
           {!identity.ready ? (
             <Spinner label="Loading…" />

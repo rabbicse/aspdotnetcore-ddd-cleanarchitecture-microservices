@@ -147,7 +147,7 @@ export function LedgerCard({ history }: { history: History<LedgerEntry> }) {
                 <tr className="signage text-left text-[0.6875rem] text-porcelain-3">
                   <th scope="col" className="px-2 pb-2 font-bold">When</th>
                   <th scope="col" className="px-2 pb-2 font-bold">Kind</th>
-                  <th scope="col" className="px-2 pb-2 font-bold">Posting</th>
+                  <th scope="col" className="hidden px-2 pb-2 font-bold sm:table-cell">Posting</th>
                   <th scope="col" className="px-2 pb-2 text-right font-bold">Amount</th>
                 </tr>
               </thead>
@@ -161,7 +161,7 @@ export function LedgerCard({ history }: { history: History<LedgerEntry> }) {
                         {humanize(entry.kind)}
                       </span>
                     </td>
-                    <td className="px-2 py-2.5">
+                    <td className="hidden px-2 py-2.5 sm:table-cell">
                       <ShortId value={entry.postingId} />
                     </td>
                     <td className={cx("whitespace-nowrap px-2 py-2.5 text-right font-semibold", entry.amount > 0 ? "text-ink-in" : "text-porcelain")}>

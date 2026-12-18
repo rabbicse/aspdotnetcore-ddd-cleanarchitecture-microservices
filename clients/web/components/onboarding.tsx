@@ -131,7 +131,7 @@ function CustomerStatus({ customerId }: { customerId: string }) {
   if (loading) return <Spinner label="Loading your KYC record…" />;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 [&>*]:min-w-0">
       <Card title="KYC status" actions={customer && <StatusBadge status={customer.status} />}>
         {(customer === null || customer?.status === "Pending") && <SagaLine saga={kycSaga(customer?.status ?? null)} className="mb-6 max-w-2xl" />}
         {customer === null && (
@@ -155,7 +155,7 @@ function CustomerStatus({ customerId }: { customerId: string }) {
 
 function StatusDetails({ customer }: { customer: Customer }) {
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 [&>*]:min-w-0">
       <dl className="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2.5 text-sm">
         <dt className="text-porcelain-3">Name</dt>
         <dd className="font-bold">{customer.fullName}</dd>

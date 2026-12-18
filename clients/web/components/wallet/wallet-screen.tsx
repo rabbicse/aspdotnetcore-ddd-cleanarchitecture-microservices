@@ -117,8 +117,8 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
   const held = current.balance - current.availableBalance;
 
   return (
-    <div className="grid gap-6">
-      <div className="grid gap-6 @[60rem]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+    <div className="grid gap-6 [&>*]:min-w-0">
+      <div className="grid gap-6 @[60rem]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] [&>*]:min-w-0">
         <section aria-label="Balance" data-card className="flex flex-col justify-between gap-6 rounded-xl border border-rule bg-panel p-6 sm:p-7">
           <div>
             <p className="text-[0.95rem] font-semibold text-porcelain-2">Available balance</p>
