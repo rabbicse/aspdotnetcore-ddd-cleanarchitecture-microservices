@@ -6,6 +6,8 @@ withdrawal and the customer's notifications. It talks to the KYC and Wallet APIs
 [API gateway](../../microservices/Gateway/README.md) (one base URL, `GATEWAY_URL`: `/kyc`, `/wallet`, `/realtime/ws`)
 and, optionally, to [Chabi](../../docs/identity.md) for login.
 
+Screenshots (from the app's web build at phone size): [docs/screenshots](../../docs/screenshots/README.md#mobile).
+
 ## Screens and flows
 
 | Screen | What it does | Endpoints |

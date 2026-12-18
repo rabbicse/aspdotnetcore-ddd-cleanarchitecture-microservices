@@ -210,6 +210,7 @@ text).
 | `transfers.spec.ts` | 4: two customers in two browser contexts; a transfer by customer id is cleared, both balances and ledgers move, "You sent" / "You received" emails. 5: over ৳50,000.00 the transfer is Rejected (`amount-over-limit`) and the hold released |
 | `withdrawals.spec.ts` | 6: an `OK-` bank reference is paid out, a `FAIL-` one fails and its hold is released; balances, ledger and emails |
 | `smoke.spec.ts` | Every page loads for a new visitor without console errors; the wallet screen's WebSocket to Realtime connects and gets its `hello` |
+| `showcase.spec.ts` | Not a test: saves the README screenshots ([docs/screenshots/web](../../docs/screenshots/web)) from a fresh stack with fictional demo customers; with `E2E_AUTH_MODE=chabi`, sign-in, the MFA step and the Security page. Runs only when `SHOWCASE_DIR` names the output folder, so CI skips it |
 | `auth.spec.ts` | Chabi mode only (`E2E_AUTH_MODE=chabi`): route protection and `returnTo`, sign-up, TOTP enrolment (codes computed in the test, RFC 6238, [`e2e/totp.ts`](e2e/totp.ts)), sign-in with a code and a recovery code, email verification and password reset through the sandbox's emails, passkeys and a security key on Chromium's virtual authenticator (CDP `WebAuthn.addVirtualAuthenticator`), password change |
 
 Every run registers new customers (names unique to the run), so the suite can run again and again on a long-lived

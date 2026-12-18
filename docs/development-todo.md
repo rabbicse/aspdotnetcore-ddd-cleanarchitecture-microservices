@@ -342,7 +342,7 @@ a hosted login UI.
   confirmation step before sending. Done: History with paging, status chips and sent/received; pending top-up ids
   kept per wallet on the device until final, shown as *Processing* and re-read or followed; limit and confirmation
   on Send, confirmation on Withdraw (`clients/mobile/README.md`).
-- [ ] Showcase: screenshots of the web and mobile flows in the README.
+- [x] Showcase: screenshots of the web and mobile flows in the README ([docs/screenshots](screenshots/README.md): web from Playwright, `clients/web/e2e/showcase.spec.ts`; mobile from the Flutter web build at phone size).
 
 ## Mehedi.\* package change list (for you)
 
