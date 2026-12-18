@@ -1,0 +1,783 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Deployment: one Linux Docker host running the compose project kyc",
+    "output": "docs/design/04-c4/c4-deployment.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "parentHref": "c4-container.html",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    },
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "Person / client container"
+        },
+        "backend": {
+          "label": "Service containers (overlay)"
+        },
+        "database": {
+          "label": "Data store containers (overlay)"
+        },
+        "messagebus": {
+          "label": "Kafka containers"
+        },
+        "security": {
+          "label": "Edge and identity containers"
+        },
+        "cloud": {
+          "label": "Platform: Docker, CI"
+        },
+        "external": {
+          "label": "Outside the host"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "admin",
+      "type": "frontend",
+      "label": "Administrator",
+      "sublabel": "runs devops/scripts/up.sh on the host",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        210,
+        56
+      ],
+      "sources": [
+        {
+          "path": "devops/scripts/up.sh",
+          "line": 1,
+          "end_line": 33,
+          "label": "overlays"
+        }
+      ],
+      "icon": "person",
+      "explanation": "Runs devops/scripts/up.sh (up.ps1 on Windows) with an overlay list; the script layers the compose files and runs docker compose --env-file devops/.env ... up --build --detach --wait. Pass the same overlay list to every later command (ps, logs, down). Secrets come from devops/.env, never from the repository."
+    },
+    {
+      "id": "registries",
+      "type": "external",
+      "label": "Public image registries",
+      "sublabel": "Docker Hub, quay.io, mcr, ghcr, docker.elastic.co",
+      "pos": [
+        620,
+        40
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 103,
+          "end_line": 190,
+          "label": "base images"
+        }
+      ]
+    },
+    {
+      "id": "chabirepo",
+      "type": "external",
+      "label": "Chabi repository",
+      "sublabel": "built from source at CHABI_GIT_REF",
+      "pos": [
+        940,
+        40
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "identity only",
+      "sources": [
+        {
+          "path": "devops/compose/compose.identity.yml",
+          "line": 29,
+          "end_line": 35,
+          "label": "build context"
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "cloud",
+      "label": "Docker Engine + Compose",
+      "sublabel": "project kyc, network kyc-net",
+      "pos": [
+        300,
+        170
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 21,
+          "end_line": 26,
+          "label": "project, network"
+        }
+      ],
+      "explanation": "Every service image is built on the host from its Dockerfile (tags such as kyc-api:local, wallet-api:local); no image is pushed to a registry. All host ports bind to 127.0.0.1. One-shot init containers (postgres-init, kafka-init, minio-init, audit-init, analytics-init, identity-init, debezium-init) run on every start and are idempotent."
+    },
+    {
+      "id": "kyc",
+      "type": "backend",
+      "label": "base: KYC",
+      "sublabel": "api :8080, worker",
+      "pos": [
+        620,
+        170
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "always",
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 28,
+          "end_line": 101
+        }
+      ]
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "base: Kafka",
+      "sublabel": "kafka :29092, kafka-init (topics.txt)",
+      "pos": [
+        940,
+        170
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "always",
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 136,
+          "end_line": 179
+        }
+      ]
+    },
+    {
+      "id": "basestores",
+      "type": "database",
+      "label": "base: stores",
+      "sublabel": "eventstore :12113, mongo :27117, distcache :16379",
+      "pos": [
+        1260,
+        170
+      ],
+      "size": [
+        310,
+        56
+      ],
+      "tag": "always",
+      "sources": [
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 103,
+          "end_line": 190
+        }
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "postgres",
+      "sublabel": "postgres :15432, pgbouncer :16432, init",
+      "pos": [
+        300,
+        270
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "default",
+      "sources": [
+        {
+          "path": "devops/compose/compose.postgres.yml",
+          "line": 43,
+          "end_line": 172
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "type": "database",
+      "label": "search",
+      "sublabel": "elasticsearch :19200",
+      "pos": [
+        620,
+        270
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.search.yml",
+          "line": 18,
+          "end_line": 33
+        }
+      ]
+    },
+    {
+      "id": "minio",
+      "type": "database",
+      "label": "minio",
+      "sublabel": "minio :19900, console :19901, init",
+      "pos": [
+        940,
+        270
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.minio.yml",
+          "line": 26,
+          "end_line": 66
+        }
+      ]
+    },
+    {
+      "id": "clickhouse",
+      "type": "database",
+      "label": "clickhouse",
+      "sublabel": "HTTP :18123, native :19000",
+      "pos": [
+        1260,
+        270
+      ],
+      "size": [
+        310,
+        56
+      ],
+      "tag": "with analytics/audit",
+      "sources": [
+        {
+          "path": "devops/compose/compose.clickhouse.yml",
+          "line": 6,
+          "end_line": 18
+        }
+      ]
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "wallet",
+      "sublabel": "wallet-api :18081, wallet-worker",
+      "pos": [
+        300,
+        370
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.wallet.yml",
+          "line": 15,
+          "end_line": 60
+        }
+      ]
+    },
+    {
+      "id": "screening",
+      "type": "backend",
+      "label": "screening",
+      "sublabel": "api :18082, worker, kafka-connect :18084",
+      "pos": [
+        620,
+        370
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.screening.yml",
+          "line": 35,
+          "end_line": 149
+        }
+      ]
+    },
+    {
+      "id": "payout",
+      "type": "backend",
+      "label": "payout",
+      "sublabel": "payout-api :18083, payout-worker",
+      "pos": [
+        940,
+        370
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.payout.yml",
+          "line": 15,
+          "end_line": 50
+        }
+      ]
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "notification",
+      "sublabel": "worker, message-sandbox :18099, :11025",
+      "pos": [
+        1260,
+        370
+      ],
+      "size": [
+        310,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.notification.yml",
+          "line": 19,
+          "end_line": 58
+        }
+      ]
+    },
+    {
+      "id": "accounting",
+      "type": "backend",
+      "label": "accounting",
+      "sublabel": "accounting-api :18087, worker",
+      "pos": [
+        300,
+        470
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.accounting.yml",
+          "line": 13,
+          "end_line": 48
+        }
+      ]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "web",
+      "sublabel": "Next.js :13080",
+      "pos": [
+        620,
+        470
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.web.yml",
+          "line": 13,
+          "end_line": 35
+        }
+      ]
+    },
+    {
+      "id": "realtime",
+      "type": "backend",
+      "label": "realtime",
+      "sublabel": "Go WebSocket :18086",
+      "pos": [
+        940,
+        470
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.realtime.yml",
+          "line": 14,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "gateway",
+      "sublabel": "YARP :18090",
+      "pos": [
+        1260,
+        470
+      ],
+      "size": [
+        310,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.gateway.yml",
+          "line": 19,
+          "end_line": 26
+        }
+      ]
+    },
+    {
+      "id": "analytics",
+      "type": "backend",
+      "label": "analytics",
+      "sublabel": "consumer, api :18085, analytics-init",
+      "pos": [
+        300,
+        570
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.analytics.yml",
+          "line": 32,
+          "end_line": 87
+        }
+      ]
+    },
+    {
+      "id": "audit",
+      "type": "backend",
+      "label": "audit",
+      "sublabel": "consumer, api :8090, audit-init",
+      "pos": [
+        620,
+        570
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.audit.yml",
+          "line": 9,
+          "end_line": 61
+        }
+      ]
+    },
+    {
+      "id": "obs1",
+      "type": "cloud",
+      "label": "observability: pipeline",
+      "sublabel": "otel-collector :14317/:14318, loki :13100",
+      "pos": [
+        940,
+        570
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.observability.yml",
+          "line": 31,
+          "end_line": 62
+        }
+      ]
+    },
+    {
+      "id": "obs2",
+      "type": "cloud",
+      "label": "observability: UIs",
+      "sublabel": "jaeger :16686, prometheus :19090, grafana :13000",
+      "pos": [
+        1260,
+        570
+      ],
+      "size": [
+        310,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.observability.yml",
+          "line": 47,
+          "end_line": 116
+        }
+      ]
+    },
+    {
+      "id": "identity",
+      "type": "security",
+      "label": "identity",
+      "sublabel": "chabi :18080, identity-init",
+      "pos": [
+        300,
+        670
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "opt-in",
+      "sources": [
+        {
+          "path": "devops/compose/compose.identity.yml",
+          "line": 29,
+          "end_line": 85
+        }
+      ]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "redis",
+      "sublabel": "redis :16380, replaces DistCache",
+      "pos": [
+        620,
+        670
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "opt-in",
+      "sources": [
+        {
+          "path": "devops/compose/compose.redis.yml",
+          "line": 1,
+          "end_line": 28
+        }
+      ]
+    },
+    {
+      "id": "mssql",
+      "type": "database",
+      "label": "mssql",
+      "sublabel": "SQL Server :11433 write store",
+      "pos": [
+        940,
+        670
+      ],
+      "size": [
+        290,
+        56
+      ],
+      "tag": "opt-in",
+      "sources": [
+        {
+          "path": "devops/compose/compose.mssql.yml",
+          "line": 28,
+          "end_line": 36
+        }
+      ]
+    },
+    {
+      "id": "loadtest",
+      "type": "backend",
+      "label": "loadtest",
+      "sublabel": "k6, profile loadtest",
+      "pos": [
+        1260,
+        670
+      ],
+      "size": [
+        310,
+        56
+      ],
+      "tag": "opt-in",
+      "sources": [
+        {
+          "path": "devops/compose/compose.loadtest.yml",
+          "line": 8,
+          "end_line": 10
+        }
+      ]
+    },
+    {
+      "id": "ci",
+      "type": "cloud",
+      "label": "GitHub Actions",
+      "sublabel": "one workflow per service, client, tool",
+      "pos": [
+        40,
+        420
+      ],
+      "size": [
+        210,
+        56
+      ],
+      "sources": [
+        {
+          "path": ".github/workflows"
+        }
+      ],
+      "explanation": "Each workflow builds and tests one service, client or tool on ubuntu-latest (mobile iOS on macos-latest, manual dispatch only). kyc-ci.yml (overlays postgres search analytics audit loadtest) and storyline-e2e.yml (postgres search wallet screening payout notification accounting) also start the compose stack on the runner with up.sh and run E2E tests and the k6 smoke. No workflow deploys to the host and no image is published."
+    },
+    {
+      "id": "cistack",
+      "type": "cloud",
+      "label": "Compose stack on the runner",
+      "sublabel": "kyc-ci, storyline-e2e",
+      "pos": [
+        40,
+        540
+      ],
+      "size": [
+        210,
+        56
+      ],
+      "sources": [
+        {
+          "path": ".github/workflows/kyc-ci.yml",
+          "line": 91,
+          "end_line": 126
+        },
+        {
+          "path": ".github/workflows/storyline-e2e.yml",
+          "line": 35,
+          "end_line": 70
+        }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Linux Docker host: compose project kyc (devops/compose)",
+      "wraps": [
+        "engine",
+        "kyc",
+        "kafka",
+        "basestores",
+        "postgres",
+        "search",
+        "minio",
+        "clickhouse",
+        "wallet",
+        "screening",
+        "payout",
+        "notification",
+        "accounting",
+        "web",
+        "realtime",
+        "gateway",
+        "analytics",
+        "audit",
+        "obs1",
+        "obs2",
+        "identity",
+        "redis",
+        "mssql",
+        "loadtest"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "GitHub-hosted runner",
+      "wraps": [
+        "ci",
+        "cistack"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "d1",
+      "from": "admin",
+      "to": "engine",
+      "label": "up.sh overlays",
+      "variant": "emphasis"
+    },
+    {
+      "id": "d2",
+      "from": "engine",
+      "to": "registries",
+      "label": "pull base images",
+      "variant": "dashed"
+    },
+    {
+      "id": "d3",
+      "from": "engine",
+      "to": "chabirepo",
+      "label": "git build context",
+      "variant": "dashed"
+    },
+    {
+      "id": "d4",
+      "from": "ci",
+      "to": "cistack",
+      "label": "up.sh, E2E, k6",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "How it is started",
+      "items": [
+        "devops/scripts/up.sh <overlays> layers devops/compose files; \"all\" = postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability",
+        "identity, redis, mssql and loadtest are opt-in; with identity, compose.<svc>.identity.yml turns auth on"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Images and ports",
+      "items": [
+        "Images are built on the host (*:local); nothing is pushed or pulled from a private registry",
+        "Host ports bind to 127.0.0.1 and are non-default; containers talk on kyc-net"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Not shown",
+      "items": [
+        "The host address, credentials and devops/.env values",
+        "How the host is reached from outside (no reverse proxy or TLS is defined in the repository)"
+      ]
+    }
+  ]
+}
