@@ -434,12 +434,15 @@ class _SagaPainter extends CustomPainter {
 
 /// A short line-ink chip with the line's name, as on a departures board.
 class LineChip extends StatelessWidget {
-  const LineChip({super.key, required this.line, this.label});
+  const LineChip({super.key, required this.line, this.label, this.showLabel = true});
 
   final TransitLine line;
 
   /// Defaults to the line's name.
   final String? label;
+
+  /// `false` draws the ink bar alone where the screen already names the line; screen readers still hear it.
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -455,8 +458,7 @@ class LineChip extends StatelessWidget {
               height: 5,
               decoration: BoxDecoration(color: TransitColors.ink(line), borderRadius: BorderRadius.circular(3)),
             ),
-            const SizedBox(width: 8),
-            Text(stationCase(text), style: TransitText.station),
+            if (showLabel) ...[const SizedBox(width: 8), Text(stationCase(text), style: TransitText.station)],
           ],
         ),
       ),

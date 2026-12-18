@@ -169,7 +169,8 @@ class _OperationView extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  LineChip(line: saga.line),
+                  // The app bar and the headline already name the operation: the chip is the line's ink only.
+                  LineChip(line: saga.line, showLabel: false),
                   const Spacer(),
                   Semantics(
                     liveRegion: true,
