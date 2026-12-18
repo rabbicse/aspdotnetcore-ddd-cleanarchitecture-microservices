@@ -23,7 +23,8 @@ Related: [event contract](../events.md), [idempotency](../idempotency.md), [iden
 - State transitions that are not plain updates are sub-resources taken with `POST`: `.../verify`, `.../reject`,
   `.../complete`, `.../reversal`.
 - Long work is accepted with `202 Accepted` and a `Location` to poll: `POST /api/customers/async` → `/api/jobs/{id}`,
-  `POST /api/transfers` → `/api/transfers/{id}`, `POST /api/withdrawals` → `/api/withdrawals/{id}`.
+  `POST /api/wallets/{id}/top-ups` → `/api/top-ups/{id}`, `POST /api/transfers` → `/api/transfers/{id}`,
+  `POST /api/withdrawals` → `/api/withdrawals/{id}`.
 - Search is a separate read model with its own route: `/api/customers/search`, `/api/screenings/search`,
   `/api/sanctions/search`.
 - A moved route answers `308 Permanent Redirect` (KYC's old `GET /api/customers/jobs/{id}` → `/api/jobs/{id}`).
@@ -68,7 +69,8 @@ From [docs/idempotency.md](../idempotency.md):
 - **Optional** on KYC's creating `POST`s (register, `/async`, document upload URL, complete); **required** on Wallet's
   three money `POST`s (top-ups, transfers, withdrawals) and on Screening's `POST /api/sanctions`.
 - Same key and body: the stored status and body again, with response header `Idempotency-Replayed: true`.
-- Same key, other body: `422`. Same key while the first request runs: `409`, with `Retry-After: 1` in Wallet and Screening.
+- Same key, other body: `422`. Same key while the first request runs: `409` (with `Retry-After: 1` in Screening); Wallet
+  stores the key with its change in one transaction, so a racing second request is a `409` conflict, retried with the same key.
 - Keys expire after 24 hours (`Idempotency:KeyLifetime`) and are deleted by a cleanup service.
 - Ownership is checked before a replay, so a key never returns another user's response.
 - `PUT`, `DELETE` and state transitions are idempotent by state (verify on verified, delete on deleted, an unchanged
@@ -175,7 +177,7 @@ Ports are the compose host ports. Detail (bodies, examples, error cases) is in e
 | Service | Port | Endpoints | Reference |
 |---|---|---|---|
 | KYC | 8080 | `POST /api/customers` (201), `POST /api/customers/async` (202), `GET /api/customers/me`, `GET /api/customers/{id}`, `GET /api/customers`, `PUT /api/customers/{id}` (204), `POST /api/customers/{id}/verify` (204), `POST /api/customers/{id}/reject` (204), `DELETE /api/customers/{id}` (204), `POST /api/customers/{customerId}/documents` (201), `POST .../documents/{documentId}/complete` (204), `GET .../documents/{documentId}/download-url`, `GET /api/jobs/{id}`, `GET /api/customers/search`, `GET /api/analytics/{funnel,verification-time,daily,by-country,by-age-band}` | [KYC api.md](../../microservices/KYC/docs/api.md) |
-| Wallet | 18081 | `GET /api/wallets/me`, `GET /api/wallets?customerId=`, `GET /api/wallets/{walletId}`, `GET /api/wallets/{walletId}/ledger`, `POST /api/wallets/{walletId}/top-ups` (201), `POST /api/transfers` (202), `GET /api/transfers/{transferId}`, `POST /api/withdrawals` (202), `GET /api/withdrawals/{withdrawalId}`, `GET /api/me` | [Wallet api.md](../../microservices/Wallet/docs/api.md) |
+| Wallet | 18081 | `GET /api/wallets/me`, `GET /api/wallets?customerId=`, `GET /api/wallets/{walletId}`, `GET /api/wallets/{walletId}/ledger`, `POST /api/wallets/{walletId}/top-ups` (202), `GET /api/top-ups/{topUpId}`, `POST /api/transfers` (202), `GET /api/transfers/{transferId}`, `POST /api/withdrawals` (202), `GET /api/withdrawals/{withdrawalId}`, `GET /api/me` | [Wallet api.md](../../microservices/Wallet/docs/api.md) |
 | Screening | 18082 | `GET /api/screenings`, `GET /api/screenings/search`, `GET /api/screenings/{id}`, `GET /api/sanctions`, `GET /api/sanctions/search`, `GET /api/sanctions/{id}`, `POST /api/sanctions` (201), `PUT /api/sanctions/{id}`, `DELETE /api/sanctions/{id}` (204, soft delete), `GET /api/me` | [Screening README](../../microservices/Screening/README.md) |
 | Payout | 18083 | `GET /api/payouts/{payoutId}`, `GET /api/payouts?withdrawalId=`, `GET /api/me` | [Payout README](../../microservices/Payout/README.md) |
 | Accounting | 18087 | `GET /api/accounts`, `GET /api/accounts/{code}/balance?asOf=`, `GET /api/balances?asOf=`, `GET /api/trial-balance?asOf=`, `GET /api/reconciliation`, `GET /api/journal-entries`, `GET /api/journal-entries/{entryId}`, `POST /api/journal-entries/{entryId}/reversal` (201 new, 200 existing, 409 for a reversal), `GET /api/me` | [Accounting README](../../microservices/Accounting/README.md) |
@@ -184,6 +186,7 @@ Ports are the compose host ports. Detail (bodies, examples, error cases) is in e
 | Realtime (Go) | 18086 | `GET /ws` (WebSocket) | [Realtime README](../../microservices/Realtime/README.md) |
 | Gateway | 18090 | the routes above, plus its own health | [Gateway README](../../microservices/Gateway/README.md) |
 | Notification | — | no HTTP API (worker only) | [Notification README](../../microservices/Notification/README.md) |
+| Partners | — | no HTTP API (worker only; reached through Kafka) | [Partners README](../../microservices/Partners/README.md) |
 
 ## Realtime WebSocket contract
 
@@ -210,7 +213,7 @@ Ports are the compose host ports. Detail (bodies, examples, error cases) is in e
 | `kyc.customer-rejected.v1` | `Rejected` | `customerId` |
 | `kyc.customer-deleted.v1` | not pushed (removes the customer from the owner index) | — |
 | `wallet.opened.v1` | `Opened` | `walletId`, `customerId` |
-| `wallet.topped-up.v1` | `Completed` | `walletId`, `customerId`, `topUpId` |
+| `wallet.topped-up.v1`, `wallet.top-up-declined.v1` | `Completed`, `Declined` | `walletId`, `customerId`, `topUpId` |
 | `wallet.transfer-completed.v1` | `Completed` (to both sides) | `transferId`, `senderWalletId`, `recipientWalletId` |
 | `wallet.transfer-rejected.v1` | `Rejected` (sender only) | `transferId`, `senderWalletId` |
 | `wallet.withdrawal-completed.v1`, `wallet.withdrawal-failed.v1` | `Completed`, `Failed` | `withdrawalId`, `walletId`, `customerId` |
@@ -231,9 +234,13 @@ The Kafka contract is [docs/events.md](../events.md); this is a summary.
 | `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-updated.v1`, `-verified.v1`, `-rejected.v1`, `-document-uploaded.v1`, `-deleted.v1` |
 | `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` |
 | `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `screening.customer-flagged.v1`, `screening.transfer-cleared.v1`, `screening.transfer-flagged.v1` |
-| `wallet.events` | walletId (transfers: sender's wallet) | Wallet | `wallet.opened.v1`, `wallet.topped-up.v1`, `wallet.transfer-completed.v1`, `wallet.transfer-rejected.v1`, `wallet.withdrawal-completed.v1`, `wallet.withdrawal-failed.v1` |
+| `wallet.events` | walletId (transfers: sender's wallet) | Wallet | `wallet.opened.v1`, `wallet.topped-up.v1`, `wallet.top-up-declined.v1`, `wallet.transfer-completed.v1`, `wallet.transfer-rejected.v1`, `wallet.withdrawal-completed.v1`, `wallet.withdrawal-failed.v1` |
 | `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` |
 | `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` |
+| `partners.card-charge-requests` | topUpId | Wallet | `wallet.card-charge-requested.v1` |
+| `partners.card-charge-results` | topUpId | Partners | `partners.card-charge-approved.v1`, `partners.card-charge-declined.v1` |
+| `partners.bank-payment-requests` | payoutId | Payout | `payout.bank-payment-requested.v1` |
+| `partners.bank-payment-results` | payoutId | Partners | `partners.bank-payment-accepted.v1`, `-declined.v1`, `-unavailable.v1` |
 
 Domain topics have 3 partitions and 7 days of retention; one dead-letter topic per consuming service (`<service>.dlq`,
 1 partition, 30 days). CDC topics and `realtime.owners` are internal and not part of the contract.

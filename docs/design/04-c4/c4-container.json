@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
       "provider": "github",
-      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+      "revision": "bae53f30b7ecd2243d65ab977c8742c852fdcb0c"
     },
     "legend": {
       "entries": {
@@ -58,11 +58,11 @@
       "label": "Operator",
       "sublabel": "role operator",
       "pos": [
-        1300,
+        1185,
         30
       ],
       "size": [
-        180,
+        140,
         56
       ]
     },
@@ -71,23 +71,23 @@
       "type": "frontend",
       "label": "Web app",
       "sublabel": "Next.js :13080, BFF proxy",
-      "explanation": "clients/web. The browser calls the Next.js server, which proxies /backend/{kyc,wallet,sandbox} to KYC.API, Wallet.API and the message sandbox, and signs users in with Chabi when AUTH_MODE=chabi. The browser opens the Realtime WebSocket itself (URL from /api/realtime) and PUTs documents straight to MinIO with presigned URLs. It does not use the gateway.",
+      "explanation": "clients/web. The browser calls the Next.js server, which proxies /backend/kyc and /backend/wallet to the gateway (GATEWAY_URL, routes /kyc and /wallet) and /backend/sandbox straight to the message sandbox, and signs users in with Chabi when AUTH_MODE=chabi. The browser opens the live-updates WebSocket at the gateway's /realtime/ws (REALTIME_PUBLIC_URL) and PUTs documents straight to MinIO with presigned URLs.",
       "sources": [
         {
           "path": "clients/web/lib/server/config.ts",
-          "line": 8,
-          "end_line": 39,
+          "line": 16,
+          "end_line": 54,
           "label": "backend URLs"
         },
         {
           "path": "devops/compose/compose.web.yml",
-          "line": 13,
-          "end_line": 35,
+          "line": 20,
+          "end_line": 53,
           "label": "container"
         }
       ],
       "pos": [
-        1080,
+        965,
         130
       ],
       "size": [
@@ -99,13 +99,13 @@
       "id": "mobile",
       "type": "frontend",
       "label": "Mobile app",
-      "sublabel": "Flutter, URLs via --dart-define",
-      "explanation": "clients/mobile. Calls KYC.API, Wallet.API, the message sandbox, Chabi and the Realtime WebSocket directly; the base URLs come from --dart-define (KYC_API_URL, WALLET_API_URL, SANDBOX_URL, CHABI_URL, REALTIME_URL). It does not use the gateway.",
+      "sublabel": "Flutter, GATEWAY_URL dart-define",
+      "explanation": "clients/mobile. Calls KYC (/kyc), Wallet (/wallet) and the Realtime WebSocket (/realtime/ws) through the gateway, from one base URL (--dart-define GATEWAY_URL); the message sandbox (SANDBOX_URL) and Chabi (CHABI_URL) stay direct. KYC_API_URL, WALLET_API_URL and REALTIME_URL can bypass the gateway for one service.",
       "sources": [
         {
           "path": "clients/mobile/lib/core/config/app_config.dart",
-          "line": 30,
-          "end_line": 35,
+          "line": 12,
+          "end_line": 65,
           "label": "base URLs"
         }
       ],
@@ -122,13 +122,13 @@
       "id": "gateway",
       "type": "security",
       "label": "API gateway",
-      "sublabel": "YARP :18090; clients do not use it yet",
-      "explanation": "microservices/Gateway, overlay gateway. Routes /kyc, /wallet, /screening, /payout, /analytics, /accounting and /realtime (WebSockets), strips the prefix, adds correlation id, trace context, rate limits, CORS and a body limit, and forwards Authorization and Idempotency-* unchanged. Only two of its routes are drawn.",
+      "sublabel": "YARP :18090, the clients' one entry",
+      "explanation": "microservices/Gateway, overlay gateway (in all). Routes /kyc, /wallet, /screening, /payout, /analytics, /accounting and /realtime (WebSockets), strips the prefix, rewrites Location back, adds correlation id, trace context, rate limits, CORS and a body limit, and forwards Authorization and Idempotency-* unchanged. The web app and the mobile app reach KYC, Wallet and Realtime only through it; the operator read APIs' routes are not drawn.",
       "sources": [
         {
           "path": "devops/compose/compose.gateway.yml",
-          "line": 19,
-          "end_line": 26,
+          "line": 21,
+          "end_line": 48,
           "label": "container"
         },
         {
@@ -136,8 +136,8 @@
         }
       ],
       "pos": [
-        1500,
-        130
+        600,
+        230
       ],
       "size": [
         240,
@@ -149,7 +149,7 @@
       "type": "security",
       "label": "Chabi",
       "sublabel": "Go IdP :18080, opt-in",
-      "explanation": "Separate repository, built from source by compose.identity.yml. Issues RS512 access tokens; every API, Realtime and the gateway verify them locally against its JWKS (those edges are not drawn). Stores users in database identity through PgBouncer.",
+      "explanation": "Separate repository, built from source by compose.identity.yml. Issues RS512 access tokens; every API, Realtime and the gateway verify them locally against its JWKS (those edges are not drawn). The clients reach it directly, not through the gateway. Stores users in database identity through PgBouncer.",
       "sources": [
         {
           "path": "devops/compose/compose.identity.yml",
@@ -185,7 +185,7 @@
       ],
       "pos": [
         380,
-        260
+        360
       ],
       "size": [
         200,
@@ -209,7 +209,7 @@
       ],
       "pos": [
         380,
-        500
+        600
       ],
       "size": [
         200,
@@ -226,13 +226,13 @@
         {
           "path": "devops/compose/compose.postgres.yml",
           "line": 16,
-          "end_line": 36,
+          "end_line": 42,
           "label": "connection strings"
         }
       ],
       "pos": [
         506,
-        380
+        480
       ],
       "size": [
         150,
@@ -247,14 +247,14 @@
       "sources": [
         {
           "path": "devops/compose/compose.yml",
-          "line": 180,
-          "end_line": 190,
+          "line": 195,
+          "end_line": 208,
           "label": "container"
         }
       ],
       "pos": [
         344,
-        380
+        480
       ],
       "size": [
         150,
@@ -269,14 +269,14 @@
       "sources": [
         {
           "path": "devops/compose/compose.yml",
-          "line": 103,
-          "end_line": 107,
+          "line": 111,
+          "end_line": 125,
           "label": "container"
         }
       ],
       "pos": [
         668,
-        380
+        480
       ],
       "size": [
         122,
@@ -292,8 +292,8 @@
       "sources": [
         {
           "path": "devops/compose/compose.yml",
-          "line": 118,
-          "end_line": 123,
+          "line": 126,
+          "end_line": 143,
           "label": "DistCache"
         },
         {
@@ -305,7 +305,7 @@
       ],
       "pos": [
         172,
-        380
+        480
       ],
       "size": [
         160,
@@ -327,7 +327,7 @@
       ],
       "pos": [
         40,
-        380
+        480
       ],
       "size": [
         120,
@@ -349,7 +349,7 @@
       ],
       "pos": [
         40,
-        730
+        830
       ],
       "size": [
         180,
@@ -371,7 +371,7 @@
       ],
       "pos": [
         380,
-        860
+        960
       ],
       "size": [
         160,
@@ -384,12 +384,12 @@
       "label": "Kafka",
       "sublabel": "event backbone",
       "emphasis": true,
-      "explanation": "Topics come from devops/kafka/topics.txt (kafka-init). Domain topics: kyc.customers, wallet.events, screening.requests, screening.results, payout.requests, payout.results; one <service>.dlq each; the compacted realtime.owners; Debezium's internal screening.cdc.*.",
+      "explanation": "Topics come from devops/kafka/topics.txt (kafka-init). Domain topics: kyc.customers, wallet.events, screening.requests, screening.results, payout.requests, payout.results, partners.card-charge-requests/-results, partners.bank-payment-requests/-results; one <service>.dlq each; the compacted realtime.owners; Debezium's internal screening.cdc.*. Data on the named volume kyc-kafka-data.",
       "sources": [
         {
           "path": "devops/compose/compose.yml",
-          "line": 136,
-          "end_line": 170,
+          "line": 144,
+          "end_line": 194,
           "label": "broker, kafka-init"
         },
         {
@@ -397,12 +397,12 @@
         }
       ],
       "pos": [
-        820,
-        260
+        800,
+        360
       ],
       "size": [
-        120,
-        740
+        100,
+        840
       ]
     },
     {
@@ -421,8 +421,8 @@
         }
       ],
       "pos": [
-        1020,
-        260
+        965,
+        360
       ],
       "size": [
         200,
@@ -433,7 +433,7 @@
       "id": "wallet-worker",
       "type": "backend",
       "label": "Wallet.Worker",
-      "sublabel": "opens wallets, sagas",
+      "sublabel": "wallets, top-ups, sagas",
       "href": "c4-component-wallet.html",
       "sources": [
         {
@@ -444,13 +444,14 @@
         }
       ],
       "pos": [
-        1020,
-        360
+        965,
+        460
       ],
       "size": [
         200,
         56
-      ]
+      ],
+      "explanation": "Consumes kyc.customer-verified.v1 (opens the wallet), partners.card-charge-results (credits or declines a pending top-up), screening.results (transfer saga) and payout.results (withdrawal saga). Rejects a transfer still in screening after Sagas:TransferTimeout (screening-timeout) and reports stuck top-ups and withdrawals as gauges."
     },
     {
       "id": "wallet-db",
@@ -460,17 +461,17 @@
       "sources": [
         {
           "path": "devops/compose/compose.wallet.yml",
-          "line": 15,
-          "end_line": 28,
+          "line": 19,
+          "end_line": 32,
           "label": "connection"
         }
       ],
       "pos": [
-        1300,
-        285
+        1185,
+        385
       ],
       "size": [
-        170,
+        140,
         56
       ]
     },
@@ -489,7 +490,7 @@
       ],
       "pos": [
         560,
-        610
+        710
       ],
       "size": [
         180,
@@ -511,7 +512,7 @@
       ],
       "pos": [
         560,
-        710
+        810
       ],
       "size": [
         180,
@@ -533,7 +534,7 @@
       ],
       "pos": [
         280,
-        640
+        740
       ],
       "size": [
         170,
@@ -556,7 +557,7 @@
       ],
       "pos": [
         280,
-        760
+        860
       ],
       "size": [
         170,
@@ -577,8 +578,8 @@
         }
       ],
       "pos": [
-        1020,
-        460
+        965,
+        560
       ],
       "size": [
         200,
@@ -589,7 +590,7 @@
       "id": "payout-worker",
       "type": "backend",
       "label": "Payout.Worker",
-      "sublabel": "SKIP LOCKED, fake bank",
+      "sublabel": "SKIP LOCKED, bank over Kafka",
       "sources": [
         {
           "path": "microservices/Payout/src/Presentation/Payout.Worker/Program.cs",
@@ -599,13 +600,14 @@
         }
       ],
       "pos": [
-        1020,
-        560
+        965,
+        660
       ],
       "size": [
         200,
         56
-      ]
+      ],
+      "explanation": "Consumes payout.requests and partners.bank-payment-results; its processor claims due payouts with SKIP LOCKED leases and stages payout.bank-payment-requested.v1 per attempt (same key, the payout id). No answer by BankTimeout is an unknown outcome, asked again; never failed."
     },
     {
       "id": "payout-db",
@@ -615,17 +617,17 @@
       "sources": [
         {
           "path": "devops/compose/compose.payout.yml",
-          "line": 15,
-          "end_line": 28,
+          "line": 18,
+          "end_line": 31,
           "label": "connection"
         }
       ],
       "pos": [
-        1300,
-        485
+        1185,
+        585
       ],
       "size": [
-        170,
+        140,
         56
       ]
     },
@@ -643,8 +645,8 @@
         }
       ],
       "pos": [
-        1020,
-        860
+        965,
+        1100
       ],
       "size": [
         200,
@@ -665,8 +667,8 @@
         }
       ],
       "pos": [
-        1020,
-        950
+        965,
+        1190
       ],
       "size": [
         200,
@@ -687,8 +689,8 @@
         }
       ],
       "pos": [
-        1020,
-        660
+        965,
+        900
       ],
       "size": [
         200,
@@ -709,8 +711,8 @@
         }
       ],
       "pos": [
-        1020,
-        760
+        965,
+        1000
       ],
       "size": [
         200,
@@ -731,11 +733,11 @@
         }
       ],
       "pos": [
-        1300,
-        685
+        1185,
+        925
       ],
       "size": [
-        170,
+        140,
         56
       ]
     },
@@ -758,7 +760,7 @@
       ],
       "pos": [
         580,
-        850
+        950
       ],
       "size": [
         160,
@@ -784,7 +786,7 @@
       ],
       "pos": [
         580,
-        935
+        1035
       ],
       "size": [
         160,
@@ -796,7 +798,7 @@
       "type": "backend",
       "label": "Realtime",
       "sublabel": "Go WebSocket :18086",
-      "explanation": "Pushes ids and statuses of a user's own KYC and wallet events. Keeps its customer to owner index in the compacted topic realtime.owners; reads kyc.customers and wallet.events from the end.",
+      "explanation": "Pushes ids and statuses of a user's own KYC and wallet events over WebSocket /ws, reached by the clients through the gateway's /realtime/ws. Keeps its customer to owner index in the compacted topic realtime.owners; reads kyc.customers and wallet.events from the end.",
       "sources": [
         {
           "path": "microservices/Realtime/cmd/realtime"
@@ -809,11 +811,11 @@
         }
       ],
       "pos": [
-        790,
-        130
+        1185,
+        230
       ],
       "size": [
-        180,
+        140,
         56
       ]
     },
@@ -837,11 +839,62 @@
         }
       ],
       "pos": [
-        1300,
-        860
+        1185,
+        1100
+      ],
+      "size": [
+        140,
+        56
+      ]
+    },
+    {
+      "id": "partners-worker",
+      "type": "backend",
+      "label": "Partners.Worker",
+      "sublabel": "fake card gateway, fake bank",
+      "explanation": "microservices/Partners, overlay partners (wallet and payout pull it in). Consumes partners.card-charge-requests and partners.bank-payment-requests (group partners, behind the inbox) and answers on partners.card-charge-results and partners.bank-payment-results through its own outbox relay (there is no API to host it). Idempotent per top-up id and payout id; dead letters partners.dlq. No HTTP API.",
+      "sources": [
+        {
+          "path": "devops/compose/compose.partners.yml",
+          "line": 17,
+          "end_line": 47,
+          "label": "container"
+        },
+        {
+          "path": "microservices/Partners/src/Presentation/Partners.Worker/Program.cs",
+          "line": 1,
+          "end_line": 39,
+          "label": "composition"
+        }
+      ],
+      "pos": [
+        965,
+        760
       ],
       "size": [
         200,
+        56
+      ]
+    },
+    {
+      "id": "partners-db",
+      "type": "database",
+      "label": "partners DB",
+      "sublabel": "fake_card, fake_bank",
+      "sources": [
+        {
+          "path": "devops/compose/compose.partners.yml",
+          "line": 28,
+          "end_line": 28,
+          "label": "connection"
+        }
+      ],
+      "pos": [
+        1185,
+        785
+      ],
+      "size": [
+        140,
         56
       ]
     }
@@ -904,6 +957,14 @@
         "accounting-worker",
         "accounting-db"
       ]
+    },
+    {
+      "kind": "region",
+      "label": "Partners",
+      "wraps": [
+        "partners-worker",
+        "partners-db"
+      ]
     }
   ],
   "connections": [
@@ -927,30 +988,38 @@
       "label": "operator page"
     },
     {
-      "id": "web-kyc",
+      "id": "web-gw",
       "from": "web",
-      "to": "kyc-api",
-      "label": "REST via /backend",
+      "to": "gateway",
+      "label": "REST via /backend; WebSocket",
       "variant": "emphasis"
     },
     {
-      "id": "web-wallet",
-      "from": "web",
-      "to": "wallet-api",
-      "label": "REST via /backend",
+      "id": "mobile-gw",
+      "from": "mobile",
+      "to": "gateway",
+      "label": "REST, WebSocket",
       "variant": "emphasis"
     },
     {
-      "id": "mobile-kyc",
-      "from": "mobile",
+      "id": "gw-kyc",
+      "from": "gateway",
       "to": "kyc-api",
-      "label": "REST"
+      "label": "/kyc",
+      "variant": "emphasis"
     },
     {
-      "id": "mobile-wallet",
-      "from": "mobile",
+      "id": "gw-wallet",
+      "from": "gateway",
       "to": "wallet-api",
-      "label": "REST"
+      "label": "/wallet",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gw-realtime",
+      "from": "gateway",
+      "to": "realtime",
+      "label": "/realtime/ws"
     },
     {
       "id": "web-chabi",
@@ -962,7 +1031,7 @@
       "toSide": "top",
       "via": [
         [
-          1190,
+          1075,
           12
         ],
         [
@@ -977,25 +1046,6 @@
       "to": "chabi",
       "label": "sign-in",
       "variant": "security"
-    },
-    {
-      "id": "web-realtime",
-      "from": "web",
-      "to": "realtime",
-      "label": "WebSocket"
-    },
-    {
-      "id": "mobile-realtime",
-      "from": "mobile",
-      "to": "realtime",
-      "label": "WebSocket"
-    },
-    {
-      "id": "gw-wallet",
-      "from": "gateway",
-      "to": "wallet-api",
-      "label": "routes all APIs; unused",
-      "variant": "dashed"
     },
     {
       "id": "kyc-api-es",
@@ -1071,7 +1121,11 @@
       "id": "wallet-api-db",
       "from": "wallet-api",
       "to": "wallet-db",
-      "label": "SQL"
+      "label": "SQL",
+      "labelAt": [
+        1200,
+        367
+      ]
     },
     {
       "id": "wallet-worker-db",
@@ -1198,6 +1252,27 @@
       "label": "consume"
     },
     {
+      "id": "kafka-partners",
+      "from": "kafka",
+      "to": "partners-worker",
+      "label": "consume",
+      "labelDy": 10
+    },
+    {
+      "id": "partners-kafka",
+      "from": "partners-worker",
+      "to": "kafka",
+      "label": "results (relay)",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "partners-db-edge",
+      "from": "partners-worker",
+      "to": "partners-db",
+      "label": "SQL"
+    },
+    {
       "id": "kafka-audit",
       "from": "kafka",
       "to": "audit",
@@ -1233,7 +1308,7 @@
       "dot": "amber",
       "title": "Edge as built",
       "items": [
-        "The web and mobile apps call KYC.API and Wallet.API directly; the YARP gateway routes every API but no client uses it yet",
+        "The web app (through its Next.js proxy) and the mobile app reach KYC, Wallet and Realtime only through the YARP gateway; the message sandbox and Chabi stay direct",
         "Chabi signs users in; every API, Realtime and the gateway verify its RS512 tokens locally against the JWKS (not drawn)"
       ]
     },
@@ -1241,15 +1316,15 @@
       "dot": "emerald",
       "title": "Between services",
       "items": [
-        "Kafka is the only link: no service calls another over HTTP",
-        "Each API runs its service's outbox relay; each Worker consumes behind an inbox and dead-letters to <service>.dlq"
+        "Kafka is the only link, the partners included: no service calls another over HTTP",
+        "Each API runs its service's outbox relay (Partners, which has no API, runs its own in the worker); each Worker consumes behind an inbox and dead-letters to <service>.dlq"
       ]
     },
     {
       "dot": "cyan",
       "title": "Data ownership",
       "items": [
-        "One PostgreSQL database per service (kyc, wallet, screening, payout, notification, accounting, identity) on one server, through PgBouncer in transaction mode",
+        "One PostgreSQL database per service (kyc, wallet, screening, payout, notification, accounting, partners, identity) on one server, through PgBouncer in transaction mode",
         "Exceptions: KYC's job store and Debezium connect to postgres:5432 directly"
       ]
     },

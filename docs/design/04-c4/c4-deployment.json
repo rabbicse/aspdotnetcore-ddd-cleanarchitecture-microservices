@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
       "provider": "github",
-      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+      "revision": "bae53f30b7ecd2243d65ab977c8742c852fdcb0c"
     },
     "legend": {
       "entries": {
@@ -79,8 +79,8 @@
       "sources": [
         {
           "path": "devops/compose/compose.yml",
-          "line": 103,
-          "end_line": 190,
+          "line": 111,
+          "end_line": 208,
           "label": "base images"
         }
       ]
@@ -149,7 +149,7 @@
         {
           "path": "devops/compose/compose.yml",
           "line": 28,
-          "end_line": 101
+          "end_line": 110
         }
       ]
     },
@@ -157,7 +157,7 @@
       "id": "kafka",
       "type": "messagebus",
       "label": "base: Kafka",
-      "sublabel": "kafka :29092, kafka-init (topics.txt)",
+      "sublabel": "kafka :29092, volume kyc-kafka-data, kafka-init",
       "pos": [
         940,
         170
@@ -170,10 +170,17 @@
       "sources": [
         {
           "path": "devops/compose/compose.yml",
-          "line": 136,
-          "end_line": 179
+          "line": 144,
+          "end_line": 194
+        },
+        {
+          "path": "devops/compose/compose.yml",
+          "line": 214,
+          "end_line": 215,
+          "label": "named volume"
         }
-      ]
+      ],
+      "explanation": "One KRaft broker; its log lives on the named volume kyc-kafka-data, so topics and unconsumed messages survive down and up (only down --volumes deletes them). kafka-init creates every topic from devops/kafka/topics.txt on each start, idempotently."
     },
     {
       "id": "basestores",
@@ -192,8 +199,8 @@
       "sources": [
         {
           "path": "devops/compose/compose.yml",
-          "line": 103,
-          "end_line": 190
+          "line": 111,
+          "end_line": 208
         }
       ]
     },
@@ -302,8 +309,8 @@
       "sources": [
         {
           "path": "devops/compose/compose.wallet.yml",
-          "line": 15,
-          "end_line": 60
+          "line": 19,
+          "end_line": 86
         }
       ]
     },
@@ -346,9 +353,32 @@
       "sources": [
         {
           "path": "devops/compose/compose.payout.yml",
-          "line": 15,
-          "end_line": 50
+          "line": 18,
+          "end_line": 76
         }
+      ]
+    },
+    {
+      "id": "partners",
+      "type": "backend",
+      "label": "partners",
+      "sublabel": "partners-worker (no API)",
+      "size": [
+        310,
+        56
+      ],
+      "tag": "all",
+      "sources": [
+        {
+          "path": "devops/compose/compose.partners.yml",
+          "line": 17,
+          "end_line": 47
+        }
+      ],
+      "explanation": "Fake card gateway and fake bank, reached only through Kafka; database partners through PgBouncer. The wallet and payout overlays pull it in.",
+      "pos": [
+        1260,
+        370
       ]
     },
     {
@@ -357,11 +387,11 @@
       "label": "notification",
       "sublabel": "worker, message-sandbox :18099, :11025",
       "pos": [
-        1260,
-        370
+        300,
+        470
       ],
       "size": [
-        310,
+        290,
         56
       ],
       "tag": "all",
@@ -379,7 +409,7 @@
       "label": "accounting",
       "sublabel": "accounting-api :18087, worker",
       "pos": [
-        300,
+        620,
         470
       ],
       "size": [
@@ -399,9 +429,9 @@
       "id": "web",
       "type": "frontend",
       "label": "web",
-      "sublabel": "Next.js :13080",
+      "sublabel": "Next.js :13080, via gateway",
       "pos": [
-        620,
+        940,
         470
       ],
       "size": [
@@ -412,10 +442,11 @@
       "sources": [
         {
           "path": "devops/compose/compose.web.yml",
-          "line": 13,
-          "end_line": 35
+          "line": 20,
+          "end_line": 53
         }
-      ]
+      ],
+      "explanation": "Its server proxies KYC and Wallet calls to http://gateway:8080 (GATEWAY_URL); the browser's WebSocket goes to the gateway's /realtime/ws. The helper scripts add the gateway overlay with web."
     },
     {
       "id": "realtime",
@@ -423,11 +454,11 @@
       "label": "realtime",
       "sublabel": "Go WebSocket :18086",
       "pos": [
-        940,
+        1260,
         470
       ],
       "size": [
-        290,
+        310,
         56
       ],
       "tag": "all",
@@ -443,21 +474,21 @@
       "id": "gateway",
       "type": "security",
       "label": "gateway",
-      "sublabel": "YARP :18090",
+      "sublabel": "YARP :18090, the clients' entry",
       "pos": [
-        1260,
-        470
+        300,
+        570
       ],
       "size": [
-        310,
+        290,
         56
       ],
       "tag": "all",
       "sources": [
         {
           "path": "devops/compose/compose.gateway.yml",
-          "line": 19,
-          "end_line": 26
+          "line": 21,
+          "end_line": 48
         }
       ]
     },
@@ -467,7 +498,7 @@
       "label": "analytics",
       "sublabel": "consumer, api :18085, analytics-init",
       "pos": [
-        300,
+        620,
         570
       ],
       "size": [
@@ -489,7 +520,7 @@
       "label": "audit",
       "sublabel": "consumer, api :8090, audit-init",
       "pos": [
-        620,
+        940,
         570
       ],
       "size": [
@@ -511,11 +542,11 @@
       "label": "observability: pipeline",
       "sublabel": "otel-collector :14317/:14318, loki :13100",
       "pos": [
-        940,
+        1260,
         570
       ],
       "size": [
-        290,
+        310,
         56
       ],
       "tag": "all",
@@ -533,11 +564,11 @@
       "label": "observability: UIs",
       "sublabel": "jaeger :16686, prometheus :19090, grafana :13000",
       "pos": [
-        1260,
-        570
+        300,
+        670
       ],
       "size": [
-        310,
+        290,
         56
       ],
       "tag": "all",
@@ -555,7 +586,7 @@
       "label": "identity",
       "sublabel": "chabi :18080, identity-init",
       "pos": [
-        300,
+        620,
         670
       ],
       "size": [
@@ -577,7 +608,7 @@
       "label": "redis",
       "sublabel": "redis :16380, replaces DistCache",
       "pos": [
-        620,
+        940,
         670
       ],
       "size": [
@@ -599,11 +630,11 @@
       "label": "mssql",
       "sublabel": "SQL Server :11433 write store",
       "pos": [
-        940,
+        1260,
         670
       ],
       "size": [
-        290,
+        310,
         56
       ],
       "tag": "opt-in",
@@ -621,11 +652,11 @@
       "label": "loadtest",
       "sublabel": "k6, profile loadtest",
       "pos": [
-        1260,
-        670
+        300,
+        770
       ],
       "size": [
-        310,
+        290,
         56
       ],
       "tag": "opt-in",
@@ -655,7 +686,7 @@
           "path": ".github/workflows"
         }
       ],
-      "explanation": "Each workflow builds and tests one service, client or tool on ubuntu-latest (mobile iOS on macos-latest, manual dispatch only). kyc-ci.yml (overlays postgres search analytics audit loadtest) and storyline-e2e.yml (postgres search wallet screening payout notification accounting) also start the compose stack on the runner with up.sh and run E2E tests and the k6 smoke. No workflow deploys to the host and no image is published."
+      "explanation": "Each workflow builds and tests one service, client or tool on ubuntu-latest (mobile iOS on macos-latest, manual dispatch only). kyc-ci.yml (overlays postgres search analytics audit loadtest) and storyline-e2e.yml (postgres search wallet screening payout partners notification accounting) also start the compose stack on the runner with up.sh and run E2E tests and the k6 smoke. No workflow deploys to the host and no image is published."
     },
     {
       "id": "cistack",
@@ -700,6 +731,7 @@
         "wallet",
         "screening",
         "payout",
+        "partners",
         "notification",
         "accounting",
         "web",
@@ -759,7 +791,7 @@
       "dot": "cyan",
       "title": "How it is started",
       "items": [
-        "devops/scripts/up.sh <overlays> layers devops/compose files; \"all\" = postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability",
+        "devops/scripts/up.sh <overlays> layers devops/compose files; \"all\" = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability",
         "identity, redis, mssql and loadtest are opt-in; with identity, compose.<svc>.identity.yml turns auth on"
       ]
     },

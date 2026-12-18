@@ -19,7 +19,9 @@ this page is its summary.
 - [[Wallet Service]]: wallets, top-ups, transfer and withdrawal sagas, double-entry ledger, idempotency key expiry
 - [[Screening Service]]: sanctions table with an admin API, fuzzy matching on Elasticsearch fed by Debezium CDC,
   transfer rules, 30-day name purge
-- [[Payout Service]]: fake bank, retries with backoff and jitter, durable partner idempotency, stuck-payout alert
+- [[Payout Service]]: the bank over Kafka, retries with backoff and jitter, answer deadline, stuck-payout alert
+- [[Partners Service]]: the fake card gateway and bank as a service of their own, reached only through Kafka;
+  asynchronous top-ups, a transfer screening timeout
 - [[Notification Service]]: emails through the Go message sandbox, never sent twice
 - Event contract [docs/events.md](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/events.md);
   topics created up front by `kafka-init`
@@ -47,10 +49,8 @@ this page is its summary.
 
 ## Next
 
-- Regenerate the system-design diagrams (gateway and Realtime still drawn as planned, and the clients still drawn
-  calling KYC and Wallet directly; add Accounting and Analytics)
-- Screening: erase the name on `kyc.customer-deleted.v1`; a real sanctions list import and phonetic matching
-- Payout: retention for `fake_bank.payments`; an Alertmanager and a manual-review state
+- Screening: a real sanctions list import and phonetic matching
+- Partners: retention for `fake_bank.payments`; Payout: an Alertmanager and a manual-review state
 - Accounting: `amount` + `currency` on `payout.succeeded.v1`, a card settlement event, a daily close
 - Audit: metrics, a Grafana panel, an optional retention TTL
 - Storyline: a k6 scenario for transfers; one trace across every service in Jaeger

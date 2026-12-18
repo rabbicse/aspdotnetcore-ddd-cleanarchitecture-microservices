@@ -15,6 +15,12 @@
       "sublabel": "web or mobile"
     },
     {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "YARP :18090"
+    },
+    {
       "id": "wallet",
       "type": "backend",
       "label": "Wallet",
@@ -54,49 +60,71 @@
   "segments": [
     {
       "from": 152,
-      "to": 500,
+      "to": 634,
       "label": "1. Request and hold (one local transaction)"
     },
     {
-      "from": 512,
-      "to": 820,
+      "from": 646,
+      "to": 964,
       "label": "2. Screen the transfer"
     },
     {
-      "from": 832,
-      "to": 1180,
+      "from": 976,
+      "to": 1332,
       "label": "3a. Cleared: capture"
     },
     {
-      "from": 1192,
-      "to": 1526,
+      "from": 1344,
+      "to": 1692,
       "label": "3b. Flagged: compensate"
+    },
+    {
+      "from": 1704,
+      "to": 1912,
+      "label": "3c. No result in Sagas:TransferTimeout: compensate"
     }
   ],
   "messages": [
     {
       "id": "request",
       "from": "client",
-      "to": "wallet",
+      "to": "gateway",
       "y": 170,
-      "label": "POST /api/transfers + Idempotency-Key",
+      "label": "POST /wallet/api/transfers",
+      "variant": "emphasis",
+      "note": "Idempotency-Key; gateway: rate limit, correlation id"
+    },
+    {
+      "id": "forward",
+      "from": "gateway",
+      "to": "wallet",
+      "y": 254,
+      "label": "POST /api/transfers",
       "variant": "emphasis",
       "note": "one tx: hold on sender, Transfer = Screening, key, outbox row"
     },
     {
       "id": "accepted",
       "from": "wallet",
-      "to": "client",
-      "y": 254,
+      "to": "gateway",
+      "y": 338,
       "label": "202 Accepted (transferId)",
       "variant": "return",
       "note": "replay: same answer; not enough funds: 409"
     },
     {
+      "id": "accepted-client",
+      "from": "gateway",
+      "to": "client",
+      "y": 422,
+      "label": "202, Location /wallet/api/transfers/{id}",
+      "variant": "return"
+    },
+    {
       "id": "publish-request",
       "from": "wallet",
       "to": "kafka",
-      "y": 338,
+      "y": 506,
       "label": "transfer-screening-requested.v1",
       "variant": "dashed",
       "note": "relay to screening.requests"
@@ -107,14 +135,14 @@
       "to": "accounting",
       "label": "screening.requests",
       "variant": "dashed",
-      "note": "entry transfer-hold: wallets to holds",
-      "y": 422
+      "note": "entry transfer-hold",
+      "y": 590
     },
     {
       "id": "consume-request",
       "from": "kafka",
       "to": "screening",
-      "y": 530,
+      "y": 668,
       "label": "screening.requests",
       "variant": "dashed",
       "note": "inbox; one check per transfer id"
@@ -123,7 +151,7 @@
       "id": "match",
       "from": "screening",
       "to": "search",
-      "y": 614,
+      "y": 752,
       "label": "parties flagged?",
       "variant": "dashed",
       "note": "3 rules: over 50,000 BDT, recipient flagged, sender flagged"
@@ -132,7 +160,7 @@
       "id": "match-result",
       "from": "search",
       "to": "screening",
-      "y": 698,
+      "y": 842,
       "label": "latest customer checks",
       "variant": "return"
     },
@@ -140,7 +168,7 @@
       "id": "publish-result",
       "from": "screening",
       "to": "kafka",
-      "y": 742,
+      "y": 886,
       "label": "transfer-cleared | -flagged.v1",
       "variant": "dashed",
       "note": "screening.results, event id = screeningId"
@@ -149,7 +177,7 @@
       "id": "consume-cleared",
       "from": "kafka",
       "to": "wallet",
-      "y": 850,
+      "y": 994,
       "label": "transfer-cleared.v1",
       "variant": "dashed",
       "note": "one tx: capture hold, debit, credit, 2 ledger entries, Completed"
@@ -158,7 +186,7 @@
       "id": "publish-completed",
       "from": "wallet",
       "to": "kafka",
-      "y": 934,
+      "y": 1086,
       "label": "wallet.transfer-completed.v1",
       "variant": "dashed",
       "note": "wallet.events"
@@ -167,7 +195,7 @@
       "id": "notify-completed",
       "from": "kafka",
       "to": "notification",
-      "y": 1018,
+      "y": 1170,
       "label": "transfer-completed",
       "variant": "dashed",
       "note": "emails sender and recipient"
@@ -179,13 +207,13 @@
       "label": "transfer-completed.v1",
       "variant": "dashed",
       "note": "entry transfer-completed: sender hold to recipient",
-      "y": 1102
+      "y": 1254
     },
     {
       "id": "consume-flagged",
       "from": "kafka",
       "to": "wallet",
-      "y": 1210,
+      "y": 1362,
       "label": "transfer-flagged.v1",
       "variant": "dashed",
       "note": "one tx: release hold, Rejected (reason code)"
@@ -194,7 +222,7 @@
       "id": "publish-rejected",
       "from": "wallet",
       "to": "kafka",
-      "y": 1294,
+      "y": 1446,
       "label": "wallet.transfer-rejected.v1",
       "variant": "dashed",
       "note": "wallet.events"
@@ -203,7 +231,7 @@
       "id": "notify-rejected",
       "from": "kafka",
       "to": "notification",
-      "y": 1378,
+      "y": 1530,
       "label": "transfer-rejected",
       "variant": "dashed",
       "note": "email: not sent, money available"
@@ -215,7 +243,25 @@
       "label": "transfer-rejected.v1",
       "variant": "dashed",
       "note": "entry transfer-released: hold back to the sender",
-      "y": 1462
+      "y": 1614
+    },
+    {
+      "id": "timeout",
+      "from": "wallet",
+      "to": "kafka",
+      "y": 1722,
+      "label": "transfer-rejected.v1 (screening-timeout)",
+      "variant": "dashed",
+      "note": "TransferTimeoutService after 10 min: ExpireTransferCommand releases the hold; email and entry as in 3b"
+    },
+    {
+      "id": "late-result",
+      "from": "kafka",
+      "to": "wallet",
+      "y": 1872,
+      "label": "late transfer-cleared | -flagged.v1",
+      "variant": "dashed",
+      "note": "ignored: the transfer is already Rejected"
     }
   ],
   "cards": [
@@ -224,7 +270,8 @@
       "title": "Orchestration",
       "items": [
         "The Transfer aggregate is the saga state, so a restart loses nothing; GET /api/transfers/{id} shows it",
-        "Both wallets live in the Wallet database: posting is one ACID transaction, the ledger sums to zero"
+        "Both wallets live in the Wallet database: posting is one ACID transaction, the ledger sums to zero",
+        "A transfer still in Screening after Sagas:TransferTimeout (10 min) is rejected with screening-timeout; Screening moves no money, so giving up is safe"
       ]
     },
     {

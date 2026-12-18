@@ -83,7 +83,8 @@ other services.
 
 Two hosts, two images (`--target api`, the default, and `--target worker`):
 
-- **Wallet.API**: Clients call Wallet directly (until the gateway exists): wallets, top-ups, transfers, withdrawals.
+- **Wallet.API**: wallets, top-ups, transfers, withdrawals. Clients reach it through the gateway (`/wallet/...`, prefix
+  stripped; see [Gateway](../Gateway/README.md)); its host port is for local debugging.
   Every endpoint but `/health/*` requires a Chabi access token (`Auth:*`, off in `Development`, `Docker` and `Testing`);
   `GET /api/me` echoes the caller. A wallet, its ledger and its transfers and withdrawals are for the wallet's owner and
   operators (`wallet:read`; `wallet:operate` to also move money); `GET /api/wallets/me` is the caller's own. See

@@ -96,6 +96,10 @@ answers on `partners.card-charge-results`; Wallet.Worker then credits the wallet
 Keys expire after 24 h. A top-up whose answer never comes is not failed (the card may have been charged): it is
 reported (`TopUpsStuckPending`).
 
+![Top-up sequence](diagrams/topup-sequence.svg)
+
+[Open the interactive diagram](diagrams/topup-sequence.html)
+
 ### 4–5. P2P transfer (orchestrated saga)
 
 Wallet owns the process. The `Transfer` aggregate is the saga's state, so it survives restarts.
@@ -116,6 +120,8 @@ Wallet owns the process. The `Transfer` aggregate is the saga's state, so it sur
    (they sum to zero), marks the transfer `Completed` and publishes `wallet.transfer-completed.v1`.
 4. **Flagged (compensation):** one transaction releases the hold, marks the transfer `Rejected` and publishes
    `wallet.transfer-rejected.v1`.
+5. **No answer:** a transfer still in `Screening` after `Sagas:TransferTimeout` (10 minutes) is rejected the same way
+   by Wallet.Worker's timeout sweep, with reason `screening-timeout`; a late screening result is then ignored.
 
 Both wallets live in the Wallet database, so posting a transfer is an ordinary ACID transaction. Optimistic concurrency
 (an integer `version` column on `wallets`, checked and incremented on every update) stops two transfers from spending the same money.
@@ -236,14 +242,15 @@ service's events as soon as its topic is added to the audit consumer.
 
 | Diagram | Kind | Shows |
 |---|---|---|
-| [System architecture](diagrams/system-architecture.html) | Architecture | Services, their databases, Kafka topics, the message sandbox |
+| [System architecture](diagrams/system-architecture.html) | Architecture | Clients through the gateway, services, their databases, Kafka topics, Partners, the message sandbox |
 | [Events and topics](diagrams/events-dataflow.html) | Data flow | Who produces and who consumes each topic |
 | [Onboarding](diagrams/onboarding-sequence.html) | Sequence | Cases 1–2: choreography from registration to wallet |
-| [P2P transfer](diagrams/transfer-sequence.html) | Sequence | Cases 4–5: hold, screening, posting or compensation |
-| [Withdrawal](diagrams/withdrawal-sequence.html) | Sequence | Case 6: hold, payout with retries, capture or release |
+| [Top-up](diagrams/topup-sequence.html) | Sequence | Case 3: `202 Pending`, the card charge request and result over Kafka (Partners), credit or decline |
+| [P2P transfer](diagrams/transfer-sequence.html) | Sequence | Cases 4–5: hold, screening, posting or compensation, screening timeout |
+| [Withdrawal](diagrams/withdrawal-sequence.html) | Sequence | Case 6: hold, payout with retries (the bank in Partners, over Kafka), capture or release |
 | [Customer lifecycle](diagrams/customer-lifecycle.html) | Lifecycle | KYC states driven by screening |
 | [Transfer lifecycle](diagrams/transfer-lifecycle.html) | Lifecycle | Transfer saga states |
 | [Withdrawal lifecycle](diagrams/withdrawal-lifecycle.html) | Lifecycle | Withdrawal saga states |
 | [Wallet domain model](diagrams/wallet-class.html) | Class | Aggregates, value objects and their methods |
-| [Wallet database](diagrams/wallet-erd.html) | ERD | Wallets, holds, ledger, sagas, inbox, outbox, idempotency keys |
+| [Wallet database](diagrams/wallet-erd.html) | ERD | Wallets, holds, ledger, top-ups, sagas, inbox, outbox, idempotency keys |
 | [Notification pipeline](diagrams/notification-workflow.html) | Workflow | Inbox, send, retry, dead-letter topic |

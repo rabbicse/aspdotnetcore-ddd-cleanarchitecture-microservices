@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
       "provider": "github",
-      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+      "revision": "bae53f30b7ecd2243d65ab977c8742c852fdcb0c"
     }
   },
   "layout": {
@@ -40,8 +40,8 @@
       "sources": [
         {
           "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
-          "line": 165,
-          "end_line": 182
+          "line": 161,
+          "end_line": 178
         }
       ]
     },
@@ -90,8 +90,8 @@
       "sources": [
         {
           "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
-          "line": 354,
-          "end_line": 401
+          "line": 415,
+          "end_line": 462
         }
       ]
     },
@@ -141,8 +141,67 @@
       "sources": [
         {
           "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
-          "line": 309,
-          "end_line": 351
+          "line": 370,
+          "end_line": 412
+        }
+      ]
+    },
+    {
+      "id": "top_ups",
+      "label": "top_ups",
+      "tag": "money movement",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "card_reference",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "decline_reason",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "updated_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 232,
+          "end_line": 292
         }
       ]
     },
@@ -150,7 +209,7 @@
       "id": "transfers",
       "label": "transfers",
       "tag": "money movement",
-      "row": 0,
+      "row": 1,
       "col": 1,
       "attributes": [
         {
@@ -215,8 +274,8 @@
       "sources": [
         {
           "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
-          "line": 236,
-          "end_line": 306
+          "line": 295,
+          "end_line": 367
         }
       ]
     },
@@ -224,7 +283,7 @@
       "id": "withdrawals",
       "label": "withdrawals",
       "tag": "money movement",
-      "row": 1,
+      "row": 2,
       "col": 1,
       "attributes": [
         {
@@ -283,8 +342,8 @@
       "sources": [
         {
           "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
-          "line": 404,
-          "end_line": 470
+          "line": 465,
+          "end_line": 533
         }
       ]
     },
@@ -292,7 +351,7 @@
       "id": "ledger_entries",
       "label": "ledger_entries",
       "tag": "money movement",
-      "row": 2,
+      "row": 3,
       "col": 1,
       "attributes": [
         {
@@ -338,8 +397,8 @@
       "sources": [
         {
           "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
-          "line": 185,
-          "end_line": 233
+          "line": 181,
+          "end_line": 229
         }
       ]
     },
@@ -361,10 +420,6 @@
         },
         {
           "name": "expires_on",
-          "type": "timestamptz"
-        },
-        {
-          "name": "locked_until",
           "type": "timestamptz"
         },
         {
@@ -392,7 +447,7 @@
         {
           "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
           "line": 116,
-          "end_line": 162
+          "end_line": 158
         }
       ]
     },
@@ -527,6 +582,14 @@
       "toCardinality": "one"
     },
     {
+      "id": "top_ups__wallet_id",
+      "from": "top_ups",
+      "to": "wallets",
+      "label": "wallet_id",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
       "id": "transfers__from_wallet_id",
       "from": "transfers",
       "to": "wallets",
@@ -583,6 +646,7 @@
       "dot": "cyan",
       "title": "Keys and constraints",
       "items": [
+        "top_ups is the asynchronous top-up's saga state (Pending, then Completed or Declined); its id is the card gateway's idempotency key.",
         "wallets.customer_id is unique: one wallet per verified customer.",
         "transfers.hold_id and withdrawals.hold_id are unique: one hold per operation.",
         "ledger_entries (posting_id, wallet_id) is unique, so a posting is written once per wallet.",
@@ -593,7 +657,7 @@
       "dot": "amber",
       "title": "Not foreign keys",
       "items": [
-        "transfers.sender/recipient_customer_id, withdrawals.customer_id and holds.reason_id are plain uuids.",
+        "transfers.sender/recipient_customer_id, withdrawals.customer_id, top_ups.customer_id and holds.reason_id are plain uuids.",
         "ledger_entries.wallet_id is set for wallet lines and null for external accounts; amount_minor is signed (credit positive).",
         "All declared foreign keys are ON DELETE RESTRICT."
       ]
@@ -602,7 +666,7 @@
       "dot": "slate",
       "title": "Indexes",
       "items": [
-        "holds (wallet_id, status); ledger_entries (wallet_id, created_on); wallets (owner_id).",
+        "holds (wallet_id, status); ledger_entries (wallet_id, created_on); wallets (owner_id); top_ups, transfers and withdrawals (status, created_on) for the timeout sweep and the stuck-saga gauges.",
         "idempotency_keys (expires_on) for the 24 h cleanup; outbox and inbox indexes come from Mehedi.EventBus.Outbox."
       ]
     }

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "sequence",
   "meta": {
-    "title": "Withdrawal saga: Payout retries an unreliable bank safely",
+    "title": "Withdrawal saga: Payout asks the bank over Kafka, safely",
     "output": "docs/system-design/withdrawal-saga.html",
     "locale": "en",
     "quality_profile": "showcase"
@@ -13,6 +13,12 @@
       "type": "frontend",
       "label": "Customer",
       "sublabel": "web or mobile"
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "YARP :18090"
     },
     {
       "id": "wallet",
@@ -29,8 +35,8 @@
     {
       "id": "payout",
       "type": "backend",
-      "label": "Payout.Worker",
-      "sublabel": "processor"
+      "label": "Payout",
+      "sublabel": "worker + relay"
     },
     {
       "id": "queue",
@@ -41,8 +47,8 @@
     {
       "id": "bank",
       "type": "external",
-      "label": "Fake bank",
-      "sublabel": "in Payout, fake"
+      "label": "Partners",
+      "sublabel": "fake bank"
     },
     {
       "id": "notification",
@@ -60,22 +66,22 @@
   "segments": [
     {
       "from": 152,
-      "to": 460,
+      "to": 610,
       "label": "1. Request and hold"
     },
     {
-      "from": 472,
-      "to": 1116,
-      "label": "2. Payout claims and calls the bank"
+      "from": 622,
+      "to": 1722,
+      "label": "2. Payout asks the bank (Partners) over Kafka"
     },
     {
-      "from": 1128,
-      "to": 1560,
+      "from": 1734,
+      "to": 2234,
       "label": "3a. Paid: capture the hold"
     },
     {
-      "from": 1572,
-      "to": 1990,
+      "from": 2246,
+      "to": 2766,
       "label": "3b. Declined or out of attempts: compensate"
     }
   ],
@@ -83,11 +89,20 @@
     {
       "id": "request",
       "from": "client",
+      "to": "gateway",
+      "label": "POST /wallet/api/withdrawals",
+      "variant": "emphasis",
+      "note": "Idempotency-Key; through the gateway",
+      "y": 170
+    },
+    {
+      "id": "forward",
+      "from": "gateway",
       "to": "wallet",
-      "label": "POST /api/withdrawals + Idempotency-Key",
+      "label": "POST /api/withdrawals",
       "variant": "emphasis",
       "note": "one tx: hold, Withdrawal = PayoutPending, outbox row",
-      "y": 170
+      "y": 270
     },
     {
       "id": "accepted",
@@ -95,7 +110,8 @@
       "to": "client",
       "label": "202 Accepted (withdrawalId)",
       "variant": "return",
-      "y": 254
+      "note": "via the gateway; Location /wallet/api/withdrawals/{id}",
+      "y": 370
     },
     {
       "id": "publish-request",
@@ -104,7 +120,7 @@
       "label": "wallet.payout-requested.v1",
       "variant": "dashed",
       "note": "topic payout.requests",
-      "y": 298
+      "y": 470
     },
     {
       "id": "post-hold",
@@ -112,8 +128,8 @@
       "to": "accounting",
       "label": "payout.requests",
       "variant": "dashed",
-      "note": "entry withdrawal-hold: wallets to holds",
-      "y": 382
+      "note": "entry withdrawal-hold",
+      "y": 570
     },
     {
       "id": "consume-request",
@@ -122,7 +138,7 @@
       "label": "payout.requests",
       "variant": "dashed",
       "note": "inbox; one payout per withdrawal id",
-      "y": 490
+      "y": 682
     },
     {
       "id": "store",
@@ -130,7 +146,7 @@
       "to": "queue",
       "label": "INSERT payout (Pending)",
       "note": "duplicate request: no-op",
-      "y": 574
+      "y": 782
     },
     {
       "id": "claim",
@@ -139,50 +155,78 @@
       "label": "claim FOR UPDATE SKIP LOCKED",
       "variant": "emphasis",
       "note": "lease 30 s + lease token",
-      "y": 658
+      "y": 882
     },
     {
       "id": "attempt",
       "from": "payout",
       "to": "queue",
-      "label": "attempts + 1, outcome_unknown",
-      "note": "committed before the call",
-      "y": 742
+      "label": "attempt 1 + request in outbox",
+      "note": "one save: outcome_unknown, answer due in BankTimeout",
+      "y": 982
     },
     {
-      "id": "call-1",
+      "id": "ask-1",
       "from": "payout",
+      "to": "kafka",
+      "label": "bank-payment-requested.v1",
+      "variant": "dashed",
+      "note": "partners.bank-payment-requests, key payoutId",
+      "y": 1082
+    },
+    {
+      "id": "bank-1",
+      "from": "kafka",
       "to": "bank",
-      "label": "pay, key = payoutId",
-      "variant": "emphasis",
-      "y": 826
+      "label": "bank-payment-requests",
+      "variant": "dashed",
+      "note": "inbox; fake_bank.payments by key",
+      "y": 1182
     },
     {
       "id": "reply-503",
       "from": "bank",
-      "to": "payout",
-      "label": "503: nothing paid",
-      "variant": "return",
-      "note": "Pending, backoff 2, 4, 8 s + jitter",
-      "y": 870
+      "to": "kafka",
+      "label": "bank-payment-unavailable.v1",
+      "variant": "dashed",
+      "note": "503: nothing paid",
+      "y": 1282
     },
     {
-      "id": "call-2",
+      "id": "got-503",
+      "from": "kafka",
+      "to": "payout",
+      "label": "bank-payment-results",
+      "variant": "dashed",
+      "note": "Pending, backoff 2, 4, 8 s + jitter",
+      "y": 1382
+    },
+    {
+      "id": "ask-2",
       "from": "payout",
-      "to": "bank",
-      "label": "pay, same key",
-      "variant": "emphasis",
-      "note": "a timeout is unknown: ask again",
-      "y": 954
+      "to": "kafka",
+      "label": "attempt 2, same key",
+      "variant": "dashed",
+      "note": "no answer by BankTimeout: unknown, asked again, never failed",
+      "y": 1482
     },
     {
       "id": "reply-ok",
       "from": "bank",
+      "to": "kafka",
+      "label": "bank-payment-accepted.v1",
+      "variant": "dashed",
+      "note": "first definitive answer, re-sent for later attempts",
+      "y": 1582
+    },
+    {
+      "id": "got-ok",
+      "from": "kafka",
       "to": "payout",
-      "label": "accepted (first answer)",
-      "variant": "return",
-      "note": "the bank pays a key once",
-      "y": 1038
+      "label": "bank-payment-results",
+      "variant": "dashed",
+      "note": "inbox: Succeeded + outbox row in one save",
+      "y": 1682
     },
     {
       "id": "publish-succeeded",
@@ -190,8 +234,8 @@
       "to": "kafka",
       "label": "payout.succeeded.v1",
       "variant": "dashed",
-      "note": "status + outbox in one save; stable event id",
-      "y": 1146
+      "note": "topic payout.results; stable event id",
+      "y": 1794
     },
     {
       "id": "consume-succeeded",
@@ -200,7 +244,7 @@
       "label": "payout.succeeded.v1",
       "variant": "dashed",
       "note": "one tx: capture hold, ledger, Completed",
-      "y": 1230
+      "y": 1894
     },
     {
       "id": "notify-completed",
@@ -209,7 +253,7 @@
       "label": "wallet.withdrawal-completed.v1",
       "variant": "dashed",
       "note": "topic wallet.events",
-      "y": 1314
+      "y": 1994
     },
     {
       "id": "email-completed",
@@ -218,7 +262,7 @@
       "label": "withdrawal-completed",
       "variant": "dashed",
       "note": "email: paid out",
-      "y": 1398
+      "y": 2094
     },
     {
       "id": "post-completed",
@@ -226,8 +270,8 @@
       "to": "accounting",
       "label": "withdrawal-completed, payout.succeeded",
       "variant": "dashed",
-      "note": "hold to payout clearing, then clearing to bank",
-      "y": 1482
+      "note": "hold to payout clearing, then to bank",
+      "y": 2194
     },
     {
       "id": "publish-failed",
@@ -235,8 +279,8 @@
       "to": "kafka",
       "label": "payout.failed.v1",
       "variant": "dashed",
-      "note": "declined, or 5 attempts spent with a definite answer",
-      "y": 1590
+      "note": "declined, or 5 attempts with a definite 503",
+      "y": 2306
     },
     {
       "id": "consume-failed",
@@ -245,7 +289,7 @@
       "label": "payout.failed.v1",
       "variant": "dashed",
       "note": "one tx: release hold (compensation), Failed",
-      "y": 1674
+      "y": 2406
     },
     {
       "id": "notify-failed",
@@ -254,7 +298,7 @@
       "label": "wallet.withdrawal-failed.v1",
       "variant": "dashed",
       "note": "topic wallet.events",
-      "y": 1758
+      "y": 2506
     },
     {
       "id": "email-failed",
@@ -263,7 +307,7 @@
       "label": "withdrawal-failed",
       "variant": "dashed",
       "note": "email: money back in the wallet",
-      "y": 1842
+      "y": 2606
     },
     {
       "id": "post-released",
@@ -272,7 +316,7 @@
       "label": "withdrawal-failed.v1",
       "variant": "dashed",
       "note": "entry withdrawal-released",
-      "y": 1926
+      "y": 2706
     }
   ],
   "cards": [
@@ -288,7 +332,15 @@
       "dot": "amber",
       "title": "Unknown is not failed",
       "items": [
-        "A timeout or crash mid-call is asked again with the same key, even past MaxAttempts: releasing the hold after a payment that happened would pay twice"
+        "Each attempt is a payout.bank-payment-requested.v1 with the same key (payout id); no answer by Payout:Processor:BankTimeout (30 s) is an unknown outcome, asked again even past MaxAttempts: releasing the hold after a payment that happened would pay twice"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Partners only through Kafka",
+      "items": [
+        "The fake bank runs in the Partners service with its memory in database partners (fake_bank.payments); Payout makes no HTTP or in-process call to it",
+        "Requests and answers leave through outboxes and arrive through inboxes; answers have stable event ids"
       ]
     },
     {
@@ -297,7 +349,7 @@
       "items": [
         "FAIL-... always declined (bank-declined)",
         "FLAKY-... 503 twice, then paid (3 attempts)",
-        "OK-... paid at once; anything else fails at FailureRate 0.2"
+        "OK-... paid at once; anything else fails at Partners:Bank:FailureRate 0.2 (a lost answer is a timeout)"
       ]
     },
     {

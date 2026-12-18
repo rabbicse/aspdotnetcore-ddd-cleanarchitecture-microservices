@@ -33,10 +33,10 @@ Two deployment targets are in use:
 - **Scripts.** `devops/scripts/up.sh` (bash) and `devops/scripts/up.ps1` (PowerShell) take overlay names, then
   Compose arguments after `--`; without arguments they run `up --build --detach --wait`. They refuse to run without
   the env file (`devops/.env`, or `KYC_ENV_FILE`). Implied overlays: none named means `postgres`; `mssql` adds
-  `postgres` (the job store stays in PostgreSQL); `screening` adds `search`; `analytics` or `audit` adds
+  `postgres` (the job store stays in PostgreSQL); `screening` adds `search`; `wallet` or `payout` adds `partners`; `analytics` or `audit` adds
   `compose.clickhouse.yml`.
-- **`all`** = `postgres search minio wallet screening payout notification accounting web realtime gateway analytics
-  audit observability`. **`identity` is opt-in** (`up.sh all identity`): it adds Chabi and switches auth on for
+- **`all`** = `postgres search minio wallet screening payout partners notification accounting web realtime gateway
+  analytics audit observability`. **`identity` is opt-in** (`up.sh all identity`): it adds Chabi and switches auth on for
   wallet, screening, payout, accounting, web, realtime, gateway and analytics. E2E and k6 run without it.
 - **One-shot init containers** (`kafka-init`, `postgres-init`, `minio-init`, `audit-init`, `analytics-init`,
   `identity-init`, `debezium-init`) run on every start, are idempotent and never delete anything; dependants wait for
@@ -60,7 +60,7 @@ Two deployment targets are in use:
 |---|---|---|---|
 | KYC | `microservices/KYC/Dockerfile` | `final` (API), `worker` | `mcr.microsoft.com/dotnet/sdk:10.0` / `aspnet:10.0`, non-root (`$APP_UID`) |
 | Wallet, Screening, Payout, Accounting | `microservices/<S>/Dockerfile` | `api`, `worker` | same |
-| Notification | `microservices/Notification/Dockerfile` | `worker` | same |
+| Notification, Partners | `microservices/<S>/Dockerfile` | `worker` | same |
 | Gateway | `microservices/Gateway/Dockerfile` | `gateway` | same |
 | Audit, Analytics | `microservices/<S>/Dockerfile` | `consumer`, `api` | `golang:1.27` build, `gcr.io/distroless/static-debian12:nonroot` runtime |
 | Realtime | `microservices/Realtime/Dockerfile` | single stage runtime | same as Audit |
@@ -91,6 +91,7 @@ storyline `master` only); pull-request triggers use the same path filters (story
 | `wallet-ci.yml` | `microservices/Wallet/**` | `build-and-test` | Build, fast and integration tests, `api` and `worker` images | `wallet-test-results` |
 | `screening-ci.yml` | `microservices/Screening/**`, `devops/compose/compose.screening.yml`, `devops/debezium/**` | `build-and-test` | Same, integration tests with PostgreSQL and Elasticsearch | `screening-test-results` |
 | `payout-ci.yml` | `microservices/Payout/**` | `build-and-test` | Same | `payout-test-results` |
+| `partners-ci.yml` | `microservices/Partners/**`, `devops/**`, `docs/events.md` | `build-and-test` | Same, integration tests with PostgreSQL, `worker` image only | `partners-test-results` |
 | `notification-ci.yml` | `microservices/Notification/**` | `build-and-test` | Same, `worker` image only | `notification-test-results` |
 | `accounting-ci.yml` | `microservices/Accounting/**`, `docs/events.md` | `build-and-test` | Same | `accounting-test-results` |
 | `gateway-ci.yml` | `microservices/Gateway/**`, `devops/compose/compose.gateway*.yml` | `build-and-test` | Build, in-process tests, image, smoke run of the image | `gateway-test-results` |
@@ -100,7 +101,7 @@ storyline `master` only); pull-request triggers use the same path filters (story
 | `message-sandbox-ci.yml` | `tools/message-sandbox/**` | `build-and-test` | Same, one image | none |
 | `web-ci.yml` | `clients/web/**`, `devops/compose/compose.web.yml` | `build-and-test` | `npm ci`, lint, typecheck, tests, production build, image | none |
 | `mobile-ci.yml` | `clients/mobile/**` | `build-and-test`; `ios` (only on `workflow_dispatch`, `macos-latest`) | Format check, analyze, tests, debug APK; unsigned iOS debug build | `wallet-mobile-debug-apk` (kept 7 days) |
-| `storyline-e2e.yml` | `microservices/**`, `tools/message-sandbox/**`, `devops/**`, `tests/Storyline.EndToEndTests/**` | `storyline` | Stack `postgres search wallet screening payout notification accounting` (`--wait-timeout 900`), the six wallet cases | `storyline-e2e-results` (TRX, `compose-ps.log`, `compose.log`) |
+| `storyline-e2e.yml` | `microservices/**`, `tools/message-sandbox/**`, `devops/**`, `tests/Storyline.EndToEndTests/**` | `storyline` | Stack `postgres search wallet screening payout partners notification accounting` (`--wait-timeout 900`), the six wallet cases | `storyline-e2e-results` (TRX, `compose-ps.log`, `compose.log`) |
 
 Stack jobs copy `devops/.env.example` to `devops/.env` (the `CHANGE_ME` placeholders are valid values for CI),
 validate with `up.sh <overlays> -- config --quiet`, start with `up --build --detach --wait`, and always tear down with

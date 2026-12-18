@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "1a88a09c-e038-4b77-9faf-6f782fab687c",
+  "receiptId": "0f71bb07-914d-49b9-81a8-03f6c2afa1a8",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
   "input": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\system-design.json",
   "output": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\system-design.html",
   "specification": {
-    "sha256": "507da3fdf3c98c15a2894e4675bff7a0967b8f03a5046d6bcb352489eb1b9c2a",
-    "bytes": 6625
+    "sha256": "cc022e212f2b728fa554b69263e063356973d132c26870fd03f4265718903356",
+    "bytes": 7526
   },
   "artifact": {
-    "sha256": "00c2d0595b3e788939d77802003257e39ed1c7eed95c22919333ee0921b8176b",
-    "bytes": 972286
+    "sha256": "2844bf2673d23be89c71efa2c33418936fd615408f9bb57307afe0a494ddc293",
+    "bytes": 979418
   }
 }

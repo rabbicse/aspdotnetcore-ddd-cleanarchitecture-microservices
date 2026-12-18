@@ -13,6 +13,7 @@ pushes to `master` and `feature/**` branches, on pull requests, and on demand (`
 | `wallet-ci.yml` | `microservices/Wallet/**` | Build, fast tests, integration tests (Testcontainers PostgreSQL), build both images |
 | `screening-ci.yml` | `microservices/Screening/**`, `devops/compose/compose.screening.yml`, `devops/debezium/**` | Build, fast tests, integration tests (PostgreSQL, Elasticsearch), images |
 | `payout-ci.yml` | `microservices/Payout/**` | Build, fast tests, integration tests, images |
+| `partners-ci.yml` | `microservices/Partners/**`, `devops/**`, `docs/events.md` | Build, fast tests, integration tests (PostgreSQL), image |
 | `notification-ci.yml` | `microservices/Notification/**` | Build, fast tests, integration tests (PostgreSQL, Mailpit, Kafka), image |
 | `accounting-ci.yml` | `microservices/Accounting/**`, `docs/events.md` | Build, fast tests, integration tests, images |
 | `gateway-ci.yml` | `microservices/Gateway/**`, `devops/compose/compose.gateway*.yml` | Build, in-process tests, image, a smoke run of the image |
@@ -22,7 +23,7 @@ pushes to `master` and `feature/**` branches, on pull requests, and on demand (`
 | `message-sandbox-ci.yml` | `tools/message-sandbox/**` | `gofmt`, `go vet`, unit tests with `-race`, integration tests, image |
 | `web-ci.yml` | `clients/web/**`, `devops/compose/compose.web.yml` | `npm ci`, lint, typecheck, Vitest, production build, image |
 | `mobile-ci.yml` | `clients/mobile/**` | Flutter 3.44.0 on Linux: format check, analyze, tests, Android debug APK; the unsigned iOS build on `macos-latest` runs **only on manual dispatch** |
-| `storyline-e2e.yml` | `microservices/**`, `tools/message-sandbox/**`, `devops/**`, `tests/Storyline.EndToEndTests/**` (pushes to `master` only, and on demand) | Start `postgres search wallet screening payout notification accounting`, run the six-case storyline, upload `compose ps` and every container's log on failure |
+| `storyline-e2e.yml` | `microservices/**`, `tools/message-sandbox/**`, `devops/**`, `tests/Storyline.EndToEndTests/**` (pushes to `master` only, and on demand) | Start `postgres search wallet screening payout partners notification accounting`, run the six-case storyline, upload `compose ps` and every container's log on failure |
 
 Shared pieces:
 

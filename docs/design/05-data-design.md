@@ -19,7 +19,8 @@ Related: [event contract](../events.md), [idempotency](../idempotency.md), [wall
 | KYC | EventStoreDB (streams `customer-*`, `customerowner-*`); PostgreSQL database `kyc` (or SQL Server, `mssql` overlay); MongoDB database `KYC`; Elasticsearch alias `kyc-customers`; ClickHouse database `kyc`; cache (DistCache or Redis); MinIO bucket `kyc-documents` | `kyc` (PostgreSQL), `kyc-documents` (MinIO) | Write DB through PgBouncer; job store (`jobs` schema) directly on `postgres:5432` |
 | Wallet | PostgreSQL `wallet` | `wallet` | PgBouncer |
 | Screening | PostgreSQL `screening`; Elasticsearch aliases `screening-sanctions`, `screening-checks` | `screening`; `screening_cdc` (replication, read only) | PgBouncer; Debezium directly on `postgres:5432` |
-| Payout | PostgreSQL `payout` (schema `public` and `fake_bank`) | `payout` | PgBouncer |
+| Payout | PostgreSQL `payout` | `payout` | PgBouncer |
+| Partners | PostgreSQL `partners` (schemas `public`, `fake_card`, `fake_bank`) | `partners` | PgBouncer |
 | Notification | PostgreSQL `notification` | `notification` | PgBouncer |
 | Accounting | PostgreSQL `accounting` | `accounting` | PgBouncer |
 | Audit (Go) | ClickHouse database `audit` | `audit_writer`, `audit_reader` | ClickHouse native protocol |
@@ -53,9 +54,10 @@ How isolation is enforced ([02-services.sh](../../devops/postgres/init/02-servic
 | Service | Aggregates and entities | Business keys (unique) | References to other services (by id only, no foreign key) |
 |---|---|---|---|
 | KYC | `Customer` (event sourced) with `CustomerDocument`s; value objects `PersonName`, `DateOfBirth`, `Address`; owner reservation per Chabi `sub`; background job | customer id; one live customer per owner (`customerowner-{ownerId}`); job `(kind, owner, idempotency_key)` | owner id = Chabi `sub` |
-| Wallet | `WalletAccount` with `Hold`s; `Transfer`; `Withdrawal`; ledger postings (`LedgerEntry`); `VerifiedCustomer` (local copy of `kyc.customer-verified.v1`) | one wallet per customer; one hold per transfer or withdrawal; `(posting_id, wallet_id)` | `customer_id` (KYC), `owner_id` (Chabi) |
+| Wallet | `WalletAccount` with `Hold`s; `TopUp`; `Transfer`; `Withdrawal`; ledger postings (`LedgerEntry`); `VerifiedCustomer` (local copy of `kyc.customer-verified.v1`) | one wallet per customer; one hold per transfer or withdrawal; `(posting_id, wallet_id)` | `customer_id` (KYC), `owner_id` (Chabi) |
 | Screening | `SanctionsEntry` (the list); `ScreeningCheck` (customer or transfer) | `source_event_id`; `transfer_id`; `(customer_id, requested_on_utc)` | `customer_id` (KYC), `transfer_id`, sender and recipient customer ids (Wallet) |
-| Payout | `Payout`; fake bank payment (test double of the bank) | one payout per `withdrawal_id`; bank payment per idempotency key | `withdrawal_id`, `wallet_id` (Wallet) |
+| Payout | `Payout` | one payout per `withdrawal_id` | `withdrawal_id`, `wallet_id` (Wallet) |
+| Partners | `CardCharge` (fake card gateway), `BankPayment` (fake bank) | one charge per `top_up_id`; one payment per idempotency key (payout id) | `top_up_id`, `wallet_id` (Wallet), payout id (Payout) |
 | Notification | `CustomerNotification` | `DeduplicationKey` (template + business id) | `CustomerId` (KYC), source event id |
 | Accounting | `Account` (chart of accounts, seeded); `JournalEntry` with `JournalLine`s; settlement facts `PayoutOutcome`, `WalletBalanceReport` | `(kind, source_id)` per entry; account `number` | `source_id`, `wallet_id`, `payout_id`, `withdrawal_id`, `top_up_id` |
 
@@ -90,10 +92,11 @@ version.
 | `verified_customers` | `customer_id` | | | |
 | `wallets` | `id` | `customer_id`; `version` is a concurrency token | `customer_id` → `verified_customers` | `owner_id` |
 | `holds` | `id` | | `wallet_id` → `wallets` | `(wallet_id, status)` |
-| `transfers` | `id` | `hold_id` | `from_wallet_id`, `to_wallet_id` → `wallets`; `hold_id` → `holds` | `from_wallet_id`, `to_wallet_id` |
-| `withdrawals` | `id` | `hold_id` | `wallet_id` → `wallets`; `hold_id` → `holds` | `wallet_id` |
+| `transfers` | `id` | `hold_id` | `from_wallet_id`, `to_wallet_id` → `wallets`; `hold_id` → `holds` | `from_wallet_id`, `to_wallet_id`, `(status, created_on)` |
+| `withdrawals` | `id` | `hold_id` | `wallet_id` → `wallets`; `hold_id` → `holds` | `wallet_id`, `(status, created_on)` |
 | `ledger_entries` | `id` | `(posting_id, wallet_id)` | `wallet_id` → `wallets` (null for external accounts) | `(wallet_id, created_on)` |
-| `idempotency_keys` | `key` (varchar 300) | `version` is a concurrency token; `locked_until` marks a top-up in flight | | `expires_on` |
+| `top_ups` | `id` | status `Pending`/`Completed`/`Declined`, `decline_reason`, `card_reference` | `wallet_id` → `wallets` | `(status, created_on)` |
+| `idempotency_keys` | `key` (varchar 300) | `version` is a concurrency token | | `expires_on` |
 
 ### Screening (`screening`)
 
@@ -119,10 +122,25 @@ No foreign keys. The migration `SanctionsListAndIdempotencyKeys` also creates th
 | Table | Primary key | Unique / constraints | Other indexes |
 |---|---|---|---|
 | `payouts` | `id` | `ux_payouts_withdrawal_id`; `lease_token` concurrency token | `ix_payouts_due` on `next_attempt_at` where `status = 'Pending'` |
-| `fake_bank.payments` | `idempotency_key` (uuid) | | |
 
 `payouts` carries the claim columns (`locked_by`, `locked_until`, `lease_token`), the retry state (`attempts`,
-`next_attempt_at`, `last_error`) and `outcome_unknown`, which is saved before each bank call.
+`next_attempt_at`, `last_error`), `outcome_unknown` (saved with each attempt and its bank request) and
+`answer_due_at` (when the attempt's answer is due). The fake bank's `fake_bank.payments` moved to Partners
+(migration `BankOverKafka` drops it here).
+
+### Partners (`partners`)
+
+![Partners database ERD](05-data/partners.erd.svg)
+
+[Interactive](05-data/partners.erd.html) · source: [PartnersDbContextModelSnapshot.cs](../../microservices/Partners/src/Infrastructures/Partners.Infrastructure/Persistence/Migrations/PartnersDbContextModelSnapshot.cs)
+
+| Table | Primary key | Columns | Other indexes |
+|---|---|---|---|
+| `fake_card.charges` | `top_up_id` | `wallet_id`, `amount`, `currency`, `outcome`, `reference` or `reason_code`, `requests`, `first_requested_at`, `answered_at` | |
+| `fake_bank.payments` | `idempotency_key` (the payout id) | `amount`, `currency`, `calls`, `outcome`, `bank_reference` or `code`, `answered_attempt`, `first_call_at`, `answered_at` | |
+
+Plus `outbox_messages` and `inbox_messages` (migration `InitialCreate`). One row per partner idempotency key: the
+first definitive answer is stored and re-sent for a repeated key. The beneficiary reference is never stored.
 
 ### Notification (`notification`)
 
@@ -339,7 +357,7 @@ The repository contains no backup tooling; these are the facts a backup plan mus
 | Store | Compose volume | Role in a restore |
 |---|---|---|
 | EventStoreDB | `kyc-eventstore-data` | KYC's source of truth: back it up first |
-| PostgreSQL (all service databases, `kyc`, `identity`) | `kyc-postgres-data` | Source of truth for Wallet, Screening, Payout, Notification, Accounting, Chabi; holds KYC's outbox, inbox, checkpoint and idempotency index |
+| PostgreSQL (all service databases, `kyc`, `identity`) | `kyc-postgres-data` | Source of truth for Wallet, Screening, Payout, Partners, Notification, Accounting, Chabi; holds KYC's outbox, inbox, checkpoint and idempotency index |
 | SQL Server (`mssql` overlay) | `kyc-mssql-data` | KYC write model instead of PostgreSQL |
 | MinIO | `kyc-minio-data` | Document files (bucket versioning is on) |
 | MongoDB, Elasticsearch | `kyc-mongo-data`, `kyc-elasticsearch-data` | Derived. KYC has no automated reindex yet (a mapping change bumps `Search:IndexVersion` and is rebuilt by hand) |
@@ -366,7 +384,7 @@ Points that follow from the design:
   (`KYC.Write.Postgres.Infrastructure`) and SQL Server (`Database__Provider=SqlServer`, `KYC.Write.MsSql.Infrastructure`),
   and the job store has its own (`KYC.BackgroundJobs.Infrastructure`, PostgreSQL only). The commands are in
   [CLAUDE.md](../../CLAUDE.md).
-- **Applying:** `Database:MigrateOnStartup=true` only in `Docker` (KYC, Wallet, Screening, Payout, Accounting via
+- **Applying:** `Database:MigrateOnStartup=true` only in `Docker` (KYC, Wallet, Screening, Payout, Partners, Accounting via
   `appsettings.Docker.json`; Notification via its compose overlay); elsewhere migrations are applied explicitly.
 - **Data-preserving migrations:** renames instead of drops (`EventSourcedCustomers`), backfills in SQL
   (`IdempotencyExpiry` sets `expires_on`, `DeduplicateNotificationsByBusinessKey` fills keys,

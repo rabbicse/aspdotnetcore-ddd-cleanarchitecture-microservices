@@ -11,9 +11,10 @@ README and docs rather than copying them; where the two differ, the code and the
 | Service | Language | Role | LLD |
 |---|---|---|---|
 | KYC | .NET 10 | Customer onboarding, event sourced on EventStoreDB; read models, search, analytics, jobs, documents | [kyc.md](kyc.md) |
-| Wallet | .NET 10 | Wallets, top-ups, double-entry ledger; orchestrates the transfer and withdrawal sagas | [wallet.md](wallet.md) |
+| Wallet | .NET 10 | Wallets, asynchronous top-ups, double-entry ledger; orchestrates the transfer and withdrawal sagas | [wallet.md](wallet.md) |
 | Screening | .NET 10 | Sanctions screening of customers and transfers; sanctions list, Elasticsearch matching, CDC | [screening.md](screening.md) |
-| Payout | .NET 10 | Pays withdrawals out through an unreliable (fake) bank: leases, retries, unknown outcomes | [payout.md](payout.md) |
+| Payout | .NET 10 | Pays withdrawals out through an unreliable (fake) bank asked over Kafka: leases, retries, answer deadline, unknown outcomes | [payout.md](payout.md) |
+| Partners | .NET 10 | The fake card gateway and fake bank, reached only through Kafka request and result topics (worker only) | [partners.md](partners.md) |
 | Notification | .NET 10 | Emails customers on wallet and KYC events (worker only) | [notification.md](notification.md) |
 | Accounting | .NET 10 | General ledger: balanced journal entries from the money events | [accounting.md](accounting.md) |
 | Gateway | .NET 10 (YARP) | API gateway: routing, edge auth, rate limits, correlation | [gateway.md](gateway.md) |
@@ -48,7 +49,7 @@ Notification has no API).
 
 ## Shared conventions (.NET services)
 
-KYC, Wallet, Screening, Payout, Notification and Accounting follow the same conventions; each LLD only notes where a
+KYC, Wallet, Screening, Payout, Partners, Notification and Accounting follow the same conventions; each LLD only notes where a
 service departs from them. The Go services (Audit, Analytics, Realtime) and the Gateway have their own layouts,
 described in their LLDs.
 
@@ -64,7 +65,7 @@ Dependencies point inward: `<S>.API` / `<S>.Worker` → `<S>.Infrastructure` →
   FluentValidation validators, ports (repositories, unit of work, clients), integration event classes and the
   `IIntegrationEventMapper` that turns domain events into them.
 - **Infrastructure**: EF Core (or EventStoreDB for KYC's customer), Kafka through Mehedi.EventBus, OpenTelemetry,
-  authentication, partner fakes. Each project exposes an `Add*` extension that the hosts compose.
+  authentication. Each project exposes an `Add*` extension that the hosts compose.
 - **Hosts**: an API (HTTP, OpenAPI, RFC 9457 errors, `/health/live` and `/health/ready`, the outbox relay) and a Worker
   (Kafka consumers and background processors; a web host only to answer `/health/*`). Two images from one Dockerfile
   (`--target api`, `--target worker`).
@@ -138,8 +139,9 @@ All services follow [docs/idempotency.md](../../idempotency.md):
 2. **Messages.** Inbox by event id, plus idempotency on business state backed by a unique index: a message for
    something already in the target state is a no-op, a contradicting one for something finished is logged and
    ignored.
-3. **Partner calls.** A fixed key committed before the call; an unknown outcome is asked again with the same key, never
-   treated as failed.
+3. **Partner calls.** A fixed key; the card gateway and the bank are asked over Kafka (the request committed in the
+   outbox with its attempt), SMTP directly (the attempt committed before the call); an unknown outcome is asked again
+   with the same key, never treated as failed.
 
 ### Concurrency
 

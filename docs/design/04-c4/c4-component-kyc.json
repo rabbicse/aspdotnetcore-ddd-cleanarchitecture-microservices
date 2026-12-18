@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
       "provider": "github",
-      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+      "revision": "bae53f30b7ecd2243d65ab977c8742c852fdcb0c"
     },
     "legend": {
       "entries": {
@@ -37,8 +37,14 @@
       "id": "clients",
       "type": "frontend",
       "label": "Web and mobile apps",
-      "sublabel": "HTTP JSON, Idempotency-Key",
+      "sublabel": "through the gateway's /kyc route",
       "sources": [
+        {
+          "path": "clients/web/lib/server/config.ts",
+          "line": 16,
+          "end_line": 35,
+          "label": "GATEWAY_URL, /kyc"
+        },
         {
           "path": "clients/web/lib/api/kyc.ts",
           "line": 85,
@@ -53,7 +59,8 @@
       "size": [
         200,
         56
-      ]
+      ],
+      "explanation": "The web app's Next.js proxy (/backend/kyc) and the mobile app call {GATEWAY_URL}/kyc/...; the YARP gateway strips the prefix and forwards Authorization and Idempotency-Key unchanged. Document files go straight to MinIO with presigned URLs."
     },
     {
       "id": "controllers",
@@ -459,8 +466,8 @@
         },
         {
           "path": "microservices/KYC/src/Presentation/KYC.Worker/Program.cs",
-          "line": 37,
-          "end_line": 43
+          "line": 41,
+          "end_line": 47
         }
       ],
       "pos": [
@@ -691,7 +698,7 @@
       "id": "k1",
       "from": "clients",
       "to": "controllers",
-      "label": "HTTP JSON",
+      "label": "HTTP JSON via gateway",
       "variant": "emphasis"
     },
     {
@@ -955,7 +962,7 @@
       "dot": "slate",
       "title": "Left out",
       "items": [
-        "Auth (KYC.Identity.Infrastructure), OpenTelemetry, health checks, the legacy import, CustomerMetricsHandler",
+        "Auth (KYC.Identity.Infrastructure), OpenTelemetry, health checks (readiness: write database, EventStoreDB, MongoDB, Kafka, cache, in both hosts), the legacy import, CustomerMetricsHandler",
         "The SQL Server write-store variant (Database:Provider)"
       ]
     }

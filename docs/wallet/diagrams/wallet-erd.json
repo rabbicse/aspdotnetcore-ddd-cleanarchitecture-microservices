@@ -25,6 +25,10 @@
           "key": "pk"
         },
         {
+          "name": "owner_id",
+          "type": "varchar(200)"
+        },
+        {
           "name": "verified_on",
           "type": "timestamptz"
         }
@@ -51,6 +55,10 @@
             "fk"
           ],
           "references": "verified_customers.customer_id"
+        },
+        {
+          "name": "owner_id",
+          "type": "varchar(200)"
         },
         {
           "name": "balance_minor",
@@ -129,22 +137,34 @@
           "key": "pk"
         },
         {
-          "name": "wallet_id",
+          "name": "posting_id",
           "type": "uuid",
-          "key": "fk",
-          "references": "wallets.id"
+          "key": "uk"
         },
         {
-          "name": "posting_id",
-          "type": "uuid"
+          "name": "kind",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "account",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": [
+            "uk",
+            "fk"
+          ],
+          "references": "wallets.id"
         },
         {
           "name": "amount_minor",
           "type": "bigint"
         },
         {
-          "name": "kind",
-          "type": "text"
+          "name": "currency",
+          "type": "char(3)"
         },
         {
           "name": "created_on",
@@ -176,6 +196,14 @@
           "type": "uuid",
           "key": "fk",
           "references": "wallets.id"
+        },
+        {
+          "name": "sender_customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "recipient_customer_id",
+          "type": "uuid"
         },
         {
           "name": "hold_id",
@@ -229,6 +257,10 @@
           "references": "wallets.id"
         },
         {
+          "name": "customer_id",
+          "type": "uuid"
+        },
+        {
           "name": "hold_id",
           "type": "uuid",
           "key": "fk",
@@ -274,12 +306,16 @@
       "attributes": [
         {
           "name": "key",
-          "type": "text",
+          "type": "varchar(300)",
           "key": "pk"
         },
         {
           "name": "request_hash",
-          "type": "text"
+          "type": "varchar(64)"
+        },
+        {
+          "name": "resource_id",
+          "type": "uuid"
         },
         {
           "name": "response_status",
@@ -292,6 +328,14 @@
         {
           "name": "created_on",
           "type": "timestamptz"
+        },
+        {
+          "name": "expires_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "version",
+          "type": "integer"
         }
       ]
     },
@@ -384,6 +428,59 @@
           "type": "varchar(512)"
         }
       ]
+    },
+    {
+      "id": "top_ups",
+      "label": "top_ups",
+      "sublabel": "Top-up state while Partners charges the card",
+      "tag": "Sagas",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "decline_reason",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "card_reference",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "updated_on",
+          "type": "timestamptz"
+        }
+      ]
     }
   ],
   "relationships": [
@@ -455,6 +552,15 @@
       "toCardinality": "one",
       "identifying": false,
       "label": "holds funds"
+    },
+    {
+      "id": "top_up_wallet",
+      "from": "top_ups",
+      "to": "wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "credits"
     }
   ],
   "cards": [
@@ -471,7 +577,7 @@
       "dot": "violet",
       "title": "Sagas",
       "items": [
-        "transfers and withdrawals hold the saga state, so it survives restarts",
+        "top_ups, transfers and withdrawals hold the saga state, so it survives restarts",
         "Compensation sets holds.status to Released"
       ]
     },
@@ -480,7 +586,7 @@
       "title": "Messaging",
       "items": [
         "inbox_messages makes at-least-once delivery safe",
-        "outbox_messages is relayed to Kafka (wallet.events, screening.requests, payout.requests)"
+        "outbox_messages is relayed to Kafka (wallet.events, screening.requests, payout.requests, partners.card-charge-requests)"
       ]
     }
   ]

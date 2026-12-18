@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Top-up: asynchronous card charge through Partners",
+    "output": "docs/wallet/diagrams/topup-sequence.html",
+    "locale": "en",
+    "quality_profile": "showcase"
+  },
+  "participants": [
+    {
+      "id": "app",
+      "type": "frontend",
+      "label": "Customer app",
+      "sublabel": "web / mobile"
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "YARP, /wallet"
+    },
+    {
+      "id": "wallet",
+      "type": "backend",
+      "label": "Wallet",
+      "sublabel": "API + worker"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "topics"
+    },
+    {
+      "id": "partners",
+      "type": "backend",
+      "label": "Partners",
+      "sublabel": "fake card gateway"
+    },
+    {
+      "id": "notification",
+      "type": "backend",
+      "label": "Notification",
+      "sublabel": "email"
+    }
+  ],
+  "segments": [
+    {
+      "from": 152,
+      "to": 449,
+      "label": "Request (case 3)"
+    },
+    {
+      "from": 461,
+      "to": 605,
+      "label": "Charge the card"
+    },
+    {
+      "from": 617,
+      "to": 795,
+      "label": "Approved"
+    },
+    {
+      "from": 807,
+      "to": 934,
+      "label": "Declined"
+    },
+    {
+      "from": 946,
+      "to": 1073,
+      "label": "Read the outcome"
+    }
+  ],
+  "messages": [
+    {
+      "id": "request",
+      "from": "app",
+      "to": "gateway",
+      "label": "POST /wallet/api/wallets/{id}/top-ups",
+      "variant": "emphasis",
+      "note": "Idempotency-Key",
+      "y": 170
+    },
+    {
+      "id": "forward",
+      "from": "gateway",
+      "to": "wallet",
+      "label": "POST /api/wallets/{id}/top-ups",
+      "note": "one tx: TopUp Pending, key + 202 answer, outbox row",
+      "y": 221
+    },
+    {
+      "id": "accepted",
+      "from": "wallet",
+      "to": "app",
+      "label": "202 Pending (topUpId)",
+      "variant": "return",
+      "note": "Location /wallet/api/top-ups/{id}",
+      "y": 306
+    },
+    {
+      "id": "publish-request",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.card-charge-requested.v1",
+      "variant": "dashed",
+      "note": "topic partners.card-charge-requests, key topUpId",
+      "y": 374
+    },
+    {
+      "id": "consume-request",
+      "from": "kafka",
+      "to": "partners",
+      "label": "card charge request",
+      "variant": "dashed",
+      "note": "first answer per topUpId is kept and re-sent",
+      "y": 479
+    },
+    {
+      "id": "publish-answer",
+      "from": "partners",
+      "to": "kafka",
+      "label": "card-charge-approved | -declined.v1",
+      "variant": "dashed",
+      "note": "topic partners.card-charge-results",
+      "y": 547
+    },
+    {
+      "id": "consume-approved",
+      "from": "kafka",
+      "to": "wallet",
+      "label": "partners.card-charge-approved.v1",
+      "variant": "dashed",
+      "note": "one tx: credit, ledger, Completed",
+      "y": 635
+    },
+    {
+      "id": "publish-topped",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.topped-up.v1",
+      "variant": "dashed",
+      "note": "topic wallet.events",
+      "y": 703
+    },
+    {
+      "id": "notify-topped",
+      "from": "kafka",
+      "to": "notification",
+      "label": "topped-up",
+      "variant": "dashed",
+      "note": "email customer",
+      "y": 754
+    },
+    {
+      "id": "consume-declined",
+      "from": "kafka",
+      "to": "wallet",
+      "label": "partners.card-charge-declined.v1",
+      "variant": "dashed",
+      "note": "Declined, nothing credited",
+      "y": 825
+    },
+    {
+      "id": "publish-declined",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.top-up-declined.v1",
+      "variant": "dashed",
+      "note": "reason code only",
+      "y": 893
+    },
+    {
+      "id": "poll",
+      "from": "app",
+      "to": "gateway",
+      "label": "GET /wallet/api/top-ups/{id}",
+      "note": "or follow Realtime",
+      "y": 964
+    },
+    {
+      "id": "poll-forward",
+      "from": "gateway",
+      "to": "wallet",
+      "label": "GET /api/top-ups/{id}",
+      "y": 1015
+    },
+    {
+      "id": "status",
+      "from": "wallet",
+      "to": "app",
+      "label": "Pending | Completed | Declined",
+      "variant": "return",
+      "y": 1055
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Asynchronous by design",
+      "items": [
+        "Wallet makes no HTTP call to the card gateway: the request and the answer travel on Kafka through outbox and inbox",
+        "A replay of the same Idempotency-Key answers the original 202 Pending"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "No timer",
+      "items": [
+        "A top-up is never failed on a timer (the card may still be charged)",
+        "One pending longer than Sagas:Monitoring:TopUpStuckAfter (5 min) raises the TopUpsStuckPending alert"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Charged once",
+      "items": [
+        "topUpId is the card gateway's idempotency key; Partners re-sends its stored answer under the same event id",
+        "A finished top-up ignores any later answer"
+      ]
+    }
+  ]
+}

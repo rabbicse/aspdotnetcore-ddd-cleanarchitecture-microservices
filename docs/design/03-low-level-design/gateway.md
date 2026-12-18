@@ -13,6 +13,12 @@ by path prefix and handles edge concerns.
 - **Never**: holds state or a database, consumes or publishes events, mints or exchanges tokens, decides permissions
   or ownership (`403` stays with the services), or handles idempotency (`Idempotency-Key` and `Idempotency-Replayed`
   pass through unchanged).
+- **Clients**: all client traffic goes through it. The web client's server-side proxy sends `/backend/kyc/...` and
+  `/backend/wallet/...` to `{GATEWAY_URL}/kyc/...` and `/wallet/...` (compose: `http://gateway:8080`) and maps a
+  rewritten `Location` back to its own `/backend/...` path; the browser opens live updates at `/realtime/ws`
+  (`REALTIME_PUBLIC_URL`). The mobile app derives `/kyc`, `/wallet` and `/realtime/ws` from one `GATEWAY_URL`
+  (`--dart-define`). Only the message sandbox (a dev tool) and Chabi are reached directly
+  ([README, Clients](../../../microservices/Gateway/README.md#clients)).
 
 ## 2. Project structure
 
@@ -189,8 +195,6 @@ Run: `dotnet test Gateway.slnx`. CI: `.github/workflows/gateway-ci.yml` (build, 
 
 ## 14. Known limitations
 
-- The clients reach the services only through the gateway ([README, Clients](../../../microservices/Gateway/README.md#clients));
-  the message sandbox (a dev tool) and Chabi stay direct.
 - On the local stack all host clients reach the gateway from Docker's bridge address, and every request of the web
   client comes from the web server's address, so anonymous callers share one rate-limit bucket (per `sub` with edge
   auth).

@@ -1,11 +1,11 @@
 # Architecture Overview
 
 - **Clean Architecture** inside every service, **events on Kafka** between them.
-- Services share no code and no database; Kafka is the only link. Clients call the APIs over HTTP.
+- Services share no code and no database; Kafka is the only link, also to the (fake) card gateway and bank in
+  Partners. Clients call the APIs over HTTP through the gateway.
 - .NET 10 for the business services and the gateway; Go for Audit, Analytics, Realtime and the message sandbox.
 
-Diagrams: [system design](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/system-design/README.md)
-(the gateway and Realtime are still drawn as planned there; both are built).
+Diagrams: [system design](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/system-design/README.md).
 
 ## The system
 
@@ -19,17 +19,16 @@ flowchart LR
     wallet[Wallet]
     scr[Screening]
     pay[Payout]
+    par[Partners]
     notif[Notification]
     acc[Accounting]
     audit["Audit (Go)"]
     ana["Analytics (Go)"]
     kafka{{Kafka}}
     clients --> gw
-    clients -.->|today, directly| kyc & wallet
-    clients --> rt
     clients -.-> chabi
     gw --> kyc & wallet & scr & pay & acc & ana & rt
-    kyc & wallet & scr & pay <--> kafka
+    kyc & wallet & scr & pay & par <--> kafka
     kafka --> notif & acc & audit & ana & rt
 ```
 
@@ -38,7 +37,8 @@ flowchart LR
 | KYC | Customer registration and verification; the reference service | PostgreSQL or SQL Server, EventStoreDB, MongoDB, DistCache/Redis, Elasticsearch, ClickHouse, MinIO | [[KYC Service]] |
 | Screening | AML: customer names and transfers | PostgreSQL, Elasticsearch (fed by Debezium) | [[Screening Service]] |
 | Wallet | Balances, top-ups, transfer and withdrawal sagas, ledger | PostgreSQL | [[Wallet Service]] |
-| Payout | Pays withdrawals to a fake, unreliable bank | PostgreSQL | [[Payout Service]] |
+| Payout | Pays withdrawals to a fake, unreliable bank, asked over Kafka | PostgreSQL | [[Payout Service]] |
+| Partners | The fake card gateway and bank (worker only, reached through Kafka) | PostgreSQL | [[Partners Service]] |
 | Notification | Emails customers (worker only) | PostgreSQL | [[Notification Service]] |
 | Accounting | General ledger built from the events | PostgreSQL | [[Accounting Service]] |
 | Gateway | One entry point, edge concerns | none | [[API Gateway]] |
