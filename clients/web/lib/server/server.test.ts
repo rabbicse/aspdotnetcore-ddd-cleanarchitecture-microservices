@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { errorCode, readTokens } from "./chabi";
-import { authMode, upstreamUrl } from "./config";
+import { authMode, gatewayUrl, upstreamUrl } from "./config";
 import { expiresSoon, readClaims } from "./jwt";
-import { buildUpstreamUrl, pickRequestHeaders, pickResponseHeaders } from "./proxy";
+import { buildUpstreamUrl, pickRequestHeaders, pickResponseHeaders, rewriteLocation } from "./proxy";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -37,22 +37,66 @@ describe("proxy helpers", () => {
     expect(headers.get("set-cookie")).toBeNull();
     expect(headers.get("server")).toBeNull();
   });
+
+  it("passes the gateway's correlation id back", () => {
+    expect(pickResponseHeaders(new Headers({ "X-Correlation-Id": "c-1" })).get("x-correlation-id")).toBe("c-1");
+  });
+
+  it("points a Location from the gateway back at this app's proxy", () => {
+    const headers = pickResponseHeaders(new Headers({ Location: "/wallet/api/transfers/9" }), {
+      base: "http://gateway:8080/wallet",
+      service: "wallet",
+    });
+    expect(headers.get("location")).toBe("/backend/wallet/api/transfers/9");
+  });
+
+  it("rewrites Locations on the upstream base only", () => {
+    const gateway = "http://gateway:8080/kyc";
+    expect(rewriteLocation("/kyc/api/customers/7?x=1", gateway, "kyc")).toBe("/backend/kyc/api/customers/7?x=1");
+    expect(rewriteLocation("http://gateway:8080/kyc/api/customers/7", gateway, "kyc")).toBe("/backend/kyc/api/customers/7");
+    // Another route of the gateway, another host (presigned storage), a relative reference: unchanged.
+    expect(rewriteLocation("/wallet/api/wallets/1", gateway, "kyc")).toBe("/wallet/api/wallets/1");
+    expect(rewriteLocation("/kycx/api", gateway, "kyc")).toBe("/kycx/api");
+    expect(rewriteLocation("http://minio:9000/kyc-documents/1", gateway, "kyc")).toBe("http://minio:9000/kyc-documents/1");
+    expect(rewriteLocation("//evil.example/x", gateway, "kyc")).toBe("//evil.example/x");
+    expect(rewriteLocation("api/customers/7", gateway, "kyc")).toBe("api/customers/7");
+    // A service reached directly (KYC_API_URL) answers with its own paths.
+    expect(rewriteLocation("/api/customers/7", "http://api:8080", "kyc")).toBe("/backend/kyc/api/customers/7");
+    expect(rewriteLocation("http://api:8080/api/customers/7", "http://api:8080/", "kyc")).toBe("/backend/kyc/api/customers/7");
+  });
 });
 
 describe("config", () => {
-  it("defaults to no auth and local ports", () => {
+  it("defaults to no auth and the gateway on its host port", () => {
     vi.stubEnv("AUTH_MODE", "");
     vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "");
+    vi.stubEnv("GATEWAY_URL", "");
+    vi.stubEnv("KYC_API_URL", "");
     vi.stubEnv("WALLET_API_URL", "");
+    vi.stubEnv("SANDBOX_URL", "");
     expect(authMode()).toBe("none");
-    expect(upstreamUrl("wallet")).toBe("http://localhost:18081");
+    expect(gatewayUrl()).toBe("http://localhost:18090");
+    expect(upstreamUrl("kyc")).toBe("http://localhost:18090/kyc");
+    expect(upstreamUrl("wallet")).toBe("http://localhost:18090/wallet");
+    expect(upstreamUrl("sandbox")).toBe("http://localhost:18099");
   });
 
-  it("reads the environment at run time", () => {
+  it("sends KYC and Wallet through the gateway's route prefixes", () => {
+    vi.stubEnv("GATEWAY_URL", "http://gateway:8080/");
+    vi.stubEnv("KYC_API_URL", "");
+    vi.stubEnv("WALLET_API_URL", " ");
+    expect(upstreamUrl("kyc")).toBe("http://gateway:8080/kyc");
+    expect(upstreamUrl("wallet")).toBe("http://gateway:8080/wallet");
+    expect(buildUpstreamUrl(upstreamUrl("wallet"), ["api", "wallets", "me"], "")).toBe("http://gateway:8080/wallet/api/wallets/me");
+  });
+
+  it("reads the environment at run time; a service URL bypasses the gateway", () => {
     vi.stubEnv("AUTH_MODE", "Chabi");
+    vi.stubEnv("GATEWAY_URL", "http://gateway:8080");
     vi.stubEnv("KYC_API_URL", "http://api:8080/");
     expect(authMode()).toBe("chabi");
     expect(upstreamUrl("kyc")).toBe("http://api:8080");
+    expect(upstreamUrl("wallet")).toBe("http://gateway:8080/wallet");
   });
 });
 

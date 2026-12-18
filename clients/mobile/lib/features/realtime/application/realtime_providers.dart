@@ -5,7 +5,8 @@ import '../../../core/http/api_client.dart';
 import '../data/realtime_client.dart';
 import '../domain/realtime_push.dart';
 
-/// The Realtime client, configured by `--dart-define=REALTIME_URL=...` (empty: off) and the sign-in mode.
+/// The Realtime client: the gateway's `/realtime/ws` (`GATEWAY_URL`), or `--dart-define=REALTIME_URL=...` (empty: off),
+/// and the sign-in mode.
 final realtimeClientProvider = Provider<RealtimeClient>((ref) {
   final config = ref.watch(appConfigProvider);
   final AccessTokenSource tokens = ref.watch(authRepositoryProvider) ?? const NoAccessToken();

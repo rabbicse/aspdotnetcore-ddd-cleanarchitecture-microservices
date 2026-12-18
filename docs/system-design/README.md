@@ -6,8 +6,9 @@ static SVG that follows GitHub's light or dark theme. To change one, edit the JS
 `bin/export-svg.mjs <name>.html <name>.svg auto` (Archify is installed as a project skill in `.claude/skills`).
 
 The edge is drawn as built: the [YARP gateway](../../microservices/Gateway) (overlay `gateway`, :18090) routes to every
-API, but the web and mobile clients do not call it yet (they call KYC and Wallet directly), and
-[Realtime](../../microservices/Realtime) (Go, :18086) pushes each user their own events over WebSocket.
+API, and [Realtime](../../microservices/Realtime) (Go, :18086) pushes each user their own events over WebSocket. The
+web and mobile clients now reach KYC, Wallet and Realtime only through the gateway; diagram 1 still draws them
+calling KYC and Wallet directly and is due to be redrawn (the sequences 3, 4 and 6 leave the gateway hop out).
 
 | # | Diagram | Kind | Shows |
 |---|---|---|---|
@@ -36,7 +37,7 @@ icon marks the role of each part (HTTP API, background worker) and a logo marks 
 at the top explains both. Logos are [Simple Icons](https://simpleicons.org) (CC0); Redis (the classic stacked mark),
 Debezium, Loki, PgBouncer, the fake partners and the role icons are drawn glyphs. It is not an Archify diagram: `system-landscape.gen.js` writes the
 SVG (`npm install simple-icons`, then `node system-landscape.gen.js system-landscape.svg`). The clients are drawn
-behind the gateway; today they still call KYC and Wallet directly (diagram 1 has the edge as built).
+behind the gateway, which is how they are built now.
 
 ## 0b. How work and data flow
 

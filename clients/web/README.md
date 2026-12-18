@@ -34,7 +34,7 @@ library: the whole client is a few small modules you can read in one sitting.
   the [Realtime](../../microservices/Realtime/README.md) service and re-reads balance and ledger when a push about the
   wallet arrives (and after every reconnect); while connected it polls every 60 s instead of 5 s. Route handlers
   cannot upgrade a connection, so the socket does not go through `/backend`: `GET /api/realtime` tells the browser
-  where to connect (`REALTIME_PUBLIC_URL`) and, signed in, hands it the short-lived access token, which it sends as the
+  where to connect (`REALTIME_PUBLIC_URL`, by default the gateway's `ws://localhost:18090/realtime/ws`) and, signed in, hands it the short-lived access token, which it sends as the
   subprotocol `access_token.<jwt>` (browsers cannot set headers on a WebSocket). That is the one place a token reaches
   browser JavaScript; the refresh token stays in its httpOnly cookie. Reconnects back off from 1 s to 30 s.
 - **Documents** go straight from the browser to object storage with KYC's presigned URL: declare the file, `PUT` it
@@ -44,15 +44,26 @@ library: the whole client is a few small modules you can read in one sitting.
 ## How it talks to the backend
 
 ```text
-browser ──/backend/kyc/*──────► Next.js route handler ──► KYC_API_URL     (KYC API)
-        ──/backend/wallet/*───►  (app/backend/…)      ──► WALLET_API_URL  (Wallet API)
-        ──/backend/sandbox/*──►                        ──► SANDBOX_URL     (message sandbox)
-        ──/api/session/*──────► sign in / out          ──► CHABI_URL       (Chabi, AUTH_MODE=chabi)
+browser ──/backend/kyc/*──────► Next.js route handler ──► GATEWAY_URL/kyc/*     ──► KYC API
+        ──/backend/wallet/*───►  (app/backend/…)      ──► GATEWAY_URL/wallet/*  ──► Wallet API
+        ──/backend/sandbox/*──►                        ──► SANDBOX_URL           (message sandbox, direct)
+        ──/api/session/*──────► sign in / out          ──► CHABI_URL             (Chabi, AUTH_MODE=chabi)
+        ──WebSocket────────────────────────────────────► REALTIME_PUBLIC_URL     (gateway /realtime/ws ──► Realtime)
 ```
 
-The browser only calls its own origin, so the services need no CORS. The proxy forwards a short allow-list of headers
-(`Content-Type`, `Accept`, `Idempotency-Key`, `If-Match`) and passes back `Location`, `Idempotency-Replayed`,
-`Retry-After` and `ETag`.
+All API traffic goes through the [API gateway](../../microservices/Gateway/README.md) (YARP): the proxy prefixes the
+path with the service's gateway route (`/backend/wallet/api/wallets/me` → `{GATEWAY_URL}/wallet/api/wallets/me`), and
+the gateway strips it again before the service. `KYC_API_URL` or `WALLET_API_URL`, when set, send that service's calls
+straight to it instead (a service run on its own). The message sandbox is a dev tool, not a platform service, and the
+gateway has no route for it, so `/backend/sandbox` stays direct.
+
+The browser only calls its own origin, so neither the gateway nor the services need CORS for it. The proxy forwards a
+short allow-list of headers (`Content-Type`, `Accept`, `Idempotency-Key`, `If-Match`, `X-Correlation-Id`) and passes
+back `Location`, `Idempotency-Replayed`, `Retry-After`, `ETag` and the gateway's `X-Correlation-Id`. A `Location` on
+the upstream (the gateway answers `/wallet/api/transfers/9`, a service reached directly `/api/transfers/9`) comes back
+as this app's own path, `/backend/wallet/api/transfers/9`; Locations on other hosts are passed on as they are. A
+service that is not running is the gateway's `502` problem, shown as "service could not be reached"; `429` from the
+gateway's rate limit carries `Retry-After` and counts as retryable.
 
 ### Sign-in
 
@@ -62,7 +73,8 @@ The browser only calls its own origin, so the services need no CORS. The proxy f
 - **`AUTH_MODE=chabi`**. Users register and sign in with email and password through Chabi's public application
   `wallet-app` (client id, no secret; [docs/identity.md](../../docs/identity.md)). The route handlers keep the access
   token and Chabi's rotating refresh token in **httpOnly cookies**; browser JavaScript never sees a token. The proxy
-  adds `Authorization: Bearer …` to KYC and Wallet calls and refreshes the access token shortly before it expires
+  adds `Authorization: Bearer …` to KYC and Wallet calls (the gateway forwards it unchanged, and checks it at the edge
+  too with the `identity` overlay) and refreshes the access token shortly before it expires
   (`POST /api/v1/auth/refresh`, JSON, like the mobile app; concurrent requests share one refresh, since refresh tokens
   are single use, and the rotated token replaces the old one). A refused refresh token (`401`
   `invalid_refresh_token` or `refresh_token_reused`) signs the user out; when Chabi is only unreachable or failing,
@@ -87,14 +99,15 @@ npm run dev                    # http://localhost:3000
 Bring the backend up first (from the repository root; see [devops/README.md](../../devops/README.md)):
 
 ```bash
-devops/scripts/up.sh all       # KYC API on :8080; add the wallet, screening, notification overlays as they land
+devops/scripts/up.sh all       # everything, the gateway on :18090 included
 ```
 
-Or run the client in compose too, with the `web` overlay: `http://localhost:13080`.
+The dev server reaches the stack through the gateway on `http://localhost:18090` (overlay `gateway`, in `all`). Or
+run the client in compose too, with the `web` overlay (`http://localhost:13080`); the helper scripts add the `gateway`
+overlay with it, since the web service depends on the gateway:
 
 ```bash
-docker compose --env-file devops/.env -f devops/compose/compose.yml -f devops/compose/compose.postgres.yml \
-  -f devops/compose/compose.web.yml up --build -d web
+devops/scripts/up.sh postgres wallet web       # + gateway
 ```
 
 ### Environment variables
@@ -103,17 +116,18 @@ Read when a request arrives, so one build (and one image) runs anywhere.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KYC_API_URL` | `http://localhost:8080` | KYC API (compose: `http://api:8080`) |
-| `WALLET_API_URL` | `http://localhost:18081` | Wallet API (compose: `http://wallet-api:8080`) |
-| `SANDBOX_URL` | `http://localhost:18099` | Message sandbox (compose: `http://message-sandbox:8080`) |
+| `GATEWAY_URL` | `http://localhost:18090` | The API gateway as this server reaches it (compose: `http://gateway:8080`); KYC on `/kyc`, Wallet on `/wallet` |
+| `KYC_API_URL` | (unset) | Optional: KYC API directly, bypassing the gateway (e.g. `http://localhost:8080`) |
+| `WALLET_API_URL` | (unset) | Optional: Wallet API directly, bypassing the gateway (e.g. `http://localhost:18081`) |
+| `SANDBOX_URL` | `http://localhost:18099` | Message sandbox, always direct (compose: `http://message-sandbox:8080`) |
 | `AUTH_MODE` | value of `NEXT_PUBLIC_AUTH_MODE`, else `none` | `none` or `chabi` |
 | `NEXT_PUBLIC_AUTH_MODE` | `none` | Build-time default for the auth mode (Docker build arg) |
 | `CHABI_URL` | `http://localhost:18080` | Chabi, as this server reaches it (compose: `http://chabi:8080`) |
 | `CHABI_CLIENT_ID` | (none) | `wallet-app`'s client id, printed by `identity-init`; required with `AUTH_MODE=chabi` |
-| `REALTIME_PUBLIC_URL` | `ws://localhost:18086/ws` | Where the **browser** opens the live-updates WebSocket (Realtime, or a gateway path such as `/realtime/ws`); empty turns live updates off |
+| `REALTIME_PUBLIC_URL` | `ws://localhost:18090/realtime/ws` | Where the **browser** opens the live-updates WebSocket: the gateway's route to Realtime (an absolute URL such as `ws://localhost:18086/ws` reaches Realtime directly; a path is resolved against the page); empty turns live updates off |
 
-Compose maps them from `devops/.env`: `WEB_PORT` (13080), `WEB_AUTH_MODE`, `WALLET_APP_CLIENT_ID`, and
-`WEB_KYC_API_URL` / `WEB_WALLET_API_URL` / `WEB_SANDBOX_URL` to point elsewhere.
+Compose maps them from `devops/.env`: `WEB_PORT` (13080), `WEB_AUTH_MODE`, `WALLET_APP_CLIENT_ID`, `WEB_REALTIME_URL`,
+and `WEB_GATEWAY_URL` / `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` / `WEB_SANDBOX_URL` to point elsewhere.
 
 ### Demo inputs
 
@@ -138,7 +152,7 @@ CI: [`.github/workflows/web-ci.yml`](../../.github/workflows/web-ci.yml) runs al
 
 ```text
 app/                       pages (server components that render one client screen each)
-  backend/[service]/…      the proxy to KYC, Wallet and the sandbox
+  backend/[service]/…      the proxy: KYC and Wallet through the gateway, the sandbox directly
   api/session/…            sign in, register, sign out, who am I (Chabi mode)
 components/                screens and UI building blocks (ui.tsx)
 lib/api/                   typed clients: http.ts (problem details), kyc.ts, wallet.ts, sandbox.ts

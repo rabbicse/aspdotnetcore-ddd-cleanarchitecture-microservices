@@ -172,7 +172,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens: overlay `identity`, JWT validation in Wallet, Screening and Payout ([identity.md](identity.md)).
 - [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics; `kyc:review` on verify, reject, delete; a customer reaches only their own customer, documents and jobs).
 - [x] YARP gateway: routes every API and the realtime WebSocket, prefix stripped; correlation id, per-client rate limits, body limit, CORS, active health checks, OpenTelemetry; JWT check at the edge with `identity` (`microservices/Gateway`).
-- [ ] Clients switch to the gateway (today they call KYC and Wallet directly).
+- [x] Clients switch to the gateway: the web proxy sends KYC and Wallet calls to `{GATEWAY_URL}/kyc|/wallet` (and maps the rewritten `Location` back to `/backend/...`), live updates go to `/realtime/ws`, the mobile app derives every API from `GATEWAY_URL`; the sandbox and Chabi stay direct; overlay `web` depends on `gateway`.
+- [ ] Redraw the diagrams that still show the clients calling KYC and Wallet directly (`docs/system-design`, `docs/design/04-c4`).
 
 ## 10. Root compose
 

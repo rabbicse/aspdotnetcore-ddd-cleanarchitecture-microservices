@@ -5,8 +5,8 @@ Wallet System:
 
 - **Client apps**: the Next.js web app and the Flutter mobile app.
 - **Edge**: Chabi (Go, issues RS512 JWTs that the APIs verify locally), the YARP API gateway (:18090) and the Realtime
-  WebSocket push service (Go, :18086, fed from `kyc.customers` and `wallet.events`). The clients still call KYC and
-  Wallet directly; the gateway is the stack's single public entry point.
+  WebSocket push service (Go, :18086, fed from `kyc.customers` and `wallet.events`). The gateway is the stack's single
+  public entry point: the clients reach KYC, Wallet and Realtime only through it.
 - **Microservices**, each with its own stores: KYC, Screening, Wallet, Payout, Accounting and Notification on .NET 10;
   Audit and Analytics in Go on ClickHouse. The fake card gateway, fake bank, SMTP sandbox and Debezium CDC are drawn
   as dashed partner/tool chips.

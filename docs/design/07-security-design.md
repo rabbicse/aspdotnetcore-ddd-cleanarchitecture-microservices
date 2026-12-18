@@ -94,8 +94,9 @@ flowchart LR
 | TB6 | Services and external partners (fakes) | Partners may time out or lie about outcomes; every call carries an idempotency key |
 | TB7 | Services and Chabi | Only the public JWKS is fetched; no service calls Chabi per request |
 
-The web and mobile clients do not use the gateway yet; they call the APIs (web through its own server-side proxy
-`/backend/{kyc,wallet,sandbox}`). The Audit API is not routed through the gateway at all.
+The web and mobile clients reach the APIs only through the gateway (web through its own server-side proxy
+`/backend/{kyc,wallet}`, which forwards the session's token as `Authorization`; the message sandbox, a dev tool, and
+Chabi are reached directly). The Audit API is not routed through the gateway at all.
 
 ## 7.3 Authentication
 
@@ -228,7 +229,7 @@ privilege. "Residual" lists what is not mitigated or depends on deployment.
 | R | User denies an operation | Every state change is an event with `event-id`, `occurred-on`, trace context; the Audit service records every envelope; KYC's stream is append-only | Audit does not store the caller's `sub`; events carry no actor id (only `ownerId` on verification) |
 | I | Reading another user's customer, wallet, documents, jobs | Ownership through `ICurrentCaller`, `403` vs `404` (`OwnershipTests`, `OwnershipApiTests`) | `403` vs `404` reveals that an id exists; ids are GUIDs |
 | I | Error details leak internals | `GlobalExceptionHandler` / problem details; Analytics returns 500 without details (`TestStoreFailureIsA500WithoutDetails`) | — |
-| D | Request flood, large bodies | Gateway token bucket per verified `sub` or client address (100 tokens, 50/s, `429` with `Retry-After`), `Limits:MaxRequestBodySize` 1 MiB (`413`), CORS allow-list | APIs reached directly (not through the gateway) have no rate limiter; the clients do not use the gateway yet |
+| D | Request flood, large bodies | Gateway token bucket per verified `sub` or client address (100 tokens, 50/s, `429` with `Retry-After`), `Limits:MaxRequestBodySize` 1 MiB (`413`), CORS allow-list | APIs reached directly (not through the gateway, e.g. on their loopback host ports) have no rate limiter; without edge auth all web users share the web server's bucket |
 | E | Customer calls operator endpoints | Permission policies (`kyc:review`, `wallet:operate`, `screening:admin`, `accounting:adjust`, …) | With auth off (default in `Development`/`Docker`) everyone is an operator |
 
 ### TB2: gateway to services

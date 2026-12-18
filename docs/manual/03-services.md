@@ -492,8 +492,13 @@ through the gateway. Edge concerns:
 | Health | `/health/ready` from YARP's active checks, per service | `Health:RequiredClusters` |
 | Auth | Optional edge check of Chabi tokens (same `Auth:*`); `/realtime` and `/health/*` anonymous | `Auth:Enabled` |
 
-**Not done yet:** the clients still call the APIs directly. Setting `WEB_KYC_API_URL=http://gateway:8080/kyc` and
-`WEB_WALLET_API_URL=http://gateway:8080/wallet` in `devops/.env` sends the web client through it without code changes.
+**Clients:** all client traffic goes through the gateway. The web client's server-side proxy sends `/backend/kyc` and
+`/backend/wallet` to `http://gateway:8080/kyc` and `/wallet` (`GATEWAY_URL`) and turns a rewritten `Location` into its
+own `/backend/...` path; its browser opens live updates at `ws://localhost:18090/realtime/ws`. The mobile app derives
+`/kyc`, `/wallet` and `/realtime/ws` from one `GATEWAY_URL`. The message sandbox (a dev tool) and Chabi stay direct.
+`WEB_KYC_API_URL` / `WEB_WALLET_API_URL` (or the app's `KYC_API_URL` / `WALLET_API_URL`) bypass the gateway for one
+service. With the web client the gateway sees one client address, so without edge auth all its users share one
+rate-limit bucket; with `identity` each signed-in user has their own.
 
 ## 3.11 Identity: Chabi
 

@@ -85,7 +85,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Wallet services | `up.sh postgres wallet screening payout notification` (`wallet` and `payout` bring `partners`; Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout partners notification accounting`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | General ledger | `up.sh postgres wallet screening payout accounting` (Accounting API on <http://localhost:18087/api/trial-balance> and `/api/reconciliation`) |
-| Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
+| Web client | `up.sh postgres minio wallet notification realtime web` (<http://localhost:13080>; adds `gateway`) |
 | API gateway | `up.sh postgres wallet gateway` (<http://localhost:18090/wallet/api/wallets/me>; any overlay set works, a route whose service is not running answers 502) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
@@ -260,7 +260,9 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `MESSAGE_SANDBOX_SMTP_DELAY`, `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` | notification | `0s`, `0` | sandbox chaos: a delay per email and the share refused with a transient `451`, to watch Notification retry and dead-letter |
 | `WEB_PORT` | web | 13080 | host port of the web client |
 | `REALTIME_PORT` | realtime | 18086 | host port of Realtime's WebSocket (`ws://localhost:18086/ws`) |
-| `WEB_REALTIME_URL` | web | `ws://localhost:18086/ws` | where the browser opens the live-updates socket (absolute, or a gateway path such as `/realtime/ws`; empty: polling only) |
+| `WEB_REALTIME_URL` | web | `ws://localhost:18090/realtime/ws` | where the browser opens the live-updates socket: the gateway's route to Realtime (`ws://localhost:18086/ws` goes direct; empty: polling only) |
+| `WEB_GATEWAY_URL` | web | `http://gateway:8080` | the gateway as the web server reaches it (KYC on `/kyc`, Wallet on `/wallet`) |
+| `WEB_KYC_API_URL`, `WEB_WALLET_API_URL` | web | (unset) | bypass the gateway for one service (e.g. `http://api:8080`, `http://wallet-api:8080`) |
 | `REALTIME_ALLOWED_ORIGINS` | realtime | `localhost:13080,127.0.0.1:13080,localhost:3000` | browser origins Realtime accepts besides its own host |
 | `REALTIME_MAX_CONNECTIONS_PER_USER` | realtime | `10` | WebSocket connections per signed-in user |
 | `WEB_AUTH_MODE` | web | `none` (`chabi` with the identity overlay) | `none`: demo customers, no sign-in; `chabi`: sign in through Chabi |
@@ -428,9 +430,11 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   `screening.requests`, `payout.requests` and `payout.results`. It only reads events, so add it next to `wallet` and
   `payout`; with `identity` it requires `accounting:read` / `accounting:adjust` (`compose.accounting.identity.yml`). See
   [microservices/Accounting](../microservices/Accounting/README.md).
-- Overlay `web`: the Next.js client (`clients/web`) on <http://localhost:13080>, proxying `/backend/{kyc,wallet,sandbox}`
-  to `api`, `wallet-api` and `message-sandbox` on the network. With `identity` it switches to Chabi sign-in
-  (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).
+- Overlay `web`: the Next.js client (`clients/web`) on <http://localhost:13080>, proxying `/backend/kyc` and
+  `/backend/wallet` to the gateway (`http://gateway:8080/kyc`, `/wallet`) and `/backend/sandbox` straight to
+  `message-sandbox` (a dev tool, not behind the gateway); the browser opens live updates at
+  `ws://localhost:18090/realtime/ws`. It depends on the gateway, so the scripts add the `gateway` overlay with `web`.
+  With `identity` it switches to Chabi sign-in (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).
 - Overlay `realtime` (in `all`): `realtime` (`microservices/Realtime`, Go) on `ws://localhost:18086/ws`. It reads
   `kyc.customers` and `wallet.events` and pushes each user the ids and statuses of their own events; the web and
   mobile wallet screens re-read on a push. Auth is off unless `identity` is added (`compose.realtime.identity.yml`:
@@ -443,8 +447,8 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   (`/wallet/api/wallets/me` → `wallet-api:8080/api/wallets/me`). It has no `depends_on`: a route whose service is not
   running answers 502. `/health/ready` lists each service's state from YARP's active health checks. With `identity`,
   `compose.gateway.identity.yml` checks tokens at the edge too; with `observability`, `compose.gateway.observability.yml`
-  exports its telemetry. The web client still calls the APIs directly; set `WEB_KYC_API_URL=http://gateway:8080/kyc`
-  and `WEB_WALLET_API_URL=http://gateway:8080/wallet` to send it through the gateway. See
+  exports its telemetry. The web and mobile clients reach the services only through it (the sandbox and Chabi stay
+  direct); `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` (e.g. `http://api:8080`) bypass it for one service. See
   [microservices/Gateway/README.md](../microservices/Gateway/README.md).
 - With `observability`, `compose.<svc>.observability.yml` turns their OTLP export on (`Observability__Enabled=true`,
   `OTEL_SERVICE_NAME` = the container name, `service.namespace` = the service, so Prometheus jobs are `wallet/wallet-api`,

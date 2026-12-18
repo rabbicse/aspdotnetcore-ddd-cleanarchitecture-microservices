@@ -1,12 +1,19 @@
 # Web client: the Next.js app in clients/web, on http://localhost:${WEB_PORT:-13080}.
-#   web   server-side proxy /backend/{kyc,wallet,sandbox}/* to the services on kyc-net, so the browser needs no CORS
+#   web   server-side proxy on kyc-net, so the browser needs no CORS:
+#           /backend/kyc/*     -> gateway:8080/kyc/*     (API gateway -> api:8080)
+#           /backend/wallet/*  -> gateway:8080/wallet/*  (API gateway -> wallet-api:8080)
+#           /backend/sandbox/* -> message-sandbox:8080   (a dev tool: the gateway has no route for it)
+#         live updates: the browser opens ws://localhost:${GATEWAY_PORT:-18090}/realtime/ws (the gateway -> realtime:8080/ws)
+#
+# The web overlay needs the gateway overlay (the helper scripts add it with "web"; "all" has both). Set
+# WEB_KYC_API_URL / WEB_WALLET_API_URL (e.g. http://api:8080) to bypass the gateway for one service.
 #
 # Auth is off by default (WEB_AUTH_MODE=none: demo customers picked in the browser), matching the stack, whose APIs
 # run without auth unless the identity overlay is added. With "up.sh all identity", compose.web.identity.yml switches
 # the app to Chabi sign-in (public application wallet-app, WALLET_APP_CLIENT_ID; docs/identity.md).
 #
 # The Wallet API and the message sandbox come from their own overlays; until they run, the wallet and notification
-# pages show "service could not be reached" and the rest works. Document uploads go from the browser straight to
+# pages show "service could not be reached" (the gateway answers 502) and the rest works. Document uploads go from the browser straight to
 # MinIO at the presigned URL KYC returns (overlay minio).
 
 services:
@@ -19,16 +26,22 @@ services:
     ports:
       - "127.0.0.1:${WEB_PORT:-13080}:3000"
     environment:
-      KYC_API_URL: "${WEB_KYC_API_URL:-http://api:8080}"
-      WALLET_API_URL: "${WEB_WALLET_API_URL:-http://wallet-api:8080}"
+      # KYC and Wallet go through the API gateway (/kyc, /wallet); an explicit service URL bypasses it.
+      GATEWAY_URL: "${WEB_GATEWAY_URL:-http://gateway:8080}"
+      KYC_API_URL: "${WEB_KYC_API_URL:-}"
+      WALLET_API_URL: "${WEB_WALLET_API_URL:-}"
       SANDBOX_URL: "${WEB_SANDBOX_URL:-http://message-sandbox:8080}"
       AUTH_MODE: "${WEB_AUTH_MODE:-none}"
-      # Where the browser opens the live-updates WebSocket (overlay realtime); empty turns live updates off.
-      REALTIME_PUBLIC_URL: "${WEB_REALTIME_URL:-ws://localhost:18086/ws}"
+      # Where the browser opens the live-updates WebSocket: the gateway's /realtime route on the host (overlay
+      # realtime behind it); empty turns live updates off.
+      REALTIME_PUBLIC_URL: "${WEB_REALTIME_URL:-ws://localhost:${GATEWAY_PORT:-18090}/realtime/ws}"
       # Chabi mode only. Chabi as the server reaches it; the issuer the APIs check stays CHABI_ISSUER.
       CHABI_URL: "http://chabi:8080"
       CHABI_CLIENT_ID: "${WALLET_APP_CLIENT_ID:-}"
     depends_on:
+      gateway:
+        condition: service_healthy
+      # The gateway has no depends_on; waiting for KYC as well keeps the first page from a 502.
       api:
         condition: service_healthy
     healthcheck:

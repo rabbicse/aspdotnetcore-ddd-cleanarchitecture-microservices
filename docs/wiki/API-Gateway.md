@@ -28,9 +28,13 @@ One public entry point: a [YARP](https://github.com/dotnet/yarp) reverse proxy o
 - Off in Development, Docker and Testing; on with the `identity` overlay. `/realtime` and `/health/*` stay anonymous
   at the edge.
 
-## Not done yet
+## Clients
 
-- The web and mobile clients still call KYC and Wallet directly; README, "Moving the clients to the gateway".
+- All client traffic goes through the gateway: the web proxy sends `/backend/kyc` and `/backend/wallet` to
+  `{GATEWAY_URL}/kyc` and `/wallet` (a rewritten `Location` becomes `/backend/...` again), the browser and the mobile
+  app open live updates at `/realtime/ws`, and the mobile app derives every API from one `GATEWAY_URL`.
+- The message sandbox (a dev tool) and Chabi stay direct; `KYC_API_URL` / `WALLET_API_URL` bypass the gateway for one
+  service. README, "Clients".
 
 ```bash
 cd microservices/Gateway && dotnet test Gateway.slnx   # Kestrel in front of fake services, no Docker

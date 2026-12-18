@@ -30,7 +30,8 @@ this page is its summary.
 - [[Audit Service]] (Go): envelope-only audit trail on ClickHouse
 - [[Analytics Service]] (Go): business analytics from the events, Grafana *Wallet business*
 - [[Realtime Service]] (Go): WebSocket push of a user's own events
-- [[API Gateway]] (YARP): routes every API and the WebSocket, rate limits, edge auth
+- [[API Gateway]] (YARP): routes every API and the WebSocket, rate limits, edge auth; the web and mobile clients
+  reach the services only through it
 - Identity with [Chabi](https://github.com/rabbicse/chabi): every API verifies its tokens (overlay `identity`)
 - Clients: Next.js web and Flutter mobile (Android and iOS in CI)
 - One compose stack (`up.sh all`), observability for every service, one CI workflow per service
@@ -46,8 +47,8 @@ this page is its summary.
 
 ## Next
 
-- Clients call the gateway only (today they call KYC and Wallet directly)
-- Regenerate the system-design diagrams (gateway and Realtime still drawn as planned; add Accounting and Analytics)
+- Regenerate the system-design diagrams (gateway and Realtime still drawn as planned, and the clients still drawn
+  calling KYC and Wallet directly; add Accounting and Analytics)
 - Screening: erase the name on `kyc.customer-deleted.v1`; a real sanctions list import and phonetic matching
 - Payout: retention for `fake_bank.payments`; an Alertmanager and a manual-review state
 - Accounting: `amount` + `currency` on `payout.succeeded.v1`, a card settlement event, a daily close

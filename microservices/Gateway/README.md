@@ -104,21 +104,27 @@ curl -s http://localhost:18090/health/ready
 `appsettings.Development.json` points the clusters at the host ports of the compose stack (KYC 8080, Wallet 18081,
 Screening 18082, Payout 18083, Analytics 18085, Realtime 18086, Accounting 18087).
 
-## Moving the clients to the gateway (not done yet)
+## Clients
 
-The web client proxies server-side today (`/backend/{kyc,wallet,sandbox}` → `api`, `wallet-api`, `message-sandbox`).
-To go through the gateway, point its upstreams at the gateway's prefixes. No code change is needed: the proxy builds
-`{base}/{path}` (`clients/web/lib/server/proxy.ts`), and `compose.web.yml` already reads the bases from `devops/.env`:
+All client traffic to the platform's services goes through the gateway:
 
-```bash
-WEB_KYC_API_URL=http://gateway:8080/kyc
-WEB_WALLET_API_URL=http://gateway:8080/wallet
-```
+| Client | How | Settings |
+|---|---|---|
+| Web (`clients/web`) | Its server-side proxy sends `/backend/kyc/...` to `{GATEWAY_URL}/kyc/...` and `/backend/wallet/...` to `{GATEWAY_URL}/wallet/...` (compose: `http://gateway:8080`), with the Chabi token as `Authorization` in Chabi mode. A `Location` the gateway rewrote (`/wallet/api/transfers/9`) is turned into the app's own path (`/backend/wallet/api/transfers/9`). The browser opens the live-updates WebSocket at `ws://localhost:18090/realtime/ws`. | `GATEWAY_URL`, `REALTIME_PUBLIC_URL` (compose: `WEB_GATEWAY_URL`, `WEB_REALTIME_URL`) |
+| Mobile (`clients/mobile`) | One base URL; KYC is `{GATEWAY_URL}/kyc`, Wallet `{GATEWAY_URL}/wallet`, live updates `ws://…/realtime/ws`. | `--dart-define=GATEWAY_URL` (default `http://10.0.2.2:18090`, the Android emulator's host) |
 
-Run the `gateway` overlay with `web` (`all` does), and for a permanent switch add
-`gateway: { condition: service_healthy }` to the web service's `depends_on`. The sandbox stays direct (it is a dev tool, not an
-API). A browser or the mobile app calling the gateway directly uses `http://localhost:18090/{service}/...` (CORS allows
-the web origin), and the realtime client connects to `ws://localhost:18090/realtime/ws`.
+Two things stay outside it on purpose: the **message sandbox** (`tools/message-sandbox`, a dev tool that shows the
+emails Notification sent; not a platform service, so no route) and **Chabi**, the identity provider (sign-in and token
+refresh). `KYC_API_URL` / `WALLET_API_URL` (web env, mobile dart-defines) still point one client straight at a service
+when it runs on its own, without the stack.
+
+In compose, the `web` service depends on the gateway being healthy, and the helper scripts add the `gateway` overlay
+whenever `web` is asked for. `Cors:AllowedOrigins` lists the web origins (`http://localhost:13080`,
+`http://127.0.0.1:13080`) for pages that would call the gateway from the browser; the web client itself calls it only
+server-side, and the WebSocket handshake is not subject to CORS (Realtime checks the `Origin` itself,
+`REALTIME_ALLOWED_ORIGINS`). Without edge auth, the rate-limit bucket is per client address, so every request the web
+server forwards shares one bucket (the web container's address); with the `identity` overlay each signed-in user has
+their own (`sub`).
 
 ## Tests
 

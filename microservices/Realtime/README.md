@@ -157,13 +157,18 @@ websocat 'ws://localhost:18086/ws?walletId=<wallet id>' --protocol realtime.v1
 
 ## Clients
 
+Both clients connect through the API gateway's `/realtime/ws` route (`ws://localhost:18090/realtime/ws` on the local
+stack; anonymous at the edge, this service checks the handshake's token).
+
 - Web (`clients/web`): `lib/client/use-realtime.ts` asks the Next.js route `/api/realtime` for the socket URL
-  (`REALTIME_PUBLIC_URL`, an absolute `ws://` URL or a gateway path such as `/realtime/ws`; empty turns it off) and,
-  signed in, the access token. Next.js route handlers cannot upgrade a connection, so the `/backend` proxy cannot
-  carry the WebSocket: the browser connects to Realtime (or the gateway) directly and sends the token as a subprotocol.
-  The wallet screen re-reads balance and ledger on each push and polls every 60 s instead of 5 s while connected.
-- Mobile (`clients/mobile`): `lib/features/realtime` (`web_socket_channel`), `walletPushesProvider`;
-  `--dart-define=REALTIME_URL=ws://10.0.2.2:18086/ws` (the default; empty turns it off).
+  (`REALTIME_PUBLIC_URL`, default `ws://localhost:18090/realtime/ws`; an absolute URL such as `ws://localhost:18086/ws`
+  goes direct, empty turns it off) and, signed in, the access token. Next.js route handlers cannot upgrade a
+  connection, so the `/backend` proxy cannot carry the WebSocket: the browser connects to the gateway itself and sends
+  the token as a subprotocol. The wallet screen re-reads balance and ledger on each push and polls every 60 s instead
+  of 5 s while connected.
+- Mobile (`clients/mobile`): `lib/features/realtime` (`web_socket_channel`), `walletPushesProvider`; the URL is
+  derived from `--dart-define=GATEWAY_URL` (`ws://10.0.2.2:18090/realtime/ws` by default); `REALTIME_URL` overrides it
+  (e.g. `ws://10.0.2.2:18086/ws`), defined but empty turns it off.
 
 Both reconnect with backoff (1 s doubling to 30 s, with jitter) and fetch a fresh token for each attempt.
 

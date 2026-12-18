@@ -17,7 +17,7 @@
 #   "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
 #   "accounting" adds the general ledger: Accounting API (:18087) and worker.
 #   "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
-#   "web" adds the Next.js web client (http://localhost:13080).
+#   "web" adds the Next.js web client (http://localhost:13080) and implies "gateway" (its only way to the APIs).
 #   "realtime" adds the WebSocket push service (ws://localhost:18086/ws).
 #   "gateway" adds the YARP API gateway (http://localhost:18090): /kyc, /wallet, /screening, /payout, /analytics, ...
 #   "all"   = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability
@@ -81,6 +81,8 @@ if [[ $want_postgres -eq 0 && $want_mssql -eq 0 ]]; then want_postgres=1; fi
 if [[ $want_screening -eq 1 ]]; then want_search=1; fi
 # Top-ups (wallet) and payouts (payout) reach the card gateway and the bank only through Partners, over Kafka.
 if [[ $want_wallet -eq 1 || $want_payout -eq 1 ]]; then want_partners=1; fi
+# The web client reaches KYC, Wallet and Realtime through the API gateway.
+if [[ $want_web -eq 1 ]]; then want_gateway=1; fi
 
 if [[ ! -f "$env_file" ]]; then
   echo "Missing $env_file. Create it first:  cp devops/.env.example devops/.env  (then replace CHANGE_ME values)" >&2
