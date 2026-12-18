@@ -530,7 +530,7 @@ de-duplication by event id makes that safe.
 
 - **Time:** code takes a `TimeProvider`, so tests control "now".
 - **Errors:** `Result<T>` for expected outcomes (not found, save failed); exceptions for programmer/infrastructure errors.
-- **Health:** `/health/live` (process up), `/health/ready` (write database, the cache server and the job store's PostgreSQL reachable; the write check is still named `sql`, the cache check `distcache` or `redis`).
+- **Health:** `/health/live` (process up, no checks: the container probe), `/health/ready` (write database, the job store's PostgreSQL, EventStoreDB, MongoDB, Kafka and the cache server reachable; checks `sql`, `jobs`, `eventstore`, `mongodb`, `kafka`, `distcache` or `redis`, each bounded by a 5 s timeout). KYC.Worker serves the same two endpoints (a web host only for them, port 8080 in the image; its readiness has every check but `jobs`). The shared checks are `KYC.Hosting`'s `AddKycReadinessChecks`.
 - **Observability:** OpenTelemetry traces, metrics and logs over OTLP (`KYC.Observability.Infrastructure`); a request,
   its outbox message, the Kafka publish and the worker's processing share one trace through the W3C context stored with
   the message (activity source `Mehedi.EventBus`; the relay's meter is `Mehedi.EventBus.Outbox`). Structured

@@ -1,5 +1,4 @@
 using System.IO.Compression;
-using KYC.API.Health;
 using KYC.API.Http;
 using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Application;
@@ -9,6 +8,7 @@ using KYC.Documents.S3.Infrastructure;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Hosting;
+using KYC.Hosting.Health;
 using KYC.Identity.Infrastructure;
 using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
@@ -59,10 +59,12 @@ builder.AddAuth();
 builder.Services.AddAnalyticsInfrastructureServices(builder.Configuration);
 
 // ---- Health checks ---------------------------------------------------------------------------
+// /health/ready: the write database, the job store, and (shared with KYC.Worker) the event store, MongoDB, Kafka and
+// the cache. Each check times out after ReadinessChecks.CheckTimeout.
 builder.Services.AddHealthChecks()
-    .AddDbContextCheck<ApplicationDbContext>("sql", tags: ["ready"])
-    .AddCheck<CacheHealthCheck>(CacheRegistration.HealthCheckName(builder.Configuration), tags: ["ready"])
-    .AddDbContextCheck<JobsDbContext>("jobs", tags: ["ready"]);
+    .AddDbContextCheck<ApplicationDbContext>("sql", tags: [ReadinessChecks.ReadyTag])
+    .AddDbContextCheck<JobsDbContext>("jobs", tags: [ReadinessChecks.ReadyTag])
+    .AddKycReadinessChecks(builder.Configuration);
 
 var app = builder.Build();
 
@@ -105,7 +107,7 @@ app.MapControllers();
 
 // Liveness: the process is up. Readiness: its dependencies answer. Both stay anonymous: probes carry no token.
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
-app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") })
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadinessChecks.ReadyTag) })
     .AllowAnonymous();
 
 app.Run();

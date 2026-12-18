@@ -1,11 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Composition shared by the hosts (KYC.API and KYC.Worker): picks the write database and the cache server from
-       configuration. Referencing every provider project is the job of a composition root, so it lives here and not in
-       an infrastructure project. -->
+       configuration, and holds the readiness checks both serve on /health/ready (event store, MongoDB, Kafka, cache).
+       Referencing every provider project is the job of a composition root, so it lives here and not in an
+       infrastructure project. The ASP.NET Core shared framework brings the health check abstractions (no package). -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\Infrastructures\KYC.Cache.DistCache.Infrastructure\KYC.Cache.DistCache.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.Cache.Redis.Infrastructure\KYC.Cache.Redis.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.EventDriven.Infrastructure\KYC.EventDriven.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\KYC.Read.Mongo.Infrastructure\KYC.Read.Mongo.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.Write.MsSql.Infrastructure\KYC.Write.MsSql.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Infrastructures\KYC.Write.Postgres.Infrastructure\KYC.Write.Postgres.Infrastructure.csproj" />
   </ItemGroup>

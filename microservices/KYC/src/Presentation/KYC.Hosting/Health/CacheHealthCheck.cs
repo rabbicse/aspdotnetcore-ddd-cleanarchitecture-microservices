@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
-namespace KYC.API.Health;
+namespace KYC.Hosting.Health;
 
 /// <summary>Readiness check: the cache server (DistCache or Redis, both over the Redis protocol) answers a round trip.</summary>
 internal sealed class CacheHealthCheck(IDistributedCache cache) : IHealthCheck

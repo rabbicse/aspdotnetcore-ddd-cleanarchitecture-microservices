@@ -1,15 +1,17 @@
-<Project Sdk="Microsoft.NET.Sdk.Worker">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <!-- Consumes KYC's own integration events (topic kyc.customers) through the idempotent inbox and keeps the read side
        in step: MongoDB read model, Elasticsearch index, ClickHouse analytics feed and the cache. Also consumes
-       Screening's customer results (topic screening.results) and verifies or rejects the customer. -->
+       Screening's customer results (topic screening.results) and verifies or rejects the customer.
+       A web host rather than a bare generic host, only so it can answer /health/live and /health/ready for the
+       container health check; it maps no other endpoints. -->
   <PropertyGroup>
     <UserSecretsId>6c0f5b8e-3a51-4d4b-9d77-0f0b2d6f3e21</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
   </ItemGroup>
 
   <ItemGroup>
