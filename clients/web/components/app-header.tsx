@@ -79,8 +79,9 @@ function IdentityControls() {
           variant="secondary"
           onClick={async () => {
             await identity.signOut();
-            router.push("/sign-in");
-            router.refresh();
+            // A full navigation: nothing the client router cached for the signed-in user survives.
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full reload drops the cached signed-in pages
+            window.location.assign("/sign-in");
           }}
         >
           Sign out

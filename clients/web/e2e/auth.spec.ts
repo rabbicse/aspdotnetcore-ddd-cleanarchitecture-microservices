@@ -178,7 +178,7 @@ test("two-step sign-in with an authenticator app and a recovery code", async ({ 
   await expect(page.getByRole("heading", { name: "Two-step sign-in", level: 1 })).toBeVisible();
   await page.getByLabel("Authentication code").fill("000000");
   await page.getByRole("button", { name: "Verify" }).click();
-  await expect(page.getByRole("alert")).toContainText("wrong");
+  await expect(page.getByRole("alert").filter({ hasText: "wrong" })).toBeVisible();
   await page.getByLabel("Authentication code").fill(await device.nextCode());
   await page.getByRole("button", { name: "Verify" }).click();
   await expectSignedIn(page);
@@ -231,7 +231,7 @@ test("forgot password and email verification through the emails in the message s
   // The old password no longer works; the new one does.
   await page.goto("/sign-in");
   await submitPassword(page, account);
-  await expect(page.getByRole("alert")).toContainText("The email or password is wrong.");
+  await expect(page.getByRole("alert").filter({ hasText: "The email or password is wrong." })).toBeVisible();
   await submitPassword(page, { email: account.email, password: newPassword });
   await expectSignedIn(page);
 
@@ -240,7 +240,7 @@ test("forgot password and email verification through the emails in the message s
   await page.getByLabel("New password", { exact: true }).fill(`${newPassword}-again`);
   await page.getByLabel("Repeat the new password").fill(`${newPassword}-again`);
   await page.getByRole("button", { name: "Set new password" }).click();
-  await expect(page.getByRole("alert")).toContainText("invalid, used or expired");
+  await expect(page.getByRole("alert").filter({ hasText: "invalid, used or expired" })).toBeVisible();
 });
 
 test("passkeys and security keys on a virtual authenticator", async ({ browser }) => {
@@ -257,7 +257,7 @@ test("passkeys and security keys on a virtual authenticator", async ({ browser }
   await passkeys.getByLabel("Passkey name").fill("Laptop");
   await passkeys.getByLabel("Your password").fill(account.password);
   await passkeys.getByRole("button", { name: "Add passkey" }).click();
-  await expect(passkeys.getByRole("list", { name: "Your passkeys" }).getByText("Laptop")).toBeVisible();
+  await expect(passkeys.getByRole("list", { name: "Your passkeys" }).getByText("Laptop", { exact: true })).toBeVisible();
 
   // Sign in with it, no password.
   await signOut(page);
@@ -278,7 +278,7 @@ test("passkeys and security keys on a virtual authenticator", async ({ browser }
   await keys.getByLabel("Your password").fill(account.password);
   await keys.getByLabel("Code").fill(await device.nextCode());
   await keys.getByRole("button", { name: "Add security key" }).click();
-  await expect(keys.getByRole("list", { name: "Your security keys" }).getByText("Office key")).toBeVisible();
+  await expect(keys.getByRole("list", { name: "Your security keys" }).getByText("Office key", { exact: true })).toBeVisible();
 
   await signOut(page);
   await submitPassword(page, account);

@@ -63,6 +63,7 @@ services:
       CHABI_REQUIRE_EMAIL_VERIFICATION: "${CHABI_REQUIRE_EMAIL_VERIFICATION:-false}"
       # Per client IP. The web app calls Chabi from its server, so every web user shares the web container's budget.
       CHABI_RATE_LIMIT_PER_MINUTE: "${CHABI_RATE_LIMIT_PER_MINUTE:-120}"
+      CHABI_RATE_LIMIT_BURST: "${CHABI_RATE_LIMIT_BURST:-40}"
       # Emails (verification, password reset, MFA changes, new device) go to the log: development only.
       # compose.identity.notification.yml sends them to the message sandbox instead.
       CHABI_MAILER: log

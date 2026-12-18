@@ -1,9 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { useIdentity } from "@/lib/client/identity";
 import { post } from "@/lib/client/session-api";
 import { describeWebAuthnError, getCredential } from "@/lib/webauthn";
 import { useWebAuthnSupported } from "@/lib/client/use-webauthn";
@@ -30,13 +28,11 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
   const [busy, setBusy] = useState<"password" | "mfa" | "key" | "passkey" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const passkeys = useWebAuthnSupported();
-  const identity = useIdentity();
-  const router = useRouter();
 
-  async function signedIn() {
-    await identity.reloadSession();
-    router.replace(returnTo);
-    router.refresh();
+  function signedIn() {
+    // A full navigation, not router.replace: the client router may hold a prefetched answer for the target from
+    // before the sign-in (proxy.ts's redirect to /sign-in), and every component should start from the new session.
+    window.location.assign(returnTo);
   }
 
   async function run(kind: NonNullable<typeof busy>, action: () => Promise<void>) {
@@ -62,7 +58,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
         password: form.get("password"),
       });
       if (answer.data?.status === "mfa_required") setMfa(answer.data);
-      else await signedIn();
+      else signedIn();
     });
   }
 
@@ -71,7 +67,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
     const form = new FormData(event.currentTarget);
     void run("mfa", async () => {
       await post("/api/session/mfa", { code: String(form.get("code") ?? ""), rememberDevice: form.get("remember") === "on" });
-      await signedIn();
+      signedIn();
     });
   }
 
@@ -80,7 +76,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
       const challenge = (await post<Challenge>("/api/session/mfa/webauthn")).data!;
       const credential = await getCredential(challenge.publicKey);
       await post("/api/session/mfa", { webauthnChallengeId: challenge.challengeId, credential, rememberDevice });
-      await signedIn();
+      signedIn();
     });
   }
 
@@ -89,7 +85,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
       const challenge = (await post<Challenge>("/api/session/passkey/start")).data!;
       const credential = await getCredential(challenge.publicKey);
       await post("/api/session/passkey/finish", { challengeId: challenge.challengeId, credential });
-      await signedIn();
+      signedIn();
     });
   }
 

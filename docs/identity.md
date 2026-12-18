@@ -142,7 +142,7 @@ shared by both clients, so their names stay put:
 | Password reset (`/api/v1/auth/password/forgot`, `/reset`; `chp_…`, 1 hour) | `CHABI_PASSWORD_RESET_URL` = `${IDENTITY_WEB_URL}/reset-password?token={token}` | `compose.identity.yml` |
 | Email verification (`/api/v1/auth/email-verification/request`, `/confirm`; `chv_…`, 24 hours) | `CHABI_EMAIL_VERIFICATION_URL` = `${IDENTITY_WEB_URL}/verify-email?token={token}`; `CHABI_REQUIRE_EMAIL_VERIFICATION` (`false`) | `compose.identity.yml` |
 | Emails visible in the message sandbox | `CHABI_MAILER=smtp`, `CHABI_SMTP_HOST=message-sandbox`, port 1025, `CHABI_SMTP_FROM` | `compose.identity.notification.yml` (identity + notification) |
-| Per-IP rate limit on sign-in and account routes | `CHABI_RATE_LIMIT_PER_MINUTE` (`120`; the web app calls Chabi from its server, so all web users share one IP) | `compose.identity.yml` |
+| Per-IP rate limit on sign-in and account routes | `CHABI_RATE_LIMIT_PER_MINUTE` / `CHABI_RATE_LIMIT_BURST` (`120` / `40`; the web app calls Chabi from its server, so all web users share one IP) | `compose.identity.yml` |
 
 Notes for clients:
 

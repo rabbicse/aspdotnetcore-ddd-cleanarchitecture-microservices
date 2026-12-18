@@ -275,7 +275,7 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `IDENTITY_WEBAUTHN_RP_ID` | identity | `localhost` | `wallet-app`'s WebAuthn relying party ID (`http://` origins are allowed only with `localhost`) |
 | `IDENTITY_TRACK_DEVICES`, `IDENTITY_MFA_REMEMBER_DAYS` | identity | `true`, `14` | known devices for `wallet-app`; days a device chosen at the MFA step skips it (0 to 30) |
 | `CHABI_REQUIRE_EMAIL_VERIFICATION` | identity | `false` | refuse sign-in until the address is verified |
-| `CHABI_RATE_LIMIT_PER_MINUTE` | identity | `120` | Chabi's per-IP limit on sign-in and account routes (the web app's server is one IP for all its users) |
+| `CHABI_RATE_LIMIT_PER_MINUTE`, `CHABI_RATE_LIMIT_BURST` | identity | `120`, `40` | Chabi's per-IP token bucket on sign-in and account routes (the web app's server is one IP for all its users; the auth E2E needs 600 and 200) |
 | `CHABI_SMTP_FROM` | identity + notification | `identity@wallet.example` | sender of Chabi's emails in the message sandbox |
 | `PARTNERS_BANK_FAILURE_RATE` | partners | `0.2` | share of fake-bank requests that fail (`Partners__Bank__FailureRate`): declines, 503s and lost answers |
 | `PARTNERS_BANK_DECLINE_SHARE` | partners | `0.2` | share of those failures that are permanent declines (`Partners__Bank__DeclineShare`) |

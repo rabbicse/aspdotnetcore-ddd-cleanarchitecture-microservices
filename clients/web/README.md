@@ -209,7 +209,10 @@ stack. The tests wait with `expect(...).toPass()` and the Storyline budgets (onb
 (`AUTH_MODE=none`): the tests play customers through the header's demo-customer picker, not Chabi.
 
 `auth.spec.ts` is the other way round: it runs only with `E2E_AUTH_MODE=chabi`, against a stack **with** the
-`identity` overlay (and `notification`, for the emails), and the six-case specs skip then:
+`identity` overlay (and `notification`, for the emails), and the six-case specs skip then. It signs in and out many
+times within a minute, all from the web server's one address, so raise Chabi's per-address limit for it
+(`CHABI_RATE_LIMIT_PER_MINUTE=600`, `CHABI_RATE_LIMIT_BURST=200` in `devops/.env`; the defaults answer "Too many
+attempts" part way through):
 
 ```bash
 devops/scripts/up.sh postgres notification web gateway identity    # first start: copy WALLET_APP_CLIENT_ID (identity-init's log)

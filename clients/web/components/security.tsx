@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useIdentity } from "@/lib/client/identity";
 import { get, post, remove } from "@/lib/client/session-api";
@@ -513,7 +512,6 @@ function PasswordSection() {
 
 function SessionsSection() {
   const identity = useIdentity();
-  const router = useRouter();
   const sessions = usePoll("sessions", () => load<ChabiSession[]>("/api/account/sessions"), once);
   const action = useAction();
   const active = (sessions.data ?? []).filter((session) => !session.revoked_at);
@@ -523,7 +521,8 @@ function SessionsSection() {
     void action.run(session.id, async () => {
       if (current) {
         await identity.signOut();
-        router.push("/sign-in");
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full reload drops the cached signed-in pages
+        window.location.assign("/sign-in");
         return;
       }
       await remove(`/api/account/sessions/${encodeURIComponent(session.id)}`);
