@@ -6,11 +6,19 @@ import { test as base, expect, type Browser, type BrowserContext, type Page } fr
  * (roles, labels, text).
  */
 
-/** Skips every test when E2E_WEB_URL is unset (no stack to run against), like the repository's other E2E suites. */
+/** Set to "chabi" for a stack with the identity overlay: auth.spec.ts runs, the demo-customer specs skip. */
+export const authMode = (process.env.E2E_AUTH_MODE ?? "none").trim().toLowerCase() === "chabi" ? "chabi" : "none";
+
+/**
+ * Skips every test when E2E_WEB_URL is unset (no stack to run against), like the repository's other E2E suites. These
+ * specs play customers through the header's demo-customer picker (AUTH_MODE=none), so they also skip on a Chabi stack
+ * (E2E_AUTH_MODE=chabi), where auth.spec.ts runs instead.
+ */
 export const test = base.extend<{ requireStack: void }>({
   requireStack: [
     async ({ baseURL }, use, testInfo) => {
       testInfo.skip(!baseURL, "E2E_WEB_URL is not set: no stack to test against");
+      testInfo.skip(authMode === "chabi", "E2E_AUTH_MODE=chabi: these specs need AUTH_MODE=none (demo customers)");
       await use();
     },
     { auto: true },

@@ -105,7 +105,8 @@ describe("jwt", () => {
 
   it("reads subject, expiry, roles and permissions", () => {
     const claims = readClaims(token({ sub: "u1", exp: 1000, roles: ["operator"], permissions: ["kyc:read"] }));
-    expect(claims).toEqual({ sub: "u1", exp: 1000, roles: ["operator"], permissions: ["kyc:read"] });
+    expect(claims).toEqual({ sub: "u1", exp: 1000, sid: "", roles: ["operator"], permissions: ["kyc:read"] });
+    expect(readClaims(token({ sub: "u1", exp: 1, sid: "s-1" }))?.sid).toBe("s-1");
   });
 
   it("returns null for anything that is not a token", () => {
@@ -115,8 +116,8 @@ describe("jwt", () => {
   });
 
   it("flags a token that expires within the margin", () => {
-    expect(expiresSoon({ sub: "u", exp: 100, roles: [], permissions: [] }, 80_000)).toBe(true);
-    expect(expiresSoon({ sub: "u", exp: 100, roles: [], permissions: [] }, 60_000)).toBe(false);
+    expect(expiresSoon({ sub: "u", exp: 100, sid: "", roles: [], permissions: [] }, 80_000)).toBe(true);
+    expect(expiresSoon({ sub: "u", exp: 100, sid: "", roles: [], permissions: [] }, 60_000)).toBe(false);
   });
 });
 

@@ -2,19 +2,31 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useIdentity } from "@/lib/client/identity";
+import { isOperator, useIdentity } from "@/lib/client/identity";
 import { Button, Select, cx } from "./ui";
 
-const links = [
-  { href: "/", label: "Overview" },
-  { href: "/onboarding", label: "Onboarding" },
-  { href: "/wallet", label: "Wallet" },
-  { href: "/notifications", label: "Notifications" },
-  { href: "/operator", label: "Operator" },
+type Visibility = "always" | "operator" | "signed-in";
+
+const links: { href: string; label: string; show: Visibility }[] = [
+  { href: "/", label: "Overview", show: "always" },
+  { href: "/onboarding", label: "Onboarding", show: "always" },
+  { href: "/wallet", label: "Wallet", show: "always" },
+  { href: "/notifications", label: "Notifications", show: "always" },
+  // With Chabi, only for users with KYC's operator permissions (kyc:read or kyc:review); always with auth off.
+  { href: "/operator", label: "Operator", show: "operator" },
+  // Chabi only: MFA, security keys, passkeys, password, sessions.
+  { href: "/security", label: "Security", show: "signed-in" },
 ];
 
 export function AppHeader() {
   const pathname = usePathname();
+  const identity = useIdentity();
+  const visible = links.filter(
+    (link) =>
+      link.show === "always" ||
+      (link.show === "operator" && isOperator(identity)) ||
+      (link.show === "signed-in" && identity.mode === "chabi" && identity.user !== null),
+  );
   return (
     <header className="border-b border-border bg-surface">
       <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
@@ -26,7 +38,7 @@ export function AppHeader() {
         </Link>
         <IdentityControls />
         <nav aria-label="Main" className="-mx-1 flex w-full gap-1 overflow-x-auto">
-          {links.map((link) => {
+          {visible.map((link) => {
             const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
             return (
               <Link
@@ -68,6 +80,7 @@ function IdentityControls() {
           onClick={async () => {
             await identity.signOut();
             router.push("/sign-in");
+            router.refresh();
           }}
         >
           Sign out

@@ -1,9 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
+import { sessionExpiredEvent } from "@/lib/api/http";
+import { signInPath } from "@/lib/return-to";
 import type { AuthMode } from "@/lib/server/config";
-import { readJson, writeJson } from "./storage";
+import { readJson, removeByPrefix, writeJson } from "./storage";
 
 /**
  * Who is using the app, and which KYC customer they are.
@@ -12,11 +15,14 @@ import { readJson, writeJson } from "./storage";
  *   this browser are kept in localStorage and one is picked in the header, so a single browser can play both
  *   sides of a transfer.
  * - AUTH_MODE=chabi: the user signs in through Chabi. Their customer record comes from GET /api/customers/me;
- *   until KYC offers it, the id registered from this browser is remembered per user.
+ *   until KYC offers it, the id registered from this browser is remembered per user. Signing out (or the server
+ *   saying the session is gone) forgets what this browser kept for the user and goes back to sign-in.
  */
 
 export interface SignedInUser {
   id: string;
+  /** Chabi's session id of this sign-in (marks "this session" in the sessions list). */
+  sessionId?: string;
   roles: string[];
   permissions: string[];
 }
@@ -46,6 +52,15 @@ const IdentityContext = createContext<Identity | null>(null);
 const profilesKey = "wallet-web:demo-profiles";
 const currentKey = "wallet-web:demo-current";
 const userCustomerKey = (userId: string) => `wallet-web:customer:${userId}`;
+/** What a signed-in user leaves in localStorage: their customer id and their wallet's operations (wallet-screen.tsx). */
+const perUserPrefixes = ["wallet-web:customer:", "wallet-web:operations:"];
+
+/** Whether the user may open the back office: KYC's operator permissions (always, with auth off). */
+export function isOperator(identity: { mode: AuthMode; user: SignedInUser | null }): boolean {
+  if (identity.mode === "none") return true;
+  const permissions = identity.user?.permissions ?? [];
+  return permissions.includes("kyc:read") || permissions.includes("kyc:review");
+}
 
 async function fetchSessionUser(): Promise<SignedInUser | null> {
   try {
@@ -58,6 +73,7 @@ async function fetchSessionUser(): Promise<SignedInUser | null> {
 }
 
 export function IdentityProvider({ mode, children }: { mode: AuthMode; children: ReactNode }) {
+  const router = useRouter();
   const [sessionLoaded, setSessionLoaded] = useState(mode === "none");
   const [user, setUser] = useState<SignedInUser | null>(null);
   const [profiles, setProfiles] = useState<DemoProfile[]>([]);
@@ -151,11 +167,28 @@ export function IdentityProvider({ mode, children }: { mode: AuthMode; children:
     [customerId, selectCustomer],
   );
 
-  const signOut = useCallback(async () => {
-    await fetch("/api/session", { method: "DELETE" }).catch(() => undefined);
+  const forgetUser = useCallback(() => {
+    removeByPrefix(...perUserPrefixes);
     setUser(null);
     setCustomerId(null);
   }, []);
+
+  const signOut = useCallback(async () => {
+    await fetch("/api/session", { method: "DELETE" }).catch(() => undefined);
+    forgetUser();
+  }, [forgetUser]);
+
+  // The server says the session is gone (a refused refresh token, a session ended elsewhere): back to sign-in, and
+  // back to this page afterwards.
+  useEffect(() => {
+    if (mode !== "chabi") return;
+    const onExpired = () => {
+      forgetUser();
+      router.replace(signInPath(`${window.location.pathname}${window.location.search}`));
+    };
+    window.addEventListener(sessionExpiredEvent, onExpired);
+    return () => window.removeEventListener(sessionExpiredEvent, onExpired);
+  }, [mode, forgetUser, router]);
 
   const value = useMemo<Identity>(
     () => ({
