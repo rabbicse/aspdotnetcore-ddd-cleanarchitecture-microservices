@@ -283,9 +283,12 @@ of the saga design.
 orchestrated by its owner, Wallet, whose `Transfer` / `Withdrawal` aggregates are the saga state (timeouts,
 compensation), talking to the others over Kafka only.
 
-- [ ] Onboarding has no stuck-process alert (money sagas do): a customer Pending for longer than screening should take,
+- [x] Onboarding has no stuck-process alert (money sagas do): a customer Pending for longer than screening should take,
   or verified without a wallet, goes unnoticed. Add gauges and alerts (`CustomersStuckPending`,
-  `VerifiedCustomersWithoutWallet`).
+  `VerifiedCustomersWithoutWallet`). Done: kyc-worker's `kyc.customers.pending.*` gauges from the MongoDB read model
+  (`kyc.rules.yml`); the wallet gap is computed by analytics-api from the event facts, since Wallet opens the wallet
+  in the same transaction that records the verified customer and cannot see a verification that never reached it
+  (`analytics.rules.yml`, Analytics README *Onboarding check*); promtool tests for both.
 
 **Identity (Chabi supports more than we switch on).** Chabi has TOTP MFA with recovery codes, security keys as a second
 factor, passwordless passkeys (`CHABI_PASSKEYS`), password reset and email verification; the compose stack sets none of
@@ -312,8 +315,10 @@ a hosted login UI.
 
 **Journey gaps found (not fixed yet):**
 
-- [ ] Transfer and withdrawal history comes from the browser's `localStorage` (web) or is missing (mobile): add
-  `GET /api/transfers` / `GET /api/withdrawals` lists per wallet and use them in both clients.
+- [x] Transfer and withdrawal history API: `GET /api/wallets/{walletId}/transfers` (sent and received) and
+  `.../withdrawals`, newest first, `limit` / `offset`, owner or `wallet:read` (microservices/Wallet/docs/api.md).
+- [ ] Transfer and withdrawal history comes from the browser's `localStorage` (web) or is missing (mobile): use the
+  lists above in both clients.
 - [ ] Ledger: paging and filters (both clients show the last 50).
 - [ ] A rejected customer cannot reapply or correct details; no KYC detail editing in either client (the API allows it).
 - [ ] Operator console covers KYC verify/reject only: no document viewing, search, screening, sanctions, payouts,

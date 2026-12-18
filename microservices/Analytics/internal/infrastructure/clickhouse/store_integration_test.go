@@ -64,6 +64,49 @@ func TestClickHouseStore(t *testing.T) {
 	t.Run("the aggregates add up the facts", func(t *testing.T) { testAggregates(t, server, writer, reader) })
 	t.Run("a redelivery or a republished fact never double counts", func(t *testing.T) { testIdempotency(t, server, writer, reader) })
 	t.Run("the facts are append only for the services", func(t *testing.T) { testGrants(t, server) })
+	t.Run("a verified customer without a wallet is found from the facts", func(t *testing.T) { testOnboarding(t, writer, reader) })
+}
+
+// testOnboarding runs after the storyline: cust1 was verified and has wal1. A customer verified later with no
+// wallet.opened.v1 is the gap, counted once however often its verification is delivered, until its wallet opens.
+func testOnboarding(t *testing.T, writer, reader *clickhouse.Store) {
+	ctx := context.Background()
+	const cust4 = "aaaaaaaa-0000-4000-8000-000000000004"
+	const wal4 = "bbbbbbbb-0000-4000-8000-000000000004"
+	verifiedAt := day2.Add(time.Hour)
+	assert := func(before time.Time, want uint64, wantOldest *time.Time) {
+		t.Helper()
+		got, err := reader.VerifiedWithoutWallet(ctx, before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.WithoutWallet != want || (wantOldest == nil) != (got.OldestVerifiedOn == nil) ||
+			(wantOldest != nil && !got.OldestVerifiedOn.Equal(*wantOldest)) {
+			t.Fatalf("VerifiedWithoutWallet(%v) = %d, %v; want %d, %v", before, got.WithoutWallet, got.OldestVerifiedOn, want, wantOldest)
+		}
+	}
+
+	assert(day2.Add(48*time.Hour), 0, nil) // the storyline's verified customer has its wallet
+
+	verified := facts.CustomerEvent{Envelope: env(t, 80, "kyc.customer-verified.v1", verifiedAt), CustomerID: cust4}
+	again := facts.CustomerEvent{Envelope: env(t, 81, "kyc.customer-verified.v1", verifiedAt.Add(time.Hour)), CustomerID: cust4}
+	for range 2 { // a redelivery changes nothing
+		if err := writer.Append(ctx, facts.Batch{CustomerEvents: []facts.CustomerEvent{verified, again}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	assert(verifiedAt.Add(-time.Second), 0, nil) // not waiting long enough yet
+	assert(verifiedAt, 1, &verifiedAt)           // from the first verification, counted once
+	assert(day2.Add(48*time.Hour), 1, &verifiedAt)
+
+	opened := facts.WalletOperation{Envelope: env(t, 82, "wallet.opened.v1", verifiedAt.Add(2*time.Hour)),
+		Operation: facts.OperationWalletOpened, WalletID: wal4, CustomerID: cust4, OperationID: wal4,
+		CounterpartyWalletID: facts.ZeroUUID, CounterpartyCustomerID: facts.ZeroUUID}
+	if err := writer.Append(ctx, facts.Batch{WalletOperations: []facts.WalletOperation{opened}}); err != nil {
+		t.Fatal(err)
+	}
+	assert(day2.Add(48*time.Hour), 0, nil)
 }
 
 const (

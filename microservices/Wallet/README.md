@@ -127,6 +127,13 @@ Those are reported instead, and a person looks.
 
 Both are off in `Testing`.
 
+**Onboarding (case 1) has no gauge here, on purpose.** Wallet.Worker records the verified customer and opens the
+wallet in one transaction, so `verified_customers` never holds a customer without a wallet: a verification that never
+arrived (KYC's outbox, wallet-worker down or behind, `wallet.dlq`) leaves no row to count. The gap is computed by the
+Analytics service, which reads both `kyc.customer-verified.v1` and `wallet.opened.v1` from the contract: alert
+`VerifiedCustomersWithoutWallet` ([Analytics README](../Analytics/README.md#onboarding-check)). Its runbook starts
+here: wallet-worker's consumer on `kyc.customers` (group `wallet`) and `wallet.dlq`.
+
 ## Persistence and messaging
 
 Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstractions` / `.Kafka` 3.2.0 and

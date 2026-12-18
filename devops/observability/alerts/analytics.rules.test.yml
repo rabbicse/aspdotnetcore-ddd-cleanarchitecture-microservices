@@ -1,0 +1,46 @@
+# promtool unit tests for analytics.rules.yml. Run (from devops/observability/alerts):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules analytics.rules.test.yml
+rule_files:
+  - analytics.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # two analytics-api replicas report the same count; the alert fires once (max) after 5 minutes.
+  - interval: 30s
+    input_series:
+      - series: 'analytics_onboarding_verified_without_wallet_count{job="analytics/analytics-api", instance="a"}'
+        values: '0 0 2 2 2 2 2 2 2 2 2 2 2 2 2 2'
+      - series: 'analytics_onboarding_verified_without_wallet_count{job="analytics/analytics-api", instance="b"}'
+        values: '0 0 2 2 2 2 2 2 2 2 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: VerifiedCustomersWithoutWallet
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 6m
+        alertname: VerifiedCustomersWithoutWallet
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+            exp_annotations:
+              summary: "2 verified customer(s) without a wallet after the threshold"
+              description: >-
+                KYC verified customers longer ago than ANALYTICS_ONBOARDING_STUCK_AFTER and no wallet.opened.v1 followed.
+                Check that kyc.customer-verified.v1 left KYC (outbox_messages_pending of kyc-api), that wallet-worker consumes
+                kyc.customers (group wallet; wallet.dlq for dead-lettered verifications) and that wallet-api's relay
+                publishes wallet.events; then that analytics-consumer is not behind (analytics.dlq). List them in ClickHouse
+                with the query in microservices/Analytics/README.md, "Onboarding check".
+
+  # the wallet opens within the "for": no alert; a check that goes stale (analytics-api down) fires nothing.
+  - interval: 30s
+    input_series:
+      - series: 'analytics_onboarding_verified_without_wallet_count{job="analytics/analytics-api", instance="a"}'
+        values: '0 1 1 1 1 1 1 0 0 1 1 _ _ _ _ _ _ _ _ _ _ _ _ _ _'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: VerifiedCustomersWithoutWallet
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: VerifiedCustomersWithoutWallet
+        exp_alerts: []

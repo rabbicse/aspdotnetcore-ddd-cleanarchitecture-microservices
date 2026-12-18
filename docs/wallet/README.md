@@ -82,6 +82,10 @@ No service is in charge. Each reacts to the event before it.
 5. Notification sends "welcome" on `wallet.opened.v1` (not on `kyc.customer-verified.v1`, so a customer gets one
    email) or "rejected" on `kyc.customer-rejected.v1`.
 
+Nothing in onboarding is ended on a timer; a stalled one is reported instead: `CustomersStuckPending` (kyc-worker: a
+customer Pending longer than 15 minutes) and `VerifiedCustomersWithoutWallet` (analytics-api, which reads both
+`kyc.customer-verified.v1` and `wallet.opened.v1`: verified 15 minutes ago, no wallet yet).
+
 Out of scope: a verified customer who changes their details goes back to `Pending` and is screened again, but their
 wallet stays open meanwhile. Freezing it would be the next step.
 

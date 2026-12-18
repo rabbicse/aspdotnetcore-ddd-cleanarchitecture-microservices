@@ -563,13 +563,16 @@ Grafana state, and are unit-tested with `promtool`. Reload after editing:
 |---|---|---|---|
 | `TopUpsStuckPending` | `max(wallet_topups_pending_stuck_count) > 0` | 2m | A top-up has waited for the card gateway's answer longer than Wallet's threshold. Wallet never fails it on a timeout (the gateway may have charged the card); look at partners-worker and the `partners.card-charge-*` topics. See `microservices/Wallet/README.md`. |
 | `WithdrawalsStuckPending` | `max(wallet_withdrawals_pending_stuck_count) > 0` | 2m | A withdrawal's hold has been open longer than Wallet's threshold. Never released on a timeout (the bank may still pay); usually Payout is resolving an unknown outcome (see `PayoutsStuckPending`). |
+| `CustomersStuckPending` | `max(kyc_customers_pending_stuck_count) > 0` | 5m | A customer has been Pending (no screening result) longer than `KYC_PENDING_STUCK_AFTER` (`Monitoring:PendingCustomers:StuckAfter`, default 15 min), counted by kyc-worker from the MongoDB read model. Nothing verifies or rejects on a timer; look at screening-worker, `screening.results` and kyc-worker's `kyc-screening` group. See `microservices/KYC/docs/observability.md`. |
+| `VerifiedCustomersWithoutWallet` | `max(analytics_onboarding_verified_without_wallet_count) > 0` | 5m | A customer was verified longer ago than `ANALYTICS_ONBOARDING_STUCK_AFTER` (15 min) and no `wallet.opened.v1` followed. Computed by analytics-api from the event facts (Wallet cannot see a verification that never reached it); needs the `analytics` overlay. See `microservices/Analytics/README.md`, *Onboarding check*. |
 | `PayoutsStuckPending` | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, default 15 min): usually the bank keeps timing out (outcome unknown, asked again forever) or payout-worker is not processing. Its Wallet hold stays open. See `microservices/Payout/README.md`, *Stuck payouts*. |
 
 Test the rules:
 
 ```bash
 cd devops/observability/alerts
-docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml wallet.rules.test.yml
+docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules \
+  analytics.rules.test.yml kyc.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
 ```
 
 ## Troubleshooting
