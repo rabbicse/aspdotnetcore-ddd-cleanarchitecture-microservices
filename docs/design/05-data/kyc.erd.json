@@ -1,0 +1,469 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "KYC relational database (kyc, PostgreSQL)",
+    "locale": "en",
+    "output": "docs/design/05-data/kyc.erd.html",
+    "quality_profile": "standard",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "legacy_customers",
+      "label": "legacy_customers",
+      "tag": "legacy (import only)",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "FirstName",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "LastName",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "Dob",
+          "type": "date"
+        },
+        {
+          "name": "Address_Street",
+          "type": "text"
+        },
+        {
+          "name": "Address_City",
+          "type": "text"
+        },
+        {
+          "name": "Address_State",
+          "type": "text"
+        },
+        {
+          "name": "Address_Country",
+          "type": "text"
+        },
+        {
+          "name": "Address_ZipCode",
+          "type": "text"
+        },
+        {
+          "name": "Status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "RejectionReason",
+          "type": "varchar(500)"
+        },
+        {
+          "name": "IsDeleted",
+          "type": "boolean"
+        },
+        {
+          "name": "OwnerId",
+          "type": "varchar(200)",
+          "key": "uk"
+        },
+        {
+          "name": "DetailsChangedAt",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Postgres.Infrastructure/Migrations/20261215093414_InitialCreate.cs",
+          "line": 13,
+          "end_line": 35
+        }
+      ]
+    },
+    {
+      "id": "legacy_customer_documents",
+      "label": "legacy_customer_documents",
+      "tag": "legacy (import only)",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "CustomerId",
+          "type": "uuid",
+          "key": "fk",
+          "references": "legacy_customers.Id"
+        },
+        {
+          "name": "Kind",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "ContentType",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "Size",
+          "type": "bigint"
+        },
+        {
+          "name": "Status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "RequestedAt",
+          "type": "timestamptz"
+        },
+        {
+          "name": "UploadedAt",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Postgres.Infrastructure/Migrations/20261218022855_EventSourcedCustomers.cs",
+          "line": 14,
+          "end_line": 22
+        }
+      ]
+    },
+    {
+      "id": "idempotency_keys",
+      "label": "idempotency_keys",
+      "tag": "event sourcing support",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "key",
+          "type": "varchar(64)",
+          "key": "pk"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "operation",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "request_hash",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "response_body",
+          "type": "text"
+        },
+        {
+          "name": "response_status",
+          "type": "integer"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Postgres.Infrastructure/Migrations/ApplicationDbContextModelSnapshot.cs",
+          "line": 25,
+          "end_line": 65
+        }
+      ]
+    },
+    {
+      "id": "event_subscription_checkpoints",
+      "label": "event_subscription_checkpoints",
+      "tag": "event sourcing support",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "name",
+          "type": "varchar(100)",
+          "key": "pk"
+        },
+        {
+          "name": "commit_position",
+          "type": "bigint"
+        },
+        {
+          "name": "lease_owner",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "lease_until",
+          "type": "timestamptz"
+        },
+        {
+          "name": "prepare_position",
+          "type": "bigint"
+        },
+        {
+          "name": "updated_on",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Postgres.Infrastructure/Migrations/ApplicationDbContextModelSnapshot.cs",
+          "line": 68,
+          "end_line": 100
+        }
+      ]
+    },
+    {
+      "id": "outbox_messages",
+      "label": "outbox_messages",
+      "tag": "messaging",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Attempts",
+          "type": "integer"
+        },
+        {
+          "name": "DeadLetteredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "Key",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "LastError",
+          "type": "varchar(2000)"
+        },
+        {
+          "name": "LockId",
+          "type": "uuid"
+        },
+        {
+          "name": "LockedUntilUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "NextAttemptOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "OccurredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Payload",
+          "type": "text"
+        },
+        {
+          "name": "PublishedOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Topic",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "TraceParent",
+          "type": "varchar(55)"
+        },
+        {
+          "name": "TraceState",
+          "type": "varchar(512)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Postgres.Infrastructure/Migrations/ApplicationDbContextModelSnapshot.cs",
+          "line": 127,
+          "end_line": 190
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "tag": "messaging",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "EventId",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Consumer",
+          "type": "varchar(200)",
+          "key": "pk"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "ProcessedOnUtc",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.Write.Postgres.Infrastructure/Migrations/ApplicationDbContextModelSnapshot.cs",
+          "line": 103,
+          "end_line": 124
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "label": "jobs.jobs",
+      "tag": "job store",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "attempts",
+          "type": "integer"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "error",
+          "type": "varchar(2000)"
+        },
+        {
+          "name": "finished_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "idempotency_key",
+          "type": "varchar(200)",
+          "key": "uk"
+        },
+        {
+          "name": "kind",
+          "type": "varchar(100)",
+          "key": "uk"
+        },
+        {
+          "name": "locked_by",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "locked_until",
+          "type": "timestamptz"
+        },
+        {
+          "name": "max_attempts",
+          "type": "integer"
+        },
+        {
+          "name": "next_attempt_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "owner",
+          "type": "varchar(200)",
+          "key": "uk"
+        },
+        {
+          "name": "payload",
+          "type": "jsonb"
+        },
+        {
+          "name": "request_hash",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "result",
+          "type": "jsonb"
+        },
+        {
+          "name": "started_at",
+          "type": "timestamptz"
+        },
+        {
+          "name": "status",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "trace_parent",
+          "type": "varchar(128)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/KYC/src/Infrastructures/KYC.BackgroundJobs.Infrastructure/Persistence/Migrations/JobsDbContextModelSnapshot.cs",
+          "line": 26,
+          "end_line": 139
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "legacy_customer_documents__CustomerId",
+      "from": "legacy_customer_documents",
+      "to": "legacy_customers",
+      "label": "CustomerId",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "What lives here",
+      "items": [
+        "The customer itself lives in EventStoreDB (stream customer-{id}); this database holds no live customer state.",
+        "idempotency_keys is an index of records stored in event metadata; event_subscription_checkpoints holds the publisher's $all position and lease.",
+        "jobs.jobs is the job store (schema jobs, own migrations, reached directly on port 5432 for LISTEN/NOTIFY)."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Legacy tables",
+      "items": [
+        "EventSourcedCustomers renamed Customer and CustomerDocument to legacy_customers and legacy_customer_documents.",
+        "The EF model no longer maps them; LegacyCustomerImport reads them. A later migration drops them.",
+        "They hold personal data (name, birth date, address); the filtered unique index UX_Customer_OwnerId_Live stays on OwnerId."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Job store constraints",
+      "items": [
+        "ux_jobs_kind_owner_idempotency_key unique (kind, owner, idempotency_key).",
+        "CHECK status IN ('Queued', 'Running', 'Succeeded', 'Failed', 'Cancelled'); CHECK attempts >= 0 AND max_attempts >= 1.",
+        "Partial indexes: ix_jobs_due (Queued), ix_jobs_leases (Running), ix_jobs_finished, ix_jobs_idempotency_keys."
+      ]
+    }
+  ]
+}

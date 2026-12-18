@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Notification database (notification, PostgreSQL)",
+    "locale": "en",
+    "output": "docs/design/05-data/notification.erd.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "notifications",
+      "label": "notifications",
+      "tag": "notifications",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Attempts",
+          "type": "integer"
+        },
+        {
+          "name": "Channel",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "CreatedOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "CustomerId",
+          "type": "uuid"
+        },
+        {
+          "name": "DeduplicationKey",
+          "type": "varchar(200)",
+          "key": "uk"
+        },
+        {
+          "name": "LastAttemptOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "LastError",
+          "type": "varchar(1000)"
+        },
+        {
+          "name": "Recipient",
+          "type": "varchar(320)"
+        },
+        {
+          "name": "SentOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "SourceEventId",
+          "type": "uuid"
+        },
+        {
+          "name": "SourceEventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "Status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "Template",
+          "type": "varchar(50)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Notification/src/Infrastructures/Notification.Infrastructure/Persistence/Migrations/NotificationDbContextModelSnapshot.cs",
+          "line": 49,
+          "end_line": 115
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "tag": "messaging",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "EventId",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Consumer",
+          "type": "varchar(200)",
+          "key": "pk"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "ProcessedOnUtc",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Notification/src/Infrastructures/Notification.Infrastructure/Persistence/Migrations/NotificationDbContextModelSnapshot.cs",
+          "line": 25,
+          "end_line": 46
+        }
+      ]
+    }
+  ],
+  "relationships": [],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Keys and constraints",
+      "items": [
+        "DeduplicationKey is unique: template plus the wallet, top-up, transfer or withdrawal id, so an email is sent once.",
+        "Indexes on SourceEventId and (CustomerId, CreatedOnUtc)."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Transactions",
+      "items": [
+        "notifications commits outside the inbox transaction; Sending is recorded before the SMTP call.",
+        "Recipient is the fake address customer-{customerId}@wallet.example."
+      ]
+    }
+  ]
+}

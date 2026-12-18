@@ -1,0 +1,610 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Wallet database (wallet, PostgreSQL)",
+    "locale": "en",
+    "output": "docs/design/05-data/wallet.erd.html",
+    "quality_profile": "standard",
+    "repository": {
+      "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
+      "provider": "github",
+      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+    }
+  },
+  "layout": {
+    "mode": "grid"
+  },
+  "entities": [
+    {
+      "id": "verified_customers",
+      "label": "verified_customers",
+      "tag": "wallets",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "owner_id",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "verified_on",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 165,
+          "end_line": 182
+        }
+      ]
+    },
+    {
+      "id": "wallets",
+      "label": "wallets",
+      "tag": "wallets",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "verified_customers.customer_id"
+        },
+        {
+          "name": "opened_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "owner_id",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "version",
+          "type": "integer"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "balance_minor",
+          "type": "bigint"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 354,
+          "end_line": 401
+        }
+      ]
+    },
+    {
+      "id": "holds",
+      "label": "holds",
+      "tag": "wallets",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "closed_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "reason",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "reason_id",
+          "type": "uuid"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 309,
+          "end_line": 351
+        }
+      ]
+    },
+    {
+      "id": "transfers",
+      "label": "transfers",
+      "tag": "money movement",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "from_wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "hold_id",
+          "type": "uuid",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "holds.id"
+        },
+        {
+          "name": "recipient_customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "rejection_reason",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "sender_customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "to_wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "updated_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 236,
+          "end_line": 306
+        }
+      ]
+    },
+    {
+      "id": "withdrawals",
+      "label": "withdrawals",
+      "tag": "money movement",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "bank_account_ref",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid"
+        },
+        {
+          "name": "failure_reason",
+          "type": "varchar(100)"
+        },
+        {
+          "name": "hold_id",
+          "type": "uuid",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "holds.id"
+        },
+        {
+          "name": "status",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "updated_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": "fk",
+          "references": "wallets.id"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 404,
+          "end_line": 470
+        }
+      ]
+    },
+    {
+      "id": "ledger_entries",
+      "label": "ledger_entries",
+      "tag": "money movement",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "account",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "amount_minor",
+          "type": "bigint"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "currency",
+          "type": "char(3)"
+        },
+        {
+          "name": "kind",
+          "type": "varchar(20)"
+        },
+        {
+          "name": "posting_id",
+          "type": "uuid",
+          "key": "uk"
+        },
+        {
+          "name": "wallet_id",
+          "type": "uuid",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "wallets.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 185,
+          "end_line": 233
+        }
+      ]
+    },
+    {
+      "id": "idempotency_keys",
+      "label": "idempotency_keys",
+      "tag": "requests and messaging",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "key",
+          "type": "varchar(300)",
+          "key": "pk"
+        },
+        {
+          "name": "created_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "expires_on",
+          "type": "timestamptz"
+        },
+        {
+          "name": "locked_until",
+          "type": "timestamptz"
+        },
+        {
+          "name": "request_hash",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "resource_id",
+          "type": "uuid"
+        },
+        {
+          "name": "response_body",
+          "type": "text"
+        },
+        {
+          "name": "response_status",
+          "type": "integer"
+        },
+        {
+          "name": "version",
+          "type": "integer"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 116,
+          "end_line": 162
+        }
+      ]
+    },
+    {
+      "id": "outbox_messages",
+      "label": "outbox_messages",
+      "tag": "requests and messaging",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "Id",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Attempts",
+          "type": "integer"
+        },
+        {
+          "name": "DeadLetteredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "Key",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "LastError",
+          "type": "varchar(2000)"
+        },
+        {
+          "name": "LockId",
+          "type": "uuid"
+        },
+        {
+          "name": "LockedUntilUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "NextAttemptOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "OccurredOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Payload",
+          "type": "text"
+        },
+        {
+          "name": "PublishedOnUtc",
+          "type": "timestamptz"
+        },
+        {
+          "name": "Topic",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "TraceParent",
+          "type": "varchar(55)"
+        },
+        {
+          "name": "TraceState",
+          "type": "varchar(512)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 50,
+          "end_line": 113
+        }
+      ]
+    },
+    {
+      "id": "inbox_messages",
+      "label": "inbox_messages",
+      "tag": "requests and messaging",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "EventId",
+          "type": "uuid",
+          "key": "pk"
+        },
+        {
+          "name": "Consumer",
+          "type": "varchar(200)",
+          "key": "pk"
+        },
+        {
+          "name": "EventName",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "ProcessedOnUtc",
+          "type": "timestamptz"
+        }
+      ],
+      "sources": [
+        {
+          "path": "microservices/Wallet/src/Infrastructures/Wallet.Infrastructure/Persistence/Migrations/WalletDbContextModelSnapshot.cs",
+          "line": 26,
+          "end_line": 47
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "wallets__customer_id",
+      "from": "wallets",
+      "to": "verified_customers",
+      "label": "customer_id",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "holds__wallet_id",
+      "from": "holds",
+      "to": "wallets",
+      "label": "wallet_id",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "transfers__from_wallet_id",
+      "from": "transfers",
+      "to": "wallets",
+      "label": "from_wallet_id",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "transfers__hold_id",
+      "from": "transfers",
+      "to": "holds",
+      "label": "hold_id",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "transfers__to_wallet_id",
+      "from": "transfers",
+      "to": "wallets",
+      "label": "to_wallet_id",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "withdrawals__hold_id",
+      "from": "withdrawals",
+      "to": "holds",
+      "label": "hold_id",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "withdrawals__wallet_id",
+      "from": "withdrawals",
+      "to": "wallets",
+      "label": "wallet_id",
+      "fromCardinality": "many",
+      "toCardinality": "one"
+    },
+    {
+      "id": "ledger_entries__wallet_id",
+      "from": "ledger_entries",
+      "to": "wallets",
+      "label": "wallet_id",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "toOptional": true
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Keys and constraints",
+      "items": [
+        "wallets.customer_id is unique: one wallet per verified customer.",
+        "transfers.hold_id and withdrawals.hold_id are unique: one hold per operation.",
+        "ledger_entries (posting_id, wallet_id) is unique, so a posting is written once per wallet.",
+        "wallets.version and idempotency_keys.version are optimistic concurrency tokens."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Not foreign keys",
+      "items": [
+        "transfers.sender/recipient_customer_id, withdrawals.customer_id and holds.reason_id are plain uuids.",
+        "ledger_entries.wallet_id is set for wallet lines and null for external accounts; amount_minor is signed (credit positive).",
+        "All declared foreign keys are ON DELETE RESTRICT."
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Indexes",
+      "items": [
+        "holds (wallet_id, status); ledger_entries (wallet_id, created_on); wallets (owner_id).",
+        "idempotency_keys (expires_on) for the 24 h cleanup; outbox and inbox indexes come from Mehedi.EventBus.Outbox."
+      ]
+    }
+  ]
+}
