@@ -5,10 +5,14 @@ import '../../../app/providers.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/idempotency/idempotency_keys.dart';
 import '../../../core/money/money.dart';
+import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/theme.dart';
 import '../domain/wallet_models.dart';
+import '../domain/wallet_sagas.dart';
 import 'amount_field.dart';
 import 'confirm_dialog.dart';
 import 'operation_status_screen.dart';
+import 'route_preview.dart';
 
 /// Cases 4–5: send money to another customer's wallet. The transfer is screened before it is posted; one over the
 /// ৳50,000 limit is rejected by screening. The user confirms the amount and the recipient before it is sent.
@@ -104,47 +108,60 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Send money')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            Text(
-              'Up to ${formatTaka(transferLimitMinorUnits)} per transfer. Every transfer is screened before it is '
-              'posted; the amount is on hold meanwhile.',
-              key: const Key('transferLimit'),
-            ),
-            const SizedBox(height: 16),
-            SegmentedButton<_RecipientBy>(
-              segments: const [
-                ButtonSegment(value: _RecipientBy.customerId, label: Text('Customer id')),
-                ButtonSegment(value: _RecipientBy.walletId, label: Text('Wallet id')),
-              ],
-              selected: {_by},
-              onSelectionChanged: (s) => setState(() => _by = s.first),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              key: const Key('recipient'),
-              controller: _recipient,
-              decoration: InputDecoration(
-                labelText: _by == _RecipientBy.customerId ? "Recipient's customer id" : "Recipient's wallet id",
+      body: ContentWidth(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            children: [
+              Text(
+                'Up to ${formatTaka(transferLimitMinorUnits)} per transfer. Every transfer is screened before it is '
+                'posted; the amount is on hold meanwhile.',
+                key: const Key('transferLimit'),
+                style: Theme.of(context).textTheme.bodyLarge,
               ),
-              validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
-            ),
-            const SizedBox(height: 12),
-            AmountField(controller: _amount, maxMinorUnits: widget.fromWallet.availableBalance),
-            if (_error != null) ...[
               const SizedBox(height: 16),
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              const RoutePreview(
+                saga: plannedTransfer,
+                title: 'Transfer route',
+                note: 'A rejection by screening releases the hold.',
+              ),
+              const SizedBox(height: 24),
+              SegmentedButton<_RecipientBy>(
+                segments: const [
+                  ButtonSegment(value: _RecipientBy.customerId, label: Text('Customer id')),
+                  ButtonSegment(value: _RecipientBy.walletId, label: Text('Wallet id')),
+                ],
+                selected: {_by},
+                onSelectionChanged: (s) => setState(() => _by = s.first),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                key: const Key('recipient'),
+                controller: _recipient,
+                decoration: InputDecoration(
+                  labelText: _by == _RecipientBy.customerId ? "Recipient's customer id" : "Recipient's wallet id",
+                ),
+                autocorrect: false,
+                enableSuggestions: false,
+                style: const TextStyle(
+                  fontFamily: TransitFonts.mono,
+                  fontFeatures: TransitFonts.monoFeatures,
+                  fontSize: 16,
+                ),
+                validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
+              ),
+              const SizedBox(height: 14),
+              AmountField(controller: _amount, maxMinorUnits: widget.fromWallet.availableBalance),
+              if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
+              const SizedBox(height: 28),
+              FilledButton(
+                key: const Key('submit'),
+                onPressed: _busy ? null : _submit,
+                child: Text(_error == null ? 'Send' : 'Try again'),
+              ),
             ],
-            const SizedBox(height: 24),
-            FilledButton(
-              key: const Key('submit'),
-              onPressed: _busy ? null : _submit,
-              child: Text(_error == null ? 'Send' : 'Try again'),
-            ),
-          ],
+          ),
         ),
       ),
     );

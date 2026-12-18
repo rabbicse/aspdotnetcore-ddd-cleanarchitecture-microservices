@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { post } from "@/lib/client/session-api";
 import { describeWebAuthnError, getCredential } from "@/lib/webauthn";
 import { useWebAuthnSupported } from "@/lib/client/use-webauthn";
+import { AuthFrame } from "./auth-frame";
 import { Button, Card, ErrorNotice, Field, Input, Notice } from "./ui";
 
 interface MfaRequired {
@@ -91,9 +92,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
 
   if (mfa) {
     return (
-      <div className="mx-auto max-w-md">
-        <h1 className="mb-1 text-2xl font-semibold tracking-tight">Two-step sign-in</h1>
-        <p className="mb-6 text-sm text-muted">Your password was right. Now prove it is you with your second step.</p>
+      <AuthFrame title="Two-step sign-in" description="Your password was right. Now prove it is you with your second step.">
         <Card>
           <form onSubmit={submitCode} className="flex flex-col gap-4">
             <Field label="Authentication code" hint="The 6-digit code from your authenticator app, or one of your recovery codes.">
@@ -102,7 +101,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
               )}
             </Field>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="remember" className="size-4" />
+              <input type="checkbox" name="remember" className="size-4 accent-porcelain" />
               Remember this browser (skip this step here for a while)
             </label>
             <ErrorNotice error={error} />
@@ -124,10 +123,10 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
             )}
           </form>
         </Card>
-        <p className="mt-4 text-center text-sm text-muted">
+        <p className="mt-4 text-center text-sm text-porcelain-3">
           <button
             type="button"
-            className="font-medium text-accent hover:underline"
+            className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain"
             onClick={() => {
               setMfa(null);
               setError(null);
@@ -136,14 +135,12 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
             Start over
           </button>
         </p>
-      </div>
+      </AuthFrame>
     );
   }
 
   return (
-    <div className="mx-auto max-w-md">
-      <h1 className="mb-1 text-2xl font-semibold tracking-tight">{register ? "Create an account" : "Sign in"}</h1>
-      <p className="mb-6 text-sm text-muted">Through Chabi, the platform&apos;s identity provider.</p>
+    <AuthFrame title={register ? "Create an account" : "Sign in"} description="Through Chabi, the platform's identity provider.">
       <Card>
         <form onSubmit={submitPassword} className="flex flex-col gap-4">
           {register && (
@@ -180,9 +177,9 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
           )}
         </form>
       </Card>
-      <div className="mt-4 flex flex-col items-center gap-2 text-sm text-muted">
+      <div className="mt-5 flex flex-col items-center gap-2.5 text-sm text-porcelain-3">
         {!register && (
-          <Link href="/forgot-password" className="font-medium text-accent hover:underline">
+          <Link href="/forgot-password" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
             Forgot your password?
           </Link>
         )}
@@ -190,7 +187,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
           {register ? "Already have an account?" : "New here?"}{" "}
           <button
             type="button"
-            className="font-medium text-accent hover:underline"
+            className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain"
             onClick={() => {
               setRegister(!register);
               setError(null);
@@ -200,6 +197,6 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
           </button>
         </p>
       </div>
-    </div>
+    </AuthFrame>
   );
 }

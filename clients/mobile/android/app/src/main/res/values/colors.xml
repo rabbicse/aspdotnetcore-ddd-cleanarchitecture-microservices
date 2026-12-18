@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Midnight Transit page colour: the window behind the Flutter UI, also while it starts. -->
+    <color name="midnight">#070C22</color>
+</resources>

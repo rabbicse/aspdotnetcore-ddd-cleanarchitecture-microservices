@@ -1,19 +1,53 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/http";
-import { waitForTopUp, type TopUp, type Wallet } from "@/lib/api/wallet";
+import { waitForTopUp, type TopUp, type TopUpStatus, type Transfer, type Wallet, type Withdrawal } from "@/lib/api/wallet";
 import { useIdentity } from "@/lib/client/identity";
 import { sendIdempotent, type IdempotencyKeys } from "@/lib/idempotency";
 import { formatMoney } from "@/lib/money";
-import { Button, ErrorNotice, Field, Input, Notice, Select } from "../ui";
+import { topUpSaga, transferSaga, withdrawalSaga, type SagaOutcome } from "@/lib/saga";
+import { ArrivalBoard } from "../arrival-board";
+import { Button, ErrorNotice, Field, Input, Notice, Select, ShortId } from "../ui";
 import { MoneyInput } from "./money-input";
 
 /**
  * The three money movements. Each sends an Idempotency-Key (lib/idempotency.ts): a fresh one per attempt, the same
- * one when the user retries after an unknown outcome, so a retry can never move the money twice.
+ * one when the user retries after an unknown outcome, so a retry can never move the money twice. Below each form, the
+ * operation's arrival board follows it; at its terminus the board replaces the form (one outcome owns the panel) until
+ * the user starts another one.
  */
+
+/** The operation a form's arrival board shows, so the wallet's live line does not draw it twice. */
+export interface BoardState {
+  /** The live line's key for it: `top-up:*`, `transfer:{id}`, `withdrawal:{id}`. */
+  key: string;
+  outcome: SagaOutcome;
+}
+
+/** Tells the page which operation the board shows (null: none), and that it shows none once the form unmounts. */
+function useReportBoard(onBoard: ((board: BoardState | null) => void) | undefined, key: string | null, outcome: SagaOutcome) {
+  useEffect(() => {
+    if (!onBoard) return;
+    onBoard(key ? { key, outcome } : null);
+  }, [onBoard, key, outcome]);
+  useEffect(() => () => onBoard?.(null), [onBoard]);
+}
+
+/** The terminus: the board alone, and the way back to the form. */
+function Terminus({ again, onAgain, children }: { again: string; onAgain: () => void; children: ReactNode }) {
+  return (
+    <div className="grid gap-6">
+      {children}
+      <div>
+        <Button onClick={onAgain}>{again}</Button>
+      </div>
+    </div>
+  );
+}
+
+const under = "border-t border-rule pt-6";
 
 function useSubmission<T>() {
   const [busy, setBusy] = useState(false);
@@ -33,7 +67,7 @@ function useSubmission<T>() {
     }
   }
 
-  return { busy, error, result, run };
+  return { busy, error, result, run, clear: () => setResult(null) };
 }
 
 /** Explains an error, and when the outcome is unknown, that submitting again is safe. */
@@ -51,79 +85,180 @@ function Outcome({ error, success }: { error: unknown; success: ReactNode }) {
   );
 }
 
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** What the wallet's live line needs to know about a top-up this page sent. */
+export interface TopUpTrack {
+  phase: "requested" | TopUpStatus;
+  amount: number;
+  startedAt: string;
+  topUpId?: string;
+}
+
 type TopUpOutcome = { topUp: TopUp; replayed: boolean };
 
-export function TopUpForm({ walletId, keys, onDone }: { walletId: string; keys: IdempotencyKeys; onDone: () => void }) {
+export function TopUpForm({
+  walletId,
+  keys,
+  onDone,
+  onTrack,
+  onBoard,
+}: {
+  walletId: string;
+  keys: IdempotencyKeys;
+  onDone: () => void;
+  /** Each step of the top-up, for the live line. */
+  onTrack?: (track: TopUpTrack | null) => void;
+  onBoard?: (board: BoardState | null) => void;
+}) {
   const [amount, setAmount] = useState<number | null>(null);
-  const { busy, error, result, run } = useSubmission<TopUpOutcome>();
+  const [track, setTrack] = useState<TopUpTrack | null>(null);
+  const { busy, error, result, run, clear } = useSubmission<TopUpOutcome>();
+  const shown = result ? result.topUp.status : busy && track ? (track.phase === "requested" ? "requested" : "Pending") : null;
+  useReportBoard(onBoard, shown ? "top-up:*" : null, topUpSaga(shown ?? "requested").outcome);
+
+  const report = (next: TopUpTrack | null) => {
+    setTrack(next);
+    onTrack?.(next);
+  };
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (amount === null) return;
+    const started: TopUpTrack = { phase: "requested", amount, startedAt: new Date().toISOString() };
+    report(started);
     void run(async () => {
-      // 202: the top-up is stored Pending; the card gateway (Partners) answers through Kafka, then Wallet credits it.
-      const accepted = await sendIdempotent(keys, "top-up", { walletId, amount }, (key) => api.wallet.topUp(walletId, amount, key));
-      const topUp = await waitForTopUp(api.wallet, accepted.topUpId);
-      onDone();
-      return { topUp, replayed: accepted.replayed };
+      try {
+        // 202: the top-up is stored Pending; the card gateway (Partners) answers through Kafka, then Wallet credits it.
+        const accepted = await sendIdempotent(keys, "top-up", { walletId, amount }, (key) => api.wallet.topUp(walletId, amount, key));
+        report({ ...started, phase: accepted.status, topUpId: accepted.topUpId });
+        const topUp = await waitForTopUp(api.wallet, accepted.topUpId);
+        report({ ...started, phase: topUp.status, topUpId: topUp.topUpId });
+        onDone();
+        return { topUp, replayed: accepted.replayed };
+      } catch (caught) {
+        report(null);
+        throw caught;
+      }
     });
   }
 
+  if (result && result.topUp.status !== "Pending") {
+    return (
+      <Terminus again="New top-up" onAgain={clear}>
+        <TopUpBoard outcome={result} startedAt={track?.startedAt} />
+      </Terminus>
+    );
+  }
+
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <p className="text-sm text-muted">
+    <form onSubmit={submit} className="grid gap-5">
+      <p className="max-w-[68ch] text-sm leading-relaxed text-porcelain-2">
         A demo card that approves. The card is charged in the background; the wallet is credited once the gateway answers.
       </p>
-      <div className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,20rem)_auto] sm:items-end">
         <MoneyInput name="amount" onChange={setAmount} />
         <Button type="submit" busy={busy} disabled={amount === null}>
           Top up
         </Button>
       </div>
-      <Outcome error={error} success={result && <TopUpNotice outcome={result} />} />
+      <Outcome
+        error={error}
+        success={
+          result ? (
+            <TopUpBoard outcome={result} startedAt={track?.startedAt} className={under} />
+          ) : (
+            busy &&
+            track && (
+              <ArrivalBoard
+                saga={topUpSaga(track.phase === "requested" ? "requested" : "Pending")}
+                headline={track.phase === "requested" ? "Sending the top-up" : "Charging the card"}
+                amount={track.amount}
+                detail="Wallet stored the top-up as Pending and asked the card gateway over Kafka. The balance changes only when it is credited."
+                meta={<>Top-up requested {clock(track.startedAt)}</>}
+                className={under}
+              />
+            )
+          )
+        }
+      />
     </form>
   );
 }
 
-function TopUpNotice({ outcome: { topUp, replayed } }: { outcome: TopUpOutcome }) {
+function TopUpBoard({ outcome: { topUp, replayed }, startedAt, className }: { outcome: TopUpOutcome; startedAt?: string; className?: string }) {
+  const meta = (
+    <>
+      Top-up <ShortId value={topUp.topUpId} />
+      {startedAt && <span>requested {clock(startedAt)}</span>}
+    </>
+  );
   if (topUp.status === "Declined") {
     return (
-      <Notice tone="warn" title="Card declined">
-        Nothing was charged or credited{topUp.declineReason ? ` (${topUp.declineReason})` : ""}.
-      </Notice>
+      <ArrivalBoard
+        saga={topUpSaga("Declined")}
+        headline="Card declined"
+        amount={topUp.amount}
+        detail={<>Nothing was charged or credited{topUp.declineReason ? "" : "."}</>}
+        reason={topUp.declineReason}
+        meta={meta}
+        className={className}
+      />
     );
   }
   if (topUp.status === "Pending") {
     return (
-      <Notice tone="warn" title="Still processing">
-        The card gateway has not answered yet. The top-up goes on in the background; the balance updates when it is
-        credited. Submitting again with the same amount reuses the key and never charges twice.
-      </Notice>
+      <ArrivalBoard
+        saga={topUpSaga("Pending")}
+        headline="Still processing"
+        amount={topUp.amount}
+        detail="The card gateway has not answered yet. The top-up goes on in the background; the balance updates when it is credited. Submitting again with the same amount reuses the key and never charges twice."
+        meta={meta}
+        className={className}
+      />
     );
   }
   return (
-    <Notice tone="ok" title={replayed ? "Already applied" : "Topped up"}>
-      {replayed
-        ? `The server had this request already and replayed its answer; nothing was credited twice.`
-        : `${formatMoney(topUp.amount)} added.`}
-    </Notice>
+    <ArrivalBoard
+      saga={topUpSaga("Completed")}
+      headline={replayed ? "Already applied" : "Topped up"}
+      amount={topUp.amount}
+      detail={
+        replayed
+          ? "The server had this request already and replayed its answer; nothing was credited twice."
+          : `${formatMoney(topUp.amount)} added.`
+      }
+      meta={meta}
+      className={className}
+    />
   );
+}
+
+interface Started {
+  id: string;
+  amount: number;
+  startedAt: string;
 }
 
 export function TransferForm({
   wallet,
   keys,
   onStarted,
+  follow,
+  onBoard,
 }: {
   wallet: Wallet;
   keys: IdempotencyKeys;
   /** The transfer or withdrawal was accepted (202): the history lists re-read and follow it. */
   onStarted: () => void;
+  /** The wallet's transfers as the history reads them: the started transfer's state comes from there. */
+  follow?: Transfer[];
+  onBoard?: (board: BoardState | null) => void;
 }) {
   const identity = useIdentity();
   const [amount, setAmount] = useState<number | null>(null);
   const [recipient, setRecipient] = useState("");
-  const { busy, error, result, run } = useSubmission<string>();
+  const { busy, error, result, run, clear } = useSubmission<Started>();
   const others = identity.profiles.filter((profile) => profile.id !== wallet.customerId);
 
   function submit(event: FormEvent) {
@@ -144,13 +279,47 @@ export function TransferForm({
       const body = { fromWalletId: wallet.walletId, toWalletId: target.walletId, amount };
       const transfer = await sendIdempotent(keys, "transfer", body, (key) => api.wallet.createTransfer(body, key));
       onStarted();
-      return transfer.transferId;
+      return { id: transfer.transferId, amount, startedAt: new Date().toISOString() };
     });
   }
 
+  const followed = result ? follow?.find((transfer) => transfer.transferId === result.id) : undefined;
+  const status = followed?.status ?? "Screening";
+  useReportBoard(onBoard, result ? `transfer:${result.id}` : null, transferSaga(status).outcome);
+
+  const board = result && (
+    <ArrivalBoard
+      saga={transferSaga(status)}
+      headline={status === "Completed" ? "Transfer completed" : status === "Rejected" ? "Transfer rejected" : "Screening the transfer"}
+      amount={result.amount}
+      detail={
+        status === "Completed"
+          ? "Screening cleared it; both wallets are posted."
+          : status === "Rejected"
+            ? "Screening stopped it. The hold is released: nothing left your wallet."
+            : "The amount is held while Screening checks it; follow it here or on the departures board below."
+      }
+      reason={followed?.rejectionReason}
+      meta={
+        <>
+          <span>Transfer started {clock(result.startedAt)}</span>
+          <ShortId value={result.id} />
+        </>
+      }
+      className={status === "Screening" ? under : undefined}
+    />
+  );
+  if (board && status !== "Screening") {
+    return (
+      <Terminus again="New transfer" onAgain={clear}>
+        {board}
+      </Terminus>
+    );
+  }
+
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <p className="text-sm text-muted">
+    <form onSubmit={submit} className="grid gap-5">
+      <p className="max-w-[68ch] text-sm leading-relaxed text-porcelain-2">
         The amount is held while Screening checks the transfer (limit ৳50,000.00 per transfer; sanctioned recipients are
         refused), then both wallets are posted.
       </p>
@@ -178,6 +347,7 @@ export function TransferForm({
                 placeholder="3f2c9d0e-…"
                 autoComplete="off"
                 spellCheck={false}
+                className="font-mono text-sm"
                 required
               />
             )}
@@ -187,11 +357,17 @@ export function TransferForm({
       </div>
       {identity.mode === "none" && others.length > 0 && (
         <details className="text-sm">
-          <summary className="cursor-pointer text-muted">Other…</summary>
-          <div className="mt-3">
+          <summary className="w-fit cursor-pointer rounded text-porcelain-2 hover:text-porcelain">Other…</summary>
+          <div className="mt-3 max-w-md">
             <Field label="Recipient customer id">
               {(props) => (
-                <Input {...props} onChange={(event) => setRecipient(event.target.value)} placeholder="3f2c9d0e-…" spellCheck={false} />
+                <Input
+                  {...props}
+                  onChange={(event) => setRecipient(event.target.value)}
+                  placeholder="3f2c9d0e-…"
+                  spellCheck={false}
+                  className="font-mono text-sm"
+                />
               )}
             </Field>
           </div>
@@ -202,7 +378,7 @@ export function TransferForm({
           Send
         </Button>
       </div>
-      <Outcome error={error} success={result && <Notice tone="ok" title="Transfer started">Screening is checking it; follow it below.</Notice>} />
+      <Outcome error={error} success={board} />
     </form>
   );
 }
@@ -211,15 +387,20 @@ export function WithdrawForm({
   wallet,
   keys,
   onStarted,
+  follow,
+  onBoard,
 }: {
   wallet: Wallet;
   keys: IdempotencyKeys;
   /** The transfer or withdrawal was accepted (202): the history lists re-read and follow it. */
   onStarted: () => void;
+  /** The wallet's withdrawals as the history reads them: the started withdrawal's state comes from there. */
+  follow?: Withdrawal[];
+  onBoard?: (board: BoardState | null) => void;
 }) {
   const [amount, setAmount] = useState<number | null>(null);
   const [bankAccountRef, setBankAccountRef] = useState("");
-  const { busy, error, result, run } = useSubmission<string>();
+  const { busy, error, result, run, clear } = useSubmission<Started & { reference: string }>();
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -229,13 +410,47 @@ export function WithdrawForm({
       const body = { walletId: wallet.walletId, amount, bankAccountRef: reference };
       const withdrawal = await sendIdempotent(keys, "withdrawal", body, (key) => api.wallet.createWithdrawal(body, key));
       onStarted();
-      return withdrawal.withdrawalId;
+      return { id: withdrawal.withdrawalId, amount, reference, startedAt: new Date().toISOString() };
     });
   }
 
+  const followed = result ? follow?.find((withdrawal) => withdrawal.withdrawalId === result.id) : undefined;
+  const status = followed?.status ?? "PayoutPending";
+  useReportBoard(onBoard, result ? `withdrawal:${result.id}` : null, withdrawalSaga(status).outcome);
+
+  const board = result && (
+    <ArrivalBoard
+      saga={withdrawalSaga(status)}
+      headline={status === "Completed" ? "Paid out" : status === "Failed" ? "Withdrawal failed" : "Paying out"}
+      amount={result.amount}
+      detail={
+        status === "Completed"
+          ? `The bank accepted the payment to ${result.reference}.`
+          : status === "Failed"
+            ? "The bank refused the payment. The hold is released: the money stays in your wallet."
+            : `The amount is held while Payout pays ${result.reference}; a slow or flaky bank is retried with backoff.`
+      }
+      reason={followed?.failureReason}
+      meta={
+        <>
+          <span>Withdrawal started {clock(result.startedAt)}</span>
+          <ShortId value={result.id} />
+        </>
+      }
+      className={status === "PayoutPending" ? under : undefined}
+    />
+  );
+  if (board && status !== "PayoutPending") {
+    return (
+      <Terminus again="New withdrawal" onAgain={clear}>
+        {board}
+      </Terminus>
+    );
+  }
+
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <p className="text-sm text-muted">
+    <form onSubmit={submit} className="grid gap-5">
+      <p className="max-w-[68ch] text-sm leading-relaxed text-porcelain-2">
         The amount is held while Payout calls the (fake, unreliable) bank. If the bank fails, the hold is released.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -251,6 +466,7 @@ export function WithdrawForm({
               placeholder="ACC-0001"
               autoComplete="off"
               maxLength={64}
+              className="font-mono text-sm"
               required
             />
           )}
@@ -262,7 +478,7 @@ export function WithdrawForm({
           Withdraw
         </Button>
       </div>
-      <Outcome error={error} success={result && <Notice tone="ok" title="Withdrawal started">The bank payout is under way; follow it below.</Notice>} />
+      <Outcome error={error} success={board} />
     </form>
   );
 }

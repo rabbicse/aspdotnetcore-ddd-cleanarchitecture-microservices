@@ -5,6 +5,9 @@ import { api } from "@/lib/api";
 import type { Customer } from "@/lib/api/kyc";
 import { isOperator, useIdentity } from "@/lib/client/identity";
 import { usePoll } from "@/lib/client/use-poll";
+import { kycSaga } from "@/lib/saga";
+import { RefreshIcon } from "./icons";
+import { SagaLine } from "./saga-line";
 import { Button, Card, ErrorNotice, Input, Notice, PageHeader, ShortId, Spinner, StatusBadge } from "./ui";
 
 const pageSize = 20;
@@ -57,15 +60,16 @@ function OperatorConsole() {
         title={customers.data ? `${customers.data.total} customers` : "Customers"}
         actions={
           <Button variant="secondary" onClick={customers.refresh}>
+            <RefreshIcon className="size-4" />
             Refresh
           </Button>
         }
       >
         {customers.loading && <Spinner label="Loading customers…" />}
         {customers.error && <ErrorNotice error={customers.error} />}
-        {customers.data && customers.data.items.length === 0 && <p className="text-sm text-muted">No customers on this page.</p>}
+        {customers.data && customers.data.items.length === 0 && <p className="text-sm text-porcelain-3">No customers on this page.</p>}
         {customers.data && customers.data.items.length > 0 && (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-rule">
             {customers.data.items.map((customer) => (
               <CustomerRow key={customer.id} customer={customer} onChanged={customers.refresh} />
             ))}
@@ -75,7 +79,7 @@ function OperatorConsole() {
           <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>
             Previous
           </Button>
-          <span className="text-muted">
+          <span className="text-porcelain-3">
             Page {page} of {pages}
           </span>
           <Button variant="secondary" disabled={page >= pages} onClick={() => setPage(page + 1)}>
@@ -121,13 +125,16 @@ function CustomerRow({ customer, onChanged }: { customer: Customer; onChanged: (
   const actingAs = identity.customerId === customer.id;
 
   return (
-    <li className="grid gap-3 py-3">
+    <li className="grid gap-3 py-3.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-40 flex-1">
-          <p className="font-medium">{customer.fullName}</p>
+          <p className="font-bold">{customer.fullName}</p>
           <ShortId value={customer.id} />
         </div>
-        <StatusBadge status={requested ?? customer.status} />
+        <SagaLine saga={kycSaga(customer.status)} size="compact" className="hidden sm:block" />
+        <span className="w-28">
+          <StatusBadge status={requested ?? customer.status} />
+        </span>
         <div className="flex flex-wrap gap-2">
           {pending && (
             <>

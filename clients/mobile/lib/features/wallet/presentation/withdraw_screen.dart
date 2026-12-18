@@ -5,10 +5,14 @@ import '../../../app/providers.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/idempotency/idempotency_keys.dart';
 import '../../../core/money/money.dart';
+import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/theme.dart';
 import '../domain/wallet_models.dart';
+import '../domain/wallet_sagas.dart';
 import 'amount_field.dart';
 import 'confirm_dialog.dart';
 import 'operation_status_screen.dart';
+import 'route_preview.dart';
 
 /// Case 6: withdraw to a bank account. The (fake) bank pays out asynchronously and sometimes fails. The user confirms
 /// the amount and the bank account before it is sent.
@@ -80,33 +84,48 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Withdraw')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            TextFormField(
-              key: const Key('bankRef'),
-              controller: _bankRef,
-              decoration: const InputDecoration(
-                labelText: 'Bank account reference',
-                helperText: 'Demo bank: FAIL-… is declined, FLAKY-… succeeds after retries.',
-              ),
-              validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
-            ),
-            const SizedBox(height: 12),
-            AmountField(controller: _amount, maxMinorUnits: widget.wallet.availableBalance),
-            if (_error != null) ...[
+      body: ContentWidth(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            children: [
+              Text('Pay out to a bank account.', style: Theme.of(context).textTheme.bodyLarge),
               const SizedBox(height: 16),
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              const RoutePreview(
+                saga: plannedWithdrawal,
+                title: 'Withdrawal route',
+                note: 'The bank is retried with backoff; a failed payout releases the hold.',
+              ),
+              const SizedBox(height: 24),
+              TextFormField(
+                key: const Key('bankRef'),
+                controller: _bankRef,
+                decoration: const InputDecoration(
+                  labelText: 'Bank account reference',
+                  helperText: 'Demo bank: FAIL-… is declined, FLAKY-… succeeds after retries.',
+                ),
+                autocorrect: false,
+                enableSuggestions: false,
+                textCapitalization: TextCapitalization.characters,
+                style: const TextStyle(
+                  fontFamily: TransitFonts.mono,
+                  fontFeatures: TransitFonts.monoFeatures,
+                  fontSize: 16,
+                ),
+                validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
+              ),
+              const SizedBox(height: 14),
+              AmountField(controller: _amount, maxMinorUnits: widget.wallet.availableBalance),
+              if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
+              const SizedBox(height: 28),
+              FilledButton(
+                key: const Key('submit'),
+                onPressed: _busy ? null : _submit,
+                child: Text(_error == null ? 'Withdraw' : 'Try again'),
+              ),
             ],
-            const SizedBox(height: 24),
-            FilledButton(
-              key: const Key('submit'),
-              onPressed: _busy ? null : _submit,
-              child: Text(_error == null ? 'Withdraw' : 'Try again'),
-            ),
-          ],
+          ),
         ),
       ),
     );

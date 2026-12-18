@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/http/api_exception.dart';
+import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/theme.dart';
 
 /// Step one of a password reset: Chabi emails a reset token. Pops with a message for the sign-in screen once the
 /// password has been reset ([ResetPasswordScreen]).
@@ -56,49 +58,48 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Reset password')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('We email you a reset token. It works once, for one hour.'),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('resetEmail'),
-                  controller: _email,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                  keyboardType: TextInputType.emailAddress,
-                  autofillHints: const [AutofillHints.email],
-                  validator: (v) => v != null && v.contains('@') ? null : 'Enter your email address.',
-                ),
-                if (_sent) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    'If an account uses this address, a reset token is on its way. Check your email.',
-                    key: const Key('resetSent'),
-                    style: TextStyle(color: theme.colorScheme.primary),
+      body: ContentWidth(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('We email you a reset token. It works once, for one hour.', style: theme.textTheme.bodyLarge),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    key: const Key('resetEmail'),
+                    controller: _email,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    validator: (v) => v != null && v.contains('@') ? null : 'Enter your email address.',
+                  ),
+                  if (_sent) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'If an account uses this address, a reset token is on its way. Check your email.',
+                      key: const Key('resetSent'),
+                      style: TextStyle(color: theme.colorScheme.primary),
+                    ),
+                  ],
+                  if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    key: const Key('sendReset'),
+                    onPressed: _busy ? null : _send,
+                    child: Text(_sent ? 'Send again' : 'Send reset email'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    key: const Key('haveToken'),
+                    onPressed: _busy ? null : _enterToken,
+                    child: const Text('I have a reset token'),
                   ),
                 ],
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
-                ],
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('sendReset'),
-                  onPressed: _busy ? null : _send,
-                  child: Text(_sent ? 'Send again' : 'Send reset email'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('haveToken'),
-                  onPressed: _busy ? null : _enterToken,
-                  child: const Text('I have a reset token'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -161,37 +162,40 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('New password')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Paste the reset token from the email (or the whole link), then choose a new password.'),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('resetToken'),
-                  controller: _token,
-                  decoration: const InputDecoration(labelText: 'Reset token', hintText: 'chp_…'),
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  validator: (v) => v != null && v.trim().isNotEmpty ? null : 'Paste the token from the email.',
-                ),
-                const SizedBox(height: 12),
-                NewPasswordFields(password: _password, confirm: _confirm),
-                if (_error != null) ...[
+      body: ContentWidth(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Paste the reset token from the email (or the whole link), then choose a new password.',
+                    style: theme.textTheme.bodyLarge,
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    key: const Key('resetToken'),
+                    controller: _token,
+                    decoration: const InputDecoration(labelText: 'Reset token', hintText: 'chp_…'),
+                    style: const TextStyle(fontFamily: TransitFonts.mono, fontFeatures: TransitFonts.monoFeatures),
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    validator: (v) => v != null && v.trim().isNotEmpty ? null : 'Paste the token from the email.',
+                  ),
                   const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+                  NewPasswordFields(password: _password, confirm: _confirm),
+                  if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    key: const Key('resetPassword'),
+                    onPressed: _busy ? null : _reset,
+                    child: const Text('Set new password'),
+                  ),
                 ],
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('resetPassword'),
-                  onPressed: _busy ? null : _reset,
-                  child: const Text('Set new password'),
-                ),
-              ],
+              ),
             ),
           ),
         ),

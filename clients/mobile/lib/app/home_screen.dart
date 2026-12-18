@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/ui/brand.dart';
+import '../core/ui/station_tab_bar.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/onboarding/application/onboarding_providers.dart';
@@ -8,9 +10,11 @@ import '../features/onboarding/presentation/documents_screen.dart';
 import '../features/onboarding/presentation/kyc_status_view.dart';
 import '../features/security/presentation/security_screen.dart';
 import '../features/wallet/presentation/wallet_view.dart';
+import 'developer_panel.dart';
 import 'providers.dart';
+import '../core/ui/common_widgets.dart';
 
-/// The registered customer's home: wallet (or KYC status until verified), documents and inbox.
+/// The registered customer's home: wallet (or KYC status until verified), identity (KYC and documents) and inbox.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key, required this.customerId});
 
@@ -22,6 +26,12 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
+
+  static const _tabs = [
+    StationTab(icon: Icons.account_balance_wallet_outlined, label: 'Wallet'),
+    StationTab(icon: Icons.badge_outlined, label: 'Identity'),
+    StationTab(icon: Icons.mail_outline, label: 'Inbox'),
+  ];
 
   Future<void> _leave() async {
     if (ref.read(appConfigProvider).requiresLogin) {
@@ -38,7 +48,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Start over')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Start over')),
         ],
       ),
     );
@@ -49,26 +59,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final requiresLogin = ref.watch(appConfigProvider).requiresLogin;
     final id = widget.customerId;
-    final (title, body) = switch (_tab) {
-      0 => (
-        'Wallet',
-        KycStatusView(
-          customerId: id,
-          verified: (_) => WalletView(customerId: id),
-        ),
+    final body = switch (_tab) {
+      0 => KycStatusView(
+        customerId: id,
+        verified: (_) => WalletView(customerId: id),
       ),
-      1 => ('Documents', DocumentsScreen(customerId: id)),
-      _ => ('Inbox', NotificationsScreen(customerId: id)),
+      1 => DocumentsScreen(customerId: id),
+      _ => NotificationsScreen(customerId: id),
     };
     return Scaffold(
       appBar: AppBar(
-        title: Text(title),
+        title: const Wordmark(),
         actions: [
+          const DeveloperButton(),
           if (requiresLogin)
             PopupMenuButton<_MenuItem>(
               key: const Key('accountMenu'),
               tooltip: 'Account',
               icon: const Icon(Icons.account_circle_outlined),
+              position: PopupMenuPosition.under,
               onSelected: (item) => switch (item) {
                 _MenuItem.security => Navigator.of(
                   context,
@@ -78,7 +87,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               itemBuilder: (context) => const [
                 PopupMenuItem(
                   value: _MenuItem.security,
-                  child: ListTile(leading: Icon(Icons.security), title: Text('Security')),
+                  child: ListTile(leading: Icon(Icons.shield_outlined), title: Text('Security')),
                 ),
                 PopupMenuItem(
                   value: _MenuItem.signOut,
@@ -88,18 +97,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             )
           else
             IconButton(tooltip: 'Start over', icon: const Icon(Icons.restart_alt), onPressed: _leave),
+          const SizedBox(width: 4),
         ],
       ),
-      body: SafeArea(child: body),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: 'Wallet'),
-          NavigationDestination(icon: Icon(Icons.badge_outlined), label: 'Documents'),
-          NavigationDestination(icon: Icon(Icons.mail_outline), label: 'Inbox'),
-        ],
-      ),
+      body: ContentWidth(child: SafeArea(bottom: false, child: body)),
+      bottomNavigationBar: StationTabBar(tabs: _tabs, selectedIndex: _tab, onSelected: (i) => setState(() => _tab = i)),
     );
   }
 }

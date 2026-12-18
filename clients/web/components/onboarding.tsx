@@ -6,8 +6,12 @@ import { api } from "@/lib/api";
 import type { Customer, NewCustomer } from "@/lib/api/kyc";
 import { useCustomer } from "@/lib/client/hooks";
 import { useIdentity } from "@/lib/client/identity";
+import { kycSaga } from "@/lib/saga";
+import { ArrivalBoard } from "./arrival-board";
 import { DocumentUpload } from "./document-upload";
-import { Button, Card, ErrorNotice, Field, Input, Notice, PageHeader, ShortId, Spinner, StatusBadge, formatTime } from "./ui";
+import { ChevronDownIcon } from "./icons";
+import { SagaLine } from "./saga-line";
+import { Button, Card, ErrorNotice, Field, Input, Notice, PageHeader, ShortId, Spinner, StatusBadge, cx, formatTime } from "./ui";
 
 export function Onboarding() {
   const identity = useIdentity();
@@ -17,7 +21,7 @@ export function Onboarding() {
     return (
       <Card>
         <p className="text-sm">
-          <Link href="/sign-in" className="font-medium text-accent hover:underline">
+          <Link href="/sign-in" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
             Sign in
           </Link>{" "}
           to register.
@@ -81,15 +85,18 @@ function RegistrationForm() {
 
   return (
     <Card title="Your details">
-      <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+      <form onSubmit={submit} className="grid gap-5 sm:grid-cols-2">
         <Field label="First name">{(props) => <Input {...props} name="firstName" autoComplete="given-name" maxLength={100} required />}</Field>
         <Field label="Last name">{(props) => <Input {...props} name="lastName" autoComplete="family-name" maxLength={100} required />}</Field>
         <Field label="Date of birth">
           {(props) => <Input {...props} name="dob" type="date" min="1900-01-01" max={today} autoComplete="bday" required />}
         </Field>
         <div className="sm:col-span-2">
-          <details className="rounded-lg border border-border px-4 py-3">
-            <summary className="cursor-pointer text-sm font-medium">Address (optional)</summary>
+          <details className="group rounded-lg border border-rule bg-midnight px-4 py-3">
+            <summary className="flex cursor-pointer list-none items-center justify-between rounded text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              Address (optional)
+              <ChevronDownIcon className="size-4 text-porcelain-2 transition-transform duration-150 group-open:rotate-180" />
+            </summary>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <Field label="Street">{(props) => <Input {...props} name="street" autoComplete="street-address" maxLength={200} />}</Field>
               <Field label="City">{(props) => <Input {...props} name="city" autoComplete="address-level2" maxLength={200} />}</Field>
@@ -123,9 +130,55 @@ function CustomerStatus({ customerId }: { customerId: string }) {
 
   if (loading) return <Spinner label="Loading your KYC record…" />;
 
+  // At the terminus the decision owns the card: the arrival board is its body, with no section title over it (the
+  // heading stays for assistive technology), and a refusal draws the card's hairline scarlet.
+  if (customer && (customer.status === "Verified" || customer.status === "Rejected")) {
+    const rejected = customer.status === "Rejected";
+    return (
+      <div className="grid gap-6 [&>*]:min-w-0">
+        <section data-card aria-labelledby="kyc-status-title" className={cx("rounded-xl border bg-panel p-5 sm:p-7", rejected ? "border-alert" : "border-rule")}>
+          <h2 id="kyc-status-title" className="sr-only">
+            KYC status
+          </h2>
+          {rejected ? (
+            <ArrivalBoard
+              role="alert"
+              saga={kycSaga("Rejected")}
+              headline="Rejected"
+              detail={customer.rejectionReason ? `Reason: ${customer.rejectionReason}` : "KYC rejected this registration."}
+            />
+          ) : (
+            <ArrivalBoard
+              saga={kycSaga("Verified")}
+              headline="Verified"
+              detail={
+                <>
+                  Screening cleared your name and KYC verified you. Your wallet opens in a moment.{" "}
+                  <Link href="/wallet" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
+                    Go to your wallet
+                  </Link>
+                </>
+              }
+            />
+          )}
+          <div className="mt-6 border-t border-rule pt-5">
+            <StatusDetails customer={customer} />
+          </div>
+          {error && (
+            <div className="mt-4">
+              <ErrorNotice error={error} />
+            </div>
+          )}
+        </section>
+        <DocumentUpload customer={customer} onUploaded={refresh} />
+      </div>
+    );
+  }
+
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-6 [&>*]:min-w-0">
       <Card title="KYC status" actions={customer && <StatusBadge status={customer.status} />}>
+        {(customer === null || customer?.status === "Pending") && <SagaLine saga={kycSaga(customer?.status ?? null)} className="mb-6 max-w-2xl" />}
         {customer === null && (
           <Notice title="Registered">
             <span className="inline-flex items-center gap-2">
@@ -147,13 +200,13 @@ function CustomerStatus({ customerId }: { customerId: string }) {
 
 function StatusDetails({ customer }: { customer: Customer }) {
   return (
-    <div className="grid gap-4">
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-        <dt className="text-muted">Name</dt>
-        <dd>{customer.fullName}</dd>
-        <dt className="text-muted">Customer id</dt>
+    <div className="grid gap-6 [&>*]:min-w-0">
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2.5 text-sm">
+        <dt className="text-porcelain-3">Name</dt>
+        <dd className="font-bold">{customer.fullName}</dd>
+        <dt className="text-porcelain-3">Customer id</dt>
         <dd>
-          <code className="break-all font-mono text-xs">{customer.id}</code>
+          <code className="break-all font-mono text-[0.8125rem] text-porcelain-2">{customer.id}</code>
         </dd>
       </dl>
       {customer.status === "Pending" && (
@@ -167,27 +220,14 @@ function StatusDetails({ customer }: { customer: Customer }) {
           </span>
         </Notice>
       )}
-      {customer.status === "Verified" && (
-        <Notice tone="ok" title="Verified">
-          Your wallet opens in a moment.{" "}
-          <Link href="/wallet" className="font-medium underline">
-            Go to your wallet
-          </Link>
-        </Notice>
-      )}
-      {customer.status === "Rejected" && (
-        <Notice tone="bad" title="Rejected">
-          {customer.rejectionReason ? `Reason: ${customer.rejectionReason}` : "KYC rejected this registration."}
-        </Notice>
-      )}
       {customer.documents && customer.documents.length > 0 && (
         <div>
-          <h3 className="mb-2 text-sm font-medium">Documents</h3>
-          <ul className="divide-y divide-border rounded-lg border border-border text-sm">
+          <h3 className="signage mb-2 text-[0.75rem] font-bold text-porcelain-2">Documents</h3>
+          <ul className="divide-y divide-rule rounded-lg border border-rule bg-midnight text-sm">
             {customer.documents.map((document) => (
               <li key={document.documentId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <span>{document.kind}</span>
-                <span className="text-muted">
+                <span className="text-porcelain-3">
                   {document.contentType} · {Math.ceil(document.size / 1024)} KB · {formatTime(document.uploadedAt)}
                 </span>
                 <ShortId value={document.documentId} />

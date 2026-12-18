@@ -1,6 +1,7 @@
 "use client";
 
 import { ApiError, notifySessionExpired, type ProblemDetails } from "@/lib/api/http";
+import { devBus } from "@/lib/devbus";
 
 /**
  * The browser's calls to this app's own sign-in and account route handlers (/api/session/…, /api/account/…). They
@@ -20,6 +21,8 @@ export async function remove(path: string): Promise<void> {
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T | null }> {
+  // Journalled for the developer panel: method, path and status only, never the body (passwords, codes).
+  const journal = devBus.startHttp({ method, url: path });
   let response: Response;
   try {
     response = await fetch(path, {
@@ -29,8 +32,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<{ 
       cache: "no-store",
     });
   } catch {
+    journal(null);
     throw new ApiError(0, { title: "Network error", detail: "This app's server could not be reached." });
   }
+  journal(response);
   const text = await response.text();
   let data: unknown = null;
   try {

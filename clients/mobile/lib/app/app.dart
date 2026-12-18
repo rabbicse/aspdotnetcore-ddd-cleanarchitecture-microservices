@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/ui/brand.dart';
 import '../core/ui/common_widgets.dart';
+import '../core/ui/theme.dart';
 import '../features/app_lock/presentation/app_lock_gate.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/sign_in_screen.dart';
@@ -15,12 +17,14 @@ class WalletApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF0B6E4F);
+    final theme = transitTheme;
     return MaterialApp(
-      title: 'Wallet',
+      title: productName,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorSchemeSeed: seed, useMaterial3: true),
-      darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark, useMaterial3: true),
+      // One dark world: the same theme whatever the system setting.
+      theme: theme,
+      darkTheme: theme,
+      themeMode: ThemeMode.dark,
       builder: (context, child) => AppLockGate(child: child ?? const SizedBox.shrink()),
       home: const AppGate(),
     );
@@ -62,5 +66,16 @@ class _Splash extends StatelessWidget {
   const _Splash();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: CircularProgressIndicator()));
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Wordmark(large: true),
+          SizedBox(height: 28),
+          SizedBox(width: 120, child: LinearProgressIndicator()),
+        ],
+      ),
+    ),
+  );
 }

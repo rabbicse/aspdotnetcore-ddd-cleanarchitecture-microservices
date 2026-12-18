@@ -8,7 +8,9 @@ import '../../../core/money/money.dart';
 import '../../../core/ui/common_widgets.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_models.dart';
+import '../domain/wallet_sagas.dart';
 import 'amount_field.dart';
+import 'route_preview.dart';
 
 /// Case 3: top up from the (fake) card. The request answers `202`; the screen polls the top-up until the card
 /// gateway's answer is applied, for at most 30 seconds. Safe to retry: the same amount reuses its `Idempotency-Key`.
@@ -100,25 +102,38 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Top up')),
-      body: Form(
-        key: _formKey,
-        child: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            const Text('Add money from your card.'),
-            const SizedBox(height: 16),
-            AmountField(controller: _amount),
-            if (_error != null) ...[
+      body: ContentWidth(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+            children: [
+              Text('Add money from your card.', style: Theme.of(context).textTheme.bodyLarge),
               const SizedBox(height: 16),
-              Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              const RoutePreview(
+                saga: plannedTopUp,
+                title: 'Top-up route',
+                note: 'The card gateway answers over Kafka; the balance changes only once it is credited.',
+              ),
+              const SizedBox(height: 24),
+              AmountField(controller: _amount),
+              if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
+              const SizedBox(height: 28),
+              FilledButton(
+                key: const Key('submit'),
+                onPressed: _busy ? null : _submit,
+                child: Text(_error == null ? 'Top up' : 'Try again'),
+              ),
+              if (_busy) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Waiting for the card gateway…',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ],
-            const SizedBox(height: 24),
-            FilledButton(
-              key: const Key('submit'),
-              onPressed: _busy ? null : _submit,
-              child: Text(_error == null ? 'Top up' : 'Try again'),
-            ),
-          ],
+          ),
         ),
       ),
     );

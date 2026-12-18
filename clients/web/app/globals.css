@@ -1,82 +1,194 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Light and dark follow the system setting. The accent is a deep green (the green of the
- * Bangladesh flag, for a taka wallet); status colours are kept for status only.
+ * Midnight Transit (.impeccable/surfaces/clients-web.md): money moves like a metro network.
+ *
+ * Midnight enamel ground, porcelain text and the one action colour, four line inks assigned strictly:
+ *   green  money in (top-up, transfer received)    amber  transfer out
+ *   cobalt withdrawal to a bank                     porcelain  identity (KYC)
+ * Scarlet is for alerts only: rejected, failed, declined, destructive. Muted text is porcelain mixed into the
+ * midnight ground, never a neutral grey. Dark only: the product's tone is pinned (PRODUCT.md).
  */
 :root {
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --surface-muted: #efede7;
-  --border: #dedad1;
-  --text: #1c1b18;
-  --text-muted: #5f5c54;
-  --accent: #00694d;
-  --accent-hover: #005740;
-  --accent-text: #ffffff;
-  --accent-soft: #e1f0ea;
-  --ok: #17703f;
-  --ok-soft: #e3f3e8;
-  --warn: #8a5a00;
-  --warn-soft: #fbf0d7;
-  --bad: #b42318;
-  --bad-soft: #fde8e6;
-  --focus: #1f6feb;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #121411;
-    --surface: #1a1d19;
-    --surface-muted: #222620;
-    --border: #30352e;
-    --text: #ecece6;
-    --text-muted: #a3a69c;
-    --accent: #4cc497;
-    --accent-hover: #6dd3ac;
-    --accent-text: #08261b;
-    --accent-soft: #183327;
-    --ok: #5fd08f;
-    --ok-soft: #173023;
-    --warn: #f0bf5a;
-    --warn-soft: #342a14;
-    --bad: #ff8a7f;
-    --bad-soft: #3a1c19;
-    --focus: #79a8ff;
-    color-scheme: dark;
-  }
+  --midnight: #070c22;
+  --panel: #0b1230;
+  --panel-raised: #101a3f;
+  --rule: #1b2550;
+  --rule-strong: #2b3870;
+  --porcelain: #f4f1ea;
+  --porcelain-2: color-mix(in oklab, var(--porcelain) 74%, var(--panel));
+  --porcelain-3: color-mix(in oklab, var(--porcelain) 58%, var(--panel));
+  --porcelain-4: color-mix(in oklab, var(--porcelain) 30%, var(--panel));
+  --ink-in: #22b14c;
+  --ink-out: #ffc20e;
+  --ink-bank: #2f6bff;
+  --ink-bank-text: #8fb0ff;
+  --ink-identity: var(--porcelain);
+  --alert: #e21d2d;
+  --alert-text: #ff6b6b;
+  --alert-ground: color-mix(in oklab, var(--alert) 14%, var(--panel));
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-surface-muted: var(--surface-muted);
-  --color-border: var(--border);
-  --color-text: var(--text);
-  --color-muted: var(--text-muted);
-  --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
-  --color-accent-text: var(--accent-text);
-  --color-accent-soft: var(--accent-soft);
-  --color-ok: var(--ok);
-  --color-ok-soft: var(--ok-soft);
-  --color-warn: var(--warn);
-  --color-warn-soft: var(--warn-soft);
-  --color-bad: var(--bad);
-  --color-bad-soft: var(--bad-soft);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Bengali", sans-serif;
-  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Menlo, Consolas, monospace;
+  --color-midnight: var(--midnight);
+  --color-panel: var(--panel);
+  --color-panel-raised: var(--panel-raised);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-porcelain: var(--porcelain);
+  --color-porcelain-2: var(--porcelain-2);
+  --color-porcelain-3: var(--porcelain-3);
+  --color-porcelain-4: var(--porcelain-4);
+  --color-ink-in: var(--ink-in);
+  --color-ink-out: var(--ink-out);
+  --color-ink-bank: var(--ink-bank);
+  --color-ink-bank-text: var(--ink-bank-text);
+  --color-alert: var(--alert);
+  --color-alert-text: var(--alert-text);
+  --color-alert-ground: var(--alert-ground);
+  --font-sans: var(--font-overpass), var(--font-taka), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-overpass-mono), ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  --ease-expo: var(--ease-out-expo);
+}
+
+html {
+  background: var(--midnight);
+  scrollbar-color: var(--rule-strong) var(--midnight);
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
+  background: var(--midnight);
+  color: var(--porcelain);
+  font-feature-settings: "tnum" 1;
+  caret-color: var(--porcelain);
+}
+
+::selection {
+  background: var(--porcelain);
+  color: var(--midnight);
 }
 
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--porcelain);
   outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
+  border-radius: 10px;
+  border: 2px solid var(--midnight);
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.92) sepia(0.08);
+  cursor: pointer;
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  border: 1px solid var(--porcelain-3);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--porcelain);
+  padding: 0.3rem 0.75rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+/* Uppercase, tracked: station names, section titles, buttons. */
+.signage {
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+}
+
+/* Station names stay apart on a narrow saga line (a phone): smaller and less tracked. */
+.saga-full {
+  container: saga / inline-size;
+}
+@container saga (max-width: 26rem) {
+  .saga-label {
+    font-size: 0.625rem;
+    letter-spacing: 0.03em;
+  }
+}
+
+/* The saga line: the current station waits with a slow pulse; the train travels to the next station. */
+@keyframes station-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.station-pulse {
+  animation: station-pulse 1.8s var(--ease-out-expo) infinite;
+}
+
+.train {
+  transition: transform 220ms var(--ease-out-expo);
+}
+
+.station-fill {
+  transition:
+    background-color 160ms ease-out 180ms,
+    border-color 160ms ease-out 180ms;
+}
+
+.track-fill {
+  transform-origin: left center;
+  transition: transform 220ms var(--ease-out-expo);
+}
+
+@keyframes here-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70%,
+  100% {
+    transform: scale(1.8);
+    opacity: 0;
+  }
+}
+
+.map-here {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: here-pulse 2.2s var(--ease-out-expo) infinite;
+}
+
+@keyframes board-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.board-in {
+  animation: board-in 260ms var(--ease-out-expo);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -84,6 +196,12 @@ body {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+  .station-pulse,
+  .map-here {
+    display: none;
   }
 }
