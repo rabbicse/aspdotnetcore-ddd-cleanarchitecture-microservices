@@ -16,6 +16,7 @@
 - [[Screening Service]]
 - [[Wallet Service]]
 - [[Payout Service]]
+- [[Partners Service]]
 - [[Notification Service]]
 - [[Accounting Service]]
 - [[API Gateway]]

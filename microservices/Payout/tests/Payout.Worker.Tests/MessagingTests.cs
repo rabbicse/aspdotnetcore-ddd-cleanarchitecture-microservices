@@ -16,6 +16,9 @@ public class MessagingTests(PayoutWorkerFactory factory) : IClassFixture<PayoutW
         using var scope = factory.Services.CreateScope();
 
         Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<PayoutRequestedIntegrationEvent>>());
+        Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<BankPaymentAcceptedIntegrationEvent>>());
+        Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<BankPaymentDeclinedIntegrationEvent>>());
+        Assert.NotEmpty(scope.ServiceProvider.GetServices<IIntegrationEventHandler<BankPaymentUnavailableIntegrationEvent>>());
     }
 
     [Fact]

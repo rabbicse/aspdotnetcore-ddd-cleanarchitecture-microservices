@@ -10,12 +10,14 @@ namespace Payout.Domain.Payouts;
 /// <remarks>
 /// <list type="bullet">
 /// <item>One payout per withdrawal: <see cref="WithdrawalId"/> is Wallet's idempotency key (unique in the database).</item>
-/// <item>The payout's own id (the payoutId) is the bank's idempotency key, so a retried call (after a timeout
-/// whose request did reach the bank) never pays twice.</item>
+/// <item>The payout's own id (the payoutId) is the bank's idempotency key, so a retried request (after a timeout
+/// whose request did reach the bank) never pays twice. The bank is reached only through Kafka: an attempt raises
+/// <see cref="PayoutBankPaymentRequestedDomainEvent"/> (topic <c>partners.bank-payment-requests</c>) and waits until
+/// <see cref="AnswerDueAt"/> for the answer on <c>partners.bank-payment-results</c>.</item>
 /// <item>An attempt is counted when it starts (<see cref="BeginAttempt"/>), so an attempt cut short by a crash counts
 /// too, and a payout that keeps crashing its worker still runs out of attempts.</item>
 /// <item>A permanent decline is never retried; transient failures are retried by <see cref="PayoutRetryPolicy"/>.</item>
-/// <item>An attempt whose outcome is unknown (a timeout, an unexpected error, a crash mid-call) may have paid. Such a
+/// <item>An attempt whose outcome is unknown (no answer by <see cref="AnswerDueAt"/>, an unexpected error) may have paid. Such a
 /// payout never fails: it is retried with the same idempotency key, past <see cref="PayoutRetryPolicy.MaxAttempts"/>
 /// if need be, until the bank gives a definitive answer (<see cref="OutcomeUnknown"/>). Only a definitive "not
 /// processed" (503) on the last attempt fails it with <see cref="PayoutFailureReasons.AttemptsExhausted"/>; failing on
@@ -97,6 +99,16 @@ public sealed partial class Payout : AggregateRoot<Guid>
     /// </summary>
     public bool OutcomeUnknown { get; private set; }
 
+    /// <summary>
+    /// While an attempt's request is out and unanswered: until when the bank's answer is awaited. Past it, without an
+    /// answer, the attempt's outcome is unknown (<see cref="RecordUnknownOutcome"/>, a timeout) and the payout is asked
+    /// again after the backoff. <see langword="null"/> when no answer is awaited.
+    /// </summary>
+    public DateTime? AnswerDueAt { get; private set; }
+
+    /// <summary>An attempt's request is out and its answer still awaited.</summary>
+    public bool IsAwaitingAnswer => AnswerDueAt is not null;
+
     public bool IsFinal => Status is PayoutStatus.Succeeded or PayoutStatus.Failed;
 
     /// <summary>Records a payout request. It is due at once.</summary>
@@ -133,17 +145,24 @@ public sealed partial class Payout : AggregateRoot<Guid>
     public bool IsDue(DateTime now) => Status == PayoutStatus.Pending && NextAttemptAt <= now;
 
     /// <summary>
-    /// Starts an attempt against the bank (counted now, and its outcome unknown until the bank answers). Past the
-    /// policy's attempts an attempt starts only to resolve an unknown outcome (an earlier attempt timed out or was cut
-    /// short by a crash, and the bank may have paid); with every earlier answer definitive the payout fails with
-    /// <see cref="PayoutFailureReasons.AttemptsExhausted"/> instead.
+    /// Starts an attempt against the bank (counted now, and its outcome unknown until the bank answers): raises
+    /// <see cref="PayoutBankPaymentRequestedDomainEvent"/> (the request, with the payout id as idempotency key) and
+    /// awaits the answer until <paramref name="answerTimeout"/> from now (<see cref="AnswerDueAt"/>, which is also when
+    /// the payout is due again, to notice a missing answer). Past the policy's attempts an attempt starts only to
+    /// resolve an unknown outcome (an earlier attempt got no answer, and the bank may have paid); with every earlier
+    /// answer definitive the payout fails with <see cref="PayoutFailureReasons.AttemptsExhausted"/> instead.
     /// </summary>
-    /// <returns><see langword="true"/> to call the bank; <see langword="false"/> if the payout just failed.</returns>
-    /// <exception cref="DomainException">The payout is final already.</exception>
-    public bool BeginAttempt(DateTime now, PayoutRetryPolicy policy)
+    /// <returns><see langword="true"/> if the request is out; <see langword="false"/> if the payout just failed.</returns>
+    /// <exception cref="DomainException">The payout is final already, or an answer is still awaited.</exception>
+    public bool BeginAttempt(DateTime now, PayoutRetryPolicy policy, TimeSpan answerTimeout)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(answerTimeout, TimeSpan.Zero);
         EnsurePending();
+        if (IsAwaitingAnswer)
+        {
+            throw new DomainException("The answer to the last attempt is still awaited.");
+        }
 
         if (Attempts >= policy.MaxAttempts && !OutcomeUnknown)
         {
@@ -153,7 +172,11 @@ public sealed partial class Payout : AggregateRoot<Guid>
 
         Attempts++;
         OutcomeUnknown = true;
+        AnswerDueAt = now + answerTimeout;
+        NextAttemptAt = AnswerDueAt;
         UpdatedAt = now;
+        AddDomainEvent(new PayoutBankPaymentRequestedDomainEvent(
+            Id, WithdrawalId, Attempts, Amount, Currency, BeneficiaryRef, now));
         return true;
     }
 
@@ -168,6 +191,7 @@ public sealed partial class Payout : AggregateRoot<Guid>
 
         Status = PayoutStatus.Succeeded;
         OutcomeUnknown = false;
+        AnswerDueAt = null;
         BankReference = bankReference;
         NextAttemptAt = null;
         UpdatedAt = now;
@@ -207,6 +231,25 @@ public sealed partial class Payout : AggregateRoot<Guid>
     }
 
     /// <summary>
+    /// The bank answered "not processed, try later" (a 503) for attempt <paramref name="attempt"/>. Such an answer
+    /// holds for its attempt only: it is applied (<see cref="FailTransiently"/>) when it is about the latest attempt and
+    /// that attempt's outcome is still unknown; an answer about an older attempt, or one that arrives after another
+    /// answer, is stale and changes nothing.
+    /// </summary>
+    /// <returns><see langword="true"/> if applied; <see langword="false"/> if stale.</returns>
+    public bool ApplyUnavailable(int attempt, string errorCode, DateTime now, PayoutRetryPolicy policy, double randomSample)
+    {
+        EnsurePending();
+        if (attempt != Attempts || !OutcomeUnknown)
+        {
+            return false;
+        }
+
+        FailTransiently(errorCode, now, policy, randomSample);
+        return true;
+    }
+
+    /// <summary>
     /// The attempt ended without a definitive answer (<paramref name="errorCode"/>: <c>timeout</c>, <c>error</c>): the
     /// bank may or may not have paid. The payout stays pending and is asked again with the same idempotency key after
     /// the policy's backoff (capped at its <see cref="PayoutRetryPolicy.MaxDelay"/>), even past
@@ -226,6 +269,7 @@ public sealed partial class Payout : AggregateRoot<Guid>
 
     private void ScheduleRetry(DateTime now, PayoutRetryPolicy policy, double randomSample)
     {
+        AnswerDueAt = null;
         var next = now + policy.DelayAfter(Attempts, randomSample);
         NextAttemptAt = next;
         UpdatedAt = now;
@@ -236,6 +280,7 @@ public sealed partial class Payout : AggregateRoot<Guid>
     {
         Status = PayoutStatus.Failed;
         FailureReason = reason;
+        AnswerDueAt = null;
         NextAttemptAt = null;
         UpdatedAt = now;
         CompletedAt = now;

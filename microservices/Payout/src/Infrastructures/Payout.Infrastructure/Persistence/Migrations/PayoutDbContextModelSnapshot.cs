@@ -122,6 +122,10 @@ namespace Payout.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("amount");
 
+                    b.Property<DateTime?>("AnswerDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answer_due_at");
+
                     b.Property<int>("Attempts")
                         .HasColumnType("integer")
                         .HasColumnName("attempts");
@@ -212,54 +216,6 @@ namespace Payout.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ux_payouts_withdrawal_id");
 
                     b.ToTable("payouts", (string)null);
-                });
-
-            modelBuilder.Entity("Payout.Infrastructure.Bank.FakeBankPayment", b =>
-                {
-                    b.Property<Guid>("IdempotencyKey")
-                        .HasColumnType("uuid")
-                        .HasColumnName("idempotency_key");
-
-                    b.Property<long>("Amount")
-                        .HasColumnType("bigint")
-                        .HasColumnName("amount");
-
-                    b.Property<DateTime?>("AnsweredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("answered_at");
-
-                    b.Property<string>("BankReference")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("bank_reference");
-
-                    b.Property<int>("Calls")
-                        .HasColumnType("integer")
-                        .HasColumnName("calls");
-
-                    b.Property<string>("Code")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("code");
-
-                    b.Property<string>("Currency")
-                        .IsRequired()
-                        .HasMaxLength(3)
-                        .HasColumnType("character varying(3)")
-                        .HasColumnName("currency");
-
-                    b.Property<DateTime>("FirstCallAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("first_call_at");
-
-                    b.Property<string>("Outcome")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("outcome");
-
-                    b.HasKey("IdempotencyKey");
-
-                    b.ToTable("payments", "fake_bank");
                 });
 #pragma warning restore 612, 618
         }

@@ -1,31 +1,172 @@
 {
   "schema_version": 1,
   "diagram_type": "sequence",
-  "meta": { "title": "Documents and photos on MinIO: presigned upload (planned)", "output": "docs/diagrams/document-upload.html", "quality_profile": "showcase", "locale": "en" },
+  "meta": {
+    "title": "Documents and photos on MinIO: presigned upload",
+    "output": "docs/diagrams/document-upload.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
   "participants": [
-    { "id": "client", "type": "frontend", "label": "Client", "sublabel": "app" },
-    { "id": "api", "type": "backend", "label": "KYC.API", "sublabel": "documents" },
-    { "id": "db", "type": "database", "label": "Write DB", "sublabel": "document rows, outbox" },
-    { "id": "s3", "type": "cloud", "label": "MinIO", "sublabel": "bucket kyc-documents" },
-    { "id": "kafka", "type": "messagebus", "label": "Kafka", "sublabel": "kyc.customers" }
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Client",
+      "sublabel": "app"
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Gateway",
+      "sublabel": "YARP, /kyc prefix"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "KYC.API",
+      "sublabel": "documents"
+    },
+    {
+      "id": "esdb",
+      "type": "database",
+      "label": "EventStoreDB",
+      "sublabel": "customer-{id}"
+    },
+    {
+      "id": "s3",
+      "type": "cloud",
+      "label": "MinIO",
+      "sublabel": "bucket kyc-documents"
+    },
+    {
+      "id": "kafka",
+      "type": "messagebus",
+      "label": "Kafka",
+      "sublabel": "kyc.customers"
+    }
   ],
   "segments": [
-    { "from": 150, "to": 290, "label": "Ask to upload" },
-    { "from": 300, "to": 360, "label": "Upload directly" },
-    { "from": 370, "to": 540, "label": "Confirm" }
+    {
+      "from": 150,
+      "to": 330,
+      "label": "Ask to upload"
+    },
+    {
+      "from": 340,
+      "to": 415,
+      "label": "Upload directly"
+    },
+    {
+      "from": 425,
+      "to": 640,
+      "label": "Confirm"
+    }
   ],
   "messages": [
-    { "id": "request", "from": "client", "to": "api", "y": 165, "label": "POST documents {kind, type, size}", "variant": "emphasis" },
-    { "id": "pending", "from": "api", "to": "db", "y": 200, "label": "document row: Pending", "note": "object key: customers/{id}/{documentId}" },
-    { "id": "url", "from": "api", "to": "client", "y": 255, "label": "presigned PUT URL", "variant": "return", "note": "expires in minutes" },
-    { "id": "put", "from": "client", "to": "s3", "y": 325, "label": "PUT file", "variant": "emphasis", "note": "the bytes never pass through the API" },
-    { "id": "complete", "from": "client", "to": "api", "y": 385, "label": "POST .../complete" },
-    { "id": "head", "from": "api", "to": "s3", "y": 420, "label": "HEAD object", "note": "check size, checksum, content type" },
-    { "id": "uploaded", "from": "api", "to": "db", "y": 475, "label": "Uploaded + outbox row", "note": "one transaction" },
-    { "id": "event", "from": "db", "to": "kafka", "y": 525, "label": "customer-document-uploaded.v1", "variant": "dashed" }
+    {
+      "id": "request",
+      "from": "client",
+      "to": "gateway",
+      "y": 165,
+      "label": "POST .../documents {kind, type, size}",
+      "variant": "emphasis"
+    },
+    {
+      "id": "request-fwd",
+      "from": "gateway",
+      "to": "api",
+      "y": 200,
+      "label": "POST /api/customers/{id}/documents"
+    },
+    {
+      "id": "pending",
+      "from": "api",
+      "to": "esdb",
+      "y": 240,
+      "label": "append: document requested",
+      "note": "object key: ids only"
+    },
+    {
+      "id": "url",
+      "from": "api",
+      "to": "gateway",
+      "y": 280,
+      "label": "presigned PUT URL",
+      "variant": "return",
+      "note": "expires in minutes"
+    },
+    {
+      "id": "url-out",
+      "from": "gateway",
+      "to": "client",
+      "y": 315,
+      "label": "presigned PUT URL",
+      "variant": "return"
+    },
+    {
+      "id": "put",
+      "from": "client",
+      "to": "s3",
+      "y": 365,
+      "label": "PUT file",
+      "variant": "emphasis",
+      "note": "bytes skip gateway and API"
+    },
+    {
+      "id": "complete",
+      "from": "client",
+      "to": "gateway",
+      "y": 440,
+      "label": "POST .../complete"
+    },
+    {
+      "id": "complete-fwd",
+      "from": "gateway",
+      "to": "api",
+      "y": 475,
+      "label": "POST .../complete"
+    },
+    {
+      "id": "head",
+      "from": "api",
+      "to": "s3",
+      "y": 510,
+      "label": "HEAD object",
+      "note": "check size and content type"
+    },
+    {
+      "id": "uploaded",
+      "from": "api",
+      "to": "esdb",
+      "y": 565,
+      "label": "append: document uploaded"
+    },
+    {
+      "id": "event",
+      "from": "esdb",
+      "to": "kafka",
+      "y": 615,
+      "label": "customer-document-uploaded.v1",
+      "variant": "dashed",
+      "note": "publisher, outbox, relay"
+    }
   ],
   "cards": [
-    { "dot": "emerald", "title": "Why presigned URLs", "items": ["Large files skip the API entirely", "The API only signs, checks and records"] },
-    { "dot": "rose", "title": "Privacy", "items": ["Private, versioned bucket; reviewers get short-lived GET URLs", "Keys and events carry ids only, never personal data"] }
+    {
+      "dot": "emerald",
+      "title": "Why presigned URLs",
+      "items": [
+        "Large files skip the gateway and the API entirely",
+        "The API only signs, checks and records"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Privacy",
+      "items": [
+        "Private, versioned bucket; reviewers get short-lived GET URLs",
+        "Keys and events carry ids only, never personal data"
+      ]
+    }
   ]
 }

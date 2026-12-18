@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Wallet.Application;
+using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Infrastructure.Persistence;
 
@@ -89,6 +90,18 @@ public sealed class PostgresFixture : IAsyncLifetime
     {
         await using var scope = CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IMediator>().Send(request);
+    }
+
+    /// <summary>
+    /// A top-up request and its card approval (what Wallet.Worker does on <c>partners.card-charge-approved.v1</c>):
+    /// the wallet is credited. Returns the top-up id.
+    /// </summary>
+    public async Task<Guid> FundAsync(Guid walletId, long amount, string key)
+    {
+        var accepted = await SendAsync(new TopUpWalletCommand(walletId, amount, key));
+        var topUpId = accepted.Value.Body!.TopUpId;
+        await SendAsync(new CompleteTopUpCommand(topUpId, amount, "BDT", "test-card"));
+        return topUpId;
     }
 
     /// <summary>Opens a wallet for a new verified customer and returns its id.</summary>

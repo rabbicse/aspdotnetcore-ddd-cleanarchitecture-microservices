@@ -17,7 +17,7 @@ a compliance product. Every service is kept to one or two aggregates, a few endp
 ([docs/wallet/README.md](../wallet/README.md)).
 
 **In scope:** customer registration and verification (KYC), sanctions screening of customers and transfers, wallets
-with top-up, peer-to-peer transfer and withdrawal, payouts through a fake bank, email notifications, a general ledger,
+with top-up, peer-to-peer transfer and withdrawal, payouts through a fake bank (a top-up through a fake card gateway; both in the Partners service, reached over Kafka), email notifications, a general ledger,
 an audit trail of every event, business analytics, live updates over WebSocket, an API gateway, and two clients (web
 and mobile).
 
@@ -31,10 +31,9 @@ and mobile).
 - Identity management inside this repository: users, passwords and roles belong to Chabi, an external identity
   provider.
 
-**Known gaps** (planned, not built): Screening does not yet erase the stored name on `kyc.customer-deleted.v1`; a
+**Known gaps** (planned, not built): a
 payout the bank never answers definitively has no manual review state; Prometheus alerts are not routed (no
-Alertmanager); there is no k6 scenario for transfers; the clients do not use the gateway; the Audit API has no
-authentication.
+Alertmanager); there is no k6 scenario for transfers; the Audit API has no authentication.
 
 ### 1.3 Definitions
 
@@ -60,9 +59,10 @@ READMEs, and [KYC ADRs](../../microservices/KYC/docs/adr/).
 
 ### 2.1 Product perspective
 
-Eleven deployable parts: six .NET services (KYC, Screening, Wallet, Payout, Notification, Accounting), the YARP
-gateway, three Go services (Audit, Analytics, Realtime) and the Go message sandbox (a development tool). Services
-integrate only through Kafka; clients call the service APIs over HTTP. Chabi issues the tokens the APIs verify. The
+Twelve deployable parts: seven .NET services (KYC, Screening, Wallet, Payout, Partners, Notification, Accounting),
+the YARP gateway, three Go services (Audit, Analytics, Realtime) and the Go message sandbox (a development tool).
+Services integrate only through Kafka, the simulated partners (Partners) included; clients call the service APIs over
+HTTP through the gateway. Chabi issues the tokens the APIs verify. The
 [high-level design](02-high-level-design.md) describes the structure.
 
 ### 2.2 Actors
@@ -72,13 +72,13 @@ integrate only through Kafka; clients call the service APIs over HTTP. Chabi iss
 | Customer | Human | Registers, uploads documents, owns one customer record and one wallet, tops up, transfers, withdraws, reads their own notifications | Chabi access token of application `wallet-app` without operator permissions; access decided by ownership (`sub`) |
 | KYC reviewer | Human (operator) | Lists and searches customers, verifies, rejects, deletes | Permissions `kyc:read`, `kyc:review` |
 | Wallet operator | Human (operator) | Reads any wallet, ledger, transfer or withdrawal; moves money on any wallet | `wallet:read`, `wallet:operate` |
-| Compliance officer | Human (operator) | Reads screening checks, manages the sanctions list | `screening:read`, `screening:admin` (`screening:review` is granted but unused) |
+| Compliance officer | Human (operator) | Reads screening checks, manages the sanctions list | `screening:read`, `screening:admin` (`screening:review` no longer granted: no endpoint used it) |
 | Payments operator | Human (operator) | Reads payouts | `payout:read` |
 | Accountant | Human (operator) | Reads the ledger, balances, trial balance, reconciliation; reverses entries | `accounting:read`, `accounting:adjust` |
 | Analyst | Human (operator) | Reads business analytics, live event stream | `analytics:read`, `realtime:read` |
 | Chabi | External system | Identity provider: users, sessions, roles; issues RS512 JWTs and publishes its JWKS | Overlay `identity` |
-| Fake card gateway | External (simulated) | Approves every top-up; in-process in Wallet | Top-up id as idempotency key |
-| Fake bank | External (simulated) | Pays withdrawals; fails about 1 call in 5; in Payout.Worker with durable idempotency (`fake_bank.payments`) | Payout id as idempotency key |
+| Fake card gateway | External (simulated) | Approves every top-up (unless a decline rate is set); in the Partners service, reached only over Kafka (`partners.card-charge-requests/-results`), durable idempotency in `fake_card.charges` | Top-up id as idempotency key |
+| Fake bank | External (simulated) | Pays withdrawals; fails about 1 request in 5 (declines, 503s, lost answers); in the Partners service, reached only over Kafka (`partners.bank-payment-requests/-results`), durable idempotency in `fake_bank.payments` | Payout id as idempotency key |
 | SMTP server | External (simulated) | Receives emails; the message sandbox in compose | SMTP |
 | Operator tooling | Human | Grafana, Jaeger, Kafka console for dead letters | Compose overlay `observability` |
 
@@ -109,7 +109,7 @@ The `operator` role created by `identity-init` carries every operator permission
 
 ### 2.5 Assumptions and dependencies
 
-- Partners are simulated; their behaviour (always-approve card, 20 % failing bank) is part of the specification.
+- Partners are simulated (the Partners service); their behaviour (always-approve card, 20 % failing bank) is part of the specification.
 - The compose stack runs one Kafka broker with replication factor 1; production-grade replication is assumed, not
   provided.
 - Authentication is off in the `Development`, `Docker` and `Testing` environments; the `identity` overlay turns it on.
@@ -192,28 +192,35 @@ Alternate flows:
 | | |
 |---|---|
 | Actor | Customer (owner) or wallet operator (`wallet:operate`) |
-| Services | Wallet, Notification |
+| Services | Wallet, Partners, Notification |
 | Precondition | The wallet exists |
-| Postcondition | Wallet credited once; ledger posting; `ToppedUp` email |
-| Pattern | One local ACID transaction, `Idempotency-Key` |
+| Postcondition | Wallet credited once (top-up `Completed`) or nothing credited (`Declined`); ledger posting; `ToppedUp` email |
+| Pattern | Request/result over Kafka with the partner; `Idempotency-Key`; one local transaction per step |
 
 Main flow:
 
 1. The client sends `POST /api/wallets/{walletId}/top-ups` with `{ "amount" }` and a required `Idempotency-Key`.
-2. Wallet checks ownership, then commits the key *in flight* with a new top-up id.
-3. Wallet charges the fake card gateway with the top-up id as its idempotency key; the gateway approves.
-4. One transaction credits the wallet, writes the ledger posting, completes the key and stages
-   `wallet.topped-up.v1`. The API answers `201` with the new balance.
+2. Wallet checks ownership, then, in one transaction, stores a `Pending` top-up, the key with its `202` answer and
+   `wallet.card-charge-requested.v1` (topic `partners.card-charge-requests`, key and idempotency key: the top-up id).
+   The API answers `202` with `Location: /api/top-ups/{topUpId}`.
+3. Partners' fake card gateway approves and publishes `partners.card-charge-approved.v1` on
+   `partners.card-charge-results`.
+4. Wallet.Worker, in one transaction, credits the wallet, writes the ledger posting, marks the top-up `Completed` and
+   stages `wallet.topped-up.v1`.
 5. Notification sends `ToppedUp`; Accounting posts `card-clearing` to `customer-wallets`.
+6. The client polls `GET /api/top-ups/{id}` (or receives a Realtime push).
 
 Alternate flows:
 
 - 1a. Amount outside 1..100,000,000 minor units, or no key: `400`.
-- 1b. Same key and body: replay; different body: `422`; first request in flight: `409` with `Retry-After`.
+- 1b. Same key and body: replay of the original `202`; different body: `422`; a racing request with the same key: `409`.
 - 2a. Caller is neither owner nor `wallet:operate`: `403`; unknown wallet: `404`.
-- 3a. The process stops after the charge: a retry with the same key resumes with the same top-up id, so the card is
-  not charged twice.
-- 4a. Concurrent change of the wallet (`wallets.version`): `409`; retry with the same key.
+- 3a. The gateway declines (`partners.card-charge-declined.v1`): the top-up is marked `Declined` and
+  `wallet.top-up-declined.v1` is published; nothing is credited (no email).
+- 3b. A repeated request for the same top-up id: Partners re-sends its stored answer under the same event id; a
+  finished top-up ignores any later answer.
+- 3c. No answer: the top-up stays `Pending` (never failed on a timer); after 5 minutes the `TopUpsStuckPending` alert
+  fires.
 
 ### UC-04 Peer-to-peer transfer
 
@@ -259,12 +266,18 @@ Main flow:
    with the reason code.
 4. Notification sends `TransferRejected`; Accounting posts the release.
 
+Alternate flow:
+
+- 2a. Screening does not answer within `Sagas:TransferTimeout` (10 minutes): Wallet.Worker's timeout sweep
+  (`ExpireTransferCommand`) releases the hold and rejects the transfer with `screening-timeout`; a late result is
+  ignored.
+
 ### UC-06 Withdrawal
 
 | | |
 |---|---|
 | Actor | Customer (owner) or wallet operator |
-| Services | Wallet, Payout, Notification |
+| Services | Wallet, Payout, Partners, Notification |
 | Postcondition | Hold captured (`Completed`) or released (`Failed`); email; ledger entries |
 | Pattern | Orchestrated saga with an unreliable partner; retry with backoff; compensation |
 
@@ -274,18 +287,21 @@ Main flow:
    never logged) and an `Idempotency-Key`.
 2. One transaction places a hold, creates the `Withdrawal` in `PayoutPending` and stages `wallet.payout-requested.v1`
    on `payout.requests`. `202`.
-3. Payout.Worker stores one `Payout` per withdrawal id; its processor claims it (`SKIP LOCKED` with a lease), records
-   the attempt and calls the fake bank with the payout id as idempotency key.
-4. The bank accepts; Payout publishes `payout.succeeded.v1`.
+3. Payout.Worker stores one `Payout` per withdrawal id; its processor claims it (`SKIP LOCKED` with a lease) and, in
+   one transaction, records the attempt and stages `payout.bank-payment-requested.v1` on
+   `partners.bank-payment-requests` with the payout id as the bank's idempotency key.
+4. Partners' fake bank accepts (`partners.bank-payment-accepted.v1` on `partners.bank-payment-results`); Payout marks
+   the payout `Succeeded` and publishes `payout.succeeded.v1`.
 5. Wallet captures the hold, marks the withdrawal `Completed` and publishes `wallet.withdrawal-completed.v1`.
 6. Notification sends `WithdrawalCompleted`; Accounting posts the hold, the completion and the settlement.
 
 Alternate flows:
 
-- 3a. Transient failure (`503`): retried with exponential backoff and jitter, up to 5 attempts; exhausted:
+- 3a. Transient failure (`partners.bank-payment-unavailable.v1`, a 503): retried with exponential backoff and jitter, up to 5 attempts; exhausted:
   `payout.failed.v1` (`attempts-exhausted`).
 - 3b. Decline: not retried; `payout.failed.v1` (`bank-declined`).
-- 3c. Timeout or crash mid-call: unknown outcome; asked again with the same key, never failed. A payout pending longer
+- 3c. No answer within `BankTimeout` (30 s; the fake bank sometimes pays and sends nothing): unknown outcome; asked
+  again with the same key, never failed. A payout pending longer
   than 15 minutes raises the `PayoutsStuckPending` alert.
 - 3d. A duplicate request for the same withdrawal: ignored.
 - 4a. On `payout.failed.v1`, Wallet releases the hold, marks the withdrawal `Failed` and publishes
@@ -338,7 +354,7 @@ Alternate flows:
 | FR-SCR-04 | Customer screening does not decide while the sanctions index is behind the table or Elasticsearch is down; it throws so the consumer retries (10 attempts), then dead-letters. |
 | FR-SCR-05 | `GET /api/screenings?customerId=` or `?transferId=`, `GET /api/screenings/{id}` and `GET /api/screenings/search` (`screening:read`) return checks without the name. |
 | FR-SCR-06 | `/api/sanctions` (`screening:admin`) lists, reads, searches, creates (`POST`, `Idempotency-Key` required), updates and soft-deletes sanctions entries. |
-| FR-SCR-07 | The normalised name is erased (`NULL`) 30 days after the check (`ScreenedNamePurgeService`). *Not built:* erasure on `kyc.customer-deleted.v1`. |
+| FR-SCR-07 | The normalised name is erased (`NULL`) 30 days after the check (`ScreenedNamePurgeService`), and at once on `kyc.customer-deleted.v1` (`ForgetCustomerNameCommand`, behind the inbox). |
 | FR-SCR-08 | Debezium streams `sanctions_entries` and `screening_checks` to internal `screening.cdc.*` topics; Screening.Worker indexes them with the LSN as external version, so stale changes are refused. |
 
 ### 4.3 Wallet
@@ -348,25 +364,29 @@ Alternate flows:
 | FR-WAL-01 | On `kyc.customer-verified.v1`, Wallet stores the verified customer and opens one wallet per customer (unique `customer_id`) with zero balance, owned by the event's `ownerId`, and publishes `wallet.opened.v1`. There is no endpoint to open a wallet. |
 | FR-WAL-02 | `GET /api/wallets/me`, `GET /api/wallets/{walletId}` and `GET /api/wallets/{walletId}/ledger?limit=` (1..500, default 50, newest first) return the wallet and its signed ledger to the owner or `wallet:read`. |
 | FR-WAL-03 | `GET /api/wallets?customerId=` returns the full wallet to the owner or an operator and only `{walletId, customerId, currency}` to any other signed-in caller. |
-| FR-WAL-04 | `POST /api/wallets/{walletId}/top-ups` credits 1..100,000,000 minor units after the fake card approves, in one transaction with the ledger posting, the idempotency key and `wallet.topped-up.v1` (UC-03). |
+| FR-WAL-04 | `POST /api/wallets/{walletId}/top-ups` (1..100,000,000 minor units) stores a `Pending` top-up, the idempotency key and `wallet.card-charge-requested.v1` in one transaction and answers `202`; on `partners.card-charge-approved.v1` Wallet.Worker credits the wallet with the ledger posting and `wallet.topped-up.v1`, on `-declined.v1` it marks the top-up `Declined` (`wallet.top-up-declined.v1`). `GET /api/top-ups/{id}` returns `Pending`, `Completed` or `Declined` (UC-03). |
 | FR-WAL-05 | `POST /api/transfers` places a hold on the sender and requests screening (`202`, status `Screening`); `409` when the available balance is insufficient. `GET /api/transfers/{id}` returns `Screening`, `Completed` or `Rejected` with `rejectionReason`. |
-| FR-WAL-06 | On `screening.transfer-cleared.v1` the transfer is posted to both wallets (`wallet.transfer-completed.v1`); on `screening.transfer-flagged.v1` the hold is released (`wallet.transfer-rejected.v1`). A finished transfer ignores later results. |
+| FR-WAL-06 | On `screening.transfer-cleared.v1` the transfer is posted to both wallets (`wallet.transfer-completed.v1`); on `screening.transfer-flagged.v1` the hold is released (`wallet.transfer-rejected.v1`). A transfer still in `Screening` after `Sagas:TransferTimeout` (10 min) is rejected with `screening-timeout` and its hold released. A finished transfer ignores later results. |
 | FR-WAL-07 | `POST /api/withdrawals` places a hold and requests a payout (`202`, status `PayoutPending`). `GET /api/withdrawals/{id}` returns `PayoutPending`, `Completed` or `Failed` with `failureReason`. |
 | FR-WAL-08 | On `payout.succeeded.v1` the hold is captured (`wallet.withdrawal-completed.v1`); on `payout.failed.v1` it is released (`wallet.withdrawal-failed.v1`). |
 | FR-WAL-09 | Every posting writes ledger entries that sum to zero; the ledger is append only and `(posting_id, wallet_id)` is unique. |
 | FR-WAL-10 | Money movements require the owner or `wallet:operate`; reads require the owner or `wallet:read`; otherwise `403`. Ownership is checked before an idempotency replay. |
 | FR-WAL-11 | `Idempotency-Key` is required on the three `POST`s, scoped `top-up:{walletId}`, `transfer:{fromWalletId}` and `withdrawal:{walletId}`; keys expire after 24 hours and are deleted by `IdempotencyKeyCleanupService`. |
+| FR-WAL-12 | Top-ups and withdrawals are never ended on a timer; Wallet.Worker reports pending and stuck counts, and the alerts `TopUpsStuckPending` (5 min) and `WithdrawalsStuckPending` (30 min) fire. |
 
-### 4.4 Payout
+### 4.4 Payout and Partners
 
 | Id | Requirement |
 |---|---|
 | FR-PAY-01 | On `wallet.payout-requested.v1`, Payout stores one `Payout` per withdrawal id (`Pending`); a duplicate request is ignored. Malformed requests (non-positive amount, other currency, empty or over-long `beneficiaryRef`) are dead-lettered. |
-| FR-PAY-02 | The processor claims due payouts with `FOR UPDATE SKIP LOCKED` and a lease, saves the attempt (`outcome_unknown = true`) before calling the bank with the payout id as idempotency key and a timeout (`BankTimeout`, 5 s). |
-| FR-PAY-03 | Transient failures are retried after `min(MaxDelay, BaseDelay · 2^(n-1))` times a jitter factor, up to `MaxAttempts` (5); a decline is final; a timeout or error is asked again with the same key and never fails the payout. |
+| FR-PAY-02 | The processor claims due payouts with `FOR UPDATE SKIP LOCKED` and a lease and, in one transaction, saves the attempt (`outcome_unknown = true`, `answer_due_at`) and stages `payout.bank-payment-requested.v1` on `partners.bank-payment-requests` with the payout id as idempotency key; it waits `BankTimeout` (30 s) for the answer on `partners.bank-payment-results`. |
+| FR-PAY-03 | Transient failures are retried after `min(MaxDelay, BaseDelay · 2^(n-1))` times a jitter factor, up to `MaxAttempts` (5); a decline is final; no answer by the deadline is an unknown outcome, asked again with the same key, and never fails the payout. |
 | FR-PAY-04 | Payout publishes `payout.succeeded.v1` or `payout.failed.v1` (`bank-declined`, `attempts-exhausted`) on `payout.results`, keyed by withdrawal id, with event ids derived from the payout id. |
 | FR-PAY-05 | `GET /api/payouts/{payoutId}` and `GET /api/payouts?withdrawalId=` (`payout:read`) return the payout with a masked `beneficiaryRef`. |
 | FR-PAY-06 | Payout.Worker reports `payout.pending.*` gauges; the Prometheus alert `PayoutsStuckPending` fires when a payout is pending longer than `StuckAfter` (15 minutes). |
+| FR-PAR-01 | Partners (worker only, database `partners`) consumes `partners.card-charge-requests` and `partners.bank-payment-requests` (group `partners`, behind the inbox, dead letters `partners.dlq`) and answers on `partners.card-charge-results` and `partners.bank-payment-results` through its outbox. |
+| FR-PAR-02 | The card gateway decides once per top-up id (`fake_card.charges`) and re-sends the stored answer for a repeated id under the same event id; another amount or currency for a known id is declined `idempotency-key-mismatch`. |
+| FR-PAR-03 | The bank stores the first definitive answer per payout id (`fake_bank.payments`) and re-sends it for every later attempt; `FAIL-`, `FLAKY-`, `OK-` prefixes force an outcome, anything else fails at `FailureRate` (declines, 503s, lost answers). The beneficiary reference is never stored or logged. |
 
 ### 4.5 Notification
 
@@ -381,7 +401,7 @@ Alternate flows:
 
 | Id | Requirement |
 |---|---|
-| FR-ACC-01 | Accounting posts one balanced journal entry per `(kind, source id)` with a stable id from the money events of `wallet.events`, `screening.requests`, `payout.requests` and `payout.results`, following the posting rules in [manual 3.6](../manual/03-services.md#36-accounting). Any arrival order posts the same ledger. |
+| FR-ACC-01 | Accounting posts one balanced journal entry per `(kind, source id)` with a stable id from the money events of `wallet.events`, `screening.requests`, `payout.requests` and `payout.results`, following the posting rules in [manual 3.7](../manual/03-services.md#37-accounting). Any arrival order posts the same ledger. |
 | FR-ACC-02 | The database enforces debits = credits per entry (deferred trigger) and an append-only journal (update, delete and truncate triggers). Corrections are reversals. |
 | FR-ACC-03 | `GET /api/accounts`, `/api/accounts/{code}/balance`, `/api/balances`, `/api/trial-balance` (all with `asOf`), `/api/journal-entries` (filters, `pageSize` at most 200) and `/api/journal-entries/{id}` require `accounting:read`. |
 | FR-ACC-04 | `POST /api/journal-entries/{id}/reversal` (`accounting:adjust`) creates a reversal (`201`) or returns the existing one (`200`). |
@@ -427,8 +447,8 @@ Alternate flows:
 
 | Id | Requirement |
 |---|---|
-| FR-CLI-01 | The web client (Next.js) drives the six cases through server-side proxy routes `/backend/{kyc,wallet,sandbox}`, signs in through Chabi with `AUTH_MODE=chabi` (tokens in httpOnly cookies) or runs without sign-in (`AUTH_MODE=none`), and offers a demo operator page. |
-| FR-CLI-02 | The mobile client (Flutter) drives the six cases with base URLs and `AUTH_MODE` set by `--dart-define`. |
+| FR-CLI-01 | The web client (Next.js) drives the six cases through server-side proxy routes `/backend/{kyc,wallet,sandbox}` (KYC and Wallet through the gateway, `GATEWAY_URL`; the sandbox direct), signs in through Chabi with `AUTH_MODE=chabi` (tokens in httpOnly cookies) or runs without sign-in (`AUTH_MODE=none`), and offers a demo operator page. |
+| FR-CLI-02 | The mobile client (Flutter) drives the six cases through the gateway (`GATEWAY_URL`: `/kyc`, `/wallet`, `/realtime/ws`), with `AUTH_MODE` set by `--dart-define`; Chabi and the sandbox are reached directly. |
 | FR-CLI-03 | Both clients send a fresh `Idempotency-Key` per money operation and resend it while the outcome is unknown, poll for asynchronous results and re-read on Realtime pushes. |
 
 ## 5. Non-functional requirements

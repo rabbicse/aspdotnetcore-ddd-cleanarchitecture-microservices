@@ -20,7 +20,7 @@ public static class ConsumerSettings
 
     /// <summary>The topics Wallet reads (docs/wallet/README.md); it skips the events on them it has no handler for.</summary>
     public static IReadOnlyList<string> DefaultTopics { get; } =
-        [WalletTopics.KycCustomers, WalletTopics.ScreeningResults, WalletTopics.PayoutResults];
+        [WalletTopics.KycCustomers, WalletTopics.ScreeningResults, WalletTopics.PayoutResults, WalletTopics.CardChargeResults];
 
     public static void Apply(IConfiguration configuration, KafkaConsumerOptions options)
     {

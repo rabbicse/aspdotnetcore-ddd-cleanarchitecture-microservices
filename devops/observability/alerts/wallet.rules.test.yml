@@ -1,0 +1,117 @@
+# promtool unit tests for wallet.rules.yml. Run (from devops/observability/alerts):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules wallet.rules.test.yml
+rule_files:
+  - wallet.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # top-ups: two worker replicas report the same count; the alert fires once (max) after 2 minutes stuck.
+  - interval: 30s
+    input_series:
+      - series: 'wallet_topups_pending_stuck_count{job="wallet/wallet-worker", instance="a"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+      - series: 'wallet_topups_pending_stuck_count{job="wallet/wallet-worker", instance="b"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TopUpsStuckPending
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: TopUpsStuckPending
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 3m
+        alertname: TopUpsStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+            exp_annotations:
+              summary: "1 top-up(s) pending longer than the stuck threshold"
+              description: >-
+                Wallet has top-ups that the card gateway neither approved nor declined after
+                Sagas:Monitoring:TopUpStuckAfter. Check that wallet.card-charge-requested.v1 left the outbox (wallet-api's
+                relay), that the card gateway consumes partners.card-charge-requests, and that wallet-worker consumes
+                partners.card-charge-results (lag, wallet.dlq); list them with
+                SELECT id, wallet_id, amount_minor, created_on FROM top_ups WHERE status = 'Pending' ORDER BY created_on.
+
+  # top-ups: a blip shorter than the "for" never fires; a resolved backlog clears the alert.
+  - interval: 30s
+    input_series:
+      - series: 'wallet_topups_pending_stuck_count{job="wallet/wallet-worker", instance="a"}'
+        values: '0 1 1 0 0 0 2 2 2 2 2 2 2 0 0'
+    alert_rule_test:
+      - eval_time: 90s
+        alertname: TopUpsStuckPending
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: TopUpsStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+            exp_annotations:
+              summary: "2 top-up(s) pending longer than the stuck threshold"
+              description: >-
+                Wallet has top-ups that the card gateway neither approved nor declined after
+                Sagas:Monitoring:TopUpStuckAfter. Check that wallet.card-charge-requested.v1 left the outbox (wallet-api's
+                relay), that the card gateway consumes partners.card-charge-requests, and that wallet-worker consumes
+                partners.card-charge-results (lag, wallet.dlq); list them with
+                SELECT id, wallet_id, amount_minor, created_on FROM top_ups WHERE status = 'Pending' ORDER BY created_on.
+      - eval_time: 7m
+        alertname: TopUpsStuckPending
+        exp_alerts: []
+
+  # withdrawals: two worker replicas report the same count; the alert fires once (max) after 2 minutes stuck.
+  - interval: 30s
+    input_series:
+      - series: 'wallet_withdrawals_pending_stuck_count{job="wallet/wallet-worker", instance="a"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+      - series: 'wallet_withdrawals_pending_stuck_count{job="wallet/wallet-worker", instance="b"}'
+        values: '0 0 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: WithdrawalsStuckPending
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: WithdrawalsStuckPending
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 3m
+        alertname: WithdrawalsStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+            exp_annotations:
+              summary: "1 withdrawal(s) waiting for their payout longer than the stuck threshold"
+              description: >-
+                Wallet has withdrawals with no payout result after Sagas:Monitoring:WithdrawalStuckAfter; each keeps the
+                withdrawn amount on hold. Check PayoutsStuckPending first, then that wallet-worker consumes payout.results
+                (lag, wallet.dlq); list them with
+                SELECT id, wallet_id, amount_minor, created_on FROM withdrawals WHERE status = 'PayoutPending' ORDER BY created_on.
+
+  # withdrawals: a blip shorter than the "for" never fires; a resolved backlog clears the alert.
+  - interval: 30s
+    input_series:
+      - series: 'wallet_withdrawals_pending_stuck_count{job="wallet/wallet-worker", instance="a"}'
+        values: '0 1 1 0 0 0 2 2 2 2 2 2 2 0 0'
+    alert_rule_test:
+      - eval_time: 90s
+        alertname: WithdrawalsStuckPending
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: WithdrawalsStuckPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+            exp_annotations:
+              summary: "2 withdrawal(s) waiting for their payout longer than the stuck threshold"
+              description: >-
+                Wallet has withdrawals with no payout result after Sagas:Monitoring:WithdrawalStuckAfter; each keeps the
+                withdrawn amount on hold. Check PayoutsStuckPending first, then that wallet-worker consumes payout.results
+                (lag, wallet.dlq); list them with
+                SELECT id, wallet_id, amount_minor, created_on FROM withdrawals WHERE status = 'PayoutPending' ORDER BY created_on.
+      - eval_time: 7m
+        alertname: WithdrawalsStuckPending
+        exp_alerts: []

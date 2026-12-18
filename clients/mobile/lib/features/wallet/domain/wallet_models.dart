@@ -70,30 +70,56 @@ class LedgerEntry {
   String get label => kind.replaceAllMapped(RegExp(r'(?<=[a-z])([A-Z])'), (m) => ' ${m[1]!.toLowerCase()}');
 }
 
-class TopUpResult {
-  const TopUpResult({
-    required this.topUpId,
-    required this.amount,
-    required this.balance,
-    required this.availableBalance,
-    required this.replayed,
-  });
+/// The answer to a top-up request (`202`): the top-up is stored `Pending` and the card is charged asynchronously
+/// (Wallet asks the card gateway in Partners through Kafka). Follow it with `WalletApi.topUpStatus`.
+class TopUpAccepted {
+  const TopUpAccepted({required this.topUpId, required this.status, required this.replayed});
 
-  factory TopUpResult.fromJson(Map<String, dynamic> json, {required bool replayed}) => TopUpResult(
+  factory TopUpAccepted.fromJson(Map<String, dynamic> json, {required bool replayed}) => TopUpAccepted(
     topUpId: json['topUpId'] as String,
-    amount: _amount(json['amount']),
-    balance: _amount(json['balance']),
-    availableBalance: _amount(json['availableBalance']),
+    status: json['status'] as String? ?? 'Pending',
     replayed: replayed,
   );
 
   final String topUpId;
-  final int amount;
-  final int balance;
-  final int availableBalance;
+  final String status;
 
-  /// The server had already run this request (same `Idempotency-Key`) and sent back the first result.
+  /// The server had already run this request (same `Idempotency-Key`) and sent back the first answer.
   final bool replayed;
+}
+
+/// A top-up (`GET /api/top-ups/{id}`): `Pending` → `Completed` | `Declined`. The balance changes only when Completed.
+class TopUp {
+  const TopUp({
+    required this.topUpId,
+    required this.walletId,
+    required this.amount,
+    required this.status,
+    this.declineReason,
+    this.updatedOn,
+  });
+
+  factory TopUp.fromJson(Map<String, dynamic> json) => TopUp(
+    topUpId: json['topUpId'] as String,
+    walletId: json['walletId'] as String? ?? '',
+    amount: _amount(json['amount']),
+    status: json['status'] as String? ?? 'Pending',
+    declineReason: json['declineReason'] as String?,
+    updatedOn: _date(json['updatedOn']),
+  );
+
+  final String topUpId;
+  final String walletId;
+  final int amount;
+  final String status;
+  final String? declineReason;
+  final DateTime? updatedOn;
+
+  OperationStatus get outcome => switch (status) {
+    'Completed' => OperationStatus.completed,
+    'Declined' => OperationStatus.failed,
+    _ => OperationStatus.inProgress,
+  };
 }
 
 /// Where a transfer or withdrawal saga stands.

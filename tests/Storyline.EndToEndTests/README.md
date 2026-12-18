@@ -10,10 +10,10 @@ management; .NET 10, xUnit).
 |---|---|---|
 | `Onboarding_cleared_…` | 1 | Two new customers are cleared by Screening, verified by KYC, get a BDT wallet and a welcome email |
 | `Onboarding_flagged_…` | 2 | `Ivan Sanctioned` (demo sanctions list) is flagged in the Screening API, rejected by KYC, gets no wallet and a "could not verify" email |
-| `A_top_up_is_credited_once_…` | 3 | `201`; the same `Idempotency-Key` replays the same top-up (`Idempotency-Replayed: true`); same key, other body → `422`; charged once; email |
+| `A_top_up_is_credited_once_…` | 3 | `202 Pending` → `Completed` once Partners' card gateway answers over Kafka; the same `Idempotency-Key` replays the same `202` (`Idempotency-Replayed: true`); same key, other body → `422`; charged once; email |
 | `A_transfer_cleared_…` | 4 | `202 Screening` → `Completed`; both balances moved; Screening shows `Cleared`; "sent" and "received" emails |
 | `A_transfer_over_the_limit_…` | 5 | Over 50,000 BDT → held while screened → `Rejected` / `amount-over-limit`; hold released; email |
-| `Withdrawals_are_paid_out_or_compensated` | 6 | `OK-` → paid; `FAIL-` → failed, hold released; `FLAKY-` → paid after 3 attempts; the Payout API agrees (masked reference); emails |
+| `Withdrawals_are_paid_out_or_compensated` | 6 | `OK-` → paid; `FAIL-` → failed, hold released; `FLAKY-` → paid after 3 attempts (each one a request to Partners' fake bank over Kafka); the Payout API agrees (masked reference); emails |
 | `Moving_more_than_the_available_balance_…` | rule | Transfer and withdrawal over the available balance → `409`, nothing held |
 | `Every_wallets_ledger_sums_to_its_balance` | ledger | Each wallet's signed entries sum to its balance; a transfer's two legs cancel out |
 | `Accounting_posts_balanced_entries_…` | ledger | Accounting posts a balanced `top-up` entry and `transfer-hold` + `transfer-completed`; trial balance balanced; no reconciliation mismatch for the wallet |
@@ -42,17 +42,17 @@ From the repository root:
 
 ```bash
 cp devops/.env.example devops/.env                                   # once
-devops/scripts/up.sh postgres wallet screening payout notification accounting   # or: up.sh all
+devops/scripts/up.sh postgres wallet screening payout partners notification accounting   # or: up.sh all
 STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests
-devops/scripts/up.sh postgres wallet screening payout notification accounting -- down --volumes
+devops/scripts/up.sh postgres wallet screening payout partners notification accounting -- down --volumes
 ```
 
 Run it on a stack without the `identity` overlay: with auth on, every API answers `401`.
 
 ## CI
 
-`.github/workflows/storyline-e2e.yml` builds the tests, starts the overlays `postgres wallet screening payout
-notification` (the base file brings KYC, MongoDB, DistCache, Kafka and EventStoreDB; search, MinIO, analytics, audit,
+`.github/workflows/storyline-e2e.yml` builds the tests, starts the overlays `postgres search wallet screening payout
+partners notification accounting` (the base file brings KYC, MongoDB, DistCache, Kafka and EventStoreDB; search, MinIO, analytics, audit,
 observability and the web client are not needed), runs the tests and, on failure, uploads `docker compose ps` and every
 container's log. It runs on pushes to `master` that touch `microservices/**`, `tools/message-sandbox/**`, `devops/**`
 or this project, and on demand (`workflow_dispatch`).

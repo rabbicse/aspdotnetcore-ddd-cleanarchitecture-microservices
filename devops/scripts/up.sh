@@ -3,7 +3,7 @@
 #
 #   devops/scripts/up.sh [overlay ...] [-- <docker compose args>]
 #
-# Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | notification | accounting | web | realtime
+# Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | partners | notification | accounting | web | realtime
 #           | gateway | analytics | audit | observability | loadtest | all
 #   "redis" switches the cache from DistCache (default) to Redis.
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
@@ -12,13 +12,15 @@
 #   "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
 #   "audit" adds the audit trail (Go consumer + API on ClickHouse).
 #   "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
+#   "partners" adds Partners.Worker (fake card gateway + fake bank, reached only through Kafka); "wallet" and
+#             "payout" imply it.
 #   "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
 #   "accounting" adds the general ledger: Accounting API (:18087) and worker.
 #   "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
-#   "web" adds the Next.js web client (http://localhost:13080).
+#   "web" adds the Next.js web client (http://localhost:13080) and implies "gateway" (its only way to the APIs).
 #   "realtime" adds the WebSocket push service (ws://localhost:18086/ws).
 #   "gateway" adds the YARP API gateway (http://localhost:18090): /kyc, /wallet, /screening, /payout, /analytics, ...
-#   "all"   = postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability
+#   "all"   = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability
 #             (identity is opt-in: "all identity" turns auth on)
 # Without "-- ...", the command is: up --build --detach --wait
 # The first argument that is not an overlay name also starts the compose arguments ("--" is optional).
@@ -39,7 +41,7 @@ devops_dir="$(cd "$script_dir/.." && pwd)"
 compose_dir="$devops_dir/compose"
 env_file="${KYC_ENV_FILE:-$devops_dir/.env}"
 
-want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_notification=0 want_accounting=0 want_web=0 want_realtime=0 want_gateway=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0
+want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_partners=0 want_notification=0 want_accounting=0 want_web=0 want_realtime=0 want_gateway=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0
 any=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -53,6 +55,7 @@ while [[ $# -gt 0 ]]; do
     wallet)        want_wallet=1 ;;
     screening)     want_screening=1 ;;
     payout)        want_payout=1 ;;
+    partners)      want_partners=1 ;;
     notification)  want_notification=1 ;;
     accounting)    want_accounting=1 ;;
     web)           want_web=1 ;;
@@ -62,9 +65,9 @@ while [[ $# -gt 0 ]]; do
     audit)         want_audit=1 ;;
     observability) want_observability=1 ;;
     loadtest)      want_loadtest=1 ;;
-    all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_notification=1 want_accounting=1 want_web=1 want_realtime=1 want_gateway=1
+    all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_partners=1 want_notification=1 want_accounting=1 want_web=1 want_realtime=1 want_gateway=1
                    want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,33p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,35p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -76,6 +79,10 @@ if [[ $any -eq 0 || $want_mssql -eq 1 ]]; then want_postgres=1; fi
 if [[ $want_postgres -eq 0 && $want_mssql -eq 0 ]]; then want_postgres=1; fi
 # Screening matches names on Elasticsearch, which the search overlay provides.
 if [[ $want_screening -eq 1 ]]; then want_search=1; fi
+# Top-ups (wallet) and payouts (payout) reach the card gateway and the bank only through Partners, over Kafka.
+if [[ $want_wallet -eq 1 || $want_payout -eq 1 ]]; then want_partners=1; fi
+# The web client reaches KYC, Wallet and Realtime through the API gateway.
+if [[ $want_web -eq 1 ]]; then want_gateway=1; fi
 
 if [[ ! -f "$env_file" ]]; then
   echo "Missing $env_file. Create it first:  cp devops/.env.example devops/.env  (then replace CHANGE_ME values)" >&2
@@ -92,6 +99,7 @@ files=(-f "$compose_dir/compose.yml")
 [[ $want_wallet -eq 1 ]]        && files+=(-f "$compose_dir/compose.wallet.yml")
 [[ $want_screening -eq 1 ]]     && files+=(-f "$compose_dir/compose.screening.yml")
 [[ $want_payout -eq 1 ]]        && files+=(-f "$compose_dir/compose.payout.yml")
+[[ $want_partners -eq 1 ]]      && files+=(-f "$compose_dir/compose.partners.yml")
 [[ $want_notification -eq 1 ]]  && files+=(-f "$compose_dir/compose.notification.yml")
 [[ $want_accounting -eq 1 ]]    && files+=(-f "$compose_dir/compose.accounting.yml")
 [[ $want_web -eq 1 ]]           && files+=(-f "$compose_dir/compose.web.yml")
@@ -111,7 +119,7 @@ fi
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")
 # Each service's OTLP export, after compose.observability.yml (the collector) and the service's own file.
 if [[ $want_observability -eq 1 ]]; then
-  for svc in wallet screening payout notification accounting; do
+  for svc in wallet screening payout partners notification accounting; do
     var="want_$svc"; [[ ${!var} -eq 1 ]] && files+=(-f "$compose_dir/compose.$svc.observability.yml")
   done
 fi

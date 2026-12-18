@@ -71,7 +71,7 @@ jobs:
           retention-days: 7
 
   # Proves the iOS app compiles: a debug build for a device, unsigned (no certificates in CI). Same Flutter and the
-  # same dart-defines as the APK (none: the defaults in lib/app/config.dart). Plugins come in through Swift Package
+  # same dart-defines as the APK (none: the defaults in lib/core/config/app_config.dart, GATEWAY_URL and so on). Plugins come in through Swift Package
   # Manager (ios/Runner.xcodeproj references FlutterGeneratedPluginSwiftPackage); no Podfile.
   # Manual only (Actions > Mobile CI > Run workflow): hosted macOS runners are often unavailable, and a job that
   # never gets one would fail every push.

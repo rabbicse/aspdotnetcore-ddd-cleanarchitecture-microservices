@@ -32,13 +32,24 @@ public static class DependencyInjection
 
         return services.AddEventBus(bus => bus
             .AddEventsFromAssembly(typeof(KycTopics).Assembly)
-            .AddKafka(options =>
-            {
-                configuration.GetSection(KafkaSectionName).Bind(options);
-                if (string.IsNullOrWhiteSpace(options.BootstrapServers))
-                {
-                    options.BootstrapServers = configuration.GetConnectionString("Kafka") ?? string.Empty;
-                }
-            }));
+            .AddKafka(options => BindKafkaOptions(configuration, options)));
+    }
+
+    /// <summary>
+    /// Fills <paramref name="options"/> from <c>Messaging:Kafka</c>, with <c>ConnectionStrings:Kafka</c> as the broker
+    /// address when <c>BootstrapServers</c> is not set. Shared by the bus and the hosts' Kafka readiness check.
+    /// </summary>
+    public static KafkaOptions BindKafkaOptions(IConfiguration configuration, KafkaOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        options ??= new KafkaOptions();
+        configuration.GetSection(KafkaSectionName).Bind(options);
+        if (string.IsNullOrWhiteSpace(options.BootstrapServers))
+        {
+            options.BootstrapServers = configuration.GetConnectionString("Kafka") ?? string.Empty;
+        }
+
+        return options;
     }
 }

@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices",
       "provider": "github",
-      "revision": "7e6d3ac36ce4f061297698307558e64ba9335989"
+      "revision": "bae53f30b7ecd2243d65ab977c8742c852fdcb0c"
     }
   },
   "layout": {
@@ -31,6 +31,10 @@
         {
           "name": "amount",
           "type": "bigint"
+        },
+        {
+          "name": "answer_due_at",
+          "type": "timestamptz"
         },
         {
           "name": "attempts",
@@ -106,60 +110,7 @@
         {
           "path": "microservices/Payout/src/Infrastructures/Payout.Infrastructure/Persistence/Migrations/PayoutDbContextModelSnapshot.cs",
           "line": 115,
-          "end_line": 214
-        }
-      ]
-    },
-    {
-      "id": "fake_bank_payments",
-      "label": "fake_bank.payments",
-      "tag": "fake bank",
-      "row": 0,
-      "col": 1,
-      "attributes": [
-        {
-          "name": "idempotency_key",
-          "type": "uuid",
-          "key": "pk"
-        },
-        {
-          "name": "amount",
-          "type": "bigint"
-        },
-        {
-          "name": "answered_at",
-          "type": "timestamptz"
-        },
-        {
-          "name": "bank_reference",
-          "type": "varchar(64)"
-        },
-        {
-          "name": "calls",
-          "type": "integer"
-        },
-        {
-          "name": "code",
-          "type": "varchar(64)"
-        },
-        {
-          "name": "currency",
-          "type": "varchar(3)"
-        },
-        {
-          "name": "first_call_at",
-          "type": "timestamptz"
-        },
-        {
-          "name": "outcome",
-          "type": "varchar(16)"
-        }
-      ],
-      "sources": [
-        {
-          "path": "microservices/Payout/src/Infrastructures/Payout.Infrastructure/Persistence/Migrations/PayoutDbContextModelSnapshot.cs",
-          "line": 217,
-          "end_line": 262
+          "end_line": 219
         }
       ]
     },
@@ -168,7 +119,7 @@
       "label": "outbox_messages",
       "tag": "messaging",
       "row": 0,
-      "col": 2,
+      "col": 1,
       "attributes": [
         {
           "name": "Id",
@@ -245,7 +196,7 @@
       "label": "inbox_messages",
       "tag": "messaging",
       "row": 1,
-      "col": 2,
+      "col": 1,
       "attributes": [
         {
           "name": "EventId",
@@ -283,7 +234,7 @@
       "items": [
         "payouts.withdrawal_id is unique (ux_payouts_withdrawal_id): a repeated request is ignored.",
         "payouts.lease_token is a concurrency token for SKIP LOCKED claims with leases.",
-        "fake_bank.payments is keyed by the idempotency key the payout sends, so a repeated call is answered from the row."
+        "answer_due_at: when the awaited bank answer is due; past it the outcome is unknown and the payout is asked again with the same key."
       ]
     },
     {
@@ -291,7 +242,7 @@
       "title": "Indexes",
       "items": [
         "ix_payouts_due on next_attempt_at WHERE status = 'Pending'.",
-        "No foreign keys: the fake bank lives in its own schema and is reached only through the bank client."
+        "The bank's memory (fake_bank.payments) moved to the partners database (migration BankOverKafka); the bank is reached only through Kafka."
       ]
     }
   ]

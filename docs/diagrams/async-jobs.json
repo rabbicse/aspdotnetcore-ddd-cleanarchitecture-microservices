@@ -1,30 +1,174 @@
 {
   "schema_version": 1,
   "diagram_type": "sequence",
-  "meta": { "title": "Async jobs: PostgreSQL queue with SKIP LOCKED and LISTEN/NOTIFY", "output": "docs/diagrams/async-jobs.html", "quality_profile": "showcase", "locale": "en" },
+  "meta": {
+    "title": "Async jobs: PostgreSQL queue with SKIP LOCKED and LISTEN/NOTIFY",
+    "output": "docs/diagrams/async-jobs.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
   "participants": [
-    { "id": "client", "type": "frontend", "label": "Client", "sublabel": "REST" },
-    { "id": "api", "type": "backend", "label": "KYC.API", "sublabel": "IJobScheduler" },
-    { "id": "jobs", "type": "database", "label": "Job store", "sublabel": "PostgreSQL, schema jobs" },
-    { "id": "worker", "type": "backend", "label": "Job worker", "sublabel": "IJobHandler<T>" }
+    {
+      "id": "client",
+      "type": "frontend",
+      "label": "Client",
+      "sublabel": "REST"
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Gateway",
+      "sublabel": "YARP, /kyc prefix"
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "KYC.API",
+      "sublabel": "IJobScheduler"
+    },
+    {
+      "id": "jobs",
+      "type": "database",
+      "label": "Job store",
+      "sublabel": "PostgreSQL, schema jobs"
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "Job worker",
+      "sublabel": "IJobHandler<T>"
+    }
   ],
   "segments": [
-    { "from": 150, "to": 270, "label": "Enqueue" },
-    { "from": 280, "to": 470, "label": "Run (at least once)" },
-    { "from": 480, "to": 560, "label": "Poll" }
+    {
+      "from": 150,
+      "to": 340,
+      "label": "Enqueue"
+    },
+    {
+      "from": 350,
+      "to": 530,
+      "label": "Run (at least once)"
+    },
+    {
+      "from": 540,
+      "to": 700,
+      "label": "Poll"
+    }
   ],
   "messages": [
-    { "id": "post", "from": "client", "to": "api", "y": 165, "label": "POST /api/customers/async", "variant": "emphasis" },
-    { "id": "insert", "from": "api", "to": "jobs", "y": 200, "label": "insert job + NOTIFY", "note": "payload is plain JSON with a [JobKind] name" },
-    { "id": "accepted", "from": "api", "to": "client", "y": 250, "label": "202 Accepted + job id", "variant": "return" },
-    { "id": "wake", "from": "jobs", "to": "worker", "y": 295, "label": "LISTEN wake-up", "variant": "dashed" },
-    { "id": "claim", "from": "worker", "to": "jobs", "y": 330, "label": "claim, FOR UPDATE SKIP LOCKED", "variant": "emphasis", "note": "lease; a crashed worker's job is reclaimed" },
-    { "id": "done", "from": "worker", "to": "jobs", "y": 395, "label": "Succeeded, or retry with backoff", "note": "after the last attempt: Failed" },
-    { "id": "get", "from": "client", "to": "api", "y": 500, "label": "GET /api/jobs/{id}" },
-    { "id": "state", "from": "api", "to": "client", "y": 535, "label": "job state", "variant": "return" }
+    {
+      "id": "post",
+      "from": "client",
+      "to": "gateway",
+      "y": 165,
+      "label": "POST /kyc/api/customers/async",
+      "variant": "emphasis"
+    },
+    {
+      "id": "fwd",
+      "from": "gateway",
+      "to": "api",
+      "y": 200,
+      "label": "POST /api/customers/async",
+      "note": "prefix stripped; token forwarded"
+    },
+    {
+      "id": "insert",
+      "from": "api",
+      "to": "jobs",
+      "y": 240,
+      "label": "insert job + NOTIFY",
+      "note": "payload is plain JSON with a [JobKind] name"
+    },
+    {
+      "id": "accepted",
+      "from": "api",
+      "to": "gateway",
+      "y": 285,
+      "label": "202 Accepted + job id",
+      "variant": "return"
+    },
+    {
+      "id": "accepted-out",
+      "from": "gateway",
+      "to": "client",
+      "y": 320,
+      "label": "202, Location /kyc/api/jobs/{id}",
+      "variant": "return"
+    },
+    {
+      "id": "wake",
+      "from": "jobs",
+      "to": "worker",
+      "y": 365,
+      "label": "LISTEN wake-up",
+      "variant": "dashed"
+    },
+    {
+      "id": "claim",
+      "from": "worker",
+      "to": "jobs",
+      "y": 400,
+      "label": "claim, FOR UPDATE SKIP LOCKED",
+      "variant": "emphasis",
+      "note": "lease; a crashed worker's job is reclaimed"
+    },
+    {
+      "id": "done",
+      "from": "worker",
+      "to": "jobs",
+      "y": 465,
+      "label": "Succeeded, or retry with backoff",
+      "note": "after the last attempt: Failed"
+    },
+    {
+      "id": "get",
+      "from": "client",
+      "to": "gateway",
+      "y": 560,
+      "label": "GET /kyc/api/jobs/{id}"
+    },
+    {
+      "id": "get-fwd",
+      "from": "gateway",
+      "to": "api",
+      "y": 595,
+      "label": "GET /api/jobs/{id}"
+    },
+    {
+      "id": "state",
+      "from": "api",
+      "to": "gateway",
+      "y": 640,
+      "label": "job state",
+      "variant": "return"
+    },
+    {
+      "id": "state-out",
+      "from": "gateway",
+      "to": "client",
+      "y": 675,
+      "label": "job state",
+      "variant": "return"
+    }
   ],
   "cards": [
-    { "dot": "emerald", "title": "Why not a broker", "items": ["The job is in the same database family as the data", "No Hangfire: a small purpose-built store"] },
-    { "dot": "amber", "title": "Contract", "items": ["Handlers must be idempotent: delivery is at least once", "Payloads never store CLR type names"] }
+    {
+      "dot": "emerald",
+      "title": "Why not a broker",
+      "items": [
+        "The job is in the same database family as the data",
+        "No Hangfire: a small purpose-built store"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Contract",
+      "items": [
+        "Handlers must be idempotent: delivery is at least once",
+        "Payloads never store CLR type names"
+      ]
+    }
   ]
 }

@@ -5,7 +5,7 @@
 #
 # Roles: "postgres" is the superuser (POSTGRES_ADMIN_PASSWORD) and is used only by the init scripts and by you;
 # "kyc" owns database "kyc" and is what the API and PgBouncer use (POSTGRES_PASSWORD).
-# One database per service: "wallet", "screening", "payout", "notification" and "accounting", each owned by the role of the same name
+# One database per service: "wallet", "screening", "payout", "notification", "accounting" and "partners", each owned by the role of the same name
 # (<NAME>_DB_PASSWORD), and "identity" for Chabi (compose.identity.yml), created by init/02-services.sh, both on the first start and by the one-shot postgres-init on
 # every start. A service reaches its database through PgBouncer (pgbouncer:6432, transaction mode) like KYC does, and
 # should depend on postgres-init (service_completed_successfully).
@@ -95,6 +95,7 @@ services:
       PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
       ACCOUNTING_DB_PASSWORD: "${ACCOUNTING_DB_PASSWORD:?Set ACCOUNTING_DB_PASSWORD in devops/.env}"
+      PARTNERS_DB_PASSWORD: "${PARTNERS_DB_PASSWORD:?Set PARTNERS_DB_PASSWORD in devops/.env}"
       IDENTITY_DB_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
       # Replication role "screening_cdc" (Debezium reads the screening database's changes as this role).
       SCREENING_CDC_PASSWORD: "${SCREENING_CDC_PASSWORD:?Set SCREENING_CDC_PASSWORD in devops/.env}"
@@ -131,6 +132,7 @@ services:
       PAYOUT_DB_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       NOTIFICATION_DB_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
       ACCOUNTING_DB_PASSWORD: "${ACCOUNTING_DB_PASSWORD:?Set ACCOUNTING_DB_PASSWORD in devops/.env}"
+      PARTNERS_DB_PASSWORD: "${PARTNERS_DB_PASSWORD:?Set PARTNERS_DB_PASSWORD in devops/.env}"
       IDENTITY_DB_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
       # Replication role "screening_cdc" (Debezium reads the screening database's changes as this role).
       SCREENING_CDC_PASSWORD: "${SCREENING_CDC_PASSWORD:?Set SCREENING_CDC_PASSWORD in devops/.env}"
@@ -160,13 +162,14 @@ services:
       PGBOUNCER_RESERVE_POOL_SIZE: "${PGBOUNCER_RESERVE_POOL_SIZE:-5}"
       PGBOUNCER_MAX_DB_CONNECTIONS: "${PGBOUNCER_MAX_DB_CONNECTIONS:-60}"
       # The service databases (init/02-services.sh): role = database name, transaction pooling like kyc.
-      PGBOUNCER_SERVICE_DATABASES: "wallet screening payout notification accounting identity"
+      PGBOUNCER_SERVICE_DATABASES: "wallet screening payout notification accounting partners identity"
       PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS: "${PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS:-20}"
       PGBOUNCER_WALLET_PASSWORD: "${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
       PGBOUNCER_SCREENING_PASSWORD: "${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env}"
       PGBOUNCER_PAYOUT_PASSWORD: "${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env}"
       PGBOUNCER_NOTIFICATION_PASSWORD: "${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env}"
       PGBOUNCER_ACCOUNTING_PASSWORD: "${ACCOUNTING_DB_PASSWORD:?Set ACCOUNTING_DB_PASSWORD in devops/.env}"
+      PGBOUNCER_PARTNERS_PASSWORD: "${PARTNERS_DB_PASSWORD:?Set PARTNERS_DB_PASSWORD in devops/.env}"
       PGBOUNCER_IDENTITY_PASSWORD: "${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in devops/.env}"
     ports:
       - "127.0.0.1:${KYC_PGBOUNCER_PORT:-16432}:6432"

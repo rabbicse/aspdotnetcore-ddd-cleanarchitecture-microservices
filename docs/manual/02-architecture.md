@@ -7,10 +7,11 @@
 The rules every service follows:
 
 - **Kafka is the only link between services.** No service calls another over HTTP, so every flow keeps working while
-  one service is down; it catches up from its topic. Clients call the APIs over HTTP (directly today; through the
-  gateway optionally).
+  one service is down; it catches up from its topic. The external partners (the card gateway and the bank, faked by
+  the Partners service) are reached the same way: request and result topics, never HTTP. Clients call the APIs over
+  HTTP through the gateway (YARP), which routes by path prefix (`/kyc`, `/wallet`, `/realtime/ws`, ...).
 - **Each service owns its data**: one PostgreSQL database per service (`kyc`, `wallet`, `screening`, `payout`,
-  `notification`, `accounting`, and `identity` for Chabi) on one shared server, all reached through PgBouncer in
+  `notification`, `accounting`, `partners`, and `identity` for Chabi) on one shared server, all reached through PgBouncer in
   transaction mode. A role can connect only to its own database; no service reads another's.
 - **Every event leaves through a transactional outbox and arrives through an idempotent inbox.**
 - **No personal data in events**, with one deliberate exception: `kyc.customer-created.v1` and `-updated.v1` carry
@@ -211,13 +212,19 @@ orchestrates transfers and withdrawals. The saga state is an aggregate (`Transfe
 
 - **Holds instead of debits up front.** A hold is easy to compensate (release it) and keeps the balance honest while
   the saga waits for Screening or the bank.
+- **Timeouts only where giving up is safe.** A transfer still in screening after `Sagas:TransferTimeout` (10 min) is
+  rejected with `screening-timeout` and its hold released: Screening moves no money. A top-up or withdrawal is never
+  ended on a timer, because the card gateway or the bank may still move the money; a long wait raises an alert
+  (`TopUpsStuckPending`, `WithdrawalsStuckPending`) instead.
+- **The top-up is a request/result exchange too.** `POST .../top-ups` answers `202 Pending`; Wallet.Worker credits the
+  wallet when Partners' card gateway approves (`partners.card-charge-approved.v1`) or marks it declined.
 - **One transaction for both wallets of a transfer.** This touches two `Wallet` aggregates in one transaction, which
   DDD normally avoids; it is allowed here because both live in one service and database. The ledger proves money is
   never created or lost.
 - **Optimistic concurrency.** An integer `version` column on `wallets`, checked and incremented on every update, stops
   two transfers from spending the same money.
 
-![Withdrawal saga: SKIP LOCKED leases, fake bank with a fixed key, unknown outcomes asked again, capture or release, journal entries](../system-design/withdrawal-saga.svg)
+![Withdrawal saga: SKIP LOCKED leases, the bank (Partners) asked over Kafka with a fixed key, unknown outcomes asked again, capture or release, journal entries](../system-design/withdrawal-saga.svg)
 
 Transfer and withdrawal lifecycles:
 
@@ -253,19 +260,22 @@ the target state is a no-op, never an exception; a late or contradicting message
 ignored; out-of-order messages are recognised by time or version. Events a service may publish again get **stable
 ids** (Screening's `screeningId`, Payout's ids derived from the payout id).
 
-**3. Partner calls: a fixed key; "unknown" is not "failed".** A call outside the service's transaction (card gateway,
-bank, SMTP) uses a fixed key and the attempt is committed *before* the call. A timeout or crash mid-call is an unknown
-outcome: the call is repeated with the same key until the partner answers definitively. It is never treated as a
+**3. Partner calls: a fixed key; "unknown" is not "failed".** A request to something outside the service's
+transaction uses a fixed key. The card gateway and the bank are asked over Kafka (Partners): the request is committed
+in the outbox with the attempt, in one transaction. SMTP is called directly, with `Sending` committed *before* the
+call. No answer in time (or a crash mid-call) is an unknown outcome: the request is repeated with the same key until
+the partner answers definitively. It is never treated as a
 failure, because compensating after a payment that did happen would pay twice.
 
 | Service | Requests | Messages | Partner calls |
 |---|---|---|---|
 | KYC | Optional key on every creating `POST`; `/async` keeps key + payload hash on the job; transitions idempotent by state | Projections write the current snapshot; stale screening results ignored; `CreateCustomerJob` registers under `job:{jobId}` | none (documents go to MinIO by presigned URL) |
-| Wallet | Required key on top-up, transfer, withdrawal, per wallet and operation | One wallet per customer; finished sagas ignore later results; ledger `(posting_id, wallet_id)` unique | Top-up: key committed in flight with the top-up id before the card is charged |
+| Wallet | Required key on top-up, transfer, withdrawal, per wallet and operation | One wallet per customer; finished sagas ignore later results; ledger `(posting_id, wallet_id)` unique | Top-up: the `Pending` top-up, its key and the card charge request (keyed by top-up id) in one transaction; a finished top-up ignores a later answer |
 | Screening | Required key on `POST /api/sanctions`; CDC indexer uses the LSN as external version | One check per details version; a transfer screened once, result re-sent under the same event id | none |
-| Payout | Read-only API | One payout per withdrawal | Bank called with the payout id as key; `outcome_unknown` saved before each call |
+| Payout | Read-only API | One payout per withdrawal | Bank asked over Kafka with the payout id as key; the attempt and its request in one transaction; no answer by `BankTimeout` = unknown, asked again |
 | Notification | No API | Deduplicated by business key (template + id) | `Sending` committed before SMTP; stable `Message-ID` |
 | Accounting | Reversal idempotent by state | One entry per `(kind, source id)` with a stable id | none |
+| Partners | No API | Inbox; one row per key (`fake_card.charges`, `fake_bank.payments`); a repeated key re-sends the stored answer under the same event id | is the partner: honours the callers' keys |
 | Audit, Analytics | Read-only | `ReplacingMergeTree` keyed by event id, read with `FINAL`; Analytics counts business ids | none |
 
 Known limits: a payout whose bank never answers definitively stays `Pending` and keeps Wallet's hold open (watched by

@@ -3,14 +3,15 @@ using System.Net.Mime;
 using Mehedi.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Wallet.API.Http;
-using Wallet.Application.UseCases.Wallets.Commands;
+using Wallet.Application.UseCases.TopUps.Commands;
+using Wallet.Application.UseCases.TopUps.DTOs;
 using Wallet.Application.UseCases.Wallets.DTOs;
 using Wallet.Application.UseCases.Wallets.Queries;
 
 namespace Wallet.API.Controllers;
 
 /// <summary>
-/// Wallets, their ledger and top-ups (case 3). Wallets are opened by Wallet.Worker when KYC verifies a customer
+/// Wallets, their ledger and top-ups (case 3; a top-up's state is <c>GET /api/top-ups/{topUpId}</c>, TopUpsController). Wallets are opened by Wallet.Worker when KYC verifies a customer
 /// (case 1); there is no endpoint to open one. Amounts are long minor units (poisha) of BDT.
 /// </summary>
 /// <remarks>
@@ -91,23 +92,25 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
     }
 
     /// <summary>
-    /// Tops up the wallet from a card: the key is committed in flight, the card is charged (keyed by the top-up id),
-    /// then one transaction books the credit, the ledger, the completed key and <c>wallet.topped-up.v1</c>. Repeating the request with the same <c>Idempotency-Key</c> returns the first
+    /// Tops up the wallet from a card, asynchronously: one transaction stores the top-up as <c>Pending</c>, the key with
+    /// this answer and the card charge request (<c>wallet.card-charge-requested.v1</c>, to the card gateway in Partners
+    /// through Kafka). The wallet is credited when the gateway approves; follow <c>GET /api/top-ups/{topUpId}</c> (the
+    /// <c>Location</c>) or Realtime. Repeating the request with the same <c>Idempotency-Key</c> returns the first
     /// response with <c>Idempotency-Replayed: true</c> and changes nothing.
     /// </summary>
     /// <param name="walletId">The wallet to credit.</param>
     /// <param name="request">The amount, 1 to 100,000,000 minor units.</param>
     /// <param name="idempotencyKey">Required, 1 to 200 characters; a new one for every new top-up.</param>
     /// <param name="cancellationToken">Aborted when the client disconnects.</param>
-    /// <response code="201">Credited (or replayed).</response>
+    /// <response code="202">Accepted, waiting for the card gateway (or replayed).</response>
     /// <response code="400">The amount or the Idempotency-Key is missing or out of range.</response>
     /// <response code="403">The wallet is not the caller's, and the caller has no <c>wallet:operate</c>.</response>
     /// <response code="404">No wallet has this id.</response>
-    /// <response code="409">Another request changed the wallet at the same moment, or the same key is still in flight (Retry-After), or the card was declined. Retry.</response>
+    /// <response code="409">A request with the same key was stored at the same moment. Retry with the same key.</response>
     /// <response code="422">The Idempotency-Key was used before for a different request.</response>
     [HttpPost("{walletId:guid}/top-ups")]
     [Consumes(MediaTypeNames.Application.Json)]
-    [ProducesResponseType<TopUpResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<TopUpAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -127,8 +130,8 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
 
         var result = await mediator.Send(new TopUpWalletCommand(walletId, request.Amount, idempotencyKey!), cancellationToken);
 
-        return result.ToIdempotentActionResult(this, topUp =>
-            Created(new Uri($"/api/wallets/{topUp.WalletId}", UriKind.Relative), topUp));
+        return result.ToIdempotentActionResult(this, accepted =>
+            Accepted(new Uri($"/api/top-ups/{accepted.TopUpId}", UriKind.Relative), accepted));
     }
 }
 

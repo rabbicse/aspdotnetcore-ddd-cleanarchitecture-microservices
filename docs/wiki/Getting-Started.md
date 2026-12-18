@@ -21,8 +21,8 @@ cp devops/.env.example devops/.env     # replace every CHANGE_ME value
 devops/scripts/up.sh all               # Windows: .\devops\scripts\up.ps1 all
 ```
 
-- **`all`** = `postgres search minio wallet screening payout notification accounting web realtime gateway analytics
-  audit observability`.
+- **`all`** = `postgres search minio wallet screening payout partners notification accounting web realtime gateway
+  analytics audit observability`.
 - **Auth is off** in `all`. Add `identity` (`up.sh all identity`) to run Chabi and turn token checks on everywhere;
   run E2E and k6 on a stack without it.
 - **`up.sh` waits** until every container is healthy (`up --build --detach --wait`); the first build takes a few minutes.
@@ -75,9 +75,10 @@ X=$(curl -s -X POST $KYC/api/customers -H 'Content-Type: application/json' \
   -d '{"firstName":"Ivan","lastName":"Sanctioned","dob":"1970-01-01"}' | jq -r .id)
 curl -s $KYC/api/customers/$X | jq .status                           # poll: "Rejected"
 
-# 3. Top up, then replay the same request: charged and credited once
-curl -s -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: topup-1' -d '{"amount":1000000}'
+# 3. Top up (202 Pending; Partners' card gateway answers over Kafka), then replay: charged and credited once
+TU=$(curl -s -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: topup-1' -d '{"amount":1000000}' | jq -r .topUpId)
+curl -s $WALLET/api/top-ups/$TU | jq .status                         # poll: "Completed"
 curl -si -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
   -H 'Idempotency-Key: topup-1' -d '{"amount":1000000}' | grep -i replayed   # Idempotency-Replayed: true
 
@@ -88,7 +89,7 @@ curl -s $WALLET/api/transfers/$T1 | jq .status                       # poll: "Co
 
 # 5. Over 50,000 BDT is flagged: the hold is released (compensation)
 curl -s -X POST $WALLET/api/wallets/$WA/top-ups -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: topup-2' -d '{"amount":6000000}'
+  -H 'Idempotency-Key: topup-2' -d '{"amount":6000000}'      # wait until it is Completed
 T2=$(curl -s -X POST $WALLET/api/transfers -H 'Content-Type: application/json' -H 'Idempotency-Key: transfer-2' \
   -d "{\"fromWalletId\":\"$WA\",\"toWalletId\":\"$WB\",\"amount\":5000001}" | jq -r .transferId)
 curl -s $WALLET/api/transfers/$T2 | jq '{status, rejectionReason}'   # poll: "Rejected", "amount-over-limit"

@@ -50,7 +50,9 @@ describe("realtime helpers", () => {
 });
 
 describe("realtime config", () => {
-  it("defaults to the realtime overlay and can be turned off", () => {
+  it("defaults to the gateway's WebSocket route and can be turned off", () => {
+    expect(realtimePublicUrl()).toBe("ws://localhost:18090/realtime/ws");
+    vi.stubEnv("REALTIME_PUBLIC_URL", "ws://localhost:18086/ws");
     expect(realtimePublicUrl()).toBe("ws://localhost:18086/ws");
     vi.stubEnv("REALTIME_PUBLIC_URL", " /realtime/ws ");
     expect(realtimePublicUrl()).toBe("/realtime/ws");

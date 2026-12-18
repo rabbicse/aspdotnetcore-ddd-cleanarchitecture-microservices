@@ -30,16 +30,19 @@ RUN dotnet publish src/Presentation/KYC.API/KYC.API.csproj \
       --configuration Release --no-restore --output /app/worker /p:UseAppHost=false
 
 # ---- worker runtime -------------------------------------------------------------------------
-# The ASP.NET image too: the observability project references the ASP.NET Core shared framework.
+# The ASP.NET image too: the worker is a web host only so it can answer /health/live and /health/ready on 8080
+# (the compose health check probes /health/live).
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS worker
 WORKDIR /app
 
-ENV DOTNET_ENVIRONMENT=Docker \
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    DOTNET_ENVIRONMENT=Docker \
     DOTNET_EnableDiagnostics=0
 
 COPY --from=build /app/worker .
 
 USER $APP_UID
+EXPOSE 8080
 ENTRYPOINT ["dotnet", "KYC.Worker.dll"]
 
 # ---- runtime --------------------------------------------------------------------------------

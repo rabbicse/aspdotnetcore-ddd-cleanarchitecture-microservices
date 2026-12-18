@@ -3,8 +3,8 @@ using Payout.Domain.Payouts;
 namespace Payout.Application.UseCases.Payouts.Processing;
 
 /// <summary>
-/// The durable payout processor (<c>Payout:Processor</c>): how it claims due payouts, how long it waits for the bank,
-/// and how it retries transient failures.
+/// The durable payout processor (<c>Payout:Processor</c>): how it claims due payouts, how long it waits for the bank's
+/// answer (on Kafka), and how it retries transient failures and unknown outcomes.
 /// </summary>
 public sealed class PayoutProcessingOptions
 {
@@ -26,11 +26,15 @@ public sealed class PayoutProcessingOptions
     /// <summary>The random share of each delay (0 none, 0.5 equal jitter, 1 full jitter).</summary>
     public double Jitter { get; set; } = 0.5;
 
-    /// <summary>How long one call to the bank may take before it counts as a (transient) timeout.</summary>
-    public TimeSpan BankTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// How long an attempt waits for the bank's answer on <c>partners.bank-payment-results</c> (two Kafka hops and two
+    /// outbox relays included). Without an answer by then the outcome is unknown (<c>timeout</c>): the payout is asked
+    /// again with the same key after the backoff, never failed.
+    /// </summary>
+    public TimeSpan BankTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>How long a claimed payout stays reserved for its processor. Longer than <see cref="BankTimeout"/>, so
-    /// only a processor that died loses its payouts to another.</summary>
+    /// <summary>How long a claimed payout stays reserved for its processor (one round: a claim and one save), so only
+    /// a processor that died loses its payouts to another.</summary>
     public TimeSpan Lease { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Payouts claimed (and processed concurrently) per round.</summary>

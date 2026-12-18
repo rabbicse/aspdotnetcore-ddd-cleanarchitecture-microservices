@@ -6,9 +6,11 @@ import '../../../core/http/api_exception.dart';
 import '../../../core/idempotency/idempotency_keys.dart';
 import '../../../core/money/money.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../domain/wallet_models.dart';
 import 'amount_field.dart';
 
-/// Case 3: top up from the (fake) card. Safe to retry: the same amount reuses its `Idempotency-Key`.
+/// Case 3: top up from the (fake) card. The request answers `202`; the screen polls the top-up until the card
+/// gateway's answer is applied. Safe to retry: the same amount reuses its `Idempotency-Key`.
 class TopUpScreen extends ConsumerStatefulWidget {
   const TopUpScreen({super.key, required this.walletId});
 
@@ -22,6 +24,7 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
   final _formKey = GlobalKey<FormState>();
   final _amount = TextEditingController();
   final _keys = IdempotencyKeys();
+  static const _answerTimeout = Duration(seconds: 30);
   bool _busy = false;
   String? _error;
 
@@ -43,18 +46,42 @@ class _TopUpScreenState extends ConsumerState<TopUpScreen> {
         widget.walletId,
         amount,
       ), (key) => ref.read(walletApiProvider).topUp(widget.walletId, amount: amount, idempotencyKey: key));
+      final topUp = await _waitForAnswer(result.topUpId);
       if (!mounted) return;
-      showMessage(
-        context,
-        result.replayed
-            ? 'Already topped up ${formatTaka(result.amount)}; nothing was charged twice.'
-            : 'Topped up ${formatTaka(result.amount)}. Balance ${formatTaka(result.balance)}.',
-      );
-      await Navigator.of(context).maybePop();
+      switch (topUp.outcome) {
+        case OperationStatus.completed:
+          showMessage(
+            context,
+            result.replayed
+                ? 'Already topped up ${formatTaka(topUp.amount)}; nothing was charged twice.'
+                : 'Topped up ${formatTaka(topUp.amount)}.',
+          );
+          await Navigator.of(context).maybePop();
+        case OperationStatus.failed:
+          setState(
+            () => _error = 'The card was declined${topUp.declineReason == null ? '' : ' (${topUp.declineReason})'}.',
+          );
+        case OperationStatus.inProgress:
+          showMessage(context, 'Still processing: the balance updates once the card gateway answers.');
+          await Navigator.of(context).maybePop();
+      }
     } on Object catch (e) {
       if (mounted) setState(() => _error = describeError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Polls the top-up until the card gateway's answer has been applied, for at most [_answerTimeout]; returns the
+  /// last state read (still `Pending` after the timeout: the top-up goes on server-side).
+  Future<TopUp> _waitForAnswer(String topUpId) async {
+    final api = ref.read(walletApiProvider);
+    final interval = ref.read(appConfigProvider).pollInterval;
+    final deadline = DateTime.now().add(_answerTimeout);
+    while (true) {
+      final topUp = await api.topUpStatus(topUpId);
+      if (topUp.outcome.isFinal || DateTime.now().add(interval).isAfter(deadline)) return topUp;
+      await Future<void>.delayed(interval);
     }
   }
 

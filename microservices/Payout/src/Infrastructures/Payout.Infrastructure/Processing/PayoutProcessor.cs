@@ -11,7 +11,8 @@ namespace Payout.Infrastructure.Processing;
 
 /// <summary>
 /// Payout.Worker's durable payout processor: claims due payouts from PostgreSQL (<see cref="IPayoutClaimStore"/>,
-/// <c>FOR UPDATE SKIP LOCKED</c> under a lease) and makes one attempt of each (<see cref="PayoutAttemptRunner"/>),
+/// <c>FOR UPDATE SKIP LOCKED</c> under a lease) and moves each on (<see cref="PayoutAttemptRunner"/>: a new attempt,
+/// whose request to the bank leaves through the outbox, or a timeout recorded for an attempt left unanswered),
 /// concurrently, each in a scope of its own. Any number of workers can run it side by side.
 /// </summary>
 /// <remarks>
@@ -23,7 +24,7 @@ public sealed partial class PayoutProcessor : BackgroundService
 {
     /// <summary>
     /// The span of one attempt (<c>payout attempt</c>): its own trace, since the claim runs outside any request, so the
-    /// attempt's database commands and bank call show up in Jaeger as one unit. Source name: Observability's
+    /// attempt's database commands and the outbox row of its bank request show up in Jaeger as one unit. Source name: Observability's
     /// <c>ActivitySourceName</c> ("Payout").
     /// </summary>
     internal static readonly ActivitySource ActivitySource = new(Observability.ObservabilityExtensions.ActivitySourceName);
@@ -146,7 +147,8 @@ public sealed partial class PayoutProcessor : BackgroundService
         }
         catch (DbUpdateConcurrencyException)
         {
-            // The lease ended and another processor claimed the payout; it repeats the (idempotent) bank call.
+            // The lease ended and another processor claimed the payout, or a bank answer ended the lease first: this
+            // round's change is dropped; the other side's stands.
             LogLeaseLost(_logger, claim.PayoutId);
             return PayoutAttemptOutcome.LeaseLost;
         }
@@ -154,8 +156,8 @@ public sealed partial class PayoutProcessor : BackgroundService
         {
             if (await LeaseLostAsync(claim).ConfigureAwait(false))
             {
-                // The same, found by another constraint first: the processor that took over has recorded the outcome,
-                // and its result event (the same, stable event id) is in the outbox. Nothing of this save was kept.
+                // The same, found by another constraint first (the stable id of an event the other side already staged).
+                // Nothing of this save was kept.
                 LogLeaseLost(_logger, claim.PayoutId);
                 return PayoutAttemptOutcome.LeaseLost;
             }

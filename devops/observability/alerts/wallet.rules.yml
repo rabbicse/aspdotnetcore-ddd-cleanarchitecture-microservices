@@ -1,0 +1,51 @@
+# Prometheus alerting rules for Wallet (loaded through rule_files in ../prometheus.yml; mounted at
+# /etc/prometheus/alerts). Firing alerts show at http://localhost:19090/alerts and in Grafana's alert list. The stack
+# runs no Alertmanager, so nothing is sent anywhere: add one (alerting.alertmanagers) to route them to people.
+#
+# Wallet never fails a top-up or a withdrawal by timeout: the card gateway may still charge the card, and Payout may
+# still pay out (a payout is asked again until the bank answers). Failing either on a timer would lose or duplicate
+# money, so a long wait is an alert for a person instead. Transfers are different: Screening's answer moves no money
+# outside Wallet, so Wallet.Worker rejects a transfer still in screening after Sagas:TransferTimeout
+# (reason "screening-timeout") and releases the hold; no alert is needed for it.
+#
+# The thresholds are applied in wallet-worker (Sagas:Monitoring:TopUpStuckAfter / WithdrawalStuckAfter,
+# WALLET_TOPUP_STUCK_AFTER / WALLET_WITHDRAWAL_STUCK_AFTER), which counts the waiting rows every 30 s; the rules only
+# ask whether any is stuck. max, not sum: every worker replica reports the same tables.
+#
+# Unit tests: wallet.rules.test.yml (promtool test rules; see devops/README.md "Alerts").
+
+groups:
+  - name: wallet
+    rules:
+      # A top-up still Pending after the threshold (5 minutes by default): the card gateway never answered on
+      # partners.card-charge-results, the request never left the outbox, or wallet-worker is not consuming.
+      - alert: TopUpsStuckPending
+        expr: max(wallet_topups_pending_stuck_count) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "{{ $value }} top-up(s) pending longer than the stuck threshold"
+          description: >-
+            Wallet has top-ups that the card gateway neither approved nor declined after
+            Sagas:Monitoring:TopUpStuckAfter. Check that wallet.card-charge-requested.v1 left the outbox (wallet-api's
+            relay), that the card gateway consumes partners.card-charge-requests, and that wallet-worker consumes
+            partners.card-charge-results (lag, wallet.dlq); list them with
+            SELECT id, wallet_id, amount_minor, created_on FROM top_ups WHERE status = 'Pending' ORDER BY created_on.
+
+      # A withdrawal still PayoutPending after the threshold (30 minutes by default). Its amount stays on hold.
+      # Usually Payout is stuck too (PayoutsStuckPending), or payout.results are not reaching wallet-worker.
+      - alert: WithdrawalsStuckPending
+        expr: max(wallet_withdrawals_pending_stuck_count) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "{{ $value }} withdrawal(s) waiting for their payout longer than the stuck threshold"
+          description: >-
+            Wallet has withdrawals with no payout result after Sagas:Monitoring:WithdrawalStuckAfter; each keeps the
+            withdrawn amount on hold. Check PayoutsStuckPending first, then that wallet-worker consumes payout.results
+            (lag, wallet.dlq); list them with
+            SELECT id, wallet_id, amount_minor, created_on FROM withdrawals WHERE status = 'PayoutPending' ORDER BY created_on.

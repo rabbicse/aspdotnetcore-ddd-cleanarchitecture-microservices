@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Partners.Worker: the fake card gateway and the fake bank behind Kafka. Runs the consumer (through the idempotent
+    inbox), the outbox relay that publishes the answers (there is no API to host it) and, with
+    Database:MigrateOnStartup, the migrations. A web host only so it can answer /health/live and /health/ready.
+  -->
+  <PropertyGroup>
+    <UserSecretsId>5f3a9c21-8d4e-4b67-a1f0-6e2c9b8d4a15</UserSecretsId>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- dotnet ef uses Partners.Worker as the startup project. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Application\Partners.Application\Partners.Application.csproj" />
+    <ProjectReference Include="..\..\Infrastructures\Partners.Infrastructure\Partners.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

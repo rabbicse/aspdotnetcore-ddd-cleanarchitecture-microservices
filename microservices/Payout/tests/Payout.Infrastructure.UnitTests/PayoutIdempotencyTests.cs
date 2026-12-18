@@ -1,184 +1,169 @@
 using Microsoft.Extensions.DependencyInjection;
 using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents;
+using Payout.Application.UseCases.Payouts.Answers;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Domain.Payouts;
-using Payout.Infrastructure.Bank;
 
 namespace Payout.Infrastructure.UnitTests;
 
 /// <summary>
-/// The bank call is the one effect that cannot be undone: retries, an expired lease and a crash between the call and
-/// the commit must never pay twice, nor fail a payout the bank may have paid, nor publish a contradicting result.
+/// The bank's payment is the one effect that cannot be undone: retries, late, repeated or stale answers, and an answer
+/// racing a processor must never fail a payout the bank may have paid, nor publish a contradicting result.
 /// </summary>
 public class PayoutIdempotencyTests
 {
     private static readonly Dictionary<string, string?> OneAttempt = new() { ["Payout:Processor:MaxAttempts"] = "1" };
 
     [Fact]
-    public async Task A_lease_that_expires_mid_call_hands_the_payout_over_and_the_bank_pays_once()
-    {
-        var bank = new DelegatingBank();
-        await using var harness = new ProcessorHarness(bank);
-        var fakeBank = harness.NewFakeBank();
-        var inFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stalled = 0;
-        bank.Handler = async (request, cancellationToken) =>
-        {
-            var answer = await fakeBank.PayAsync(request, cancellationToken);
-            if (Interlocked.Exchange(ref stalled, 1) == 0)
-            {
-                // Processor A stalls after the bank paid (a GC pause, a frozen VM), deaf to its own timeout.
-                inFlight.SetResult();
-                await resume.Task;
-            }
-
-            return answer;
-        };
-        var requested = await harness.RequestAsync("ben-lease");
-
-        var roundA = harness.Processor("processor-a").ProcessDueAsync(CancellationToken.None);
-        await inFlight.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        harness.Clock.Advance(TimeSpan.FromSeconds(31)); // A's 30 s lease runs out while its call is in flight
-
-        // B takes the payout over and repeats the call with the same key: the bank answers as before.
-        Assert.Equal([PayoutAttemptOutcome.Succeeded], await harness.Processor("processor-b").ProcessDueAsync(CancellationToken.None));
-
-        // A wakes up: its save finds the lease gone and changes nothing.
-        resume.SetResult();
-        Assert.Equal([PayoutAttemptOutcome.LeaseLost], await roundA.WaitAsync(TimeSpan.FromSeconds(10)));
-
-        var payout = await harness.LoadAsync(requested.PayoutId);
-        Assert.Equal((PayoutStatus.Succeeded, 2, FakeBank.ReferenceFor(requested.PayoutId)),
-            (payout.Status, payout.Attempts, payout.BankReference));
-        var payment = await harness.BankPaymentAsync(requested.PayoutId);
-        Assert.Equal(("Accepted", 2), (payment!.Outcome, payment.Calls)); // two calls, one payment
-
-        var message = Assert.Single(await harness.OutboxAsync());
-        Assert.Equal("payout.succeeded.v1", message.EventName);
-        Assert.Equal(StableEventId.For("payout.succeeded.v1", requested.PayoutId), message.Id);
-    }
-
-    [Fact]
-    public async Task A_crash_between_the_bank_call_and_the_commit_on_the_last_attempt_is_resolved_with_the_original_answer()
-    {
-        var bank = new DelegatingBank();
-        await using var harness = new ProcessorHarness(bank, OneAttempt);
-        var before = harness.NewFakeBank(); // accepts
-        using var crash = new CancellationTokenSource();
-        bank.Handler = async (request, cancellationToken) =>
-        {
-            await before.PayAsync(request, cancellationToken);
-            await crash.CancelAsync(); // the process dies after the bank paid, before anything is saved
-            throw new OperationCanceledException(crash.Token);
-        };
-        var requested = await harness.RequestAsync("ben-crash");
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness.Processor("processor-a").ProcessDueAsync(crash.Token));
-
-        var orphan = await harness.LoadAsync(requested.PayoutId);
-        Assert.Equal((PayoutStatus.Pending, 1, true), (orphan.Status, orphan.Attempts, orphan.OutcomeUnknown));
-        Assert.Empty(await harness.OutboxAsync());
-
-        // After the restart: a new worker, a new bank instance (which would now decline), the lease run out. The one
-        // allowed attempt is used up, but its outcome is unknown, so the payout is asked again instead of failing.
-        var after = harness.NewFakeBank(new FakeBankOptions { FailureRate = 1, DeclineShare = 1, Latency = TimeSpan.Zero });
-        bank.Handler = after.PayAsync;
-        harness.Clock.Advance(TimeSpan.FromSeconds(30));
-
-        Assert.Equal([PayoutAttemptOutcome.Succeeded], await harness.Processor("processor-b").ProcessDueAsync(CancellationToken.None));
-
-        var payout = await harness.LoadAsync(requested.PayoutId);
-        Assert.Equal((PayoutStatus.Succeeded, 2, FakeBank.ReferenceFor(requested.PayoutId), false),
-            (payout.Status, payout.Attempts, payout.BankReference, payout.OutcomeUnknown));
-        var payment = await harness.BankPaymentAsync(requested.PayoutId);
-        Assert.Equal(("Accepted", 2), (payment!.Outcome, payment.Calls));
-        var message = Assert.Single(await harness.OutboxAsync());
-        Assert.Equal(("payout.succeeded.v1", StableEventId.For("payout.succeeded.v1", requested.PayoutId)), (message.EventName, message.Id));
-    }
-
-    [Fact]
     public async Task A_timeout_on_the_last_attempt_does_not_fail_the_payout_but_asks_the_bank_again_with_the_same_key()
     {
-        var bank = new ScriptedBank()
-            .Then(BankPayoutResponse.Unavailable())
-            .Then(BankPayoutResponse.Unavailable())
-            .ThenHang(); // then accepted: the bank had paid on the call that timed out
-        await using var harness = new ProcessorHarness(bank); // 3 attempts
+        await using var harness = new ProcessorHarness(OneAttempt);
         var requested = await harness.RequestAsync();
-        var processor = harness.Processor();
+        await harness.RoundAsync();
+        harness.Clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal(PayoutAttemptOutcome.TimedOut, await harness.RoundAsync());
+        Assert.Empty(await harness.ResultsAsync()); // no payout.failed.v1: Wallet keeps the hold
 
-        Assert.Equal([PayoutAttemptOutcome.RetryScheduled], await processor.ProcessDueAsync(CancellationToken.None));
+        // The one allowed attempt is used up, but its outcome is unknown: asked again instead of failing.
         harness.Clock.Advance(TimeSpan.FromSeconds(2));
-        Assert.Equal([PayoutAttemptOutcome.RetryScheduled], await processor.ProcessDueAsync(CancellationToken.None));
-        harness.Clock.Advance(TimeSpan.FromSeconds(4));
-        var last = processor.ProcessDueAsync(CancellationToken.None);
-        await bank.Hanging.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        harness.Clock.Advance(TimeSpan.FromSeconds(5)); // BankTimeout
-        Assert.Equal([PayoutAttemptOutcome.RetryScheduled], await last.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(PayoutAttemptOutcome.Requested, await harness.RoundAsync());
+        // The bank had paid on the first request: it re-sends its stored answer (attempt 1) for the second.
+        await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted, "FB-first");
 
-        var waiting = await harness.LoadAsync(requested.PayoutId);
-        Assert.Equal((PayoutStatus.Pending, 3, "timeout", true),
-            (waiting.Status, waiting.Attempts, waiting.LastError, waiting.OutcomeUnknown));
-        Assert.Empty(await harness.OutboxAsync()); // no payout.failed.v1: Wallet keeps the hold
-
-        harness.Clock.Advance(TimeSpan.FromSeconds(8));
-        Assert.Equal([PayoutAttemptOutcome.Succeeded], await processor.ProcessDueAsync(CancellationToken.None));
-
-        Assert.Equal((PayoutStatus.Succeeded, 4), ((await harness.LoadAsync(requested.PayoutId)).Status, bank.Calls.Count));
-        Assert.All(bank.Calls, call => Assert.Equal(requested.PayoutId, call.IdempotencyKey));
-        Assert.Equal("payout.succeeded.v1", Assert.Single(await harness.OutboxAsync()).EventName);
+        var payout = await harness.LoadAsync(requested.PayoutId);
+        Assert.Equal((PayoutStatus.Succeeded, 2, "FB-first", false),
+            (payout.Status, payout.Attempts, payout.BankReference, payout.OutcomeUnknown));
+        var requests = await harness.BankRequestsAsync();
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, request => Assert.Equal(requested.PayoutId.ToString(), request.Key));
+        Assert.Equal("payout.succeeded.v1", Assert.Single(await harness.ResultsAsync()).EventName);
     }
 
     [Fact]
-    public async Task An_unexpected_error_on_the_last_attempt_does_not_fail_the_payout_either()
+    public async Task A_late_acceptance_after_the_deadline_still_succeeds_the_payout()
     {
-        var bank = new ScriptedBank()
-            .ThenThrow(new HttpRequestException("connection reset"))
-            .Then(BankPayoutResponse.Declined(BankErrorCodes.AccountClosed));
-        await using var harness = new ProcessorHarness(bank, OneAttempt);
+        await using var harness = new ProcessorHarness();
         var requested = await harness.RequestAsync();
-        var processor = harness.Processor();
+        await harness.RoundAsync();
+        harness.Clock.Advance(TimeSpan.FromSeconds(5));
+        await harness.RoundAsync(); // timeout recorded
 
-        Assert.Equal([PayoutAttemptOutcome.RetryScheduled], await processor.ProcessDueAsync(CancellationToken.None));
+        Assert.Equal(BankAnswerResult.Applied, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted));
+
+        Assert.Equal(PayoutStatus.Succeeded, (await harness.LoadAsync(requested.PayoutId)).Status);
+        harness.Clock.Advance(TimeSpan.FromHours(1));
+        Assert.Empty(await harness.Processor().ProcessDueAsync(CancellationToken.None));
+        Assert.Single(await harness.BankRequestsAsync());
+    }
+
+    [Fact]
+    public async Task A_stale_503_for_an_older_attempt_is_ignored()
+    {
+        await using var harness = new ProcessorHarness();
+        var requested = await harness.RequestAsync();
+        await harness.RoundAsync();
+        harness.Clock.Advance(TimeSpan.FromSeconds(5));
+        await harness.RoundAsync(); // attempt 1 timed out
         harness.Clock.Advance(TimeSpan.FromSeconds(2));
-        Assert.Equal([PayoutAttemptOutcome.Failed], await processor.ProcessDueAsync(CancellationToken.None));
+        await harness.RoundAsync(); // attempt 2 out
+
+        Assert.Equal(BankAnswerResult.Ignored, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Unavailable));
 
         var payout = await harness.LoadAsync(requested.PayoutId);
-        Assert.Equal((PayoutStatus.Failed, "bank-declined", 2), (payout.Status, payout.FailureReason, payout.Attempts));
-        Assert.Equal(StableEventId.For("payout.failed.v1", requested.PayoutId), Assert.Single(await harness.OutboxAsync()).Id);
+        Assert.Equal((PayoutStatus.Pending, 2, true, true),
+            (payout.Status, payout.Attempts, payout.OutcomeUnknown, payout.IsAwaitingAnswer));
     }
 
     [Fact]
     public async Task A_definitive_503_on_the_last_attempt_still_fails_the_payout()
     {
-        var bank = new ScriptedBank().Then(BankPayoutResponse.Unavailable());
-        await using var harness = new ProcessorHarness(bank, OneAttempt);
+        await using var harness = new ProcessorHarness(OneAttempt);
         var requested = await harness.RequestAsync();
+        await harness.RoundAsync();
 
-        Assert.Equal([PayoutAttemptOutcome.Failed], await harness.Processor().ProcessDueAsync(CancellationToken.None));
+        await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Unavailable);
 
         var payout = await harness.LoadAsync(requested.PayoutId);
         Assert.Equal((PayoutStatus.Failed, "attempts-exhausted", false), (payout.Status, payout.FailureReason, payout.OutcomeUnknown));
     }
 
     [Fact]
-    public async Task A_payout_that_is_final_is_never_called_again_even_when_its_request_is_repeated()
+    public async Task A_repeated_or_contradicting_answer_for_a_final_payout_changes_nothing()
     {
-        await using var harness = new ProcessorHarness(); // the real FakeBank
+        await using var harness = new ProcessorHarness();
+        var requested = await harness.RequestAsync();
+        await harness.RoundAsync();
+        await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted, "FB-1");
+
+        Assert.Equal(BankAnswerResult.Ignored, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted, "FB-1"));
+        Assert.Equal(BankAnswerResult.Ignored, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Declined));
+
+        var payout = await harness.LoadAsync(requested.PayoutId);
+        Assert.Equal((PayoutStatus.Succeeded, "FB-1"), (payout.Status, payout.BankReference));
+        var result = Assert.Single(await harness.ResultsAsync());
+        Assert.Equal(StableEventId.For("payout.succeeded.v1", requested.PayoutId), result.Id);
+    }
+
+    [Fact]
+    public async Task An_answer_that_arrives_while_a_processor_holds_the_lease_wins_and_the_processor_loses_its_save()
+    {
+        await using var harness = new ProcessorHarness();
+        var requested = await harness.RequestAsync();
+        await harness.RoundAsync();
+        harness.Clock.Advance(TimeSpan.FromSeconds(5)); // the deadline passes...
+
+        // ...and a processor claims the payout to record the timeout, but the answer is recorded first.
+        PayoutClaim claim;
+        await using (var scope = harness.Services.CreateAsyncScope())
+        {
+            claim = Assert.Single(await scope.ServiceProvider.GetRequiredService<IPayoutClaimStore>().ClaimDueAsync(
+                "processor-a", 10, TimeSpan.FromSeconds(30), harness.Clock.GetUtcNow().UtcDateTime, CancellationToken.None));
+        }
+
+        await using (var processorScope = harness.Services.CreateAsyncScope())
+        {
+            var claims = processorScope.ServiceProvider.GetRequiredService<IPayoutClaimStore>();
+            var loaded = await claims.LoadClaimedAsync(claim, CancellationToken.None);
+            Assert.NotNull(loaded);
+
+            Assert.Equal(BankAnswerResult.Applied, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted));
+
+            // The processor's save, made with the lease it read, is refused: the answer ended the lease.
+            loaded.RecordUnknownOutcome(BankErrorCodes.Timeout, harness.Clock.GetUtcNow().UtcDateTime,
+                PayoutRetryPolicy.Default, 0);
+            claims.Release(loaded);
+            await Assert.ThrowsAnyAsync<Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException>(() =>
+                processorScope.ServiceProvider.GetRequiredService<Mehedi.Core.SharedKernel.IUnitOfWork>().SaveChangesAsync());
+        }
+
+        // And a fresh processor round with that claim finds the lease gone.
+        await using (var scope = harness.Services.CreateAsyncScope())
+        {
+            Assert.Equal(PayoutAttemptOutcome.LeaseLost,
+                await scope.ServiceProvider.GetRequiredService<PayoutAttemptRunner>().RunAsync(claim, CancellationToken.None));
+        }
+
+        var payout = await harness.LoadAsync(requested.PayoutId);
+        Assert.Equal((PayoutStatus.Succeeded, (DateTime?)null), (payout.Status, payout.NextAttemptAt));
+        Assert.Single(await harness.ResultsAsync());
+    }
+
+    [Fact]
+    public async Task A_payout_that_is_final_is_never_asked_again_even_when_its_request_is_repeated()
+    {
+        await using var harness = new ProcessorHarness();
         var withdrawalId = Guid.NewGuid();
         var requested = await harness.RequestAsync("OK-once", withdrawalId);
-        await harness.Processor().ProcessDueAsync(CancellationToken.None);
+        await harness.RoundAsync();
+        await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted);
 
         var again = await harness.RequestAsync("OK-once", withdrawalId); // Wallet's request redelivered with a new event id
         harness.Clock.Advance(TimeSpan.FromHours(1));
 
         Assert.Equal((requested.PayoutId, false), (again.PayoutId, again.Created));
         Assert.Empty(await harness.Processor().ProcessDueAsync(CancellationToken.None));
-        Assert.Equal(1, (await harness.BankPaymentAsync(requested.PayoutId))!.Calls);
-        Assert.Single(await harness.OutboxAsync());
-        await using var scope = harness.Services.CreateAsyncScope();
-        Assert.IsType<FakeBank>(scope.ServiceProvider.GetRequiredService<IBankClient>());
+        Assert.Single(await harness.BankRequestsAsync());
+        Assert.Single(await harness.ResultsAsync());
     }
 }

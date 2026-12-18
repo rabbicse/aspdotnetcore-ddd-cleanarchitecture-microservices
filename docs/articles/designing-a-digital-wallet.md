@@ -210,7 +210,9 @@ not the event id. Even if the same fact arrives under a new event id, the custom
 ### 3. Partner calls: a fixed key
 
 Card gateway, bank, SMTP: a call outside the transaction gets a fixed key, and the attempt is committed before the
-call. That's the payout rule again, applied everywhere.
+call. That's the payout rule again, applied everywhere. The card gateway and the bank sit in their own service,
+Partners, which Wallet and Payout reach only through Kafka request and result topics keyed by the top-up or payout id;
+Partners remembers each key, so a request asked again gets the first answer back.
 
 ## Sanctions search: Elasticsearch, kept in sync by Debezium
 

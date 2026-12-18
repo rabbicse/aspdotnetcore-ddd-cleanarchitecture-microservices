@@ -27,20 +27,25 @@ data-fetching library.
 | `/operator` | Demo back office: every customer, paged, with manual verify and reject | KYC |
 | `/sign-in` | Chabi sign-in and registration (only with `AUTH_MODE=chabi`) | Chabi |
 
-**How it talks to the backend.** The browser calls only its own origin; route handlers proxy to the services, so the
-services need no CORS:
+**How it talks to the backend.** The browser calls only its own origin; route handlers proxy to the API gateway, so
+neither the gateway nor the services need CORS for it:
 
 ```text
-browser ──/backend/kyc/*──────► Next.js route handler ──► KYC_API_URL     (KYC API)
-        ──/backend/wallet/*───►  (app/backend/…)      ──► WALLET_API_URL  (Wallet API)
-        ──/backend/sandbox/*──►                        ──► SANDBOX_URL     (message sandbox)
-        ──/api/session/*──────► sign in / out          ──► CHABI_URL       (Chabi, AUTH_MODE=chabi)
+browser ──/backend/kyc/*──────► Next.js route handler ──► GATEWAY_URL/kyc/*     ──► KYC API
+        ──/backend/wallet/*───►  (app/backend/…)      ──► GATEWAY_URL/wallet/*  ──► Wallet API
+        ──/backend/sandbox/*──►                        ──► SANDBOX_URL           (message sandbox, direct)
+        ──/api/session/*──────► sign in / out          ──► CHABI_URL             (Chabi, AUTH_MODE=chabi)
+        ──WebSocket────────────────────────────────────► REALTIME_PUBLIC_URL     (gateway /realtime/ws ──► Realtime)
 ```
 
-The proxy forwards an allow-list of request headers (`Content-Type`, `Accept`, `Idempotency-Key`, `If-Match`) and
-passes back `Location`, `Idempotency-Replayed`, `Retry-After` and `ETag`. The WebSocket cannot go through a route
-handler, so `GET /api/realtime` tells the browser where to connect (`REALTIME_PUBLIC_URL`) and, when signed in, hands
-it the short-lived access token, which it sends as the subprotocol `access_token.<jwt>`.
+The gateway strips the prefix again before the service and forwards `Authorization` and `Idempotency-Key` unchanged.
+The message sandbox is a dev tool with no gateway route, so it stays direct; `KYC_API_URL` / `WALLET_API_URL` bypass
+the gateway for one service. The proxy forwards an allow-list of request headers (`Content-Type`, `Accept`,
+`Idempotency-Key`, `If-Match`, `X-Correlation-Id`) and passes back `Location`, `Idempotency-Replayed`, `Retry-After`,
+`ETag` and `X-Correlation-Id`. A `Location` the gateway rewrote (`/wallet/api/transfers/9`) comes back as the app's own
+`/backend/wallet/api/transfers/9`. The WebSocket cannot go through a route handler, so `GET /api/realtime` tells the
+browser where to connect (`REALTIME_PUBLIC_URL`, the gateway's `/realtime/ws`) and, when signed in, hands it the
+short-lived access token, which it sends as the subprotocol `access_token.<jwt>`.
 
 **Sign-in modes.**
 
@@ -56,16 +61,16 @@ it the short-lived access token, which it sends as the subprotocol `access_token
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KYC_API_URL` | `http://localhost:8080` | KYC API (compose: `http://api:8080`) |
-| `WALLET_API_URL` | `http://localhost:18081` | Wallet API (compose: `http://wallet-api:8080`) |
-| `SANDBOX_URL` | `http://localhost:18099` | Message sandbox (compose: `http://message-sandbox:8080`) |
+| `GATEWAY_URL` | `http://localhost:18090` | The API gateway (compose: `http://gateway:8080`); KYC on `/kyc`, Wallet on `/wallet` |
+| `KYC_API_URL`, `WALLET_API_URL` | unset | Optional: one service directly, bypassing the gateway |
+| `SANDBOX_URL` | `http://localhost:18099` | Message sandbox, always direct (compose: `http://message-sandbox:8080`) |
 | `AUTH_MODE` | `NEXT_PUBLIC_AUTH_MODE`, else `none` | `none` or `chabi` |
 | `CHABI_URL` | `http://localhost:18080` | Chabi as the server reaches it |
 | `CHABI_CLIENT_ID` | none | `wallet-app`'s client id; required with `chabi` |
-| `REALTIME_PUBLIC_URL` | `ws://localhost:18086/ws` | Where the browser opens the live-updates socket; empty turns it off |
+| `REALTIME_PUBLIC_URL` | `ws://localhost:18090/realtime/ws` | Where the browser opens the live-updates socket (the gateway's route to Realtime); empty turns it off |
 
 Compose maps them from `devops/.env`: `WEB_PORT` (13080), `WEB_AUTH_MODE`, `WALLET_APP_CLIENT_ID`,
-`WEB_KYC_API_URL`, `WEB_WALLET_API_URL`, `WEB_SANDBOX_URL`, `WEB_REALTIME_URL`.
+`WEB_GATEWAY_URL`, `WEB_KYC_API_URL`, `WEB_WALLET_API_URL`, `WEB_SANDBOX_URL`, `WEB_REALTIME_URL`.
 
 ```bash
 cd clients/web
@@ -75,7 +80,7 @@ npm run dev                    # http://localhost:3000
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 
-Or run it in compose with the `web` overlay: <http://localhost:13080>.
+Or run it in compose with the `web` overlay: <http://localhost:13080> (the scripts add the `gateway` overlay with it).
 
 ## 6.2 Mobile client (Flutter)
 
@@ -87,7 +92,7 @@ with `data` (API clients), `domain` (models), `application` (providers) and `pre
 | Sign in | Email and password against Chabi, or create an account (`AUTH_MODE=chabi` only) | `/api/v1/auth/register`, `/login`, `/refresh`, `/logout` |
 | Open your wallet | Register as a KYC customer | `POST /api/customers` |
 | Wallet tab | KYC status, then the wallet: balance, available balance, money on hold, ledger | `GET /api/customers/{id}` (or `/me`), `GET /api/wallets?customerId=` (or `/me`), ledger |
-| Top up | Case 3; shows a replayed request | `POST /api/wallets/{id}/top-ups` |
+| Top up | Case 3: `202 Pending`, then follows the top-up until Completed or Declined; shows a replayed request | `POST /api/wallets/{id}/top-ups`, `GET /api/top-ups/{id}` |
 | Send money | Cases 4–5: recipient by customer id or wallet id; follows the transfer | `POST /api/transfers`, `GET /api/transfers/{id}` |
 | Withdraw | Case 6: to a bank reference; follows the payout | `POST /api/withdrawals`, `GET /api/withdrawals/{id}` |
 | Documents tab | Identity document, selfie, proof of address from camera or gallery, straight to object storage | `POST .../documents` → `PUT` presigned URL → `POST .../complete` |
@@ -99,11 +104,11 @@ Configuration is passed with `--dart-define`:
 |---|---|---|
 | `AUTH_MODE` | `none` | `none` (customer id kept on the device) or `chabi` |
 | `CLIENT_ID` | — | `wallet-app`'s client id; required with `chabi` |
-| `KYC_API_URL` | `http://10.0.2.2:8080` | KYC API (`10.0.2.2` is the Android emulator's address for the host) |
-| `WALLET_API_URL` | `http://10.0.2.2:18081` | Wallet API |
-| `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox |
-| `CHABI_URL` | `http://10.0.2.2:18080` | Chabi |
-| `REALTIME_URL` | `ws://10.0.2.2:18086/ws` | Realtime WebSocket; empty turns live updates off |
+| `GATEWAY_URL` | `http://10.0.2.2:18090` | The API gateway (`10.0.2.2` is the Android emulator's address for the host): KYC on `/kyc`, Wallet on `/wallet`, live updates on `ws://…/realtime/ws` |
+| `KYC_API_URL`, `WALLET_API_URL` | unset | Optional: one service directly, bypassing the gateway |
+| `SANDBOX_URL` | `http://10.0.2.2:18099` | Message sandbox (dev tool, not behind the gateway) |
+| `CHABI_URL` | `http://10.0.2.2:18080` | Chabi (not behind the gateway) |
+| `REALTIME_URL` | unset: `{GATEWAY_URL}/realtime/ws` | Optional: Realtime directly; defined but empty turns live updates off |
 
 ```bash
 cd clients/mobile

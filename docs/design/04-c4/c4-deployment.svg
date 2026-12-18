@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1640 814" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-parent-href="c4-container.html" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" style="--flow-cycle: 4.446s; width: 1640px; height: 814px; min-width: 0px;" width="1640" height="814" xmlns="http://www.w3.org/2000/svg"><style>
+<svg viewBox="0 0 1640 914" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-parent-href="c4-container.html" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" style="--flow-cycle: 4.446s; width: 1640px; height: 914px; min-width: 0px;" width="1640" height="914" xmlns="http://www.w3.org/2000/svg"><style>
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
 These fixed bytes are shared by the viewer and its SVG/raster exports.
@@ -549,7 +549,7 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
 svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 svg[data-theme="dark"] { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 rect.c-bg-rect { fill: var(--bg); }
-</style><rect x="0" y="0" width="1640" height="814" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
+</style><rect x="0" y="0" width="1640" height="914" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
 Archify
 Copyright (c) 2026 tt-a1i (Archify)
 Copyright (c) 2025 Cocoon AI
@@ -961,7 +961,7 @@ opened. The complete license is preserved in
         <rect width="100%" height="100%" fill="url(#grid)"/>
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Linux Docker host: compose project kyc (devops/compose)" x="270" y="140" width="1330" height="606" rx="12" class="c-region" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Linux Docker host: compose project kyc (devops/compose)" x="270" y="140" width="1330" height="706" rx="12" class="c-region" stroke-width="1"/>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="1" data-composition-frame-label="GitHub-hosted runner" x="10" y="390" width="270" height="226" rx="12" class="c-region" stroke-width="1"/>
 
@@ -1043,8 +1043,8 @@ opened. The complete license is preserved in
         <text x="765" y="216" class="t-backend" font-size="7" text-anchor="middle">always</text>
         </g>
 
-        <g id="node-kafka" data-node-id="kafka" data-node-label="base: Kafka" tabindex="0" role="button" aria-label="Focus base: Kafka, kafka :29092, kafka-init (topics.txt), Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="kafka :29092, kafka-init (topics.txt)" data-node-tag="always" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>base: Kafka · kafka :29092, kafka-init (topics.txt) · Linux Docker host: compose project kyc (devops/compose) · always</title>
+        <g id="node-kafka" data-node-id="kafka" data-node-label="base: Kafka" tabindex="0" role="button" aria-label="Focus base: Kafka, kafka :29092, volume kyc-kafka-data, kafka-init, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="kafka :29092, volume kyc-kafka-data, kafka-init" data-node-tag="always" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>base: Kafka · kafka :29092, volume kyc-kafka-data, kafka-init · Linux Docker host: compose project kyc (devops/compose) · always</title>
           <rect x="940" y="170" width="290" height="56" rx="8" class="c-mask"/>
           <rect x="940" y="170" width="290" height="56" rx="8" class="c-messagebus" data-animate="node" style="--step: 5;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(946 176) scale(0.6875)">
@@ -1054,7 +1054,7 @@ opened. The complete license is preserved in
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
           <text data-node-label="" x="1085" y="192.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">base: Kafka</text>
-        <text x="1085" y="205.75" class="t-muted" font-size="9" text-anchor="middle">kafka :29092, kafka-init (topics.txt)</text>
+        <text x="1085" y="205.75" class="t-muted" font-size="9" text-anchor="middle">kafka :29092, volume kyc-kafka-data, kafka-init</text>
         <text x="1085" y="216" class="t-messagebus" font-size="7" text-anchor="middle">always</text>
         </g>
 
@@ -1159,167 +1159,179 @@ opened. The complete license is preserved in
         <text x="1085" y="416" class="t-backend" font-size="7" text-anchor="middle">all</text>
         </g>
 
-        <g id="node-notification" data-node-id="notification" data-node-label="notification" tabindex="0" role="button" aria-label="Focus notification, worker, message-sandbox :18099, :11025, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="worker, message-sandbox :18099, :11025" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>notification · worker, message-sandbox :18099, :11025 · Linux Docker host: compose project kyc (devops/compose) · all</title>
+        <g id="node-partners" data-node-id="partners" data-node-label="partners" tabindex="0" role="button" aria-label="Focus partners, partners-worker (no API), Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="partners-worker (no API)" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>partners · partners-worker (no API) · Linux Docker host: compose project kyc (devops/compose) · all</title>
           <rect x="1260" y="370" width="310" height="56" rx="8" class="c-mask"/>
           <rect x="1260" y="370" width="310" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1266 376) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" x="1415" y="392.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">notification</text>
-        <text x="1415" y="405.75" class="t-muted" font-size="9" text-anchor="middle">worker, message-sandbox :18099, :11025</text>
+          <text data-node-label="" x="1415" y="392.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">partners</text>
+        <text x="1415" y="405.75" class="t-muted" font-size="9" text-anchor="middle">partners-worker (no API)</text>
         <text x="1415" y="416" class="t-backend" font-size="7" text-anchor="middle">all</text>
         </g>
 
-        <g id="node-accounting" data-node-id="accounting" data-node-label="accounting" tabindex="0" role="button" aria-label="Focus accounting, accounting-api :18087, worker, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="accounting-api :18087, worker" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>accounting · accounting-api :18087, worker · Linux Docker host: compose project kyc (devops/compose) · all</title>
+        <g id="node-notification" data-node-id="notification" data-node-label="notification" tabindex="0" role="button" aria-label="Focus notification, worker, message-sandbox :18099, :11025, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="worker, message-sandbox :18099, :11025" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>notification · worker, message-sandbox :18099, :11025 · Linux Docker host: compose project kyc (devops/compose) · all</title>
           <rect x="300" y="470" width="290" height="56" rx="8" class="c-mask"/>
           <rect x="300" y="470" width="290" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(306 476) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" x="445" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">accounting</text>
-        <text x="445" y="505.75" class="t-muted" font-size="9" text-anchor="middle">accounting-api :18087, worker</text>
+          <text data-node-label="" x="445" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">notification</text>
+        <text x="445" y="505.75" class="t-muted" font-size="9" text-anchor="middle">worker, message-sandbox :18099, :11025</text>
         <text x="445" y="516" class="t-backend" font-size="7" text-anchor="middle">all</text>
         </g>
 
-        <g id="node-web" data-node-id="web" data-node-label="web" tabindex="0" role="button" aria-label="Focus web, Next.js :13080, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Next.js :13080" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>web · Next.js :13080 · Linux Docker host: compose project kyc (devops/compose) · all</title>
+        <g id="node-accounting" data-node-id="accounting" data-node-label="accounting" tabindex="0" role="button" aria-label="Focus accounting, accounting-api :18087, worker, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="accounting-api :18087, worker" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>accounting · accounting-api :18087, worker · Linux Docker host: compose project kyc (devops/compose) · all</title>
           <rect x="620" y="470" width="290" height="56" rx="8" class="c-mask"/>
-          <rect x="620" y="470" width="290" height="56" rx="8" class="c-frontend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(626 476) scale(0.6875)">
+          <rect x="620" y="470" width="290" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(626 476) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" x="765" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">accounting</text>
+        <text x="765" y="505.75" class="t-muted" font-size="9" text-anchor="middle">accounting-api :18087, worker</text>
+        <text x="765" y="516" class="t-backend" font-size="7" text-anchor="middle">all</text>
+        </g>
+
+        <g id="node-web" data-node-id="web" data-node-label="web" tabindex="0" role="button" aria-label="Focus web, Next.js :13080, via gateway, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Next.js :13080, via gateway" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>web · Next.js :13080, via gateway · Linux Docker host: compose project kyc (devops/compose) · all</title>
+          <rect x="940" y="470" width="290" height="56" rx="8" class="c-mask"/>
+          <rect x="940" y="470" width="290" height="56" rx="8" class="c-frontend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(946 476) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" x="765" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">web</text>
-        <text x="765" y="505.75" class="t-muted" font-size="9" text-anchor="middle">Next.js :13080</text>
-        <text x="765" y="516" class="t-frontend" font-size="7" text-anchor="middle">all</text>
+          <text data-node-label="" x="1085" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">web</text>
+        <text x="1085" y="505.75" class="t-muted" font-size="9" text-anchor="middle">Next.js :13080, via gateway</text>
+        <text x="1085" y="516" class="t-frontend" font-size="7" text-anchor="middle">all</text>
         </g>
 
         <g id="node-realtime" data-node-id="realtime" data-node-label="realtime" tabindex="0" role="button" aria-label="Focus realtime, Go WebSocket :18086, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Go WebSocket :18086" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
           <title>realtime · Go WebSocket :18086 · Linux Docker host: compose project kyc (devops/compose) · all</title>
-          <rect x="940" y="470" width="290" height="56" rx="8" class="c-mask"/>
-          <rect x="940" y="470" width="290" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(946 476) scale(0.6875)">
+          <rect x="1260" y="470" width="310" height="56" rx="8" class="c-mask"/>
+          <rect x="1260" y="470" width="310" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1266 476) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" x="1085" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">realtime</text>
-        <text x="1085" y="505.75" class="t-muted" font-size="9" text-anchor="middle">Go WebSocket :18086</text>
-        <text x="1085" y="516" class="t-backend" font-size="7" text-anchor="middle">all</text>
+          <text data-node-label="" x="1415" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">realtime</text>
+        <text x="1415" y="505.75" class="t-muted" font-size="9" text-anchor="middle">Go WebSocket :18086</text>
+        <text x="1415" y="516" class="t-backend" font-size="7" text-anchor="middle">all</text>
         </g>
 
-        <g id="node-gateway" data-node-id="gateway" data-node-label="gateway" tabindex="0" role="button" aria-label="Focus gateway, YARP :18090, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="security" data-node-sublabel="YARP :18090" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>gateway · YARP :18090 · Linux Docker host: compose project kyc (devops/compose) · all</title>
-          <rect x="1260" y="470" width="310" height="56" rx="8" class="c-mask"/>
-          <rect x="1260" y="470" width="310" height="56" rx="8" class="c-security" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(1266 476) scale(0.6875)">
+        <g id="node-gateway" data-node-id="gateway" data-node-label="gateway" tabindex="0" role="button" aria-label="Focus gateway, YARP :18090, the clients' entry, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="security" data-node-sublabel="YARP :18090, the clients' entry" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>gateway · YARP :18090, the clients' entry · Linux Docker host: compose project kyc (devops/compose) · all</title>
+          <rect x="300" y="570" width="290" height="56" rx="8" class="c-mask"/>
+          <rect x="300" y="570" width="290" height="56" rx="8" class="c-security" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(306 576) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" x="1415" y="492.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">gateway</text>
-        <text x="1415" y="505.75" class="t-muted" font-size="9" text-anchor="middle">YARP :18090</text>
-        <text x="1415" y="516" class="t-security" font-size="7" text-anchor="middle">all</text>
+          <text data-node-label="" x="445" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">gateway</text>
+        <text x="445" y="605.75" class="t-muted" font-size="9" text-anchor="middle">YARP :18090, the clients' entry</text>
+        <text x="445" y="616" class="t-security" font-size="7" text-anchor="middle">all</text>
         </g>
 
         <g id="node-analytics" data-node-id="analytics" data-node-label="analytics" tabindex="0" role="button" aria-label="Focus analytics, consumer, api :18085, analytics-init, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="consumer, api :18085, analytics-init" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
           <title>analytics · consumer, api :18085, analytics-init · Linux Docker host: compose project kyc (devops/compose) · all</title>
-          <rect x="300" y="570" width="290" height="56" rx="8" class="c-mask"/>
-          <rect x="300" y="570" width="290" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(306 576) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" x="445" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">analytics</text>
-        <text x="445" y="605.75" class="t-muted" font-size="9" text-anchor="middle">consumer, api :18085, analytics-init</text>
-        <text x="445" y="616" class="t-backend" font-size="7" text-anchor="middle">all</text>
-        </g>
-
-        <g id="node-audit" data-node-id="audit" data-node-label="audit" tabindex="0" role="button" aria-label="Focus audit, consumer, api :8090, audit-init, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="consumer, api :8090, audit-init" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>audit · consumer, api :8090, audit-init · Linux Docker host: compose project kyc (devops/compose) · all</title>
           <rect x="620" y="570" width="290" height="56" rx="8" class="c-mask"/>
           <rect x="620" y="570" width="290" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(626 576) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" x="765" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">audit</text>
-        <text x="765" y="605.75" class="t-muted" font-size="9" text-anchor="middle">consumer, api :8090, audit-init</text>
+          <text data-node-label="" x="765" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">analytics</text>
+        <text x="765" y="605.75" class="t-muted" font-size="9" text-anchor="middle">consumer, api :18085, analytics-init</text>
         <text x="765" y="616" class="t-backend" font-size="7" text-anchor="middle">all</text>
+        </g>
+
+        <g id="node-audit" data-node-id="audit" data-node-label="audit" tabindex="0" role="button" aria-label="Focus audit, consumer, api :8090, audit-init, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="consumer, api :8090, audit-init" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>audit · consumer, api :8090, audit-init · Linux Docker host: compose project kyc (devops/compose) · all</title>
+          <rect x="940" y="570" width="290" height="56" rx="8" class="c-mask"/>
+          <rect x="940" y="570" width="290" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(946 576) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" x="1085" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">audit</text>
+        <text x="1085" y="605.75" class="t-muted" font-size="9" text-anchor="middle">consumer, api :8090, audit-init</text>
+        <text x="1085" y="616" class="t-backend" font-size="7" text-anchor="middle">all</text>
         </g>
 
         <g id="node-obs1" data-node-id="obs1" data-node-label="observability: pipeline" tabindex="0" role="button" aria-label="Focus observability: pipeline, otel-collector :14317/:14318, loki :13100, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="otel-collector :14317/:14318, loki :13100" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
           <title>observability: pipeline · otel-collector :14317/:14318, loki :13100 · Linux Docker host: compose project kyc (devops/compose) · all</title>
-          <rect x="940" y="570" width="290" height="56" rx="8" class="c-mask"/>
-          <rect x="940" y="570" width="290" height="56" rx="8" class="c-cloud" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(946 576) scale(0.6875)">
-            <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
-          </g>
-          <text data-node-label="" x="1085" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">observability: pipeline</text>
-        <text x="1085" y="605.75" class="t-muted" font-size="9" text-anchor="middle">otel-collector :14317/:14318, loki :13100</text>
-        <text x="1085" y="616" class="t-cloud" font-size="7" text-anchor="middle">all</text>
-        </g>
-
-        <g id="node-obs2" data-node-id="obs2" data-node-label="observability: UIs" tabindex="0" role="button" aria-label="Focus observability: UIs, jaeger :16686, prometheus :19090, grafana :13000, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="jaeger :16686, prometheus :19090, grafana :13000" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>observability: UIs · jaeger :16686, prometheus :19090, grafana :13000 · Linux Docker host: compose project kyc (devops/compose) · all</title>
           <rect x="1260" y="570" width="310" height="56" rx="8" class="c-mask"/>
           <rect x="1260" y="570" width="310" height="56" rx="8" class="c-cloud" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(1266 576) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" x="1415" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">observability: UIs</text>
-        <text x="1415" y="605.75" class="t-muted" font-size="9" text-anchor="middle">jaeger :16686, prometheus :19090, grafana :13000</text>
+          <text data-node-label="" x="1415" y="592.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">observability: pipeline</text>
+        <text x="1415" y="605.75" class="t-muted" font-size="9" text-anchor="middle">otel-collector :14317/:14318, loki :13100</text>
         <text x="1415" y="616" class="t-cloud" font-size="7" text-anchor="middle">all</text>
+        </g>
+
+        <g id="node-obs2" data-node-id="obs2" data-node-label="observability: UIs" tabindex="0" role="button" aria-label="Focus observability: UIs, jaeger :16686, prometheus :19090, grafana :13000, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="jaeger :16686, prometheus :19090, grafana :13000" data-node-tag="all" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>observability: UIs · jaeger :16686, prometheus :19090, grafana :13000 · Linux Docker host: compose project kyc (devops/compose) · all</title>
+          <rect x="300" y="670" width="290" height="56" rx="8" class="c-mask"/>
+          <rect x="300" y="670" width="290" height="56" rx="8" class="c-cloud" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(306 676) scale(0.6875)">
+            <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
+          </g>
+          <text data-node-label="" x="445" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">observability: UIs</text>
+        <text x="445" y="705.75" class="t-muted" font-size="9" text-anchor="middle">jaeger :16686, prometheus :19090, grafana :13000</text>
+        <text x="445" y="716" class="t-cloud" font-size="7" text-anchor="middle">all</text>
         </g>
 
         <g id="node-identity" data-node-id="identity" data-node-label="identity" tabindex="0" role="button" aria-label="Focus identity, chabi :18080, identity-init, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="security" data-node-sublabel="chabi :18080, identity-init" data-node-tag="opt-in" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
           <title>identity · chabi :18080, identity-init · Linux Docker host: compose project kyc (devops/compose) · opt-in</title>
-          <rect x="300" y="670" width="290" height="56" rx="8" class="c-mask"/>
-          <rect x="300" y="670" width="290" height="56" rx="8" class="c-security" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(306 676) scale(0.6875)">
+          <rect x="620" y="670" width="290" height="56" rx="8" class="c-mask"/>
+          <rect x="620" y="670" width="290" height="56" rx="8" class="c-security" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(626 676) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" x="445" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">identity</text>
-        <text x="445" y="705.75" class="t-muted" font-size="9" text-anchor="middle">chabi :18080, identity-init</text>
-        <text x="445" y="716" class="t-security" font-size="7" text-anchor="middle">opt-in</text>
+          <text data-node-label="" x="765" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">identity</text>
+        <text x="765" y="705.75" class="t-muted" font-size="9" text-anchor="middle">chabi :18080, identity-init</text>
+        <text x="765" y="716" class="t-security" font-size="7" text-anchor="middle">opt-in</text>
         </g>
 
         <g id="node-redis" data-node-id="redis" data-node-label="redis" tabindex="0" role="button" aria-label="Focus redis, redis :16380, replaces DistCache, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="database" data-node-sublabel="redis :16380, replaces DistCache" data-node-tag="opt-in" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
           <title>redis · redis :16380, replaces DistCache · Linux Docker host: compose project kyc (devops/compose) · opt-in</title>
-          <rect x="620" y="670" width="290" height="56" rx="8" class="c-mask"/>
-          <rect x="620" y="670" width="290" height="56" rx="8" class="c-database" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(626 676) scale(0.6875)">
-            <ellipse cx="8" cy="4" rx="5" ry="2"/>
-            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" x="765" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">redis</text>
-        <text x="765" y="705.75" class="t-muted" font-size="9" text-anchor="middle">redis :16380, replaces DistCache</text>
-        <text x="765" y="716" class="t-database" font-size="7" text-anchor="middle">opt-in</text>
-        </g>
-
-        <g id="node-mssql" data-node-id="mssql" data-node-label="mssql" tabindex="0" role="button" aria-label="Focus mssql, SQL Server :11433 write store, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="database" data-node-sublabel="SQL Server :11433 write store" data-node-tag="opt-in" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
-          <title>mssql · SQL Server :11433 write store · Linux Docker host: compose project kyc (devops/compose) · opt-in</title>
           <rect x="940" y="670" width="290" height="56" rx="8" class="c-mask"/>
           <rect x="940" y="670" width="290" height="56" rx="8" class="c-database" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(946 676) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" x="1085" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">mssql</text>
-        <text x="1085" y="705.75" class="t-muted" font-size="9" text-anchor="middle">SQL Server :11433 write store</text>
+          <text data-node-label="" x="1085" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">redis</text>
+        <text x="1085" y="705.75" class="t-muted" font-size="9" text-anchor="middle">redis :16380, replaces DistCache</text>
         <text x="1085" y="716" class="t-database" font-size="7" text-anchor="middle">opt-in</text>
+        </g>
+
+        <g id="node-mssql" data-node-id="mssql" data-node-label="mssql" tabindex="0" role="button" aria-label="Focus mssql, SQL Server :11433 write store, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="database" data-node-sublabel="SQL Server :11433 write store" data-node-tag="opt-in" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
+          <title>mssql · SQL Server :11433 write store · Linux Docker host: compose project kyc (devops/compose) · opt-in</title>
+          <rect x="1260" y="670" width="310" height="56" rx="8" class="c-mask"/>
+          <rect x="1260" y="670" width="310" height="56" rx="8" class="c-database" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1266 676) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" x="1415" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">mssql</text>
+        <text x="1415" y="705.75" class="t-muted" font-size="9" text-anchor="middle">SQL Server :11433 write store</text>
+        <text x="1415" y="716" class="t-database" font-size="7" text-anchor="middle">opt-in</text>
         </g>
 
         <g id="node-loadtest" data-node-id="loadtest" data-node-label="loadtest" tabindex="0" role="button" aria-label="Focus loadtest, k6, profile loadtest, Linux Docker host: compose project kyc (devops/compose)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="k6, profile loadtest" data-node-tag="opt-in" data-node-context="Linux Docker host: compose project kyc (devops/compose)">
           <title>loadtest · k6, profile loadtest · Linux Docker host: compose project kyc (devops/compose) · opt-in</title>
-          <rect x="1260" y="670" width="310" height="56" rx="8" class="c-mask"/>
-          <rect x="1260" y="670" width="310" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1266 676) scale(0.6875)">
+          <rect x="300" y="770" width="290" height="56" rx="8" class="c-mask"/>
+          <rect x="300" y="770" width="290" height="56" rx="8" class="c-backend" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(306 776) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" x="1415" y="692.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">loadtest</text>
-        <text x="1415" y="705.75" class="t-muted" font-size="9" text-anchor="middle">k6, profile loadtest</text>
-        <text x="1415" y="716" class="t-backend" font-size="7" text-anchor="middle">opt-in</text>
+          <text data-node-label="" x="445" y="792.25" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">loadtest</text>
+        <text x="445" y="805.75" class="t-muted" font-size="9" text-anchor="middle">k6, profile loadtest</text>
+        <text x="445" y="816" class="t-backend" font-size="7" text-anchor="middle">opt-in</text>
         </g>
 
         <g id="node-ci" data-node-id="ci" data-node-label="GitHub Actions" tabindex="0" role="button" aria-label="Focus GitHub Actions, one workflow per service, client, tool, GitHub-hosted runner" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="one workflow per service, client, tool" data-node-context="GitHub-hosted runner">
@@ -1375,34 +1387,34 @@ opened. The complete license is preserved in
 
         <!-- Legend -->
         <g data-legend="">
-          <text x="40" y="778" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="frontend" data-legend-x="40" data-legend-baseline="798" data-legend-width="198">
-            <rect x="40" y="789" width="16" height="10" rx="2.5" class="c-frontend" stroke-width="1"/>
-            <text x="62" y="798" class="t-muted" font-size="10" font-weight="500">Person / client container</text>
+          <text x="40" y="878" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="frontend" data-legend-x="40" data-legend-baseline="898" data-legend-width="198">
+            <rect x="40" y="889" width="16" height="10" rx="2.5" class="c-frontend" stroke-width="1"/>
+            <text x="62" y="898" class="t-muted" font-size="10" font-weight="500">Person / client container</text>
           </g>
-          <g data-legend-semantic-kind="backend" data-legend-x="260" data-legend-baseline="798" data-legend-width="217">
-            <rect x="260" y="789" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
-            <text x="282" y="798" class="t-muted" font-size="10" font-weight="500">Service containers (overlay)</text>
+          <g data-legend-semantic-kind="backend" data-legend-x="260" data-legend-baseline="898" data-legend-width="217">
+            <rect x="260" y="889" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
+            <text x="282" y="898" class="t-muted" font-size="10" font-weight="500">Service containers (overlay)</text>
           </g>
-          <g data-legend-semantic-kind="database" data-legend-x="499" data-legend-baseline="798" data-legend-width="236">
-            <rect x="499" y="789" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
-            <text x="521" y="798" class="t-muted" font-size="10" font-weight="500">Data store containers (overlay)</text>
+          <g data-legend-semantic-kind="database" data-legend-x="499" data-legend-baseline="898" data-legend-width="236">
+            <rect x="499" y="889" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
+            <text x="521" y="898" class="t-muted" font-size="10" font-weight="500">Data store containers (overlay)</text>
           </g>
-          <g data-legend-semantic-kind="cloud" data-legend-x="757" data-legend-baseline="798" data-legend-width="167">
-            <rect x="757" y="789" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
-            <text x="779" y="798" class="t-muted" font-size="10" font-weight="500">Platform: Docker, CI</text>
+          <g data-legend-semantic-kind="cloud" data-legend-x="757" data-legend-baseline="898" data-legend-width="167">
+            <rect x="757" y="889" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
+            <text x="779" y="898" class="t-muted" font-size="10" font-weight="500">Platform: Docker, CI</text>
           </g>
-          <g data-legend-semantic-kind="security" data-legend-x="946" data-legend-baseline="798" data-legend-width="217">
-            <rect x="946" y="789" width="16" height="10" rx="2.5" class="c-security" stroke-width="1"/>
-            <text x="968" y="798" class="t-muted" font-size="10" font-weight="500">Edge and identity containers</text>
+          <g data-legend-semantic-kind="security" data-legend-x="946" data-legend-baseline="898" data-legend-width="217">
+            <rect x="946" y="889" width="16" height="10" rx="2.5" class="c-security" stroke-width="1"/>
+            <text x="968" y="898" class="t-muted" font-size="10" font-weight="500">Edge and identity containers</text>
           </g>
-          <g data-legend-semantic-kind="messagebus" data-legend-x="1185" data-legend-baseline="798" data-legend-width="143">
-            <rect x="1185" y="789" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
-            <text x="1207" y="798" class="t-muted" font-size="10" font-weight="500">Kafka containers</text>
+          <g data-legend-semantic-kind="messagebus" data-legend-x="1185" data-legend-baseline="898" data-legend-width="143">
+            <rect x="1185" y="889" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
+            <text x="1207" y="898" class="t-muted" font-size="10" font-weight="500">Kafka containers</text>
           </g>
-          <g data-legend-semantic-kind="external" data-legend-x="1350" data-legend-baseline="798" data-legend-width="143">
-            <rect x="1350" y="789" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
-            <text x="1372" y="798" class="t-muted" font-size="10" font-weight="500">Outside the host</text>
+          <g data-legend-semantic-kind="external" data-legend-x="1350" data-legend-baseline="898" data-legend-width="143">
+            <rect x="1350" y="889" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
+            <text x="1372" y="898" class="t-muted" font-size="10" font-weight="500">Outside the host</text>
           </g>
         </g>
       </svg>

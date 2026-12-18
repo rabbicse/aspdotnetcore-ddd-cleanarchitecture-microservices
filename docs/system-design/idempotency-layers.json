@@ -8,59 +8,283 @@
     "locale": "en",
     "legend": {
       "entries": {
-        "frontend": { "label": "Something arrives twice" },
-        "backend": { "label": "Guard" },
-        "database": { "label": "Stored in the same transaction" },
-        "security": { "label": "Refused or held" },
-        "external": { "label": "Partner outside the transaction" }
+        "frontend": {
+          "label": "Something arrives twice"
+        },
+        "backend": {
+          "label": "Guard"
+        },
+        "database": {
+          "label": "Stored in the same transaction"
+        },
+        "security": {
+          "label": "Refused or held"
+        },
+        "external": {
+          "label": "Partner outside the transaction"
+        }
       }
     }
   },
   "lanes": [
-    { "id": "requests", "label": "Requests" },
-    { "id": "messages", "label": "Messages" },
-    { "id": "partners", "label": "Partner calls" }
+    {
+      "id": "requests",
+      "label": "Requests"
+    },
+    {
+      "id": "messages",
+      "label": "Messages"
+    },
+    {
+      "id": "partners",
+      "label": "Partner calls"
+    }
   ],
-  "mainPath": ["req-retry", "req-owner", "req-key", "req-run"],
+  "mainPath": [
+    "req-retry",
+    "req-owner",
+    "req-key",
+    "req-run"
+  ],
   "nodes": [
-    { "id": "req-retry", "lane": "requests", "col": 0, "type": "frontend", "label": "Client retries", "sublabel": "same Idempotency-Key" },
-    { "id": "req-owner", "lane": "requests", "col": 1, "type": "backend", "label": "Owner check", "sublabel": "before any replay" },
-    { "id": "req-key", "lane": "requests", "col": 2, "type": "backend", "label": "Key lookup", "sublabel": "per caller + operation" },
-    { "id": "req-run", "lane": "requests", "col": 3, "type": "database", "label": "Run once", "sublabel": "change + key + response" },
-    { "id": "req-replay", "lane": "requests", "col": 4, "type": "security", "label": "Replay or refuse", "sublabel": "same answer, 422, 409" },
-
-    { "id": "msg-redeliver", "lane": "messages", "col": 0, "type": "frontend", "label": "Kafka redelivers", "sublabel": "at least once" },
-    { "id": "msg-inbox", "lane": "messages", "col": 1, "type": "backend", "label": "Inbox", "sublabel": "event-id seen? skip" },
-    { "id": "msg-state", "lane": "messages", "col": 2, "type": "backend", "label": "Business state", "sublabel": "unique business key" },
-    { "id": "msg-apply", "lane": "messages", "col": 3, "type": "database", "label": "Apply once", "sublabel": "change + inbox row" },
-    { "id": "msg-noop", "lane": "messages", "col": 4, "type": "security", "label": "No-op", "sublabel": "already done or stale" },
-
-    { "id": "p-need", "lane": "partners", "col": 0, "type": "frontend", "label": "Call a partner", "sublabel": "card, bank, SMTP" },
-    { "id": "p-commit", "lane": "partners", "col": 1, "type": "database", "label": "Commit attempt", "sublabel": "key before the call" },
-    { "id": "p-call", "lane": "partners", "col": 2, "type": "external", "label": "Call, fixed key", "sublabel": "top-up id, payout id" },
-    { "id": "p-unknown", "lane": "partners", "col": 3, "type": "security", "label": "Timeout = unknown", "sublabel": "never failed" },
-    { "id": "p-done", "lane": "partners", "col": 4, "type": "database", "label": "Definite answer", "sublabel": "then capture or release" }
+    {
+      "id": "req-retry",
+      "lane": "requests",
+      "col": 0,
+      "type": "frontend",
+      "label": "Client retries",
+      "sublabel": "same Idempotency-Key"
+    },
+    {
+      "id": "req-owner",
+      "lane": "requests",
+      "col": 1,
+      "type": "backend",
+      "label": "Owner check",
+      "sublabel": "before any replay"
+    },
+    {
+      "id": "req-key",
+      "lane": "requests",
+      "col": 2,
+      "type": "backend",
+      "label": "Key lookup",
+      "sublabel": "per caller + operation"
+    },
+    {
+      "id": "req-run",
+      "lane": "requests",
+      "col": 3,
+      "type": "database",
+      "label": "Run once",
+      "sublabel": "change + key + response"
+    },
+    {
+      "id": "req-replay",
+      "lane": "requests",
+      "col": 4,
+      "type": "security",
+      "label": "Replay or refuse",
+      "sublabel": "same answer, 422, 409"
+    },
+    {
+      "id": "msg-redeliver",
+      "lane": "messages",
+      "col": 0,
+      "type": "frontend",
+      "label": "Kafka redelivers",
+      "sublabel": "at least once"
+    },
+    {
+      "id": "msg-inbox",
+      "lane": "messages",
+      "col": 1,
+      "type": "backend",
+      "label": "Inbox",
+      "sublabel": "event-id seen? skip"
+    },
+    {
+      "id": "msg-state",
+      "lane": "messages",
+      "col": 2,
+      "type": "backend",
+      "label": "Business state",
+      "sublabel": "unique business key"
+    },
+    {
+      "id": "msg-apply",
+      "lane": "messages",
+      "col": 3,
+      "type": "database",
+      "label": "Apply once",
+      "sublabel": "change + inbox row"
+    },
+    {
+      "id": "msg-noop",
+      "lane": "messages",
+      "col": 4,
+      "type": "security",
+      "label": "No-op",
+      "sublabel": "already done or stale"
+    },
+    {
+      "id": "p-need",
+      "lane": "partners",
+      "col": 0,
+      "type": "frontend",
+      "label": "Ask a partner",
+      "sublabel": "card, bank, SMTP"
+    },
+    {
+      "id": "p-commit",
+      "lane": "partners",
+      "col": 1,
+      "type": "database",
+      "label": "Commit request",
+      "sublabel": "attempt + outbox row"
+    },
+    {
+      "id": "p-call",
+      "lane": "partners",
+      "col": 2,
+      "type": "external",
+      "label": "Fixed key",
+      "sublabel": "top-up id, payout id"
+    },
+    {
+      "id": "p-unknown",
+      "lane": "partners",
+      "col": 3,
+      "type": "security",
+      "label": "Timeout = unknown",
+      "sublabel": "never failed"
+    },
+    {
+      "id": "p-done",
+      "lane": "partners",
+      "col": 4,
+      "type": "database",
+      "label": "Definite answer",
+      "sublabel": "then capture or release"
+    }
   ],
   "edges": [
-    { "id": "r1", "from": "req-retry", "to": "req-owner", "variant": "emphasis" },
-    { "id": "r2", "from": "req-owner", "to": "req-key", "variant": "emphasis" },
-    { "id": "r3", "from": "req-key", "to": "req-run", "label": "new key", "variant": "emphasis" },
-    { "id": "r4", "from": "req-key", "to": "req-replay", "label": "key seen", "variant": "security", "role": "branch", "route": "up-channel", "fromSide": "top", "toSide": "top" },
-
-    { "id": "m1", "from": "msg-redeliver", "to": "msg-inbox" },
-    { "id": "m2", "from": "msg-inbox", "to": "msg-state", "label": "new id" },
-    { "id": "m3", "from": "msg-state", "to": "msg-apply", "label": "pending" },
-    { "id": "m4", "from": "msg-state", "to": "msg-noop", "label": "finished", "variant": "security", "role": "branch", "route": "up-channel", "fromSide": "top", "toSide": "top" },
-
-    { "id": "p1", "from": "p-need", "to": "p-commit" },
-    { "id": "p2", "from": "p-commit", "to": "p-call" },
-    { "id": "p3", "from": "p-call", "to": "p-unknown", "label": "timeout" },
-    { "id": "p4", "from": "p-unknown", "to": "p-call", "label": "same key", "variant": "dashed", "role": "return" },
-    { "id": "p5", "from": "p-call", "to": "p-done", "label": "answered", "role": "branch", "route": "up-channel", "fromSide": "top", "toSide": "top" }
+    {
+      "id": "r1",
+      "from": "req-retry",
+      "to": "req-owner",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r2",
+      "from": "req-owner",
+      "to": "req-key",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r3",
+      "from": "req-key",
+      "to": "req-run",
+      "label": "new key",
+      "variant": "emphasis"
+    },
+    {
+      "id": "r4",
+      "from": "req-key",
+      "to": "req-replay",
+      "label": "key seen",
+      "variant": "security",
+      "role": "branch",
+      "route": "up-channel",
+      "fromSide": "top",
+      "toSide": "top"
+    },
+    {
+      "id": "m1",
+      "from": "msg-redeliver",
+      "to": "msg-inbox"
+    },
+    {
+      "id": "m2",
+      "from": "msg-inbox",
+      "to": "msg-state",
+      "label": "new id"
+    },
+    {
+      "id": "m3",
+      "from": "msg-state",
+      "to": "msg-apply",
+      "label": "pending"
+    },
+    {
+      "id": "m4",
+      "from": "msg-state",
+      "to": "msg-noop",
+      "label": "finished",
+      "variant": "security",
+      "role": "branch",
+      "route": "up-channel",
+      "fromSide": "top",
+      "toSide": "top"
+    },
+    {
+      "id": "p1",
+      "from": "p-need",
+      "to": "p-commit"
+    },
+    {
+      "id": "p2",
+      "from": "p-commit",
+      "to": "p-call"
+    },
+    {
+      "id": "p3",
+      "from": "p-call",
+      "to": "p-unknown",
+      "label": "timeout"
+    },
+    {
+      "id": "p4",
+      "from": "p-unknown",
+      "to": "p-call",
+      "label": "same key",
+      "variant": "dashed",
+      "role": "return"
+    },
+    {
+      "id": "p5",
+      "from": "p-call",
+      "to": "p-done",
+      "label": "answered",
+      "role": "branch",
+      "route": "up-channel",
+      "fromSide": "top",
+      "toSide": "top"
+    }
   ],
   "cards": [
-    { "dot": "cyan", "title": "Requests", "items": ["Every creating POST takes an Idempotency-Key (KYC, Wallet; Screening's sanctions admin requires one). Same key + body: the stored answer with Idempotency-Replayed: true; other body: 422; still running: 409; keys expire after 24 h"] },
-    { "dot": "emerald", "title": "Messages", "items": ["The inbox drops a repeated event-id in the handler's transaction; handlers also check business state (one wallet per customer, a finished saga ignores late results, ledger (posting_id, wallet_id) unique, one journal entry per (kind, source id) in Accounting)", "Re-published results keep a stable event id (Screening's screeningId, Payout's derived ids)"] },
-    { "dot": "amber", "title": "Partner calls", "items": ["Top-up charges the card with the top-up id; Payout calls the bank with the payout id; Notification commits Sending before SMTP with a stable Message-ID", "Releasing a hold after a payment that happened would pay twice, so unknown is retried, never failed"] }
+    {
+      "dot": "cyan",
+      "title": "Requests",
+      "items": [
+        "Every creating POST takes an Idempotency-Key (KYC, Wallet; Screening's sanctions admin requires one). Same key + body: the stored answer with Idempotency-Replayed: true; other body: 422; still running: 409; keys expire after 24 h"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Messages",
+      "items": [
+        "The inbox drops a repeated event-id in the handler's transaction; handlers also check business state (one wallet per customer, a finished saga ignores late results, ledger (posting_id, wallet_id) unique, one journal entry per (kind, source id) in Accounting)",
+        "Re-published results keep a stable event id (Screening's screeningId, Payout's derived ids)"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Partner calls",
+      "items": [
+        "Wallet stages the card charge request (key top-up id) and Payout each bank attempt (key payout id) in their outboxes; Partners answers over Kafka and re-sends its first definitive answer for a known key under a stable event id; Notification commits Sending before SMTP with a stable Message-ID",
+        "No answer by Payout's BankTimeout is an unknown outcome, asked again with the same key: releasing a hold after a payment that happened would pay twice"
+      ]
+    }
   ]
 }

@@ -4,17 +4,21 @@ using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
+using Wallet.Application.Sagas;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
 using Wallet.Infrastructure.Messaging;
-using Wallet.Infrastructure.Payments;
+using Wallet.Infrastructure.Monitoring;
 using Wallet.Infrastructure.Persistence;
+using Wallet.Infrastructure.Sagas;
 
 namespace Wallet.Infrastructure;
 
@@ -34,7 +38,8 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers Wallet's infrastructure: the write store on PostgreSQL (<see cref="WalletDbContext"/>, the unit of work,
-    /// the repositories, the ledger, the idempotency keys, the "db" readiness check), the fake card gateway, and the event bus with Kafka as the transport and the transactional outbox, whose relay
+    /// the repositories, the ledger, the idempotency keys, the "db" readiness check) and the event bus with Kafka as the
+    /// transport and the transactional outbox, whose relay
     /// publishes the staged events (<c>Messaging:Outbox:RelayEnabled</c>; on in Wallet.API, off in Wallet.Worker).
     /// </summary>
     /// <exception cref="InvalidOperationException"><c>ConnectionStrings:WalletConnection</c> is missing.</exception>
@@ -69,19 +74,25 @@ public static class DependencyInjection
 
         services.AddWalletRepositories();
 
-        // Idempotency keys: lifetime (default 24 h) and the top-up lease (Idempotency:*).
+        // Idempotency keys: lifetime (default 24 h) and their cleanup (Idempotency:*).
         services.AddOptions<IdempotencyOptions>()
             .Bind(configuration.GetSection(IdempotencyOptions.SectionName))
-            .Validate(options => options.KeyLifetime > TimeSpan.Zero && options.InFlightLease > TimeSpan.Zero
-                                 && options.InFlightLease < options.KeyLifetime,
-                "Idempotency:KeyLifetime and InFlightLease must be positive, the lease shorter than the lifetime.")
+            .Validate(options => options.KeyLifetime > TimeSpan.Zero, "Idempotency:KeyLifetime must be positive.")
             .Validate(options => options.Cleanup.Interval > TimeSpan.Zero && options.Cleanup.BatchSize > 0,
                 "Idempotency:Cleanup:Interval and BatchSize must be positive.")
             .ValidateOnStart();
 
-        // The fake card gateway: always approves, idempotent by top-up id.
-        services.AddSingleton<FakeCardGateway>();
-        services.AddSingleton<ICardGateway>(provider => provider.GetRequiredService<FakeCardGateway>());
+        // Saga timeouts and stuck-saga thresholds (Sagas:*), used by Wallet.Worker's sweep and monitor.
+        services.AddOptions<SagaOptions>()
+            .Bind(configuration.GetSection(SagaOptions.SectionName))
+            .Validate(options => options.TransferTimeout > TimeSpan.Zero, "Sagas:TransferTimeout must be positive.")
+            .Validate(options => options.TimeoutSweep.Interval > TimeSpan.Zero && options.TimeoutSweep.BatchSize > 0,
+                "Sagas:TimeoutSweep:Interval and BatchSize must be positive.")
+            .Validate(options => options.Monitoring.Interval > TimeSpan.Zero
+                                 && options.Monitoring.TopUpStuckAfter > TimeSpan.Zero
+                                 && options.Monitoring.WithdrawalStuckAfter > TimeSpan.Zero,
+                "Sagas:Monitoring:Interval, TopUpStuckAfter and WithdrawalStuckAfter must be positive.")
+            .ValidateOnStart();
         return services;
     }
 
@@ -102,6 +113,36 @@ public static class DependencyInjection
     }
 
     /// <summary>
+    /// Registers Wallet.Worker's saga supervision: the transfer timeout sweep (<see cref="TransferTimeoutService"/>,
+    /// unless <c>Sagas:TimeoutSweep:Enabled=false</c>) and the stuck top-up / withdrawal metrics
+    /// (<see cref="PendingSagaMonitor"/> on the <c>Wallet</c> meter, counted unless <c>Sagas:Monitoring:Enabled=false</c>).
+    /// Both are registered as singletons either way, so tests can drive them by hand.
+    /// </summary>
+    public static IServiceCollection AddWalletSagaSupervision(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddMetrics();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddScoped<IPendingSagaStatisticsReader, PendingSagaStatisticsReader>();
+        services.TryAddSingleton<TransferTimeoutService>();
+        services.TryAddSingleton<PendingSagaMonitor>();
+
+        if (configuration.GetValue($"{SagaOptions.SectionName}:TimeoutSweep:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<TransferTimeoutService>());
+        }
+
+        if (configuration.GetValue($"{SagaOptions.SectionName}:Monitoring:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<PendingSagaMonitor>());
+        }
+
+        return services;
+    }
+
+    /// <summary>
     /// Registers the ports on the scoped <see cref="WalletDbContext"/> (repositories, the append-only ledger, the
     /// idempotency keys), so one <c>SaveChanges</c> commits them together. Part of
     /// <see cref="AddWalletInfrastructureServices"/>; public for tests that wire the write store by hand.
@@ -112,6 +153,7 @@ public static class DependencyInjection
         services.AddScoped<IVerifiedCustomerRepository, VerifiedCustomerRepository>();
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<ITransferRepository, TransferRepository>();
+        services.AddScoped<ITopUpRepository, TopUpRepository>();
         services.AddScoped<IWithdrawalRepository, WithdrawalRepository>();
         services.AddScoped<ILedger, EfLedger>();
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();

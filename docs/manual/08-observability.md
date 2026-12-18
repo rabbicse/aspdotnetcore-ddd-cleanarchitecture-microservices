@@ -122,13 +122,15 @@ as the `ALERTS` series, but are not sent anywhere. To route them, add an Alertma
 | Alert | Expression | For | Meaning |
 |---|---|---|---|
 | `PayoutsStuckPending` (severity `warning`) | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, 15 min): usually the bank keeps timing out, or payout-worker is not processing. Its Wallet hold stays open. |
+| `TopUpsStuckPending` (severity `warning`) | `max(wallet_topups_pending_stuck_count) > 0` | 2m | A top-up has waited for the card gateway's answer longer than `WALLET_TOPUP_STUCK_AFTER` (`Sagas:Monitoring:TopUpStuckAfter`, 5 min). Wallet never fails it on a timer; look at partners-worker and the `partners.card-charge-*` topics. |
+| `WithdrawalsStuckPending` (severity `warning`) | `max(wallet_withdrawals_pending_stuck_count) > 0` | 2m | A withdrawal has been `PayoutPending` longer than `WALLET_WITHDRAWAL_STUCK_AFTER` (`Sagas:Monitoring:WithdrawalStuckAfter`, 30 min); usually `PayoutsStuckPending` fires too. |
 
 The threshold lives in the service (`StuckAfter`), not in the rule; `max`, not `sum`, because every worker replica
 reports the same table. The rules are unit-tested with promtool, and Prometheus reloads them through its lifecycle API:
 
 ```bash
 cd devops/observability/alerts
-docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml
+docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml wallet.rules.test.yml
 curl -X POST http://localhost:19090/-/reload
 ```
 
@@ -138,8 +140,9 @@ What to do when it fires is in chapter 11.
 
 | Service | `/health/live` | `/health/ready` checks |
 |---|---|---|
-| KYC.API | process up | write database, cache server, job store PostgreSQL |
-| Wallet, Payout, Notification (API and worker hosts) | process up | their database (`AddDbContextCheck`) |
+| KYC.API | process up | write database, job store PostgreSQL, EventStoreDB, MongoDB, Kafka, cache server (each with a timeout) |
+| KYC.Worker | process up | write database (inbox), EventStoreDB, MongoDB, Kafka, cache server |
+| Wallet, Payout, Notification, Partners (API and worker hosts) | process up | their database (`AddDbContextCheck`) |
 | Screening.Worker | process up | database and `sanctions-index` (the index has caught up with the table) |
 | Audit, Analytics | process up | ClickHouse answers and the tables exist |
 | Realtime | process up | owner index loaded and a broker answers |

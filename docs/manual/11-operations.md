@@ -11,9 +11,9 @@ devops/scripts/up.sh all -- down                     # stop, keep the data volum
 devops/scripts/up.sh all -- down --volumes           # stop and delete every volume
 ```
 
-Always pass the **same overlay list** to every command. Most data lives in named volumes (`kyc-*-data`); the Kafka
-broker has **no volume**, so topics and their messages are recreated (empty) with each new `kafka` container.
-`kafka-init` recreates every topic from `devops/kafka/topics.txt`.
+Always pass the **same overlay list** to every command. Data lives in named volumes (`kyc-*-data`), the Kafka
+broker's included (`kyc-kafka-data`), so `down` keeps topics and unconsumed messages; only `down --volumes` empties
+them. `kafka-init` creates any missing topic from `devops/kafka/topics.txt` on every start.
 
 ### 11.1.1 One-shot init containers
 
@@ -122,8 +122,11 @@ need an operator. A broker outage alone only delays events.
 The alert fires when a payout has been `Pending` longer than `PAYOUT_STUCK_AFTER` (15 minutes) for 2 minutes. Each
 stuck payout keeps its withdrawal's hold open in Wallet: the safe side for money.
 
-1. Check `payout_pending_outcome_unknown_count` in Grafana (*Wallet services*): non-zero means the bank keeps timing
-   out and the payout is being asked again with the same key, forever by design.
+1. Check `payout_pending_outcome_unknown_count` in Grafana (*Wallet services*): non-zero means the bank gives no
+   answer within `BankTimeout` and the payout is asked again with the same key, forever by design. The bank is
+   Partners: check that partners-worker runs (`up.sh` adds the `partners` overlay with `payout`) and consumes
+   `partners.bank-payment-requests`, and that payout-worker consumes `partners.bank-payment-results` (lag,
+   `partners.dlq`, `payout.dlq`).
 2. Read payout-worker's log for the warning "payout(s) pending longer than".
 3. List them: `SELECT id, attempts, last_error, outcome_unknown, created_at FROM payouts WHERE status = 'Pending';`
    (database `payout`), or `GET /api/payouts?withdrawalId=…`.
@@ -131,6 +134,12 @@ stuck payout keeps its withdrawal's hold open in Wallet: the safe side for money
    lease (30 s) ends.
 5. Resolving a payout the bank never answers is **manual** today: there is no review state yet, and without an
    Alertmanager the alert is shown, not sent.
+
+The same holds for Wallet's `TopUpsStuckPending` (a top-up waiting for the card gateway longer than 5 minutes: check
+partners-worker and the `partners.card-charge-*` topics, then
+`SELECT id, wallet_id, amount_minor, created_on FROM top_ups WHERE status = 'Pending'` in database `wallet`) and
+`WithdrawalsStuckPending` (usually with `PayoutsStuckPending`). Neither is ever failed on a timer; only a transfer
+waiting for Screening is rejected after 10 minutes (`screening-timeout`).
 
 ## 11.6 Search, CDC and analytics
 

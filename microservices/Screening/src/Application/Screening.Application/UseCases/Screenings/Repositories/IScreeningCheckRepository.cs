@@ -22,6 +22,12 @@ public interface IScreeningCheckRepository
     Task<ScreeningCheck?> FindLatestForCustomerAsync(Guid customerId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The customer's customer checks that still hold a screened name, tracked (so <see cref="ScreeningCheck.ForgetName"/>
+    /// is saved by the unit of work). Empty once they were erased.
+    /// </summary>
+    Task<IReadOnlyList<ScreeningCheck>> ListCustomerChecksHoldingNameAsync(Guid customerId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Erases the name of up to <paramref name="batchSize"/> checks screened before <paramref name="erasableBefore"/>
     /// that still hold one (<see cref="NameRetentionPolicy.IsDue"/>, applied as <see cref="ScreeningCheck.ForgetName"/>
     /// would: name set to null, <see cref="ScreeningCheck.NameErasedOnUtc"/> = <paramref name="now"/>), oldest first, in

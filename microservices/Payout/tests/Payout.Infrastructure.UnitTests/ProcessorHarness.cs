@@ -11,9 +11,10 @@ using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Payout.Application;
 using Payout.Application.Abstractions.Bank;
+using Payout.Application.IntegrationEvents;
+using Payout.Application.UseCases.Payouts.Answers;
 using Payout.Application.UseCases.Payouts.Commands;
 using Payout.Application.UseCases.Payouts.Processing;
-using Payout.Infrastructure.Bank;
 using Payout.Infrastructure.Persistence;
 using Payout.Infrastructure.Processing;
 using PayoutAggregate = Payout.Domain.Payouts.Payout;
@@ -22,8 +23,9 @@ namespace Payout.Infrastructure.UnitTests;
 
 /// <summary>
 /// Payout.Worker's processing wired as in production (application, infrastructure, processor), with SQLite in memory
-/// for PostgreSQL, a fake clock and a scripted bank. Retry policy: 3 attempts, 2 s doubling, no jitter; bank timeout
-/// 5 s; lease 30 s.
+/// for PostgreSQL and a fake clock. The bank is played by the test: it reads the requests from the outbox and answers
+/// through <see cref="AnswerAsync"/>, as the consumer of <c>partners.bank-payment-results</c> does. Retry policy:
+/// 3 attempts, 2 s doubling, no jitter; answer timeout (BankTimeout) 5 s; lease 30 s.
 /// </summary>
 public sealed class ProcessorHarness : IAsyncDisposable
 {
@@ -32,12 +34,10 @@ public sealed class ProcessorHarness : IAsyncDisposable
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly ServiceProvider _services;
 
-    /// <param name="bank">The bank; none means the real <see cref="FakeBank"/>.</param>
     /// <param name="settings">Overrides of the settings below (e.g. <c>Payout:Processor:MaxAttempts</c>).</param>
-    public ProcessorHarness(IBankClient? bank = null, IReadOnlyDictionary<string, string?>? settings = null)
+    public ProcessorHarness(IReadOnlyDictionary<string, string?>? settings = null)
     {
         _connection.Open();
-        Bank = bank;
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -51,8 +51,6 @@ public sealed class ProcessorHarness : IAsyncDisposable
             ["Payout:Processor:BankTimeout"] = "00:00:05",
             ["Payout:Processor:Lease"] = "00:00:30",
             ["Payout:Processor:BatchSize"] = "10",
-            // The FakeBank waits on the (fake) clock: no latency, or a call would wait for the test to advance it.
-            ["Payout:FakeBank:Latency"] = "00:00:00",
             ["Payout:Monitoring:Enabled"] = "false",
             ["Payout:Monitoring:StuckAfter"] = "00:15:00",
             ["Payout:Monitoring:Interval"] = "00:00:30",
@@ -61,11 +59,6 @@ public sealed class ProcessorHarness : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(Clock);
-        if (bank is not null)
-        {
-            services.AddSingleton(bank);
-        }
-
         services.AddApplications();
         services.AddPayoutInfrastructureServices(configuration);
         services.AddPayoutProcessor(configuration);
@@ -82,8 +75,6 @@ public sealed class ProcessorHarness : IAsyncDisposable
 
     public FakeTimeProvider Clock { get; } = new(Start);
 
-    public IBankClient? Bank { get; }
-
     public IServiceProvider Services => _services;
 
     /// <summary>A processor with its own id, over the shared database (competing workers).</summary>
@@ -93,24 +84,6 @@ public sealed class ProcessorHarness : IAsyncDisposable
         Clock,
         _services.GetRequiredService<ILogger<PayoutProcessor>>(),
         processorId);
-
-    /// <summary>
-    /// A new <see cref="FakeBank"/> over the harness's database, as a restarted worker gets one: it shares the durable
-    /// memory (<c>fake_bank.payments</c>) and nothing else.
-    /// </summary>
-    public FakeBank NewFakeBank(FakeBankOptions? options = null) => new(
-        Options.Create(options ?? new FakeBankOptions { FailureRate = 0, Latency = TimeSpan.Zero }),
-        _services.GetRequiredService<FakeBankLedger>(),
-        Clock,
-        _services.GetRequiredService<ILogger<FakeBank>>());
-
-    /// <summary>The fake bank's record of a key.</summary>
-    public async Task<FakeBankPayment?> BankPaymentAsync(Guid idempotencyKey)
-    {
-        await using var scope = _services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<PayoutDbContext>().Set<FakeBankPayment>().AsNoTracking()
-            .SingleOrDefaultAsync(payment => payment.IdempotencyKey == idempotencyKey);
-    }
 
     /// <summary>Records a payout as the consumer does.</summary>
     public async Task<RequestPayoutResult> RequestAsync(string beneficiaryRef = "OK-0001", Guid? withdrawalId = null)
@@ -132,6 +105,42 @@ public sealed class ProcessorHarness : IAsyncDisposable
         await using var scope = _services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<PayoutDbContext>().Set<OutboxMessage>().AsNoTracking().ToListAsync();
     }
+
+    /// <summary>The bank requests staged so far (topic <c>partners.bank-payment-requests</c>), by attempt.</summary>
+    public async Task<List<OutboxMessage>> BankRequestsAsync() =>
+        [.. (await OutboxAsync())
+            .Where(message => message.Topic == PayoutTopics.BankPaymentRequests)
+            .OrderBy(AttemptOf)];
+
+    /// <summary>The <c>attempt</c> of a bank request.</summary>
+    public static int AttemptOf(OutboxMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        using var payload = System.Text.Json.JsonDocument.Parse(message.Payload);
+        return payload.RootElement.GetProperty("attempt").GetInt32();
+    }
+
+    /// <summary>The outcomes staged so far (topic <c>payout.results</c>).</summary>
+    public async Task<List<OutboxMessage>> ResultsAsync() =>
+        [.. (await OutboxAsync()).Where(message => message.Topic == PayoutTopics.Results)];
+
+    /// <summary>The bank's answer, recorded as the consumer of <c>partners.bank-payment-results</c> does.</summary>
+    public async Task<BankAnswerResult> AnswerAsync(Guid payoutId, int attempt, BankOutcome outcome, string? detail = null)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        detail ??= outcome switch
+        {
+            BankOutcome.Accepted => "FB-" + payoutId.ToString("N")[..8],
+            BankOutcome.Declined => BankErrorCodes.AccountClosed,
+            _ => BankErrorCodes.Unavailable,
+        };
+        return await scope.ServiceProvider.GetRequiredService<ISender>()
+            .Send(new RecordBankAnswerCommand(payoutId, attempt, outcome, detail));
+    }
+
+    /// <summary>One processor round, expected to touch exactly one payout.</summary>
+    public async Task<PayoutAttemptOutcome> RoundAsync(PayoutProcessor? processor = null) =>
+        Assert.Single(await (processor ?? Processor()).ProcessDueAsync(CancellationToken.None));
 
     public async ValueTask DisposeAsync()
     {

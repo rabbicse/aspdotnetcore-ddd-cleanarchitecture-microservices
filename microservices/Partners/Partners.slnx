@@ -1,0 +1,27 @@
+<Solution>
+  <Folder Name="/src/Core/">
+    <Project Path="src/Core/Partners.Domain/Partners.Domain.csproj" />
+  </Folder>
+  <Folder Name="/src/Application/">
+    <Project Path="src/Application/Partners.Application/Partners.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Infrastructures/">
+    <Project Path="src/Infrastructures/Partners.Infrastructure/Partners.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Presentation/">
+    <Project Path="src/Presentation/Partners.Worker/Partners.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Partners.Domain.UnitTests/Partners.Domain.UnitTests.csproj" />
+    <Project Path="tests/Partners.Infrastructure.UnitTests/Partners.Infrastructure.UnitTests.csproj" />
+    <Project Path="tests/Partners.Infrastructure.IntegrationTests/Partners.Infrastructure.IntegrationTests.csproj" />
+    <Project Path="tests/Partners.Worker.Tests/Partners.Worker.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="Dockerfile" />
+    <File Path="README.md" />
+  </Folder>
+</Solution>

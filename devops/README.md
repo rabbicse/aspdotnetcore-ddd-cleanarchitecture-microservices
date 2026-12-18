@@ -1,7 +1,7 @@
 # devops: local and CI infrastructure
 
 Everything needed to run the digital wallet in Docker, for development and for CI: KYC and its dependencies, the
-Wallet, Screening, Payout and Notification services, the audit trail, business analytics, the message sandbox, the
+Wallet, Screening, Payout, Partners and Notification services, the audit trail, business analytics, the message sandbox, the
 web client and the API gateway, on shared
 groundwork: one PostgreSQL database per service, every Kafka topic created up front, and MinIO object storage.
 The stack is split into Compose files that you layer with `-f`; the helper scripts do the layering for you.
@@ -19,7 +19,8 @@ devops/
 │   ├── compose.identity.yml     Chabi identity provider + identity-init (tenant, operator role, wallet-app)
 │   ├── compose.wallet.yml       wallet-api (:18081) + wallet-worker
 │   ├── compose.screening.yml    screening-api (:18082) + screening-worker + kafka-connect/Debezium (:18084) + debezium-init
-│   ├── compose.payout.yml       payout-api (:18083) + payout-worker (fake bank)
+│   ├── compose.payout.yml       payout-api (:18083) + payout-worker (retries; the bank is in Partners)
+│   ├── compose.partners.yml     partners-worker: fake card gateway + fake bank, reached only through Kafka
 │   ├── compose.notification.yml notification-worker + message-sandbox (UI/API :18099, SMTP :11025)
 │   ├── compose.accounting.yml   accounting-api (:18087) + accounting-worker (the general ledger)
 │   ├── compose.web.yml          the Next.js web client (:13080)
@@ -35,7 +36,7 @@ devops/
 │   ├── compose.audit.yml        audit trail: audit-init, audit-consumer, audit-api (Go; database "audit")
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
-│   ├── compose.<svc>.observability.yml  wallet, screening, payout, notification, accounting: OTLP export on (added with <svc> + observability)
+│   ├── compose.<svc>.observability.yml  wallet, screening, payout, partners, notification, accounting: OTLP export on (added with <svc> + observability)
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
@@ -49,7 +50,7 @@ devops/
 │                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
-│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, identity, and the
+│   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, partners, identity, and the
 │   │                            replication role screening_cdc (first and every start)
 │   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
@@ -80,11 +81,11 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Goal | Command |
 |---|---|
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
-| Everything | `up.sh all` (= `postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
-| Wallet services | `up.sh postgres wallet screening payout notification` (Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
-| Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout notification`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
+| Everything | `up.sh all` (= `postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
+| Wallet services | `up.sh postgres wallet screening payout notification` (`wallet` and `payout` bring `partners`; Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
+| Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout partners notification accounting`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | General ledger | `up.sh postgres wallet screening payout accounting` (Accounting API on <http://localhost:18087/api/trial-balance> and `/api/reconciliation`) |
-| Web client | `up.sh postgres minio wallet notification web` (<http://localhost:13080>) |
+| Web client | `up.sh postgres minio wallet notification realtime web` (<http://localhost:13080>; adds `gateway`) |
 | API gateway | `up.sh postgres wallet gateway` (<http://localhost:18090/wallet/api/wallets/me>; any overlay set works, a route whose service is not running answers 502) |
 | Identity provider (Chabi) | `up.sh postgres identity` (Chabi on <http://localhost:18080>; see [docs/identity.md](../docs/identity.md)) |
 | Object storage | `up.sh postgres minio` (console on <http://localhost:19901>) |
@@ -170,7 +171,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Payout API (payout overlay) | 18083 | `PAYOUT_API_PORT` | `payout-api:8080` |
 | Accounting API (accounting overlay) | 18087 | `ACCOUNTING_API_PORT` | `accounting-api:8080` |
 | Kafka Connect REST, Debezium (screening overlay) | 18084 | `SCREENING_CONNECT_PORT` | `kafka-connect:8083` |
-| Wallet, Screening, Payout, Notification, Accounting workers | none | | (no ports: consume Kafka) |
+| Wallet, Screening, Payout, Partners, Notification, Accounting workers | none | | (no ports: consume Kafka) |
 | Message sandbox UI and API / SMTP (notification overlay) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
 | Web client (web overlay) | 13080 | `WEB_PORT` | `web:3000` |
 | Realtime WebSocket (realtime overlay) | 18086 | `REALTIME_PORT` | `realtime:8080` (`/ws`) |
@@ -238,7 +239,7 @@ as long as its overlay is in the list). `.env.example` has a `CHANGE_ME_*` place
 |---|---|---|
 | `POSTGRES_ADMIN_PASSWORD` | postgres | superuser `postgres` (init scripts, you) |
 | `POSTGRES_PASSWORD` | postgres | role `kyc` |
-| `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD`, `ACCOUNTING_DB_PASSWORD` | postgres | roles `wallet`, `screening`, `payout`, `notification`, `accounting` |
+| `WALLET_DB_PASSWORD`, `SCREENING_DB_PASSWORD`, `PAYOUT_DB_PASSWORD`, `NOTIFICATION_DB_PASSWORD`, `ACCOUNTING_DB_PASSWORD`, `PARTNERS_DB_PASSWORD` | postgres | roles `wallet`, `screening`, `payout`, `notification`, `accounting`, `partners` |
 | `SCREENING_CDC_PASSWORD` | postgres, screening | replication role `screening_cdc` (Debezium; passed to Kafka Connect as an environment variable, never stored in the connector config) |
 | `MSSQL_SA_PASSWORD` | mssql | SQL Server `sa` |
 | `DISTCACHE_PASSWORD` | base | DistCache |
@@ -259,11 +260,16 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `MESSAGE_SANDBOX_SMTP_DELAY`, `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` | notification | `0s`, `0` | sandbox chaos: a delay per email and the share refused with a transient `451`, to watch Notification retry and dead-letter |
 | `WEB_PORT` | web | 13080 | host port of the web client |
 | `REALTIME_PORT` | realtime | 18086 | host port of Realtime's WebSocket (`ws://localhost:18086/ws`) |
-| `WEB_REALTIME_URL` | web | `ws://localhost:18086/ws` | where the browser opens the live-updates socket (absolute, or a gateway path such as `/realtime/ws`; empty: polling only) |
+| `WEB_REALTIME_URL` | web | `ws://localhost:18090/realtime/ws` | where the browser opens the live-updates socket: the gateway's route to Realtime (`ws://localhost:18086/ws` goes direct; empty: polling only) |
+| `WEB_GATEWAY_URL` | web | `http://gateway:8080` | the gateway as the web server reaches it (KYC on `/kyc`, Wallet on `/wallet`) |
+| `WEB_KYC_API_URL`, `WEB_WALLET_API_URL` | web | (unset) | bypass the gateway for one service (e.g. `http://api:8080`, `http://wallet-api:8080`) |
 | `REALTIME_ALLOWED_ORIGINS` | realtime | `localhost:13080,127.0.0.1:13080,localhost:3000` | browser origins Realtime accepts besides its own host |
 | `REALTIME_MAX_CONNECTIONS_PER_USER` | realtime | `10` | WebSocket connections per signed-in user |
 | `WEB_AUTH_MODE` | web | `none` (`chabi` with the identity overlay) | `none`: demo customers, no sign-in; `chabi`: sign in through Chabi |
-| `PAYOUT_FAKE_BANK_FAILURE_RATE` | payout | `0.2` | share of fake-bank calls that fail (`Payout__FakeBank__FailureRate`) |
+| `PARTNERS_BANK_FAILURE_RATE` | partners | `0.2` | share of fake-bank requests that fail (`Partners__Bank__FailureRate`): declines, 503s and lost answers |
+| `PARTNERS_BANK_DECLINE_SHARE` | partners | `0.2` | share of those failures that are permanent declines (`Partners__Bank__DeclineShare`) |
+| `PARTNERS_BANK_SEED` | partners | none | fixed seed for a reproducible run (`Partners__Bank__Seed`) |
+| `PARTNERS_CARD_DECLINE_RATE` | partners | `0` | share of card charges the fake gateway declines (`Partners__CardGateway__DeclineRate`) |
 | `PAYOUT_MAX_ATTEMPTS` | payout | `5` | attempts before a payout fails with `attempts-exhausted` (`Payout__Processor__MaxAttempts`) |
 | `SCREENING_CONNECT_PORT` | screening | 18084 | host port of Kafka Connect's REST API (loopback only) |
 | `SCREENING_CONNECT_HEAP_OPTS` | screening | `-Xms256m -Xmx512m` | Kafka Connect JVM heap |
@@ -303,9 +309,10 @@ Every service has its own database on the one PostgreSQL server; no service read
 | `payout` | `payout` | `PAYOUT_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=payout;Username=payout` |
 | `notification` | `notification` | `NOTIFICATION_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=notification;Username=notification` |
 | `accounting` | `accounting` | `ACCOUNTING_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=accounting;Username=accounting` |
+| `partners` | `partners` | `PARTNERS_DB_PASSWORD` | `Host=pgbouncer;Port=6432;Database=partners;Username=partners` |
 | `identity` (Chabi) | `identity` | `IDENTITY_DB_PASSWORD` | `postgres://identity:…@pgbouncer:6432/identity` |
 
-- `init/02-services.sh` creates the five service roles and databases (each role owns its database and its `public`
+- `init/02-services.sh` creates the six service roles and databases (each role owns its database and its `public`
   schema) and revokes `CONNECT` from `PUBLIC` on every service database and on `kyc`: a role can connect only to its
   own database. It runs on the first start of an empty volume (with `01-kyc.sh`) **and** on every start through the
   one-shot `postgres-init`, so an existing volume gets the new databases without being recreated, and a changed
@@ -323,13 +330,22 @@ Every service has its own database on the one PostgreSQL server; no service read
 `kafka-init` (base file, same `apache/kafka` image as the broker) creates every topic in `kafka/topics.txt` before
 the services start; the contract behind them (keys, events, producers, consumers, headers) is
 [`docs/events.md`](../docs/events.md). It runs on every start; a topic that exists is left as it is (it warns if one has
-fewer partitions than the file asks for, rather than repartitioning it). The broker has no volume, so in practice the
-topics are recreated with each new `kafka` container.
+fewer partitions than the file asks for, rather than repartitioning it). The broker keeps its data directory
+(`/var/lib/kafka/data`, `KAFKA_LOG_DIRS`) in the named volume `kyc-kafka-data`, so topics, unconsumed messages, dead
+letters, consumer group offsets, Kafka Connect's offsets and the compacted `realtime.owners` survive `down` and a
+recreated `kafka` container; `down --volumes` deletes them with the other volumes. The KRaft cluster id is pinned in
+`compose.yml` (`CLUSTER_ID`) so the formatted storage always matches the broker.
+
+Upgrading a stack that ran before the volume existed: the first start formats a new, empty cluster, so stop the stack
+first (`up.sh all down`, without `--volumes`) and then start it. An in-place `up` leaves the containers it doesn't
+recreate (Notification, Accounting, Kafka Connect, ...) holding the old cluster's metadata: consumers log
+`UnknownTopicOrPart` and Kafka Connect may auto-create `screening-connect.offsets` without `cleanup.policy=compact`
+and refuse to start (delete the three `screening-connect.*` topics and restart `kafka-connect`; Debezium re-snapshots).
 
 | Topic | Partitions | Retention | Status |
 |---|---|---|---|
-| `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results` | 3 | 7 days | in use |
-| `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq`, `analytics.dlq`, `accounting.dlq` | 1 | 30 days | in use |
+| `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results`, `partners.card-charge-requests`, `partners.card-charge-results`, `partners.bank-payment-requests`, `partners.bank-payment-results` | 3 | 7 days | in use |
+| `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq`, `analytics.dlq`, `accounting.dlq`, `partners.dlq` | 1 | 30 days | in use |
 | `realtime.owners` (Realtime's private customer → owner index, compacted; not an event topic) | 3 | forever | in use |
 
 The audit and analytics consumers read every domain topic (`AUDIT_KAFKA_TOPICS` in `compose/compose.audit.yml`,
@@ -401,8 +417,14 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   outbox relay; the worker starts once the API is healthy and consumes behind the inbox (dead letters to `<svc>.dlq`).
   Auth is off unless the `identity` overlay is added, which layers `compose.<svc>.identity.yml` (`Auth__*`, audience
   `WALLET_APP_CLIENT_ID`).
-- Payout's fake bank runs inside `payout-worker`. A `beneficiaryRef` starting `FAIL-` is always declined, `FLAKY-`
-  fails twice and then succeeds, `OK-` always succeeds; anything else fails at `PAYOUT_FAKE_BANK_FAILURE_RATE`.
+- Overlay `partners` (in `all`; `wallet` and `payout` imply it): `partners-worker`, the fake card gateway and the fake
+  bank ([microservices/Partners](../microservices/Partners/README.md)), on database `partners`. No API and no host
+  port: Wallet and Payout reach it only through Kafka (`partners.card-charge-requests/results`,
+  `partners.bank-payment-requests/results`), consumer group `partners`, dead letters `partners.dlq`. It applies its own
+  migrations and runs its own outbox relay. A `beneficiaryRef` starting `FAIL-` is always declined, `FLAKY-` is
+  unavailable twice and then accepted, `OK-` is always accepted; anything else fails at `PARTNERS_BANK_FAILURE_RATE`
+  (a lost answer costs Payout its `BankTimeout` before it asks again with the same key). Without the overlay, top-ups
+  stay `Pending` and payouts are asked again forever.
 - Screening's demo names (fictional sanctions list): register `Ivan Sanctioned`, `Olga Embargo`, `Boris Blacklist`,
   `Mallory Watchlist` or `Victor Frozen-Assets` in KYC to see a customer flagged and rejected.
 - Overlay `notification`: `notification-worker` (no API) and `message-sandbox` (`tools/message-sandbox`, Go), a fake
@@ -414,9 +436,11 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   `screening.requests`, `payout.requests` and `payout.results`. It only reads events, so add it next to `wallet` and
   `payout`; with `identity` it requires `accounting:read` / `accounting:adjust` (`compose.accounting.identity.yml`). See
   [microservices/Accounting](../microservices/Accounting/README.md).
-- Overlay `web`: the Next.js client (`clients/web`) on <http://localhost:13080>, proxying `/backend/{kyc,wallet,sandbox}`
-  to `api`, `wallet-api` and `message-sandbox` on the network. With `identity` it switches to Chabi sign-in
-  (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).
+- Overlay `web`: the Next.js client (`clients/web`) on <http://localhost:13080>, proxying `/backend/kyc` and
+  `/backend/wallet` to the gateway (`http://gateway:8080/kyc`, `/wallet`) and `/backend/sandbox` straight to
+  `message-sandbox` (a dev tool, not behind the gateway); the browser opens live updates at
+  `ws://localhost:18090/realtime/ws`. It depends on the gateway, so the scripts add the `gateway` overlay with `web`.
+  With `identity` it switches to Chabi sign-in (`compose.web.identity.yml`; `WEB_AUTH_MODE` overrides it).
 - Overlay `realtime` (in `all`): `realtime` (`microservices/Realtime`, Go) on `ws://localhost:18086/ws`. It reads
   `kyc.customers` and `wallet.events` and pushes each user the ids and statuses of their own events; the web and
   mobile wallet screens re-read on a push. Auth is off unless `identity` is added (`compose.realtime.identity.yml`:
@@ -429,17 +453,18 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   (`/wallet/api/wallets/me` → `wallet-api:8080/api/wallets/me`). It has no `depends_on`: a route whose service is not
   running answers 502. `/health/ready` lists each service's state from YARP's active health checks. With `identity`,
   `compose.gateway.identity.yml` checks tokens at the edge too; with `observability`, `compose.gateway.observability.yml`
-  exports its telemetry. The web client still calls the APIs directly; set `WEB_KYC_API_URL=http://gateway:8080/kyc`
-  and `WEB_WALLET_API_URL=http://gateway:8080/wallet` to send it through the gateway. See
+  exports its telemetry. The web and mobile clients reach the services only through it (the sandbox and Chabi stay
+  direct); `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` (e.g. `http://api:8080`) bypass it for one service. See
   [microservices/Gateway/README.md](../microservices/Gateway/README.md).
 - With `observability`, `compose.<svc>.observability.yml` turns their OTLP export on (`Observability__Enabled=true`,
   `OTEL_SERVICE_NAME` = the container name, `service.namespace` = the service, so Prometheus jobs are `wallet/wallet-api`,
   `payout/payout-worker` and so on). Without it they run with `Observability__Enabled=false`.
 - `PAYOUT_STUCK_AFTER` (default `00:15:00`) is how long a payout may stay pending before payout-worker reports it stuck
-  (alert `PayoutsStuckPending`, see *Alerts*).
+  (alert `PayoutsStuckPending`, see *Alerts*). Wallet's own saga gauges (pending top-ups and withdrawals) feed
+  `TopUpsStuckPending` and `WithdrawalsStuckPending`; see microservices/Wallet/README.md.
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
   the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on
-  `postgres search wallet screening payout notification`, the smallest set that covers the storyline (Screening matches
+  `postgres search wallet screening payout partners notification accounting`, the smallest set that covers the storyline (Screening matches
   names on Elasticsearch).
 
 ### Change data capture (Screening)
@@ -497,7 +522,7 @@ Prometheus: alerting rules from observability/alerts/*.rules.yml (no Alertmanage
 ```
 
 - Exporting services: `kyc-api`, `kyc-worker` (this file), and with their overlays `wallet-api`, `wallet-worker`,
-  `screening-api`, `screening-worker`, `payout-api`, `payout-worker`, `notification-worker`
+  `screening-api`, `screening-worker`, `payout-api`, `payout-worker`, `partners-worker`, `notification-worker`
   (`compose.<svc>.observability.yml`), `audit-*` and `analytics-*`. The .NET services trace ASP.NET Core, HttpClient,
   Npgsql commands, Mehedi.EventBus publish/consume (the trace continues across Kafka through the `traceparent` header),
   Elasticsearch (Screening), SMTP (Notification, MailKit) and one `payout attempt` span per bank attempt (payout-worker);
@@ -536,13 +561,15 @@ Grafana state, and are unit-tested with `promtool`. Reload after editing:
 
 | Alert | Expression | For | Meaning |
 |---|---|---|---|
+| `TopUpsStuckPending` | `max(wallet_topups_pending_stuck_count) > 0` | 2m | A top-up has waited for the card gateway's answer longer than Wallet's threshold. Wallet never fails it on a timeout (the gateway may have charged the card); look at partners-worker and the `partners.card-charge-*` topics. See `microservices/Wallet/README.md`. |
+| `WithdrawalsStuckPending` | `max(wallet_withdrawals_pending_stuck_count) > 0` | 2m | A withdrawal's hold has been open longer than Wallet's threshold. Never released on a timeout (the bank may still pay); usually Payout is resolving an unknown outcome (see `PayoutsStuckPending`). |
 | `PayoutsStuckPending` | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, default 15 min): usually the bank keeps timing out (outcome unknown, asked again forever) or payout-worker is not processing. Its Wallet hold stays open. See `microservices/Payout/README.md`, *Stuck payouts*. |
 
 Test the rules:
 
 ```bash
 cd devops/observability/alerts
-docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml
+docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules payout.rules.test.yml wallet.rules.test.yml
 ```
 
 ## Troubleshooting

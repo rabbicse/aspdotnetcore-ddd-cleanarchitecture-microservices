@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "8b0888a6-c10f-4c55-8f86-044cbb0e5680",
+  "receiptId": "ac821cae-47d2-4a90-8db0-af6d4d17c859",
   "status": "current",
   "command": "deliver",
   "type": "sequence",
   "input": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\write-path.json",
   "output": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\write-path.html",
   "specification": {
-    "sha256": "aa764bdd9d27aa7d0e676c362a8b9b10dcebfb988443748ff25c23df5c2df47e",
-    "bytes": 4597
+    "sha256": "46afcac3ff2d1f7de4dfbd72ae8b9803605b7798e9c7ad6a95d3d88b5291f9d7",
+    "bytes": 5076
   },
   "artifact": {
-    "sha256": "660cde3433eec1a5d5a0efed29887faf4a7915fd0ae9ca395f0a3f34ef3db392",
-    "bytes": 943328
+    "sha256": "7b218fbc3cda00a51c880317e00fa55b2942a25ea23607f9f2037f1e25c4b990",
+    "bytes": 944188
   }
 }

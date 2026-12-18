@@ -7,35 +7,112 @@
     "locale": "en",
     "quality_profile": "showcase"
   },
-  "mainPath": ["requested", "payout_pending", "completed"],
+  "mainPath": [
+    "requested",
+    "payout_pending",
+    "completed"
+  ],
   "states": [
-    { "id": "requested", "type": "start", "label": "Requested", "sublabel": "POST /api/withdrawals", "tag": "Idempotency-Key", "step": "01",
-      "explanation": "Not enough available balance returns 409 and nothing is stored." },
-    { "id": "payout_pending", "type": "waiting", "label": "Payout Pending", "sublabel": "funds on hold", "tag": "awaiting bank", "step": "02",
-      "explanation": "One transaction places the hold, stores the Withdrawal and adds wallet.payout-requested.v1 (topic payout.requests) to the outbox." },
-    { "id": "bank_call", "type": "external", "label": "Bank Call", "sublabel": "Payout service · fake bank", "tag": "fails ~1 in 5",
-      "explanation": "Payout stores a Payout keyed by the withdrawal id, so a duplicate request is ignored. The bank is called with the payout id as its idempotency key. A 503 is retried with exponential backoff and jitter, up to 5 attempts; a timeout is an unknown outcome and is asked again with the same key, never failed." },
-    { "id": "completed", "type": "success", "label": "Completed", "sublabel": "hold captured · ledger posted", "tag": "terminal", "step": "03",
-      "explanation": "Wallet captures the hold, debits the wallet, writes the ledger entry and publishes wallet.withdrawal-completed.v1." },
-    { "id": "failed", "type": "failure", "label": "Failed", "sublabel": "hold released", "tag": "terminal",
-      "explanation": "Compensation: Wallet releases the hold and publishes wallet.withdrawal-failed.v1. The customer's available balance is restored." }
+    {
+      "id": "requested",
+      "type": "start",
+      "label": "Requested",
+      "sublabel": "POST /api/withdrawals",
+      "tag": "Idempotency-Key",
+      "step": "01",
+      "explanation": "Not enough available balance returns 409 and nothing is stored."
+    },
+    {
+      "id": "payout_pending",
+      "type": "waiting",
+      "label": "Payout Pending",
+      "sublabel": "funds on hold",
+      "tag": "awaiting bank",
+      "step": "02",
+      "explanation": "One transaction places the hold, stores the Withdrawal and adds wallet.payout-requested.v1 (topic payout.requests) to the outbox."
+    },
+    {
+      "id": "bank_call",
+      "type": "external",
+      "label": "Bank Payment",
+      "sublabel": "Payout → Partners over Kafka",
+      "tag": "fails ~1 in 5",
+      "explanation": "Payout stores a Payout keyed by the withdrawal id, so a duplicate request is ignored. Each attempt publishes payout.bank-payment-requested.v1 (topic partners.bank-payment-requests) with the payout id as the idempotency key; the fake bank in Partners answers on partners.bank-payment-results. A 503 is retried with exponential backoff and jitter, up to 5 attempts; no answer by Payout:Processor:BankTimeout is an unknown outcome, asked again with the same key and never failed."
+    },
+    {
+      "id": "completed",
+      "type": "success",
+      "label": "Completed",
+      "sublabel": "hold captured · ledger posted",
+      "tag": "terminal",
+      "step": "03",
+      "explanation": "Wallet captures the hold, debits the wallet, writes the ledger entry and publishes wallet.withdrawal-completed.v1."
+    },
+    {
+      "id": "failed",
+      "type": "failure",
+      "label": "Failed",
+      "sublabel": "hold released",
+      "tag": "terminal",
+      "explanation": "Compensation: Wallet releases the hold and publishes wallet.withdrawal-failed.v1. The customer's available balance is restored."
+    }
   ],
   "transitions": [
-    { "id": "requested-pending", "from": "requested", "to": "payout_pending", "label": "PlaceHold", "note": "wallet.payout-requested.v1" },
-    { "id": "pending-completed", "from": "payout_pending", "to": "completed", "label": "CaptureHold", "note": "payout.succeeded.v1", "variant": "emphasis" },
-    { "id": "pending-bank", "from": "payout_pending", "to": "bank_call", "label": "Payout calls bank", "variant": "dashed" },
-    { "id": "bank-pending", "from": "bank_call", "to": "payout_pending", "label": "result", "variant": "dashed" },
-    { "id": "pending-failed", "from": "payout_pending", "to": "failed", "label": "ReleaseHold", "note": "payout.failed.v1", "variant": "security" }
+    {
+      "id": "requested-pending",
+      "from": "requested",
+      "to": "payout_pending",
+      "label": "PlaceHold",
+      "note": "wallet.payout-requested.v1"
+    },
+    {
+      "id": "pending-completed",
+      "from": "payout_pending",
+      "to": "completed",
+      "label": "CaptureHold",
+      "note": "payout.succeeded.v1",
+      "variant": "emphasis"
+    },
+    {
+      "id": "pending-bank",
+      "from": "payout_pending",
+      "to": "bank_call",
+      "label": "payout.requests",
+      "variant": "dashed"
+    },
+    {
+      "id": "bank-pending",
+      "from": "bank_call",
+      "to": "payout_pending",
+      "label": "payout.results",
+      "variant": "dashed"
+    },
+    {
+      "id": "pending-failed",
+      "from": "payout_pending",
+      "to": "failed",
+      "label": "ReleaseHold",
+      "note": "payout.failed.v1",
+      "variant": "security"
+    }
   ],
   "cards": [
-    { "dot": "amber", "title": "Unreliable partner", "items": [
-      "Fake bank times out or fails about 1 call in 5",
-      "Retries with backoff, up to 5 attempts; a timeout is asked again with the same key",
-      "Declined or out of attempts → payout.failed.v1"
-    ]},
-    { "dot": "rose", "title": "Compensation", "items": [
-      "Holds, not debits, while waiting",
-      "Releasing the hold undoes the withdrawal"
-    ]}
+    {
+      "dot": "amber",
+      "title": "Unreliable partner",
+      "items": [
+        "The fake bank (Partners) declines, answers 503 or loses its answer about 1 request in 5",
+        "503s are retried with backoff, up to 5 attempts; no answer by BankTimeout is asked again with the same key",
+        "Declined or out of attempts → payout.failed.v1"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Compensation",
+      "items": [
+        "Holds, not debits, while waiting",
+        "Releasing the hold undoes the withdrawal"
+      ]
+    }
   ]
 }

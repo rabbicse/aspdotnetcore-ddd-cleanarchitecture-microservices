@@ -27,7 +27,7 @@
           "label": "Kafka"
         },
         "external": {
-          "label": "Fake partner / dev tool"
+          "label": "Dev tool (fake)"
         }
       }
     }
@@ -94,16 +94,16 @@
       "id": "gateway",
       "type": "security",
       "label": "API gateway",
-      "sublabel": "YARP :18090, routes every API",
+      "sublabel": "YARP :18090: /kyc, /wallet, /realtime/ws and every other API",
       "pos": [
-        960,
-        70
+        250,
+        190
       ],
       "size": [
-        170,
+        880,
         56
       ],
-      "explanation": "microservices/Gateway (YARP, overlay gateway, 127.0.0.1:18090). Routes /kyc, /wallet, /screening, /payout, /analytics, /accounting and /realtime (WebSockets) to the services, strips the prefix and rewrites Location back; a missing service is a 502 problem. At the edge: X-Correlation-Id, W3C trace context, a token bucket per verified sub or client address, a request body limit, CORS and readiness from YARP's active health checks. It forwards Authorization and Idempotency-* unchanged; with the identity overlay it also checks the token. The web and mobile clients do not call it yet: they still call KYC and Wallet directly."
+      "explanation": "microservices/Gateway (YARP, overlay gateway, 127.0.0.1:18090), the clients' only way to the APIs: the web server proxies /backend/{kyc,wallet} to /kyc and /wallet, the browser opens the WebSocket at /realtime/ws, and the mobile app uses its GATEWAY_URL. Routes /kyc, /wallet, /screening, /payout, /analytics, /accounting and /realtime (WebSockets), strips the prefix and rewrites Location back; a missing service is a 502 problem. At the edge: X-Correlation-Id, W3C trace context, a token bucket per verified sub or client address, a request body limit, CORS and readiness from YARP's active health checks. It forwards Authorization and Idempotency-* unchanged; with the identity overlay it also checks the token. Chabi sign-in and the message sandbox stay direct."
     },
     {
       "id": "cache",
@@ -112,7 +112,7 @@
       "sublabel": "cache-aside",
       "pos": [
         20,
-        210
+        310
       ],
       "size": [
         150,
@@ -126,7 +126,7 @@
       "sublabel": "CQRS, jobs :8080",
       "pos": [
         250,
-        210
+        310
       ],
       "size": [
         150,
@@ -141,7 +141,7 @@
       "sublabel": "ledger, sagas :18081",
       "pos": [
         480,
-        210
+        310
       ],
       "size": [
         150,
@@ -156,7 +156,7 @@
       "sublabel": "retries :18083",
       "pos": [
         710,
-        210
+        310
       ],
       "size": [
         150,
@@ -164,18 +164,19 @@
       ]
     },
     {
-      "id": "bank",
-      "type": "external",
-      "label": "Fake bank",
-      "sublabel": "in Payout, fails ~1 in 5",
+      "id": "partners",
+      "type": "backend",
+      "label": "Partners",
+      "sublabel": "card + bank, worker",
       "pos": [
         940,
-        210
+        310
       ],
       "size": [
         150,
         56
-      ]
+      ],
+      "explanation": "microservices/Partners (C#, worker only, no HTTP API). The fake card gateway and the fake bank, reached only through Kafka: partners.card-charge-requests/-results (key topUpId) for Wallet's top-ups, partners.bank-payment-requests/-results (key payoutId) for Payout's attempts; dead letters partners.dlq. Its database partners keeps each fake's idempotency memory (fake_card.charges, fake_bank.payments), so a repeated key gets the first answer again under a stable event id. The bank fails about 1 request in 5 (declines, 503s, lost answers)."
     },
     {
       "id": "screening",
@@ -184,7 +185,7 @@
       "sublabel": "API + Worker :18082",
       "pos": [
         1170,
-        630
+        670
       ],
       "size": [
         150,
@@ -198,7 +199,7 @@
       "sublabel": "customer streams (truth)",
       "pos": [
         20,
-        350
+        430
       ],
       "size": [
         150,
@@ -212,7 +213,7 @@
       "sublabel": "outbox, inbox, keys",
       "pos": [
         370,
-        350
+        430
       ],
       "size": [
         150,
@@ -226,7 +227,7 @@
       "sublabel": "PostgreSQL",
       "pos": [
         600,
-        350
+        430
       ],
       "size": [
         150,
@@ -240,7 +241,7 @@
       "sublabel": "PostgreSQL",
       "pos": [
         790,
-        350
+        430
       ],
       "size": [
         150,
@@ -254,7 +255,7 @@
       "sublabel": "sanctions_entries, checks",
       "pos": [
         1090,
-        770
+        790
       ],
       "size": [
         150,
@@ -268,7 +269,7 @@
       "sublabel": "KYC read model",
       "pos": [
         20,
-        490
+        550
       ],
       "size": [
         150,
@@ -282,7 +283,7 @@
       "sublabel": "one topic per producer, keyed by aggregate id, DLQ per service",
       "pos": [
         250,
-        490
+        550
       ],
       "size": [
         1380,
@@ -297,7 +298,7 @@
       "sublabel": "projections",
       "pos": [
         250,
-        630
+        670
       ],
       "size": [
         150,
@@ -311,7 +312,7 @@
       "sublabel": "worker, emails",
       "pos": [
         480,
-        630
+        670
       ],
       "size": [
         150,
@@ -325,7 +326,7 @@
       "sublabel": "envelopes only",
       "pos": [
         710,
-        630
+        670
       ],
       "size": [
         150,
@@ -339,7 +340,7 @@
       "sublabel": "business API :18085",
       "pos": [
         940,
-        630
+        670
       ],
       "size": [
         150,
@@ -353,7 +354,7 @@
       "sublabel": "Kafka Connect :18084",
       "pos": [
         1400,
-        630
+        670
       ],
       "size": [
         150,
@@ -367,7 +368,7 @@
       "sublabel": "WebSocket :18086",
       "pos": [
         1480,
-        70
+        310
       ],
       "size": [
         150,
@@ -394,10 +395,10 @@
       "id": "sandbox",
       "type": "external",
       "label": "Message sandbox",
-      "sublabel": "Go, SMTP :11025, UI :18099",
+      "sublabel": "Go, SMTP + inbox UI",
       "pos": [
         440,
-        770
+        790
       ],
       "size": [
         150,
@@ -411,7 +412,7 @@
       "sublabel": "PostgreSQL",
       "pos": [
         610,
-        770
+        790
       ],
       "size": [
         150,
@@ -425,7 +426,7 @@
       "sublabel": "kyc, audit, analytics",
       "pos": [
         850,
-        770
+        790
       ],
       "size": [
         150,
@@ -467,7 +468,7 @@
       "sublabel": "general ledger :18087",
       "pos": [
         1150,
-        210
+        310
       ],
       "size": [
         150,
@@ -482,7 +483,21 @@
       "sublabel": "PostgreSQL, append-only",
       "pos": [
         1300,
-        350
+        430
+      ],
+      "size": [
+        150,
+        56
+      ]
+    },
+    {
+      "id": "partners-db",
+      "type": "database",
+      "label": "partners DB",
+      "sublabel": "fake_card, fake_bank",
+      "pos": [
+        960,
+        430
       ],
       "size": [
         150,
@@ -491,6 +506,20 @@
     }
   ],
   "connections": [
+    {
+      "id": "mobile-gateway",
+      "from": "mobile",
+      "to": "gateway",
+      "label": "REST, WebSocket",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-gateway",
+      "from": "web",
+      "to": "gateway",
+      "label": "REST, WebSocket",
+      "variant": "emphasis"
+    },
     {
       "id": "kyc-kafka",
       "from": "kyc-api",
@@ -502,70 +531,23 @@
       "via": [
         [
           325,
-          440
-        ],
-        [
-          215,
-          440
+          518
         ],
         [
           215,
           518
+        ],
+        [
+          215,
+          578
         ]
       ]
-    },
-    {
-      "id": "mobile-kyc",
-      "from": "mobile",
-      "to": "kyc-api",
-      "label": "REST",
-      "variant": "emphasis"
-    },
-    {
-      "id": "web-wallet",
-      "from": "web",
-      "to": "wallet",
-      "label": "REST",
-      "variant": "emphasis"
-    },
-    {
-      "id": "web-kyc",
-      "from": "web",
-      "to": "kyc-api",
-      "label": "REST"
-    },
-    {
-      "id": "mobile-wallet",
-      "from": "mobile",
-      "to": "wallet",
-      "label": "REST"
     },
     {
       "id": "web-chabi",
       "from": "web",
       "to": "chabi",
       "label": "sign in",
-      "variant": "security"
-    },
-    {
-      "id": "chabi-wallet",
-      "from": "chabi",
-      "to": "wallet",
-      "label": "verify JWT",
-      "variant": "security"
-    },
-    {
-      "id": "chabi-payout",
-      "from": "chabi",
-      "to": "payout",
-      "label": "verify JWT",
-      "variant": "security"
-    },
-    {
-      "id": "chabi-kyc",
-      "from": "chabi",
-      "to": "kyc-api",
-      "label": "verify JWT",
       "variant": "security"
     },
     {
@@ -622,12 +604,6 @@
       "from": "payout",
       "to": "kafka",
       "label": "outbox"
-    },
-    {
-      "id": "payout-bank",
-      "from": "payout",
-      "to": "bank",
-      "label": "same key"
     },
     {
       "id": "screening-db-tx",
@@ -759,7 +735,7 @@
       "id": "chabi-gateway",
       "from": "chabi",
       "to": "gateway",
-      "label": "verify JWT",
+      "label": "verify JWT (APIs too)",
       "variant": "security"
     },
     {
@@ -768,28 +744,6 @@
       "to": "realtime",
       "label": "events, realtime.owners",
       "variant": "dashed"
-    },
-    {
-      "id": "realtime-clients",
-      "from": "realtime",
-      "to": "mobile",
-      "label": "WebSocket push to the clients",
-      "fromSide": "top",
-      "toSide": "top",
-      "via": [
-        [
-          1555,
-          24
-        ],
-        [
-          325,
-          24
-        ]
-      ],
-      "labelAt": [
-        1250,
-        24
-      ]
     },
     {
       "id": "kafka-accounting",
@@ -811,6 +765,47 @@
       "from": "kyc-worker",
       "to": "eventstore",
       "label": "rebuild"
+    },
+    {
+      "id": "gateway-kyc",
+      "from": "gateway",
+      "to": "kyc-api",
+      "label": "/kyc",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gateway-wallet",
+      "from": "gateway",
+      "to": "wallet",
+      "label": "/wallet",
+      "variant": "emphasis"
+    },
+    {
+      "id": "gateway-realtime",
+      "from": "gateway",
+      "to": "realtime",
+      "label": "/realtime/ws",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "kafka-partners",
+      "from": "kafka",
+      "to": "partners",
+      "label": "charge, payment requests",
+      "variant": "dashed"
+    },
+    {
+      "id": "partners-kafka",
+      "from": "partners",
+      "to": "kafka",
+      "label": "results (outbox)"
+    },
+    {
+      "id": "partners-db-tx",
+      "from": "partners",
+      "to": "partners-db",
+      "label": "one tx"
     }
   ],
   "cards": [
@@ -819,7 +814,8 @@
       "title": "Between services",
       "items": [
         "Kafka is the only link: no service calls another over HTTP",
-        "Every event leaves through a transactional outbox and arrives through an idempotent inbox; failures retry, then go to the service's DLQ topic"
+        "Every event leaves through a transactional outbox and arrives through an idempotent inbox; failures retry, then go to the service's DLQ topic",
+        "The partners too: Wallet and Payout reach the fake card gateway and the fake bank (Partners) only through request and result topics keyed by the idempotency key"
       ]
     },
     {
@@ -842,7 +838,7 @@
       "dot": "amber",
       "title": "Edge",
       "items": [
-        "YARP gateway: /kyc, /wallet, /screening, /payout, /analytics, /accounting, /realtime with rate limits, CORS and trace context; the web and mobile clients still call KYC and Wallet directly",
+        "YARP gateway: /kyc, /wallet, /screening, /payout, /analytics, /accounting, /realtime with rate limits, CORS and trace context; the web and mobile clients reach the APIs and the WebSocket only through it",
         "Realtime pushes ids and statuses of a user's own events; its customer -> owner index is the compacted topic realtime.owners"
       ]
     },

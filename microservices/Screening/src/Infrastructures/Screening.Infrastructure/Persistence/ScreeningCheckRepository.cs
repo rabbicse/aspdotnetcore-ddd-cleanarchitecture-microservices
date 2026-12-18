@@ -44,6 +44,11 @@ public sealed class ScreeningCheckRepository(ScreeningDbContext dbContext) : ISc
         return [.. checks.Select(ScreeningCheckDto.From)];
     }
 
+    public async Task<IReadOnlyList<ScreeningCheck>> ListCustomerChecksHoldingNameAsync(Guid customerId, CancellationToken cancellationToken = default) =>
+        await Checks
+            .Where(check => check.Kind == ScreeningKind.Customer && check.CustomerId == customerId && check.ScreenedName != null)
+            .ToListAsync(cancellationToken);
+
     // One UPDATE ... WHERE id IN (SELECT id ... ORDER BY screened_on_utc LIMIT n). The outer WHERE repeats
     // "screened_name IS NOT NULL": when two replicas pick the same rows, the second waits for the first's row locks,
     // PostgreSQL re-checks that condition on the committed row, and the row is skipped instead of written twice (no

@@ -4,14 +4,17 @@ using Mehedi.Mediator;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Wallet.Application.IntegrationEvents.Consumed;
+using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Application.UseCases.Withdrawals.Commands;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
 using Wallet.Infrastructure.Persistence;
+using Wallet.Infrastructure.Sagas;
 
 namespace Wallet.Worker.Tests;
 
@@ -254,11 +257,124 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
         Assert.False(await inbox.AnyAsync(m => m.EventId == unknown.EventId)); // rolled back with the handler
     }
 
+    [Fact]
+    public async Task Card_charge_approved_credits_the_wallet_once_and_publishes_topped_up()
+    {
+        var wallet = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
+        var topUpId = await RequestTopUpAsync(wallet.Value, 5_000);
+        var approved = new CardChargeApprovedIntegrationEvent(topUpId, 5_000, "BDT", "card-ref-1");
+
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("partners.card-charge-results", "partners.card-charge-approved.v1", approved));
+        await DispatchAsync("partners.card-charge-results", "partners.card-charge-approved.v1", approved); // redelivery
+        await DispatchAsync("partners.card-charge-results", "partners.card-charge-approved.v1",
+            new CardChargeApprovedIntegrationEvent(topUpId, 5_000, "BDT", "card-ref-1")); // a repeat under a new event id
+        await DispatchAsync("partners.card-charge-results", "partners.card-charge-declined.v1",
+            new CardChargeDeclinedIntegrationEvent(topUpId, 5_000, "BDT", "card-declined")); // late and contradicting
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var topUp = await db.Set<TopUp>().SingleAsync(t => t.Id == topUpId);
+        Assert.Equal(TopUpStatus.Completed, topUp.Status);
+        Assert.Equal("card-ref-1", topUp.CardReference);
+        Assert.Equal(5_000, (await db.Set<WalletAccount>().SingleAsync(w => w.Id == wallet.Value)).Balance.MinorUnits);
+        Assert.Equal(2, await db.Set<LedgerEntry>().CountAsync(e => e.PostingId == topUpId));
+        Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m => m.EventName == "wallet.topped-up.v1" && m.Key == wallet.Value.ToString()));
+        Assert.False(await db.Set<OutboxMessage>().AnyAsync(m => m.EventName == "wallet.top-up-declined.v1" && m.Key == wallet.Value.ToString()));
+    }
+
+    [Fact]
+    public async Task Card_charge_declined_declines_the_top_up_and_publishes_top_up_declined()
+    {
+        var wallet = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
+        var topUpId = await RequestTopUpAsync(wallet.Value, 5_000);
+
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("partners.card-charge-results", "partners.card-charge-declined.v1",
+            new CardChargeDeclinedIntegrationEvent(topUpId, 5_000, "BDT", "insufficient-funds")));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var topUp = await db.Set<TopUp>().SingleAsync(t => t.Id == topUpId);
+        Assert.Equal(TopUpStatus.Declined, topUp.Status);
+        Assert.Equal("insufficient-funds", topUp.DeclineReason);
+        Assert.Equal(0, (await db.Set<WalletAccount>().SingleAsync(w => w.Id == wallet.Value)).Balance.MinorUnits);
+        var declined = await db.Set<OutboxMessage>().SingleAsync(m => m.EventName == "wallet.top-up-declined.v1" && m.Key == wallet.Value.ToString());
+        Assert.Equal("wallet.events", declined.Topic);
+        Assert.Contains($"\"topUpId\":\"{topUpId}\"", declined.Payload, StringComparison.Ordinal);
+        Assert.Contains("\"reasonCode\":\"insufficient-funds\"", declined.Payload, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_approval_for_another_amount_fails_so_it_is_dead_lettered_and_credits_nothing()
+    {
+        var wallet = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
+        var topUpId = await RequestTopUpAsync(wallet.Value, 5_000);
+
+        await Assert.ThrowsAsync<ConsumerFailedException>(() => DispatchAsync("partners.card-charge-results",
+            "partners.card-charge-approved.v1", new CardChargeApprovedIntegrationEvent(topUpId, 9_000, "BDT", "card-ref")));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        Assert.Equal(TopUpStatus.Pending, (await db.Set<TopUp>().SingleAsync(t => t.Id == topUpId)).Status);
+        Assert.Equal(0, (await db.Set<WalletAccount>().SingleAsync(w => w.Id == wallet.Value)).Balance.MinorUnits);
+    }
+
+    [Fact]
+    public async Task The_timeout_sweep_rejects_a_transfer_left_in_screening_and_releases_the_hold()
+    {
+        var transferId = await RequestTransferAsync();
+        var fresh = await RequestTransferAsync();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var longAgo = DateTime.UtcNow.AddMinutes(-11);
+            await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Set<Transfer>()
+                .Where(t => t.Id == transferId)
+                .ExecuteUpdateAsync(set => set.SetProperty(t => t.CreatedOn, longAgo));
+        }
+
+        var expired = await factory.Services.GetRequiredService<TransferTimeoutService>().SweepAsync(CancellationToken.None);
+
+        Assert.True(expired >= 1);
+        await using var read = factory.Services.CreateAsyncScope();
+        var db = read.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var transfer = await db.Set<Transfer>().AsNoTracking().SingleAsync(t => t.Id == transferId);
+        Assert.Equal(TransferStatus.Rejected, transfer.Status);
+        Assert.Equal(Transfer.ScreeningTimeoutReason, transfer.RejectionReason);
+        var sender = await read.ServiceProvider.GetRequiredService<IWalletRepository>().GetAsync(transfer.FromWalletId, CancellationToken.None);
+        Assert.Equal(10_000, sender!.AvailableBalance.MinorUnits);
+        Assert.Contains(await db.Set<OutboxMessage>().ToListAsync(), m =>
+            m.EventName == "wallet.transfer-rejected.v1" && m.Payload.Contains("screening-timeout", StringComparison.Ordinal)
+            && m.Payload.Contains(transferId.ToString(), StringComparison.Ordinal));
+        Assert.Equal(TransferStatus.Screening, (await db.Set<Transfer>().AsNoTracking().SingleAsync(t => t.Id == fresh)).Status);
+    }
+
+    [Fact]
+    public void In_testing_the_timeout_sweep_and_the_monitor_do_not_run()
+    {
+        var hosted = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().ToList();
+
+        Assert.DoesNotContain(hosted, service => service is TransferTimeoutService);
+        Assert.DoesNotContain(hosted, service => service is Wallet.Infrastructure.Monitoring.PendingSagaMonitor);
+    }
+
+    private async Task<Guid> RequestTopUpAsync(Guid walletId, long amount)
+    {
+        var accepted = await SendAsync(new TopUpWalletCommand(walletId, amount, Guid.NewGuid().ToString()));
+        return accepted.Value.Body!.TopUpId;
+    }
+
+    /// <summary>A top-up approved by the card gateway, as Wallet.Worker receives it.</summary>
+    private async Task FundAsync(Guid walletId, long amount)
+    {
+        var topUpId = await RequestTopUpAsync(walletId, amount);
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("partners.card-charge-results", "partners.card-charge-approved.v1",
+            new CardChargeApprovedIntegrationEvent(topUpId, amount, "BDT", "seed")));
+    }
+
     private async Task<Guid> RequestTransferAsync()
     {
         var sender = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
         var recipient = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
-        await SendAsync(new TopUpWalletCommand(sender.Value, 10_000, "seed"));
+        await FundAsync(sender.Value, 10_000);
         var accepted = await SendAsync(new RequestTransferCommand(sender.Value, recipient.Value, 2_500, "transfer"));
         return accepted.Value.Body!.TransferId;
     }
@@ -266,7 +382,7 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
     private async Task<Guid> RequestWithdrawalAsync()
     {
         var wallet = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
-        await SendAsync(new TopUpWalletCommand(wallet.Value, 10_000, "seed"));
+        await FundAsync(wallet.Value, 10_000);
         var accepted = await SendAsync(new RequestWithdrawalCommand(wallet.Value, 4_000, "bank-ref", "withdraw"));
         return accepted.Value.Body!.WithdrawalId;
     }

@@ -107,8 +107,29 @@ public class OwnershipApiTests(AuthEnabledTests.Factory factory) : IClassFixture
 
         AssertForbidden(byStranger);
         AssertForbidden(byReader);
-        Assert.Equal(HttpStatusCode.Created, byOwner.StatusCode);
-        Assert.Equal(HttpStatusCode.Created, byOperator.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, byOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, byOperator.StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_the_owner_or_a_wallet_reader_follows_a_top_up()
+    {
+        var (walletId, _) = await OpenWalletAsync(_alice);
+        using var alice = Client(_alice);
+        using var mallory = Client(_mallory);
+        using var reader = Client(_mallory, Reader);
+        using var accepted = await TopUpAsync(alice, walletId, 1_000, "follow");
+        var topUpId = (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("topUpId").GetGuid();
+
+        using var byOwner = await alice.GetAsync(Uri($"/api/top-ups/{topUpId}"));
+        using var byReader = await reader.GetAsync(Uri($"/api/top-ups/{topUpId}"));
+        using var byStranger = await mallory.GetAsync(Uri($"/api/top-ups/{topUpId}"));
+        using var unknown = await alice.GetAsync(Uri($"/api/top-ups/{Guid.NewGuid()}"));
+
+        Assert.Equal(HttpStatusCode.OK, byOwner.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, byReader.StatusCode);
+        AssertForbidden(byStranger);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
     }
 
     [Fact]
@@ -133,7 +154,7 @@ public class OwnershipApiTests(AuthEnabledTests.Factory factory) : IClassFixture
         using var alice = Client(_alice);
         using var bob = Client(_bob);
         using var mallory = Client(_mallory);
-        (await TopUpAsync(alice, aliceWallet, 10_000, "seed")).Dispose();
+        await factory.FundAsync(alice, aliceWallet, 10_000, "seed");
 
         using var stolen = await PostAsync(mallory, "/api/transfers", new { fromWalletId = aliceWallet, toWalletId = bobWallet, amount = 100 }, "t1");
         using var sent = await PostAsync(alice, "/api/transfers", new { fromWalletId = aliceWallet, toWalletId = bobWallet, amount = 100 }, "t2");
@@ -157,7 +178,7 @@ public class OwnershipApiTests(AuthEnabledTests.Factory factory) : IClassFixture
         using var alice = Client(_alice);
         using var mallory = Client(_mallory);
         using var reader = Client(_mallory, Reader);
-        (await TopUpAsync(alice, walletId, 10_000, "seed")).Dispose();
+        await factory.FundAsync(alice, walletId, 10_000, "seed");
 
         using var stolen = await PostAsync(mallory, "/api/withdrawals", new { walletId, amount = 100, bankAccountRef = "bank-ref" }, "w1");
         using var withdrawn = await PostAsync(alice, "/api/withdrawals", new { walletId, amount = 100, bankAccountRef = "bank-ref" }, "w2");

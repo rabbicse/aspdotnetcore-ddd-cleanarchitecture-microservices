@@ -168,8 +168,8 @@ Screening is the one consumer that stores a name, so it owns its retention: only
 customer's check, never logged, never published, never returned by the API. `ScreenedNamePurgeService` (in
 Screening.API) erases it (sets `screened_name` to `NULL`) **30 days** after the check, in batches, safe with several
 replicas; the change flows through CDC so the index forgets it too. Settings: `NameRetention:Enabled` (true),
-`Retention` (30 days), `Interval` (1 h), `BatchSize` (500). **Not built yet:** erasing the name at once on
-`kyc.customer-deleted.v1`.
+`Retention` (30 days), `Interval` (1 h), `BatchSize` (500). On `kyc.customer-deleted.v1` Screening.Worker erases the
+customer's stored names at once (`ForgetCustomerNameCommand`), without waiting for the purge.
 
 ### 3.2.5 Build and test
 
@@ -182,17 +182,17 @@ curl -s localhost:18084/connectors/screening-cdc/status         # the CDC connec
 
 ## 3.3 Wallet
 
-Owns the money: opens a wallet for every verified customer, credits top-ups and orchestrates the transfer and
-withdrawal sagas. HTTP contract: `microservices/Wallet/docs/api.md`. Source: `microservices/Wallet`.
+Owns the money: opens a wallet for every verified customer, credits top-ups once the card gateway (Partners) approves
+them over Kafka, and orchestrates the transfer and withdrawal sagas. HTTP contract: `microservices/Wallet/docs/api.md`. Source: `microservices/Wallet`.
 
 | | |
 |---|---|
-| Owns | `Wallet` (with `Hold`s, `Money` in BDT minor units), `Transfer` and `Withdrawal` (saga state), `LedgerEntry` (append only) |
-| Hosts | `Wallet.API` (HTTP, outbox relay, `IdempotencyKeyCleanupService`) and `Wallet.Worker` (consumers) |
-| Data | PostgreSQL `wallet`: `verified_customers`, `wallets` (`balance_minor`, `version`, unique `customer_id`, indexed `owner_id`), `holds`, `ledger_entries`, `transfers`, `withdrawals`, `idempotency_keys`, outbox, inbox |
-| Produces | `wallet.events` (six events), `screening.requests`, `payout.requests` |
-| Consumes | `kyc.customer-verified.v1`, `screening.transfer-cleared/flagged.v1`, `payout.succeeded/failed.v1` (group `wallet`, dead letters `wallet.dlq`) |
-| Ports | API `127.0.0.1:18081`; IDE `5185` (API) / `5186` (Worker) |
+| Owns | `Wallet` (with `Hold`s, `Money` in BDT minor units), `TopUp`, `Transfer` and `Withdrawal` (saga state), `LedgerEntry` (append only) |
+| Hosts | `Wallet.API` (HTTP, outbox relay, `IdempotencyKeyCleanupService`) and `Wallet.Worker` (consumers, transfer timeout sweep, stuck-saga gauges) |
+| Data | PostgreSQL `wallet`: `verified_customers`, `wallets` (`balance_minor`, `version`, unique `customer_id`, indexed `owner_id`), `holds`, `ledger_entries`, `top_ups`, `transfers`, `withdrawals`, `idempotency_keys`, outbox, inbox |
+| Produces | `wallet.events` (seven events, `wallet.top-up-declined.v1` included), `partners.card-charge-requests`, `screening.requests`, `payout.requests` |
+| Consumes | `kyc.customer-verified.v1`, `partners.card-charge-approved/declined.v1`, `screening.transfer-cleared/flagged.v1`, `payout.succeeded/failed.v1` (group `wallet`, dead letters `wallet.dlq`) |
+| Ports | API `127.0.0.1:18081` (clients use the gateway's `/wallet`); IDE `5185` (API) / `5186` (Worker) |
 
 ![Wallet domain model](../wallet/diagrams/wallet-class.svg)
 
@@ -204,9 +204,10 @@ withdrawal sagas. HTTP contract: `microservices/Wallet/docs/api.md`. Source: `mi
 | `GET /api/wallets?customerId={id}` | `200` full wallet (owner, operator) or summary `{walletId, customerId, currency}` (anyone else) | `400`, `404` |
 | `GET /api/wallets/{walletId}` | `200` `{walletId, customerId, balance, availableBalance, currency, version, openedOn}` | `403`, `404` |
 | `GET /api/wallets/{walletId}/ledger?limit=50` | `200` signed entries, newest first (`limit` 1..500) | `400`, `403`, `404` |
-| `POST /api/wallets/{walletId}/top-ups` | `201` `{topUpId, walletId, amount, currency, balance, availableBalance}` | `400`, `403`, `404`, `409`, `422` |
+| `POST /api/wallets/{walletId}/top-ups` | `202` `{topUpId, status: "Pending"}` + `Location: /api/top-ups/{topUpId}` | `400`, `403`, `404`, `409`, `422` |
+| `GET /api/top-ups/{topUpId}` | `200`; status `Pending`, `Completed`, `Declined` (`declineReason`) | `403`, `404` |
 | `POST /api/transfers` | `202` `{transferId, status: "Screening"}` + `Location` | `400`, `403`, `404`, `409`, `422` |
-| `GET /api/transfers/{transferId}` | `200`; status `Screening`, `Completed`, `Rejected` (`rejectionReason`) | `403`, `404` |
+| `GET /api/transfers/{transferId}` | `200`; status `Screening`, `Completed`, `Rejected` (`rejectionReason`, `screening-timeout` after 10 min without an answer) | `403`, `404` |
 | `POST /api/withdrawals` | `202` `{withdrawalId, status: "PayoutPending"}` + `Location` | `400`, `403`, `404`, `409`, `422` |
 | `GET /api/withdrawals/{withdrawalId}` | `200`; status `PayoutPending`, `Completed`, `Failed` (`failureReason`) | `403`, `404` |
 | `GET /api/me` | the caller's token claims | `401` |
@@ -217,16 +218,24 @@ opaque reference, never logged). `Idempotency-Key` is **required** on the three 
 `top-up:{walletId}:{key}`, `transfer:{fromWalletId}:{key}`, `withdrawal:{walletId}:{key}`. There is no endpoint to
 open a wallet: Wallet.Worker opens it on `kyc.customer-verified.v1`.
 
-`409` covers: not enough **available** balance (nothing stored), a card decline, a concurrent change of the wallet
-(optimistic concurrency on `wallets.version`), and the same key still in flight (`Retry-After`). Retry with the same
-key.
+`409` covers: not enough **available** balance (nothing stored), a concurrent change of the wallet (optimistic
+concurrency on `wallets.version`), and a racing request with the same key. Retry with the same key. A declined card is
+not an error: the top-up was accepted (`202`) and ends `Declined`.
+
+The top-up is asynchronous: one transaction stores the `Pending` top-up, the key with its `202` answer and
+`wallet.card-charge-requested.v1` (topic `partners.card-charge-requests`, key topUpId). Wallet.Worker credits the
+wallet on `partners.card-charge-approved.v1` (ledger posting, `wallet.topped-up.v1`) or marks it `Declined` on
+`partners.card-charge-declined.v1` (`wallet.top-up-declined.v1`). Only a transfer ends on a timer
+(`Sagas:TransferTimeout`, 10 min: rejected with `screening-timeout`, hold released); a top-up or withdrawal waiting too
+long raises `TopUpsStuckPending` (`Sagas:Monitoring:TopUpStuckAfter`, 5 min) or `WithdrawalsStuckPending`
+(`WithdrawalStuckAfter`, 30 min) instead, because the card gateway or the bank may still move the money.
 
 ### 3.3.2 Idempotency guards
 
 | Entry point | Guard |
 |---|---|
 | The three `POST`s | `Idempotency-Key` per operation and wallet: replay, `422`, `409` in flight; ownership checked first; keys expire after 24 h |
-| Card charge | Keyed by the top-up id, committed with the key before the charge; a retry resumes with the same id |
+| Card charge | One request per top-up, keyed by and carrying the top-up id, in the same transaction as the top-up and its key; the answer passes the inbox and a finished top-up ignores a later one |
 | `kyc.customer-verified.v1` | Inbox; unique `wallets.customer_id` (a racing second wallet is a retried conflict) |
 | Screening and payout results | Inbox; a finished transfer or withdrawal ignores later results (contradictions logged) |
 | Hold capture/release | A hold closes once; every change bumps `wallets.version` |
@@ -236,22 +245,24 @@ key.
 
 `ConnectionStrings:WalletConnection` (PgBouncer, transaction mode), `ConnectionStrings:Kafka` or
 `Messaging:Kafka:BootstrapServers`, `Database:MigrateOnStartup`, `Idempotency:KeyLifetime` (24 h),
-`Idempotency:InFlightLease` (30 s), `Idempotency:Cleanup:Enabled` / `Interval` (15 min) / `BatchSize` (1000),
-`Messaging:Outbox:*`, `Messaging:Consumer:*`, `Auth:*`, `Observability:*`.
+`Idempotency:Cleanup:Enabled` / `Interval` (15 min) / `BatchSize` (1000), `Sagas:TransferTimeout` (10 min),
+`Sagas:TimeoutSweep:*`, `Sagas:Monitoring:*` (`TopUpStuckAfter`, `WithdrawalStuckAfter`), `Messaging:Outbox:*`,
+`Messaging:Consumer:*`, `Auth:*`, `Observability:*`.
 
 ![Wallet database](../wallet/diagrams/wallet-erd.svg)
 
 ## 3.4 Payout
 
-Pays withdrawals out to a bank: the unreliable partner. Source: `microservices/Payout`.
+Pays withdrawals out to a bank: the unreliable partner. The bank is Partners' fake bank (3.5), reached only through
+Kafka. Source: `microservices/Payout`.
 
 | | |
 |---|---|
 | Owns | `Payout` |
-| Hosts | `Payout.API` (read-only HTTP, outbox relay, migrations) and `Payout.Worker` (consumer, payout processor, fake bank, pending monitor) |
-| Data | PostgreSQL `payout`: `payouts` (unique `withdrawal_id`, lease columns, `outcome_unknown`), outbox, inbox, and the fake bank's `fake_bank.payments` |
-| Produces | `payout.results` (`payout.succeeded.v1`, `payout.failed.v1`), keyed by withdrawal id, with stable event ids |
-| Consumes | `payout.requests` (`wallet.payout-requested.v1`; group `payout`, dead letters `payout.dlq`) |
+| Hosts | `Payout.API` (read-only HTTP, outbox relay, migrations) and `Payout.Worker` (consumers, payout processor, pending monitor) |
+| Data | PostgreSQL `payout`: `payouts` (unique `withdrawal_id`, lease columns, `outcome_unknown`, `answer_due_at`), outbox, inbox |
+| Produces | `payout.results` (`payout.succeeded.v1`, `payout.failed.v1`), keyed by withdrawal id, with stable event ids; `partners.bank-payment-requests` (`payout.bank-payment-requested.v1`, one per attempt), keyed by payout id |
+| Consumes | `payout.requests` (`wallet.payout-requested.v1`) and `partners.bank-payment-results` (accepted, declined, unavailable); group `payout`, dead letters `payout.dlq` |
 | Ports | API `127.0.0.1:18083`; IDE `5485` / `5486` |
 
 How a payout runs:
@@ -260,27 +271,33 @@ How a payout runs:
 payout.requests ──wallet.payout-requested.v1──► Payout.Worker consumer (inbox transaction)
                                                   └─ INSERT payouts (Pending, due now); duplicate withdrawalId → ignored
 Payout.Worker processor, every PollInterval or at once after a full batch:
-  1. claim   UPDATE payouts … WHERE id = ANY(ARRAY(SELECT … FOR UPDATE SKIP LOCKED LIMIT n)) → lease
-  2. attempt attempts += 1, outcome_unknown = true, saved before the call
-  3. call    fake bank, idempotency key = payoutId, timeout = BankTimeout
-  4. record  accepted → Succeeded + payout.succeeded.v1
-             declined → Failed (bank-declined) + payout.failed.v1
-             503      → Pending, next_attempt_at = now + backoff (or Failed, attempts-exhausted, if last)
-             timeout / error → Pending, outcome_unknown: asked again with the same key, never failed
+  1. claim    UPDATE payouts … WHERE id = ANY(ARRAY(SELECT … FOR UPDATE SKIP LOCKED LIMIT n)) → lease
+  2a. attempt attempts += 1, outcome_unknown = true, answer_due_at = now + BankTimeout, and
+              payout.bank-payment-requested.v1 {payoutId, attempt, …} in the outbox: one transaction
+  2b. timeout no answer by answer_due_at → outcome stays unknown, next attempt after the backoff, same key,
+              even past MaxAttempts: never failed
+Payout.API outbox relay ──► partners.bank-payment-requests (key payoutId) ──► Partners (fake bank)
+partners.bank-payment-results ──► Payout.Worker consumer (inbox transaction):
+             accepted    → Succeeded + payout.succeeded.v1
+             declined    → Failed (bank-declined) + payout.failed.v1
+             unavailable → Pending, next_attempt_at = now + backoff (or Failed, attempts-exhausted, if last);
+                           only for the latest attempt, else ignored
 Payout.API outbox relay ──► payout.results (keyed by withdrawalId)
 ```
 
 Backoff after `n` failed attempts: `min(MaxDelay, BaseDelay · 2^(n-1))` times a jitter factor in `[1 - Jitter, 1]`.
 
-| `Payout:Processor` | Default | `Payout:FakeBank` | Default |
-|---|---|---|---|
-| `Enabled` | `true` (`false` in Testing) | `FailureRate` | 0.2 |
-| `MaxAttempts` | 5 | `DeclineShare` | 0.2 of failures |
-| `BaseDelay` / `MaxDelay` | 2 s / 5 min | `Latency` | 50 ms |
-| `Jitter` | 0.5 | `HangFor` | 30 s |
-| `BankTimeout` | 5 s | `Seed` | none |
-| `Lease` | 30 s (must exceed twice `BankTimeout`) | | |
-| `BatchSize` / `PollInterval` | 10 / 1 s | | |
+| `Payout:Processor` | Default |
+|---|---|
+| `Enabled` | `true` (`false` in Testing) |
+| `MaxAttempts` | 5 |
+| `BaseDelay` / `MaxDelay` | 2 s / 5 min |
+| `Jitter` | 0.5 |
+| `BankTimeout` | 30 s (`PAYOUT_BANK_TIMEOUT`): how long an attempt waits for the bank's answer |
+| `Lease` | 30 s |
+| `BatchSize` / `PollInterval` | 10 / 1 s |
+
+The fake bank's own settings (`Partners:Bank:*`) and its memory (`fake_bank.payments`) live in Partners.
 
 **HTTP API** (`payout:read`): `GET /api/payouts/{payoutId}`, `GET /api/payouts?withdrawalId={id}` (body: ids, amount,
 currency, masked `beneficiaryRef`, `status` `Pending`/`Succeeded`/`Failed`, `attempts`, `nextAttemptAt`,
@@ -291,7 +308,33 @@ reports `payout.pending.count`, `payout.pending.stuck.count`, `payout.pending.ou
 `payout.pending.oldest.age` and `payout.pending.stuck.threshold`; the Prometheus alert `PayoutsStuckPending` fires on
 them (chapter 8).
 
-## 3.5 Notification
+## 3.5 Partners
+
+The outside world, faked: the card network Wallet charges for a top-up and the bank Payout pays withdrawals out to.
+Wallet and Payout reach it **only through Kafka**, one request topic and one result topic per partner, keyed by the
+partner's idempotency key. A worker only: no HTTP API. Source: `microservices/Partners`.
+
+| | |
+|---|---|
+| Owns | `CardCharge` (`fake_card.charges`), `BankPayment` (`fake_bank.payments`) |
+| Hosts | `Partners.Worker` (consumers, outbox relay, migrations; a web host only for `/health/live` and `/health/ready`) |
+| Data | PostgreSQL `partners`: `fake_card.charges` (one row per top-up id), `fake_bank.payments` (one row per payout id), outbox, inbox |
+| Consumes | `partners.card-charge-requests` (`wallet.card-charge-requested.v1`), `partners.bank-payment-requests` (`payout.bank-payment-requested.v1`); group `partners`, dead letters `partners.dlq` |
+| Produces | `partners.card-charge-results` (`partners.card-charge-approved.v1`, `-declined.v1`), key topUpId; `partners.bank-payment-results` (`partners.bank-payment-accepted.v1`, `-declined.v1`, `-unavailable.v1`), key payoutId |
+| Ports | none in compose (overlay `partners`, pulled in by `wallet` and `payout`); IDE `5885` (health only) |
+
+- **Card gateway** (`Partners:CardGateway`): approves every charge unless `DeclineRate` is set
+  (`PARTNERS_CARD_DECLINE_RATE`). The first request for a top-up id decides; the same id again re-sends the stored
+  answer under the same event id; the same id with another amount or currency is declined `idempotency-key-mismatch`.
+- **Bank** (`Partners:Bank`: `FailureRate` 0.2, `DeclineShare` 0.2, `Seed`): `FAIL-…` is always declined
+  (`account-closed`), `FLAKY-…` is unavailable twice then accepted, `OK-…` always accepted; anything else fails at
+  `FailureRate`, as a decline, a 503 (`unavailable`, nothing paid) or a **lost answer** (paid and stored, nothing
+  sent: Payout's next attempt with the same key gets the stored acceptance). The first definitive answer for a key is
+  re-sent for every later attempt; the beneficiary reference is read for its prefix only, never stored or logged.
+- Answers have stable event ids (from the event name and the key), so a re-sent answer is the same event and the
+  callers' inboxes drop the copy.
+
+## 3.6 Notification
 
 Tells customers what happened to their onboarding and their money. A **consumer only**: there is no Notification.API,
 by decision. Source: `microservices/Notification`.
@@ -328,7 +371,7 @@ by decision. Source: `microservices/Notification`.
 | `Smtp:Username`, `Smtp:Password` | unset (password is a secret) |
 | `Smtp:Timeout` | 15 s |
 
-## 3.6 Accounting
+## 3.7 Accounting
 
 The business's **general ledger**, built only from the published integration events (never another service's
 database). Source: `microservices/Accounting`.
@@ -379,7 +422,7 @@ from the withdrawal's Wallet events as soon as both are known.
 | `POST /api/journal-entries/{id}/reversal` `{"reason"}` | `accounting:adjust` | `201` new reversal, `200` the existing one, `404`, `409`, `400` |
 | `GET /api/reconciliation` | `accounting:read` | Trial balance, wallet mismatches, payout clearing, unsettled payouts, contradictions, open holds; `clean` |
 
-## 3.7 Audit (Go)
+## 3.8 Audit (Go)
 
 An append-only record of every integration event's **envelope** (never the payload), answering "what happened to
 customer X, and when?" without holding personal data. Source: `microservices/Audit` (own `go.mod`).
@@ -402,7 +445,7 @@ paging), `GET /api/audit/{eventId}`, health endpoints. The audit API has no auth
 environment variables (brokers, topics, group, batch size, ClickHouse address and the two passwords, which are
 required).
 
-## 3.8 Analytics (Go)
+## 3.9 Analytics (Go)
 
 Business analytics for the whole wallet from the integration events (deliberately not CDC: events are the published,
 versioned contract, carry no personal data by construction and need nothing new on PostgreSQL). Source:
@@ -438,7 +481,7 @@ overlay) every request needs `analytics:read`. With the `observability` overlay 
 KYC's own `/api/analytics/*` (ClickHouse database `kyc`) is a separate, internal projection of KYC's state that may use
 attributes no other service sees (country, age band); both stay.
 
-## 3.9 Realtime (Go)
+## 3.10 Realtime (Go)
 
 Pushes each signed-in user a WebSocket notification when something happens to **their own** customer or wallet, so
 the clients re-read instead of polling. Polling stays as the fallback. Source: `microservices/Realtime`.
@@ -465,7 +508,7 @@ wallet.events ───  from the end, no group)
 - Limits: `REALTIME_MAX_CONNECTIONS` (10000 per replica), `REALTIME_MAX_CONNECTIONS_PER_USER` (10), send buffer 32,
   ping every 25 s; origin check against `REALTIME_ALLOWED_ORIGINS`.
 
-## 3.10 Gateway (YARP)
+## 3.11 Gateway (YARP)
 
 The single public entry point on `http://localhost:18090` (overlay `gateway`, part of `all`). It holds no state.
 
@@ -492,10 +535,15 @@ through the gateway. Edge concerns:
 | Health | `/health/ready` from YARP's active checks, per service | `Health:RequiredClusters` |
 | Auth | Optional edge check of Chabi tokens (same `Auth:*`); `/realtime` and `/health/*` anonymous | `Auth:Enabled` |
 
-**Not done yet:** the clients still call the APIs directly. Setting `WEB_KYC_API_URL=http://gateway:8080/kyc` and
-`WEB_WALLET_API_URL=http://gateway:8080/wallet` in `devops/.env` sends the web client through it without code changes.
+**Clients:** all client traffic goes through the gateway. The web client's server-side proxy sends `/backend/kyc` and
+`/backend/wallet` to `http://gateway:8080/kyc` and `/wallet` (`GATEWAY_URL`) and turns a rewritten `Location` into its
+own `/backend/...` path; its browser opens live updates at `ws://localhost:18090/realtime/ws`. The mobile app derives
+`/kyc`, `/wallet` and `/realtime/ws` from one `GATEWAY_URL`. The message sandbox (a dev tool) and Chabi stay direct.
+`WEB_KYC_API_URL` / `WEB_WALLET_API_URL` (or the app's `KYC_API_URL` / `WALLET_API_URL`) bypass the gateway for one
+service. With the web client the gateway sees one client address, so without edge auth all its users share one
+rate-limit bucket; with `identity` each signed-in user has their own.
 
-## 3.11 Identity: Chabi
+## 3.12 Identity: Chabi
 
 [Chabi](https://github.com/rabbicse/chabi) (Go) owns users, passwords, sessions, roles and permissions; it is not a
 service in this repository. The compose overlay `identity` builds it from its repository at `CHABI_GIT_REF` (no
@@ -504,7 +552,7 @@ published image yet), stores data in database `identity` through PgBouncer, keep
 permissions, the `operator` role and the public application `wallet-app`. Token flow, roles and dev tokens are in
 chapter 7.
 
-## 3.12 Message sandbox (Go tool)
+## 3.13 Message sandbox (Go tool)
 
 `tools/message-sandbox` is a fake email and SMS provider: SMTP on `:1025` (any `AUTH` accepted), `POST /sms/send`, an
 inbox page at `/`, and a JSON API: `GET /api/messages?to=&channel=&limit=`, `GET /api/messages/{id}`,

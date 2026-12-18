@@ -12,6 +12,12 @@ public static class WalletTopics
     /// <summary>Payout requests for Payout, keyed by withdrawal id.</summary>
     public const string PayoutRequests = "payout.requests";
 
+    /// <summary>Card charge requests for the card gateway in Partners, keyed by top-up id.</summary>
+    public const string CardChargeRequests = "partners.card-charge-requests";
+
+    /// <summary>Consumed: the card gateway's answers (approved, declined), keyed by top-up id.</summary>
+    public const string CardChargeResults = "partners.card-charge-results";
+
     /// <summary>Consumed: KYC's customer events (Wallet handles <c>kyc.customer-verified.v1</c>).</summary>
     public const string KycCustomers = "kyc.customers";
 

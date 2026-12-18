@@ -17,6 +17,13 @@ public sealed record CustomerCreatedIntegrationEvent(Guid CustomerId, string Fir
 public sealed record CustomerUpdatedIntegrationEvent(Guid CustomerId, string FirstName, string LastName, string Status)
     : IntegrationEvent;
 
+/// <summary>
+/// <c>kyc.customer-deleted.v1</c> on <c>kyc.customers</c> (ids only): the customer was deleted, so Screening erases the
+/// names it stored for them at once instead of waiting for the 30-day purge.
+/// </summary>
+[EventName("kyc.customer-deleted.v1")]
+public sealed record CustomerDeletedIntegrationEvent(Guid CustomerId) : IntegrationEvent;
+
 /// <summary><c>wallet.transfer-screening-requested.v1</c> on <c>screening.requests</c>: screen a transfer.</summary>
 [EventName("wallet.transfer-screening-requested.v1")]
 public sealed record TransferScreeningRequestedIntegrationEvent(

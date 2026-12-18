@@ -126,7 +126,7 @@ reports the money.
 ## HTTP API
 
 Port `127.0.0.1:18087` in compose (`accounting-api:8080`; the gateway routes `/accounting/**` there). All reads need
-`accounting:read`, the reversal `accounting:adjust` (both in the `operator` role of `identity-init`); auth is off in
+`accounting:read`, the reversal `accounting:adjust` alone (its own controller, so the read policy does not apply to it; both in the `operator` role of `identity-init`); auth is off in
 Development, Docker and Testing. Times are UTC; `asOf` filters by the entries' business time (`occurred-on`), and an
 `asOf` balance includes the entries effective at or before it.
 

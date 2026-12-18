@@ -149,6 +149,32 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
         }
     }
 
+    [Fact]
+    public async Task Reversing_an_entry_needs_only_the_accounting_adjust_permission()
+    {
+        var path = new Uri($"/api/journal-entries/{Guid.NewGuid()}/reversal", UriKind.Relative);
+
+        // accounting:adjust without accounting:read: the read policy does not apply to the reversal.
+        using (var adjuster = ClientWith(factory.Token(Audience, permissions: ["accounting:adjust"])))
+        using (var response = await adjuster.PostAsync(path, JsonContent.Create(new { reason = "test" })))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode); // allowed in; no such entry
+        }
+
+        // ...and adjust alone does not open the read endpoints.
+        using (var adjuster = ClientWith(factory.Token(Audience, permissions: ["accounting:adjust"])))
+        using (var response = await adjuster.GetAsync(new Uri($"/api/journal-entries/{Guid.NewGuid()}", UriKind.Relative)))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using (var anonymous = factory.CreateClient())
+        using (var response = await anonymous.PostAsync(path, JsonContent.Create(new { reason = "test" })))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+    }
+
     private HttpClient ClientWith(string token)
     {
         var client = factory.CreateClient();

@@ -15,10 +15,16 @@
       "sublabel": "signs up"
     },
     {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "YARP, /kyc"
+    },
+    {
       "id": "kyc",
       "type": "backend",
       "label": "KYC",
-      "sublabel": "Customer aggregate"
+      "sublabel": "event sourced"
     },
     {
       "id": "kafka",
@@ -42,28 +48,28 @@
       "id": "notification",
       "type": "backend",
       "label": "Notification",
-      "sublabel": "email to the message sandbox"
+      "sublabel": "email"
     }
   ],
   "segments": [
     {
       "from": 152,
-      "to": 320,
+      "to": 410,
       "label": "Register"
     },
     {
-      "from": 332,
-      "to": 466,
+      "from": 422,
+      "to": 566,
       "label": "Screen the customer"
     },
     {
-      "from": 478,
-      "to": 778,
+      "from": 578,
+      "to": 909,
       "label": "Case 1: cleared"
     },
     {
-      "from": 790,
-      "to": 958,
+      "from": 921,
+      "to": 1105,
       "label": "Case 2: flagged"
     }
   ],
@@ -71,116 +77,124 @@
     {
       "id": "register",
       "from": "app",
-      "to": "kyc",
-      "y": 170,
-      "label": "POST /api/customers",
+      "to": "gateway",
+      "label": "POST /kyc/api/customers",
       "variant": "emphasis",
-      "note": "one tx: Customer (Pending) + outbox row"
+      "y": 170
+    },
+    {
+      "id": "forward",
+      "from": "gateway",
+      "to": "kyc",
+      "label": "POST /api/customers",
+      "note": "append CustomerCreated to customer-{id} (EventStoreDB)",
+      "y": 210
     },
     {
       "id": "created",
       "from": "kyc",
       "to": "app",
-      "y": 236,
       "label": "201 Created (Pending)",
-      "variant": "return"
+      "variant": "return",
+      "y": 295
     },
     {
       "id": "publish-created",
       "from": "kyc",
       "to": "kafka",
-      "y": 270,
       "label": "kyc.customer-created.v1",
       "variant": "dashed",
-      "note": "outbox relay, topic kyc.customers"
+      "note": "publisher + outbox relay, topic kyc.customers",
+      "y": 335
     },
     {
       "id": "consume-created",
       "from": "kafka",
       "to": "screening",
-      "y": 350,
       "label": "customer-created | -updated",
       "variant": "dashed",
-      "note": "inbox dedupe; name vs fake sanctions list"
+      "note": "inbox dedupe; name vs fake sanctions list",
+      "y": 440
     },
     {
-      "id": "publish-result",
+      "id": "publish-screened",
       "from": "screening",
       "to": "kafka",
-      "y": 416,
       "label": "customer-cleared | -flagged.v1",
       "variant": "dashed",
-      "note": "topic screening.results"
+      "note": "topic screening.results",
+      "y": 508
     },
     {
       "id": "consume-cleared",
       "from": "kafka",
       "to": "kyc",
-      "y": 496,
       "label": "screening.customer-cleared.v1",
       "variant": "dashed",
-      "note": "Verify(): Pending → Verified"
+      "note": "Verify(): Pending → Verified",
+      "y": 596
     },
     {
       "id": "publish-verified",
       "from": "kyc",
       "to": "kafka",
-      "y": 562,
       "label": "kyc.customer-verified.v1",
-      "variant": "dashed"
+      "variant": "dashed",
+      "note": "carries ownerId (token sub)",
+      "y": 664
     },
     {
       "id": "consume-verified",
       "from": "kafka",
       "to": "wallet",
-      "y": 596,
       "label": "customer-verified",
       "variant": "dashed",
-      "note": "store verified customer; open wallet, balance 0"
+      "note": "store verified customer; open wallet, balance 0",
+      "y": 732
     },
     {
       "id": "publish-opened",
       "from": "wallet",
       "to": "kafka",
-      "y": 662,
       "label": "wallet.opened.v1",
       "variant": "dashed",
-      "note": "topic wallet.events"
+      "note": "topic wallet.events",
+      "y": 817
     },
     {
-      "id": "notify-welcome",
+      "id": "notify-opened",
       "from": "kafka",
       "to": "notification",
-      "y": 728,
       "label": "wallet.opened.v1",
       "variant": "dashed",
-      "note": "welcome email"
+      "note": "welcome email",
+      "y": 868
     },
     {
       "id": "consume-flagged",
       "from": "kafka",
       "to": "kyc",
-      "y": 808,
       "label": "customer-flagged.v1 (sanctions-match)",
       "variant": "dashed",
-      "note": "Reject(sanctions-match): Pending → Rejected"
+      "note": "Reject(sanctions-match): Pending → Rejected",
+      "y": 939
     },
     {
       "id": "publish-rejected",
       "from": "kyc",
       "to": "kafka",
-      "y": 874,
       "label": "kyc.customer-rejected.v1",
-      "variant": "dashed"
+      "variant": "dashed",
+      "y": 1007
     },
     {
       "id": "notify-rejected",
       "from": "kafka",
       "to": "notification",
-      "y": 908,
       "label": "customer-rejected",
       "variant": "dashed",
-      "note": "rejected email; no wallet is opened"
+      "note": "rejected email; no wallet is opened",
+      "y": 1047
     }
   ],
   "cards": [
@@ -196,7 +210,7 @@
       "dot": "cyan",
       "title": "Delivery",
       "items": [
-        "Every event leaves through a transactional outbox",
+        "KYC appends to its event store; a publisher stages each event in the outbox, other services commit theirs with the change",
         "Every consumer stores the event id in an inbox, so redelivery is harmless"
       ]
     },

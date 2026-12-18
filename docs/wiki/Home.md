@@ -31,7 +31,8 @@ One page per service, linking to its README and docs:
 | [[KYC Service]] | Customer registration and verification; the reference service | C#, PostgreSQL / SQL Server, EventStoreDB, MongoDB, Elasticsearch, ClickHouse, MinIO |
 | [[Screening Service]] | AML screening of names and transfers, fuzzy matching fed by CDC | C#, PostgreSQL, Elasticsearch, Debezium |
 | [[Wallet Service]] | Wallets, top-ups, transfer and withdrawal sagas, double-entry ledger | C#, PostgreSQL |
-| [[Payout Service]] | Withdrawals to a fake, unreliable bank: retries, durable partner idempotency | C#, PostgreSQL |
+| [[Payout Service]] | Withdrawals to a fake, unreliable bank asked over Kafka: retries, answer deadline, partner idempotency | C#, PostgreSQL |
+| [[Partners Service]] | The fake card gateway and bank, reached only through Kafka (worker only) | C#, PostgreSQL |
 | [[Notification Service]] | Emails customers about onboarding and money (worker only) | C#, PostgreSQL, SMTP |
 | [[Accounting Service]] | General ledger built from the events | C#, PostgreSQL |
 | [[API Gateway]] | One entry point: routes, rate limits, edge auth | C#, YARP |

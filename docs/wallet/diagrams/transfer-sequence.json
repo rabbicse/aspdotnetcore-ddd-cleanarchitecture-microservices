@@ -12,7 +12,13 @@
       "id": "app",
       "type": "frontend",
       "label": "Sender app",
-      "sublabel": "sends money"
+      "sublabel": "web / mobile"
+    },
+    {
+      "id": "gateway",
+      "type": "security",
+      "label": "Gateway",
+      "sublabel": "YARP, /wallet"
     },
     {
       "id": "wallet",
@@ -36,129 +42,161 @@
       "id": "notification",
       "type": "backend",
       "label": "Notification",
-      "sublabel": "email to the message sandbox"
+      "sublabel": "email"
     }
   ],
   "segments": [
     {
       "from": 152,
-      "to": 352,
+      "to": 432,
       "label": "Request and hold"
     },
     {
-      "from": 364,
-      "to": 498,
+      "from": 444,
+      "to": 588,
       "label": "Screen the transfer"
     },
     {
-      "from": 510,
-      "to": 722,
+      "from": 600,
+      "to": 812,
       "label": "Case 4: cleared"
     },
     {
-      "from": 734,
-      "to": 902,
+      "from": 824,
+      "to": 1019,
       "label": "Case 5: flagged (compensation)"
+    },
+    {
+      "from": 1031,
+      "to": 1192,
+      "label": "Timeout: no answer in 10 min"
     }
   ],
   "messages": [
     {
       "id": "request",
       "from": "app",
-      "to": "wallet",
-      "y": 170,
-      "label": "POST /api/transfers + Idempotency-Key",
+      "to": "gateway",
+      "label": "POST /wallet/api/transfers",
       "variant": "emphasis",
-      "note": "one tx: hold on sender, Transfer = Screening, outbox row"
+      "note": "Idempotency-Key",
+      "y": 170
+    },
+    {
+      "id": "forward",
+      "from": "gateway",
+      "to": "wallet",
+      "label": "POST /api/transfers",
+      "note": "one tx: hold on sender, Screening, outbox row",
+      "y": 221
     },
     {
       "id": "accepted",
       "from": "wallet",
       "to": "app",
-      "y": 236,
       "label": "202 Accepted (transferId)",
       "variant": "return",
-      "note": "not enough funds: 409, nothing stored"
+      "note": "not enough funds: 409, nothing stored",
+      "y": 306
     },
     {
       "id": "publish-request",
       "from": "wallet",
       "to": "kafka",
-      "y": 302,
       "label": "wallet.transfer-screening-requested.v1",
       "variant": "dashed",
-      "note": "topic screening.requests"
+      "note": "topic screening.requests",
+      "y": 374
     },
     {
       "id": "consume-request",
       "from": "kafka",
       "to": "screening",
-      "y": 382,
       "label": "screening requested",
       "variant": "dashed",
-      "note": "amount > 50,000 or recipient flagged?"
+      "note": "over 50,000 BDT or a party flagged?",
+      "y": 462
     },
     {
       "id": "publish-result",
       "from": "screening",
       "to": "kafka",
-      "y": 448,
       "label": "transfer-cleared | -flagged.v1",
       "variant": "dashed",
-      "note": "topic screening.results"
+      "note": "topic screening.results",
+      "y": 530
     },
     {
       "id": "consume-cleared",
       "from": "kafka",
       "to": "wallet",
-      "y": 528,
       "label": "screening.transfer-cleared.v1",
       "variant": "dashed",
-      "note": "one tx: capture hold, debit sender, credit recipient, 2 ledger entries, Completed"
+      "note": "one tx: capture hold, credit recipient, ledger, Completed",
+      "y": 618
     },
     {
       "id": "publish-completed",
       "from": "wallet",
       "to": "kafka",
-      "y": 606,
       "label": "wallet.transfer-completed.v1",
       "variant": "dashed",
-      "note": "topic wallet.events"
+      "note": "topic wallet.events",
+      "y": 703
     },
     {
       "id": "notify-completed",
       "from": "kafka",
       "to": "notification",
-      "y": 672,
       "label": "transfer-completed",
       "variant": "dashed",
-      "note": "email sender and recipient"
+      "note": "email sender and recipient",
+      "y": 754
     },
     {
       "id": "consume-flagged",
       "from": "kafka",
       "to": "wallet",
-      "y": 752,
       "label": "screening.transfer-flagged.v1",
       "variant": "dashed",
-      "note": "one tx: release hold, Transfer = Rejected"
+      "note": "one tx: release hold, Rejected",
+      "y": 842
     },
     {
       "id": "publish-rejected",
       "from": "wallet",
       "to": "kafka",
-      "y": 818,
       "label": "wallet.transfer-rejected.v1",
-      "variant": "dashed"
+      "variant": "dashed",
+      "note": "Screening's reason code",
+      "y": 910
     },
     {
       "id": "notify-rejected",
       "from": "kafka",
       "to": "notification",
-      "y": 852,
       "label": "transfer-rejected",
       "variant": "dashed",
-      "note": "email sender"
+      "note": "email sender",
+      "y": 978
+    },
+    {
+      "id": "publish-timeout",
+      "from": "wallet",
+      "to": "kafka",
+      "label": "wallet.transfer-rejected.v1",
+      "variant": "dashed",
+      "note": "Wallet.Worker sweep: release hold, reason screening-timeout",
+      "y": 1049
+    },
+    {
+      "id": "notify-timeout",
+      "from": "kafka",
+      "to": "notification",
+      "label": "transfer-rejected",
+      "variant": "dashed",
+      "note": "email sender; a late result is ignored",
+      "y": 1134
     }
   ],
   "cards": [
@@ -172,10 +210,10 @@
     },
     {
       "dot": "amber",
-      "title": "Holds",
+      "title": "Holds and timeout",
       "items": [
-        "A hold lowers the available balance, not the balance",
-        "Releasing the hold is the compensating action"
+        "A hold lowers the available balance, not the balance; releasing it is the compensation",
+        "A transfer still in Screening after Sagas:TransferTimeout (10 min) is rejected with screening-timeout and its hold released"
       ]
     },
     {

@@ -6,7 +6,7 @@
   devops\scripts\up.ps1 [overlay ...] [-- <docker compose args>]
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
-  Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | notification | accounting | web | realtime
+  Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | partners | notification | accounting | web | realtime
             | gateway | analytics | audit | observability | loadtest | all
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
@@ -15,13 +15,15 @@
     "analytics" adds KYC's ClickHouse analytics and the Analytics service (Go consumer + API on :18085).
     "audit" adds the audit trail (Go consumer + API on ClickHouse).
     "wallet", "screening", "payout" add each service's API (:18081, :18082, :18083) and worker.
+    "partners" adds Partners.Worker (fake card gateway + fake bank, reached only through Kafka); "wallet" and
+              "payout" imply it.
     "screening" implies "search" (sanctions matching on Elasticsearch) and adds Kafka Connect/Debezium (:18084).
     "notification" adds Notification.Worker and the message sandbox (http://localhost:18099, SMTP localhost:11025).
     "accounting" adds the general ledger: Accounting API (:18087) and worker.
-    "web" adds the Next.js web client (http://localhost:13080).
+    "web" adds the Next.js web client (http://localhost:13080) and implies "gateway" (its only way to the APIs).
     "realtime" adds the WebSocket push service (ws://localhost:18086/ws).
     "gateway" adds the YARP API gateway (http://localhost:18090): /kyc, /wallet, /screening, /payout, /analytics, ...
-    "all"   = postgres search minio wallet screening payout notification accounting web realtime gateway analytics audit observability
+    "all"   = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability
               (identity is opt-in: "all identity" turns auth on)
   Without "-- ...", the command is: up --build --detach --wait
 
@@ -43,7 +45,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; notification = $false; accounting = $false; web = $false; realtime = $false; gateway = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; partners = $false; notification = $false; accounting = $false; web = $false; realtime = $false; gateway = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -53,7 +55,7 @@ for ($i = 0; $i -lt $args.Count; $i++) {
         break
     }
     switch ($a) {
-        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.wallet = $true; $want.screening = $true; $want.payout = $true; $want.notification = $true; $want.accounting = $true; $want.web = $true; $want.realtime = $true; $want.gateway = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
+        'all'  { $want.postgres = $true; $want.search = $true; $want.minio = $true; $want.wallet = $true; $want.screening = $true; $want.payout = $true; $want.partners = $true; $want.notification = $true; $want.accounting = $true; $want.web = $true; $want.realtime = $true; $want.gateway = $true; $want.analytics = $true; $want.audit = $true; $want.observability = $true }
         { $_ -in '-h', '--help', '-?' } { Get-Help $PSCommandPath -Detailed; exit 0 }
         default {
             if (-not $want.ContainsKey($a)) {
@@ -74,6 +76,10 @@ if (-not $any -or $want.mssql) { $want.postgres = $true }
 if (-not $want.postgres -and -not $want.mssql) { $want.postgres = $true }
 # Screening matches names on Elasticsearch, which the search overlay provides.
 if ($want.screening) { $want.search = $true }
+# Top-ups (wallet) and payouts (payout) reach the card gateway and the bank only through Partners, over Kafka.
+if ($want.wallet -or $want.payout) { $want.partners = $true }
+# The web client reaches KYC, Wallet and Realtime through the API gateway.
+if ($want.web) { $want.gateway = $true }
 
 if (-not (Test-Path $envFile)) {
     Write-Error "Missing $envFile. Create it first:  Copy-Item devops\.env.example devops\.env  (then replace CHANGE_ME values)"
@@ -84,7 +90,7 @@ if (-not (Test-Path $envFile)) {
 $files = @('-f', (Join-Path $composeDir 'compose.yml'))
 # ClickHouse serves both analytics and the audit trail; the audit services export traces when observability is on.
 # identity after the services: it switches their auth on.
-$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'identity')
+$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'identity')
 foreach ($svc in 'wallet', 'screening', 'payout', 'accounting', 'web', 'realtime', 'gateway') {
     $overlays += "$svc.identity"
     $want["$svc.identity"] = $want[$svc] -and $want.identity
@@ -92,7 +98,7 @@ foreach ($svc in 'wallet', 'screening', 'payout', 'accounting', 'web', 'realtime
 if ($want.analytics -or $want.audit) { $overlays += 'clickhouse' }
 $overlays += 'analytics', 'audit', 'observability'
 # Each service's OTLP export, after compose.observability.yml (the collector) and the service's own file.
-foreach ($svc in 'wallet', 'screening', 'payout', 'notification', 'accounting') {
+foreach ($svc in 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting') {
     $overlays += "$svc.observability"
     $want["$svc.observability"] = $want[$svc] -and $want.observability
 }

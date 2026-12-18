@@ -19,7 +19,9 @@ this page is its summary.
 - [[Wallet Service]]: wallets, top-ups, transfer and withdrawal sagas, double-entry ledger, idempotency key expiry
 - [[Screening Service]]: sanctions table with an admin API, fuzzy matching on Elasticsearch fed by Debezium CDC,
   transfer rules, 30-day name purge
-- [[Payout Service]]: fake bank, retries with backoff and jitter, durable partner idempotency, stuck-payout alert
+- [[Payout Service]]: the bank over Kafka, retries with backoff and jitter, answer deadline, stuck-payout alert
+- [[Partners Service]]: the fake card gateway and bank as a service of their own, reached only through Kafka;
+  asynchronous top-ups, a transfer screening timeout
 - [[Notification Service]]: emails through the Go message sandbox, never sent twice
 - Event contract [docs/events.md](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/events.md);
   topics created up front by `kafka-init`
@@ -30,7 +32,8 @@ this page is its summary.
 - [[Audit Service]] (Go): envelope-only audit trail on ClickHouse
 - [[Analytics Service]] (Go): business analytics from the events, Grafana *Wallet business*
 - [[Realtime Service]] (Go): WebSocket push of a user's own events
-- [[API Gateway]] (YARP): routes every API and the WebSocket, rate limits, edge auth
+- [[API Gateway]] (YARP): routes every API and the WebSocket, rate limits, edge auth; the web and mobile clients
+  reach the services only through it
 - Identity with [Chabi](https://github.com/rabbicse/chabi): every API verifies its tokens (overlay `identity`)
 - Clients: Next.js web and Flutter mobile (Android and iOS in CI)
 - One compose stack (`up.sh all`), observability for every service, one CI workflow per service
@@ -46,10 +49,8 @@ this page is its summary.
 
 ## Next
 
-- Clients call the gateway only (today they call KYC and Wallet directly)
-- Regenerate the system-design diagrams (gateway and Realtime still drawn as planned; add Accounting and Analytics)
-- Screening: erase the name on `kyc.customer-deleted.v1`; a real sanctions list import and phonetic matching
-- Payout: retention for `fake_bank.payments`; an Alertmanager and a manual-review state
+- Screening: a real sanctions list import and phonetic matching
+- Partners: retention for `fake_bank.payments`; Payout: an Alertmanager and a manual-review state
 - Accounting: `amount` + `currency` on `payout.succeeded.v1`, a card settlement event, a daily close
 - Audit: metrics, a Grafana panel, an optional retention TTL
 - Storyline: a k6 scenario for transfers; one trace across every service in Jaeger

@@ -179,6 +179,7 @@ Published (outbox, relay in Screening.API), topic `screening.results`:
 | Topic | Event | Consumer → command |
 |---|---|---|
 | `kyc.customers` | `kyc.customer-created.v1`, `kyc.customer-updated.v1` (others skipped) | `CustomerScreeningConsumer` → `ScreenCustomerCommand` (source event id = `ConsumeContext.EventId`, version = `occurred-on`) |
+| `kyc.customers` | `kyc.customer-deleted.v1` | `CustomerErasureConsumer` → `ForgetCustomerNameCommand`: `ForgetName` on every customer check of the customer still holding a name (idempotent by state, no event) |
 | `screening.requests` | `wallet.transfer-screening-requested.v1` | `TransferScreeningConsumer` → `ScreenTransferCommand` |
 
 Internal CDC (not events): Debezium writes `screening.cdc.sanctions_entries` (1 partition, compacted) and
@@ -350,8 +351,9 @@ Compose: `compose.screening.yml` (`screening-api` on `127.0.0.1:18082`, `screeni
 
 From the [README](../../../microservices/Screening/README.md#not-done-yet) and the development to-do:
 
-- `kyc.customer-deleted.v1` is not consumed yet, so a deleted customer's name is erased only by the 30-day purge.
-- No `screening:review` (an operator overriding a flag).
+- Fixed: `kyc.customer-deleted.v1` is consumed (`CustomerErasureConsumer` → `ForgetCustomerNameCommand`), so a deleted
+  customer's name is erased at once, not only by the 30-day purge.
+- No operator override of a flag, hence no `screening:review` (fixed: no longer granted by `identity-init`).
 - The list is a fictional demo seed; no real list import (OFAC, UN, EU) and no transliteration or phonetic matching.
 - Customer results carry no reference to the KYC event they screened, so KYC recognises stale results by time only
   (KYC finding 10).

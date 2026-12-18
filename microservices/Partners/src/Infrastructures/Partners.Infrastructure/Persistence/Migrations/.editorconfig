@@ -1,0 +1,3 @@
+# EF Core migrations are generated code: no code-analysis warnings on them.
+[*.cs]
+generated_code = true

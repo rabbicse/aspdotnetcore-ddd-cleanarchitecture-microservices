@@ -11,8 +11,8 @@
     {
       "id": "client",
       "type": "frontend",
-      "label": "Wallet client",
-      "sublabel": "web / mobile, REST",
+      "label": "Web and mobile clients",
+      "sublabel": "Next.js proxy, Flutter app",
       "pos": [
         400,
         40
@@ -26,8 +26,8 @@
       "id": "gateway",
       "type": "security",
       "label": "API gateway",
-      "sublabel": "YARP + Chabi tokens",
-      "tag": "planned",
+      "sublabel": "YARP :18090, /kyc /wallet",
+      "tag": "done",
       "pos": [
         400,
         160
@@ -56,7 +56,7 @@
       "id": "kyc-read",
       "type": "database",
       "label": "KYC read side",
-      "sublabel": "MongoDB, cache, EventStoreDB, Elasticsearch",
+      "sublabel": "MongoDB, cache, Elasticsearch",
       "pos": [
         20,
         440
@@ -69,8 +69,8 @@
     {
       "id": "kyc-db",
       "type": "database",
-      "label": "kyc DB",
-      "sublabel": "PostgreSQL, outbox",
+      "label": "KYC write stores",
+      "sublabel": "EventStoreDB, PostgreSQL outbox",
       "pos": [
         20,
         160
@@ -141,7 +141,7 @@
       "id": "payout",
       "type": "backend",
       "label": "Payout",
-      "sublabel": "retry x5, backoff, same key",
+      "sublabel": "retries, backoff, same key",
       "pos": [
         1050,
         300
@@ -163,20 +163,6 @@
       "size": [
         180,
         60
-      ]
-    },
-    {
-      "id": "bank",
-      "type": "external",
-      "label": "Fake bank partner",
-      "sublabel": "fails ~1 call in 5",
-      "pos": [
-        1070,
-        440
-      ],
-      "size": [
-        170,
-        64
       ]
     },
     {
@@ -261,7 +247,7 @@
         440
       ],
       "size": [
-        700,
+        1180,
         64
       ]
     },
@@ -278,6 +264,34 @@
         190,
         60
       ]
+    },
+    {
+      "id": "partners",
+      "type": "backend",
+      "label": "Partners",
+      "sublabel": "fake card gateway + bank",
+      "pos": [
+        1300,
+        300
+      ],
+      "size": [
+        200,
+        60
+      ]
+    },
+    {
+      "id": "partners-db",
+      "type": "database",
+      "label": "partners DB",
+      "sublabel": "PostgreSQL, inbox + outbox",
+      "pos": [
+        1310,
+        160
+      ],
+      "size": [
+        190,
+        60
+      ]
     }
   ],
   "connections": [
@@ -285,20 +299,20 @@
       "id": "client-gateway",
       "from": "client",
       "to": "gateway",
-      "label": "HTTPS",
+      "label": "HTTPS, WebSocket",
       "variant": "emphasis"
     },
     {
       "id": "gateway-kyc",
       "from": "gateway",
       "to": "kyc",
-      "label": "register"
+      "label": "/kyc: register"
     },
     {
       "id": "gateway-wallet",
       "from": "gateway",
       "to": "wallet",
-      "label": "top-up, transfer, withdraw",
+      "label": "/wallet: money moves",
       "variant": "emphasis"
     },
     {
@@ -363,9 +377,7 @@
       "from": "payout",
       "to": "kafka",
       "label": "payout.results",
-      "variant": "dashed",
-      "fromSide": "bottom",
-      "toSide": "right"
+      "variant": "dashed"
     },
     {
       "id": "kafka-notification",
@@ -373,12 +385,6 @@
       "to": "notification",
       "label": "customer events",
       "variant": "dashed"
-    },
-    {
-      "id": "payout-bank",
-      "from": "payout",
-      "to": "bank",
-      "label": "HTTP payout"
     },
     {
       "id": "notification-sandbox",
@@ -418,6 +424,26 @@
       "from": "analytics",
       "to": "audit-db",
       "label": "facts"
+    },
+    {
+      "id": "partners-db-write",
+      "from": "partners",
+      "to": "partners-db",
+      "label": "charges, payments"
+    },
+    {
+      "id": "kafka-partners",
+      "from": "kafka",
+      "to": "partners",
+      "label": "partners.*-requests",
+      "variant": "dashed"
+    },
+    {
+      "id": "partners-kafka",
+      "from": "partners",
+      "to": "kafka",
+      "label": "partners.*-results",
+      "variant": "dashed"
     }
   ],
   "cards": [
@@ -425,8 +451,8 @@
       "dot": "cyan",
       "title": "Async only between services",
       "items": [
-        "Every service publishes through a transactional outbox and consumes through an idempotent inbox",
-        "Arrows to Kafka show each service's main topic; it also consumes the topics it needs (see the events data flow)"
+        "Every service publishes through a transactional outbox and consumes through an idempotent inbox; no HTTP calls between services",
+        "Arrows to Kafka show each service main topics; it also consumes the topics it needs (see the events data flow)"
       ]
     },
     {
@@ -439,10 +465,10 @@
     },
     {
       "dot": "amber",
-      "title": "Planned edge",
+      "title": "Edge and partners",
       "items": [
-        "The YARP gateway with Chabi tokens comes last; until then clients call KYC and Wallet directly",
-        "Traces from every service go to Jaeger over OTLP"
+        "Web (through its Next.js server proxy) and mobile call the YARP gateway; live updates use its /realtime/ws route",
+        "The fake card gateway and fake bank live in Partners, reached only through Kafka, keyed by topUpId and payoutId"
       ]
     },
     {

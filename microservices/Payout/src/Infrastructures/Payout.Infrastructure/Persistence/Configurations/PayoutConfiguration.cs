@@ -23,6 +23,7 @@ internal sealed class PayoutConfiguration : IEntityTypeConfiguration<PayoutAggre
         builder.HasKey(payout => payout.Id);
         builder.Ignore(payout => payout.DomainEvents);
         builder.Ignore(payout => payout.IsFinal);
+        builder.Ignore(payout => payout.IsAwaitingAnswer);
 
         builder.Property(payout => payout.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(payout => payout.WithdrawalId).HasColumnName("withdrawal_id");
@@ -38,6 +39,7 @@ internal sealed class PayoutConfiguration : IEntityTypeConfiguration<PayoutAggre
         builder.Property(payout => payout.FailureReason).HasColumnName("failure_reason").HasMaxLength(PayoutAggregate.MaxCodeLength);
         builder.Property(payout => payout.LastError).HasColumnName("last_error").HasMaxLength(PayoutAggregate.MaxCodeLength);
         builder.Property(payout => payout.OutcomeUnknown).HasColumnName("outcome_unknown");
+        builder.Property(payout => payout.AnswerDueAt).HasColumnName("answer_due_at");
         builder.Property(payout => payout.CreatedAt).HasColumnName("created_at");
         builder.Property(payout => payout.UpdatedAt).HasColumnName("updated_at");
         builder.Property(payout => payout.CompletedAt).HasColumnName("completed_at");

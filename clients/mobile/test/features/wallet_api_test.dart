@@ -83,37 +83,45 @@ void main() {
     expect(ledger.last.label, 'Transfer out');
   });
 
-  test('a top-up sends the amount in minor units and the Idempotency-Key', () async {
+  test('a top-up sends the amount in minor units and the Idempotency-Key, and is accepted (202)', () async {
     late http.Request seen;
     final result = await _api((request) async {
       seen = request;
-      return _json({
-        'topUpId': 't1',
-        'walletId': 'w1',
-        'amount': 123450,
-        'currency': 'BDT',
-        'balance': 273450,
-        'availableBalance': 223450,
-      }, 201);
+      return _json({'topUpId': 't1', 'status': 'Pending'}, 202);
     }).topUp('w1', amount: 123450, idempotencyKey: 'k-1');
 
     expect(seen.method, 'POST');
     expect(seen.url.path, '/api/wallets/w1/top-ups');
     expect(seen.headers['Idempotency-Key'], 'k-1');
     expect(jsonDecode(seen.body), {'amount': 123450});
-    expect(result.balance, 273450);
+    expect(result.topUpId, 't1');
+    expect(result.status, 'Pending');
     expect(result.replayed, isFalse);
   });
 
   test('a replayed top-up is recognised from the Idempotency-Replayed header', () async {
     final result = await _api(
-      (_) async => _json(
-        {'topUpId': 't1', 'walletId': 'w1', 'amount': 500, 'currency': 'BDT', 'balance': 500, 'availableBalance': 500},
-        201,
-        {'idempotency-replayed': 'true'},
-      ),
+      (_) async => _json({'topUpId': 't1', 'status': 'Pending'}, 202, {'idempotency-replayed': 'true'}),
     ).topUp('w1', amount: 500, idempotencyKey: 'k-1');
     expect(result.replayed, isTrue);
+  });
+
+  test('a top-up is read back with its status', () async {
+    late http.Request seen;
+    final topUp = await _api((request) async {
+      seen = request;
+      return _json({
+        'topUpId': 't1',
+        'walletId': 'w1',
+        'amount': 500,
+        'currency': 'BDT',
+        'status': 'Declined',
+        'declineReason': 'card-declined',
+      });
+    }).topUpStatus('t1');
+    expect(seen.url.path, '/api/top-ups/t1');
+    expect(topUp.outcome, OperationStatus.failed);
+    expect(topUp.declineReason, 'card-declined');
   });
 
   test('retrying a top-up after a dropped connection reuses the Idempotency-Key', () async {
@@ -122,18 +130,12 @@ void main() {
     final api = _api((request) async {
       keysSent.add(request.headers['Idempotency-Key']);
       if (++calls == 1) throw http.ClientException('connection reset');
-      return _json({
-        'topUpId': 't1',
-        'walletId': 'w1',
-        'amount': 500,
-        'currency': 'BDT',
-        'balance': 500,
-        'availableBalance': 500,
-      }, 201);
+      return _json({'topUpId': 't1', 'status': 'Pending'}, 202);
     });
     final keys = IdempotencyKeys();
 
-    Future<TopUpResult> attempt() => keys.run(('w1', 500), (key) => api.topUp('w1', amount: 500, idempotencyKey: key));
+    Future<TopUpAccepted> attempt() =>
+        keys.run(('w1', 500), (key) => api.topUp('w1', amount: 500, idempotencyKey: key));
 
     await expectLater(attempt(), throwsA(isA<NetworkException>()));
     await attempt();

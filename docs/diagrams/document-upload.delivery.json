@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "e9ea58d8-6ea2-4d42-8f60-20bf7449bb6a",
+  "receiptId": "72272c46-d6e1-4e61-b477-9f439d2ad3dc",
   "status": "current",
   "command": "deliver",
   "type": "sequence",
-  "input": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\document-upload.json",
-  "output": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\document-upload.html",
+  "input": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\document-upload.json",
+  "output": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\document-upload.html",
   "specification": {
-    "sha256": "fd05f4ad56e47423cd4d9d39ca844e35fb0d949afd339dd85f5e2811c7f69ab8",
-    "bytes": 2308
+    "sha256": "6bec2ab76450944e39b79982d52906b6df647c578ce86525883eb672bd2767b9",
+    "bytes": 3528
   },
   "artifact": {
-    "sha256": "806459b20031bfb0613bce7d3bcfe96c69c610630443f903770166f2b484e54d",
-    "bytes": 933688
+    "sha256": "86910f9dfb9f85caeb268bbcac58876708e3613f69b9c4aa05f34c1d822aec6c",
+    "bytes": 937050
   }
 }

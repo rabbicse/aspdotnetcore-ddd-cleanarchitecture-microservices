@@ -1,6 +1,6 @@
 # How to add a service
 
-The checklist for a new service (Wallet, Screening, Payout, Notification, or anything after them). The design of the
+The checklist for a new service (Wallet, Screening, Payout, Partners, Notification, or anything after them). The design of the
 planned services is in [`docs/wallet/README.md`](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/wallet/README.md);
 the event contract is [`docs/events.md`](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/blob/master/docs/events.md).
 Below, `<service>` is the lower-case name (`wallet`) and `<Service>` the folder name (`Wallet`).

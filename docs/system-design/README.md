@@ -6,8 +6,10 @@ static SVG that follows GitHub's light or dark theme. To change one, edit the JS
 `bin/export-svg.mjs <name>.html <name>.svg auto` (Archify is installed as a project skill in `.claude/skills`).
 
 The edge is drawn as built: the [YARP gateway](../../microservices/Gateway) (overlay `gateway`, :18090) routes to every
-API, but the web and mobile clients do not call it yet (they call KYC and Wallet directly), and
-[Realtime](../../microservices/Realtime) (Go, :18086) pushes each user their own events over WebSocket.
+API, and [Realtime](../../microservices/Realtime) (Go, :18086) pushes each user their own events over WebSocket. The
+web and mobile clients reach KYC, Wallet and Realtime only through the gateway, and the sequences draw that hop. The
+card gateway and the bank are the [Partners](../../microservices/Partners/README.md) service, which Wallet and Payout
+reach only through Kafka request and result topics.
 
 | # | Diagram | Kind | Shows |
 |---|---|---|---|
@@ -15,8 +17,8 @@ API, but the web and mobile clients do not call it yet (they call KYC and Wallet
 | 0b | [How work and data flow](system-flows.svg) | Flows, in clusters | Who publishes and consumes each topic, the six core cases as step chains, and the data paths inside KYC and Screening |
 | 1 | [System architecture](system-architecture.svg) ([interactive](system-architecture.html)) | Architecture | Clients, Chabi, the gateway, Realtime, every service and data store, Kafka, CDC, observability |
 | 2 | [Event-driven backbone](event-backbone.svg) ([interactive](event-backbone.html)) | Data flow | Outbox, relay, topics, inbox, dead letters, Audit, Analytics and Realtime; CDC kept apart |
-| 3 | [P2P transfer saga](transfer-saga.svg) ([interactive](transfer-saga.html)) | Sequence | Hold, screening request, cleared → capture, flagged → compensate, emails, journal entries |
-| 4 | [Withdrawal saga](withdrawal-saga.svg) ([interactive](withdrawal-saga.html)) | Sequence | `SKIP LOCKED` leases, fake bank with a fixed key, unknown outcomes asked again, capture or release, journal entries |
+| 3 | [P2P transfer saga](transfer-saga.svg) ([interactive](transfer-saga.html)) | Sequence | Hold, screening request, cleared → capture, flagged or timed out → compensate, emails, journal entries |
+| 4 | [Withdrawal saga](withdrawal-saga.svg) ([interactive](withdrawal-saga.html)) | Sequence | `SKIP LOCKED` leases, the bank (Partners) asked over Kafka with a fixed key, unknown outcomes asked again, capture or release, journal entries |
 | 5 | [Idempotency at three layers](idempotency-layers.svg) ([interactive](idempotency-layers.html)) | Workflow | `Idempotency-Key` on requests, inbox + business state on messages, fixed keys on partner calls |
 | 6 | [KYC onboarding](kyc-onboarding.svg) ([interactive](kyc-onboarding.html)) | Sequence | Sign-in, ownership by token `sub`, the screening loop, the wallet opening, `/me` |
 | 7 | [Clean Architecture inside a service](clean-architecture.svg) ([interactive](clean-architecture.html)) | Architecture | KYC's projects and the direction of their dependencies |
@@ -36,19 +38,20 @@ icon marks the role of each part (HTTP API, background worker) and a logo marks 
 at the top explains both. Logos are [Simple Icons](https://simpleicons.org) (CC0); Redis (the classic stacked mark),
 Debezium, Loki, PgBouncer, the fake partners and the role icons are drawn glyphs. It is not an Archify diagram: `system-landscape.gen.js` writes the
 SVG (`npm install simple-icons`, then `node system-landscape.gen.js system-landscape.svg`). The clients are drawn
-behind the gateway; today they still call KYC and Wallet directly (diagram 1 has the edge as built).
+behind the gateway, which is how they are built now.
 
 ## 0b. How work and data flow
 
 ![How work and data flow: event map, workflows and data paths](system-flows.svg)
 
 The landscape's companion, in the same style and drawn as clusters. **Event flow** is a metro map: the services,
-clustered by domain (onboarding, money movement, engagement, insight), are columns and the six domain topics are lanes;
+clustered by domain (onboarding, money movement, engagement, insight), are columns and the ten domain topics are lanes;
 a filled mark means the service publishes to the topic, a ring means it consumes from it, and the small labels say which
 events a consumer keeps (from [docs/events.md](../events.md)). **Workflows** draws the six core cases of
 [docs/wallet/README.md](../wallet/README.md) as step chains. Services never call each other: HTTP (solid) is drawn only
 from a client to an API, every hop between services is a Kafka topic (dashed), and a dotted hop stays inside one service
-(its own store, or the in-process fake card gateway and bank, framed with the service that owns them). **Data flow inside
+(its own store). The partners are a service like the others: Wallet and Payout reach Partners' card gateway and bank
+over the `partners.*` request and result topics. **Data flow inside
 the services** shows KYC's event-sourced write path to its projections, its cache-aside read path, and Screening's
 search index fed by change data capture. `system-flows.gen.js` writes it with the same drawing kit as the landscape
 (`diagram-kit.js`): `node system-flows.gen.js system-flows.svg`.
@@ -60,7 +63,7 @@ search index fed by change data capture. `system-flows.gen.js` writes it with th
 - **Kafka is the only link between services.** No service calls another over HTTP, so every flow keeps working while
   one service is down; it catches up from its topic.
 - **Each service owns its data**: one PostgreSQL database per service (`kyc`, `wallet`, `screening`, `payout`,
-  `notification`, `accounting`, and `identity` for Chabi), all reached through PgBouncer in transaction mode. KYC adds EventStoreDB
+  `partners`, `notification`, `accounting`, and `identity` for Chabi), all reached through PgBouncer in transaction mode. KYC adds EventStoreDB
   (event history), a MongoDB read model behind DistCache or Redis, ClickHouse (verification funnel) and MinIO
   (documents, by presigned URL).
 - **One shared Elasticsearch cluster**: KYC.Worker projects customers into `kyc-customers`; Screening.Worker's CDC
@@ -70,13 +73,16 @@ search index fed by change data capture. `system-flows.gen.js` writes it with th
 - **Two services are written in Go**: Audit records every event's envelope in ClickHouse; Analytics turns the
   integration events into business facts and daily aggregates in ClickHouse, with a read API (`:18085`) and a Grafana
   dashboard.
+- **Partners** (C#, worker only) fakes the card gateway and the bank: it consumes `partners.card-charge-requests` and
+  `partners.bank-payment-requests` and answers on `partners.card-charge-results` and `partners.bank-payment-results`,
+  idempotent per key in its own database `partners` ([microservices/Partners](../../microservices/Partners/README.md)).
 - **Accounting** (C#) keeps the general ledger: it consumes the money events of `wallet.events`,
   `screening.requests`, `payout.requests` and `payout.results` into balanced, append-only journal entries in its own
   database `accounting`, and reconciles them with the balances Wallet reports and the outcomes Payout reports (read
   API on `127.0.0.1:18087`, [microservices/Accounting](../../microservices/Accounting/README.md)).
 - **Edge**: the YARP gateway (`127.0.0.1:18090`) routes `/kyc`, `/wallet`, `/screening`, `/payout`, `/analytics`,
-  `/accounting` and `/realtime` (WebSockets) with rate limits, CORS, correlation ids and trace context; the clients do
-  not use it yet. Realtime (Go, `127.0.0.1:18086`) pushes the ids and statuses of a user's own KYC and wallet events,
+  `/accounting` and `/realtime` (WebSockets) with rate limits, CORS, correlation ids and trace context; the web and
+  mobile clients reach KYC, Wallet and Realtime only through it (the message sandbox and Chabi stay direct). Realtime (Go, `127.0.0.1:18086`) pushes the ids and statuses of a user's own KYC and wallet events,
   never names or amounts; it reads `kyc.customers` and `wallet.events` from the end and keeps its customer → owner
   index in the compacted topic `realtime.owners`, with no database.
 - **Identity**: Chabi (Go) issues RS512 JWTs; the APIs, Realtime and the gateway verify them locally against Chabi's
@@ -113,6 +119,8 @@ deliberately consumes events, not CDC, so it never couples to another service's 
 
 Wallet orchestrates; the `Transfer` aggregate is the saga state. A hold (not a debit) keeps the money while Screening
 decides; capture posts both wallets and two ledger entries in one transaction, and compensation releases the hold.
+If Screening has not answered within `Sagas:TransferTimeout` (10 minutes), Wallet.Worker's timeout sweep rejects the
+transfer with `screening-timeout` and releases the hold; a late result is then ignored.
 Accounting follows along without steering: it posts a journal entry for the hold, the capture or the release.
 
 ## 4. Withdrawal saga with an unreliable bank (case 6)
@@ -120,8 +128,10 @@ Accounting follows along without steering: it posts a journal entry for the hold
 ![Withdrawal saga](withdrawal-saga.svg)
 
 Payout's table is its work queue (`FOR UPDATE SKIP LOCKED` claims with leases, no `LISTEN`, so it works through
-PgBouncer). The bank is called with the payout id as its idempotency key; the attempt is committed before the call, and
-a timeout is an unknown outcome, asked again with the same key rather than failed. Demo beneficiaries: `FAIL-…` is
+PgBouncer). Each attempt is a `payout.bank-payment-requested.v1` on `partners.bank-payment-requests`, committed with the
+attempt and keyed by the payout id, the bank's idempotency key; Partners' fake bank answers on
+`partners.bank-payment-results`. No answer within `BankTimeout` is an unknown outcome, asked again with the same key
+rather than failed. Demo beneficiaries: `FAIL-…` is
 declined, `FLAKY-…` succeeds on the third attempt, `OK-…` succeeds at once. Accounting posts the hold, then moves the
 money to payout clearing and on to the bank when the withdrawal completes, or back to the wallet when it fails.
 

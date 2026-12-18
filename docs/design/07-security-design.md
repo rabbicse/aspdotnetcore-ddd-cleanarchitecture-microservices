@@ -48,6 +48,7 @@ flowchart LR
     PAY["Payout API / Worker"]
     ACC["Accounting API / Worker"]
     NOT["Notification Worker"]
+    PAR["Partners Worker (fake card gateway, fake bank)"]
     GO["Analytics, Audit, Realtime (Go)"]
   end
 
@@ -64,8 +65,6 @@ flowchart LR
   end
 
   subgraph Fakes["External fakes"]
-    Card["Fake card gateway (in Wallet)"]
-    Bank["Fake bank (fake_bank.payments)"]
     SMTP["Message sandbox (SMTP + inbox)"]
   end
 
@@ -75,11 +74,10 @@ flowchart LR
   Web -. "sign-in" .-> Chabi
   Web -- "TB5: presigned URL" --> S3
   GW -- "TB2" --> KYC & WAL & SCR & PAY & ACC & GO
-  KYC & WAL & SCR & PAY & ACC & NOT & GO -- "TB3" --> Kafka
-  KYC & WAL & SCR & PAY & ACC & NOT & GO -- "TB4" --> PG & ES & CH & Cache
+  KYC & WAL & SCR & PAY & ACC & NOT & PAR & GO -- "TB3" --> Kafka
+  KYC & WAL & SCR & PAY & ACC & NOT & PAR & GO -- "TB4" --> PG & ES & CH & Cache
   KYC -- "TB4" --> S3
-  WAL -- "TB6" --> Card
-  PAY -- "TB6" --> Bank
+  Kafka -- "TB6: requests and results" --> PAR
   NOT -- "TB6" --> SMTP
   KYC & WAL & SCR & PAY & ACC & GW & GO -. "TB7: JWKS fetch" .-> Chabi
 ```
@@ -91,11 +89,12 @@ flowchart LR
 | TB3 | Services and Kafka | Inside the compose network; events are trusted by contract, but consumers validate payloads and deduplicate by event id |
 | TB4 | Services and their stores | Each service reaches only its own database with its own role |
 | TB5 | Client and object storage | Only through short-lived presigned URLs minted by KYC for one object |
-| TB6 | Services and external partners (fakes) | Partners may time out or lie about outcomes; every call carries an idempotency key |
+| TB6 | Services and external partners (fakes) | Partners may time out or lie about outcomes; every request carries an idempotency key. The card gateway and the bank (Partners) are reached only through Kafka request and result topics; SMTP directly |
 | TB7 | Services and Chabi | Only the public JWKS is fetched; no service calls Chabi per request |
 
-The web and mobile clients do not use the gateway yet; they call the APIs (web through its own server-side proxy
-`/backend/{kyc,wallet,sandbox}`). The Audit API is not routed through the gateway at all.
+The web and mobile clients reach the APIs only through the gateway (web through its own server-side proxy
+`/backend/{kyc,wallet}`, which forwards the session's token as `Authorization`; the message sandbox, a dev tool, and
+Chabi are reached directly). The Audit API is not routed through the gateway at all.
 
 ## 7.3 Authentication
 
@@ -191,7 +190,7 @@ ownership rules in the handlers.
 | Screening | `/api/sanctions` (GET list, search, by id; POST, PUT, DELETE) | `screening:admin` |
 | Payout | `GET /api/payouts`, `GET /api/payouts/{id}` | `payout:read` (beneficiary reference masked to the last four characters) |
 | Accounting | `GET /api/accounts`, `accounts/{code}/balance`, `balances`, `trial-balance`, `reconciliation`, `journal-entries`, `journal-entries/{id}` | `accounting:read` |
-| Accounting | `POST /api/journal-entries/{id}/reversal` | `accounting:adjust`, and `accounting:read` through the controller-level attribute (both policies apply) |
+| Accounting | `POST /api/journal-entries/{id}/reversal` | `accounting:adjust` only (its own `JournalAdjustmentsController`; fixed: it used to need `accounting:read` too through the ledger controller's attribute) |
 | Wallet, Screening, Payout, Accounting | `GET /api/me` | Auth; echoes `sub`, `client_id`, `tid`, roles, permissions |
 | Analytics (Go) | `GET /api/analytics/*` | `analytics:read`, only when its auth is configured (identity overlay) |
 | Realtime (Go) | `GET /ws` | Customer: own events only (`owner:<sub>`, through the customer → owner index); `realtime:read`: everything or filtered by `customerId` / `walletId`; filters without the permission are `403`. Auth off: anyone, filters allowed |
@@ -199,7 +198,7 @@ ownership rules in the handlers.
 | Gateway | every route | With `Auth:Enabled`: a valid access token (same checks as the APIs), except `/health/*` and the `Anonymous` route `/realtime` (browsers cannot send headers on a WebSocket; Realtime checks its own token). Permissions and ownership stay with the services |
 | All .NET APIs | `/health/live`, `/health/ready`, `/openapi` (outside Production) | Anonymous |
 
-`screening:review` is granted to `operator` but no endpoint uses it.
+`screening:review` is no longer granted (fixed): no endpoint checked it, so `identity-init` dropped it from `operator`.
 
 | Caller | KYC | Wallet reads | Wallet money movements |
 |---|---|---|---|
@@ -228,7 +227,7 @@ privilege. "Residual" lists what is not mitigated or depends on deployment.
 | R | User denies an operation | Every state change is an event with `event-id`, `occurred-on`, trace context; the Audit service records every envelope; KYC's stream is append-only | Audit does not store the caller's `sub`; events carry no actor id (only `ownerId` on verification) |
 | I | Reading another user's customer, wallet, documents, jobs | Ownership through `ICurrentCaller`, `403` vs `404` (`OwnershipTests`, `OwnershipApiTests`) | `403` vs `404` reveals that an id exists; ids are GUIDs |
 | I | Error details leak internals | `GlobalExceptionHandler` / problem details; Analytics returns 500 without details (`TestStoreFailureIsA500WithoutDetails`) | — |
-| D | Request flood, large bodies | Gateway token bucket per verified `sub` or client address (100 tokens, 50/s, `429` with `Retry-After`), `Limits:MaxRequestBodySize` 1 MiB (`413`), CORS allow-list | APIs reached directly (not through the gateway) have no rate limiter; the clients do not use the gateway yet |
+| D | Request flood, large bodies | Gateway token bucket per verified `sub` or client address (100 tokens, 50/s, `429` with `Retry-After`), `Limits:MaxRequestBodySize` 1 MiB (`413`), CORS allow-list | APIs reached directly (not through the gateway, e.g. on their loopback host ports) have no rate limiter; without edge auth all web users share the web server's bucket |
 | E | Customer calls operator endpoints | Permission policies (`kyc:review`, `wallet:operate`, `screening:admin`, `accounting:adjust`, …) | With auth off (default in `Development`/`Docker`) everyone is an operator |
 
 ### TB2: gateway to services
@@ -274,8 +273,9 @@ privilege. "Residual" lists what is not mitigated or depends on deployment.
 
 | | Threat | Mitigation | Residual |
 |---|---|---|---|
-| T | Double payout or double charge on retry or crash | Top-up commits its key in flight with the top-up id before charging the card; the fake bank's idempotency is durable (`fake_bank.payments`); an unknown outcome is asked again with the same key, never failed (`PayoutIdempotencyTests`) | Real partners may not honour idempotency keys the same way |
-| D | Partner slow or failing | Timeouts, exponential backoff with jitter, `SKIP LOCKED` claims with leases; Prometheus alert `PayoutsStuckPending` | — |
+| T | Double payout or double charge on retry or crash | The top-up, its key and the charge request (keyed by top-up id) commit in one transaction; each payout attempt and its bank request commit together; Partners keeps its idempotency durable (`fake_card.charges`, `fake_bank.payments`) and re-sends the first answer; an unknown outcome is asked again with the same key, never failed (`PayoutIdempotencyTests`, Partners' `FakeBankTests`, `CardGatewayTests`) | Real partners may not honour idempotency keys the same way |
+| D | Partner slow or failing | Answer deadline (`BankTimeout`), exponential backoff with jitter, `SKIP LOCKED` claims with leases; Prometheus alerts `PayoutsStuckPending`, `TopUpsStuckPending`, `WithdrawalsStuckPending` | — |
+| S | A forged answer on a `partners.*-results` topic | Inside the compose network only; Payout ignores an answer for an unknown payout and a 503 for an older attempt; a finished top-up or payout ignores later answers | Kafka has no ACLs or authentication (TB3) |
 | I | Emails to real people | Notifications go to the synthetic `customer-{customerId}@wallet.example` through the message sandbox; the sandbox renders HTML in a sandboxed `<iframe>` under a strict CSP | — |
 
 ### TB7: services to Chabi
@@ -322,8 +322,9 @@ No personal data in logs: ids, statuses and reason codes only. Name-carrying typ
 
 - **Event-sourced personal data is not erasable.** A soft delete removes the customer from the read models, but the
   stream `customer-{id}` keeps every name and address change; there is no crypto-shredding or stream scavenging.
-- **Screening does not yet erase on deletion.** Consuming `kyc.customer-deleted.v1` to erase the name immediately is
-  listed under "Not done yet" in `microservices/Screening/README.md`; until then the 30-day purge applies.
+- **Screening erases on deletion (fixed).** Screening.Worker consumes `kyc.customer-deleted.v1` and erases the stored
+  name of that customer's checks at once, behind the inbox; the 30-day purge stays as the backstop. The event stream
+  limitation above is KYC review finding 14 (options: crypto-shredding, stream truncation and scavenge).
 - **History contains old development passwords** (review finding, Fixed table): rotate wherever they were used.
 
 ## 7.7 Secrets management
@@ -410,5 +411,5 @@ and service docs.
 | LS-1 | Local stack runs Kafka `PLAINTEXT` without ACLs, Elasticsearch without security, EventStoreDB insecure, MongoDB without credentials, no TLS | Accepted for the local stack; must change for any shared deployment |
 | LS-2 | Auth off by default (`Development`, `Docker`); `identity` is opt-in | Accepted: E2E and k6 rely on it; never expose such a stack |
 | LS-3 | Audit API has no authentication; Analytics and Realtime auth are optional | Open |
-| PR-1 | Event-sourced personal data cannot be erased; Screening does not erase on `kyc.customer-deleted.v1` | Open |
+| PR-1 | Event-sourced personal data cannot be erased (KYC review finding 14); Screening now erases on `kyc.customer-deleted.v1` (fixed) | Open (event stream only) |
 | SC-1 | Dependabot covers only KYC and Actions; no vulnerability or image scanning | Open |

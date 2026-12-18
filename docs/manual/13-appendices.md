@@ -28,7 +28,7 @@
 | Init container | A one-shot, idempotent container that prepares a server on every start (`postgres-init`, `kafka-init`, ...) |
 | Storyline | The cross-service end-to-end test of the wallet's six core cases (`tests/Storyline.EndToEndTests`) |
 | Message sandbox | `tools/message-sandbox`: a fake SMTP and SMS provider with an inbox page |
-| Fake bank / fake card gateway | Test doubles inside Payout and Wallet; their behaviour is driven by prefixes (`FAIL-`, `FLAKY-`, `OK-`) or a failure rate |
+| Fake bank / fake card gateway | The simulated partners, in the Partners service, reached only through Kafka; their behaviour is driven by prefixes (`FAIL-`, `FLAKY-`, `OK-`) or a failure or decline rate |
 | SeedWork | Small base types (`AggregateRoot`, `Entity`, `ValueObject`, `DomainException`) kept inside a service's Domain |
 | Shared kernel | `Mehedi.Core.SharedKernel`, `Mehedi.Application.SharedKernel`: NuGet packages with types shared by services |
 
@@ -65,9 +65,11 @@ Optional variables (commented out in the template, defaults shown):
 | `CHABI_GIT_REF`, `CHABI_IMAGE` | a pinned commit, `chabi:local` | Where Chabi is built from |
 | `WEB_AUTH_MODE` | `none` (`chabi` with identity) | Web client sign-in |
 | `REALTIME_ALLOWED_ORIGINS` | `localhost:13080,127.0.0.1:13080,localhost:3000` | Origins the WebSocket accepts |
-| `WEB_REALTIME_URL` | `ws://localhost:18086/ws` | WebSocket URL the browser uses |
+| `WEB_REALTIME_URL` | `ws://localhost:18090/realtime/ws` | WebSocket URL the browser uses (the gateway's route to Realtime) |
+| `WEB_GATEWAY_URL` | `http://gateway:8080` | The gateway as the web server reaches it |
+| `WEB_KYC_API_URL`, `WEB_WALLET_API_URL` | unset | Bypass the gateway for one service |
 | `REALTIME_MAX_CONNECTIONS_PER_USER` | `10` | Connections per signed-in user |
-| `PAYOUT_FAKE_BANK_FAILURE_RATE` | `0.2` | Share of failed fake-bank calls |
+| `PARTNERS_BANK_FAILURE_RATE` | `0.2` | Share of failed fake-bank requests (Partners) |
 | `PAYOUT_MAX_ATTEMPTS` | `5` | Attempts before a payout fails |
 | `PAYOUT_STUCK_AFTER` | `00:15:00` | Pending age reported as stuck |
 | `GATEWAY_RATE_LIMIT_BURST`, `GATEWAY_RATE_LIMIT_PER_SECOND` | `100`, `50` | Token bucket per client |
@@ -110,7 +112,7 @@ The full table is `microservices/KYC/docs/configuration.md`. The most used keys:
 The wallet services follow the same shape: `ConnectionStrings:<Service>Connection` (through PgBouncer),
 `Messaging:Kafka:BootstrapServers`, `Messaging:Outbox:*`, `Messaging:Consumer:*` (with
 `Messaging:Consumer:Enabled=false` in `Testing`), `Database:MigrateOnStartup`, `Idempotency:*` and `Auth:*`. Their
-specific settings (the card gateway, `Payout:*` processing and fake bank, Screening's `Search:*` and name purge,
+specific settings (Wallet's `Sagas:*` timeouts and monitoring, `Payout:*` processing, Partners' `Partners:CardGateway:*` and `Partners:Bank:*`, Screening's `Search:*` and name purge,
 Notification's SMTP settings) are listed in each service's `README.md`. The Go services
 (Audit, Analytics, Realtime) and the gateway are configured with environment variables listed in their READMEs.
 
@@ -133,7 +135,7 @@ All host ports bind to `127.0.0.1` and can be changed in `devops/.env`.
 | API gateway (gateway) | 18090 | `GATEWAY_PORT` | `gateway:8080` |
 | Message sandbox UI and API / SMTP (notification) | 18099 / 11025 | `MESSAGE_SANDBOX_HTTP_PORT` / `MESSAGE_SANDBOX_SMTP_PORT` | `message-sandbox:8080` / `:1025` |
 | Web client (web) | 13080 | `WEB_PORT` | `web:3000` |
-| Workers (KYC, Wallet, Screening, Payout, Notification, Accounting) | none | | consume Kafka |
+| Workers (KYC, Wallet, Screening, Payout, Partners, Notification, Accounting) | none | | consume Kafka |
 | Audit / Analytics consumers | none | | health on `:8081` |
 | PostgreSQL | 15432 | `KYC_POSTGRES_PORT` | `postgres:5432` |
 | PgBouncer | 16432 | `KYC_PGBOUNCER_PORT` | `pgbouncer:6432` |

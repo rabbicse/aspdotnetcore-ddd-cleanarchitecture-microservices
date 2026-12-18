@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "3a2cf934-130a-46de-a7e4-384d369faa49",
+  "receiptId": "90fe2ea7-d9ce-41ca-ad02-d12abffb5a79",
   "status": "current",
   "command": "deliver",
   "type": "sequence",
-  "input": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\async-jobs.json",
-  "output": "D:\\pc-backup\\github\\github\\wt-system-design\\docs\\diagrams\\async-jobs.html",
+  "input": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\async-jobs.json",
+  "output": "D:\\pc-backup\\github\\github\\aspdotnetcore-ddd-cleanarchitecture-microservices\\docs\\diagrams\\async-jobs.html",
   "specification": {
-    "sha256": "4f654eb3812868be518384204725e85d51442a7c695f4b98636b92bb77cf855e",
-    "bytes": 2213
+    "sha256": "2978e298ba5578d54683f85d71473da107594e749010e447261a261a7ccceafb",
+    "bytes": 3616
   },
   "artifact": {
-    "sha256": "4311a604ce5bfc71904debe7a6711c72d21502d2aabc9bb905c0fedbe5dec3a0",
-    "bytes": 932350
+    "sha256": "1932b0fdfd4a32dd97166fd925c4ebae5284406b8f81c687329d532e0e33aa4f",
+    "bytes": 936147
   }
 }

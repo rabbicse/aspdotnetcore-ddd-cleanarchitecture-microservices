@@ -58,7 +58,8 @@ type API struct {
 }
 
 // DefaultTopics are every domain topic of docs/events.md.
-const DefaultTopics = "kyc.customers,screening.requests,screening.results,wallet.events,payout.requests,payout.results"
+const DefaultTopics = "kyc.customers,screening.requests,screening.results,wallet.events,payout.requests,payout.results," +
+	"partners.card-charge-requests,partners.card-charge-results,partners.bank-payment-requests,partners.bank-payment-results"
 
 // LoadConsumer reads ANALYTICS_CLICKHOUSE_*, ANALYTICS_KAFKA_* and ANALYTICS_HEALTH_ADDR.
 func LoadConsumer() (Consumer, error) {

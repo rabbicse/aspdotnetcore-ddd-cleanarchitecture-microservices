@@ -40,7 +40,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 ## 1. Land KYC
 
 - [x] PR #29: merged into `master` (CI still waits for the packages in section 0).
-- [ ] Tear down the test stack on 192.168.0.50 (project `kyc`) and remove `~/work/kyc` and `~/work/kycfeed`.
+- [ ] Tear down the test stack on the test server (project `kyc`) and remove `~/work/kyc` and `~/work/kycfeed`.
 - [x] Fix a doc contradiction. CLAUDE.md says "never put personal data in an integration event", but `kyc.customer-created.v1` and `-updated.v1` carry the name on purpose, for Screening. State the exception in CLAUDE.md, ADR 0005 and the wiki.
 - [x] KYC open review findings:
   - #3: page `GET /api/customers` (skip/take, `pageSize` 1..100, default 20).
@@ -136,7 +136,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
   - `GET /api/transfers/{id}`.
 - [x] E2E for cases 2, 4 and 5, plus a ledger-sums-to-zero check (storyline suite, section 8).
 - [x] Screening: the 30-day name purge job (`ScreenedNamePurgeService` in Screening.API, batched and replica-safe; CDC removes the name from the search index).
-- [ ] Screening: consume `kyc.customer-deleted.v1` and erase the name at once.
+- [x] Screening: consume `kyc.customer-deleted.v1` and erase the name at once (`ForgetCustomerNameCommand`).
 - [x] Screening: sanctions list as a table (`sanctions_entries`, demo seed) with an admin API (`/api/sanctions`, `screening:admin`, idempotent `POST`); fuzzy matching on Elasticsearch (`ISanctionsMatcher`, deterministic `SanctionsMatchRule`: one typo in words of 6+ letters, score >= 0.9) with the matched entry and score on the check; `GET /api/screenings/search` and `/api/sanctions/search`.
   - Debezium (Kafka Connect, overlay `screening`) streams the two tables to `screening.cdc.*`; Screening.Worker indexes them with the LSN as external version.
   - Customer screening waits until the index has caught up with the table and retries while Elasticsearch is down (never a false "cleared"); Worker readiness reflects it.
@@ -154,7 +154,12 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] E2E: one success, plus a forced failure that releases the hold (storyline suite, section 8).
 - [x] The fake bank keeps paid and declined keys in the database (`fake_bank.payments`); a timeout or crash mid-call is asked again with the same key and never fails the payout ([idempotency](idempotency.md)).
 - [x] Alert on stuck payouts: Payout.Worker's `payout.pending.*` gauges (pending longer than `Payout:Monitoring:StuckAfter`, 15 min in Docker; oldest age; outcome unknown) and the Prometheus rule `PayoutsStuckPending` (`devops/observability/alerts`, promtool-tested), shown in Grafana's *Wallet services* dashboard. Still open: an Alertmanager to route it, and a manual-review state.
-- [ ] Retention for `fake_bank.payments` (kept forever today).
+- [ ] Retention for `fake_bank.payments` (kept forever today; now in Partners' database).
+- [x] Partners (`microservices/Partners`): the fake card gateway and the fake bank moved out of Wallet and Payout into a
+  worker reached only through Kafka (`partners.card-charge-*`, `partners.bank-payment-*`, dead letters `partners.dlq`,
+  database `partners`, overlay `partners`, `partners-ci.yml`). Top-ups are asynchronous (`202`, `GET /api/top-ups/{id}`);
+  Payout's bank attempts are request/result events with an answer timeout. Wallet rejects transfers Screening has not
+  answered within `Sagas:TransferTimeout` and alerts on stuck top-ups and withdrawals.
 
 ## 8. Storyline tests
 
@@ -167,7 +172,8 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Replace the Identity template with [Chabi](https://github.com/rabbicse/chabi) tokens: overlay `identity`, JWT validation in Wallet, Screening and Payout ([identity.md](identity.md)).
 - [x] KYC verifies Chabi tokens (`Auth:*`; `kyc:read` on list, search, analytics; `kyc:review` on verify, reject, delete; a customer reaches only their own customer, documents and jobs).
 - [x] YARP gateway: routes every API and the realtime WebSocket, prefix stripped; correlation id, per-client rate limits, body limit, CORS, active health checks, OpenTelemetry; JWT check at the edge with `identity` (`microservices/Gateway`).
-- [ ] Clients switch to the gateway (today they call KYC and Wallet directly).
+- [x] Clients switch to the gateway: the web proxy sends KYC and Wallet calls to `{GATEWAY_URL}/kyc|/wallet` (and maps the rewritten `Location` back to `/backend/...`), live updates go to `/realtime/ws`, the mobile app derives every API from `GATEWAY_URL`; the sandbox and Chabi stay direct; overlay `web` depends on `gateway`.
+- [x] Redraw the diagrams that showed the clients calling KYC and Wallet directly and the partners in-process (`docs/system-design`, `docs/wallet/diagrams`, `docs/design/04-c4`, `docs/diagrams`, the data ERDs): the gateway hop in every client sequence, Partners as its own service over Kafka, the transfer timeout; a new top-up sequence.
 
 ## 10. Root compose
 
@@ -181,7 +187,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 
 - [x] Next.js web app: sign up, KYC status, wallet balance, top-up, transfer, withdraw, transaction history, notifications (`web-ci.yml`).
 - [x] Flutter app (Android and iOS) with the same flows (`mobile-ci.yml`; iOS built unsigned on `macos-latest`, on manual runs only).
-- [ ] Both call the gateway only.
+- [x] Both call the gateway only (the message sandbox and Chabi stay direct).
 - [x] Live updates over WebSocket for web and mobile, replacing polling: KYC status, balance, transfer and withdrawal status, notifications (`microservices/Realtime`, Go; overlay `realtime`, :18086; the wallet screens re-read on a push and poll less; branch `feature/realtime-push`).
   - A small push service consumes `wallet.events` and `kyc.customers` from Kafka and pushes each signed-in user their own events (by token `sub`, through the gateway); clients reconnect with backoff and fall back to polling.
   - Events stay ids and statuses only: the client re-reads the resource through the API after a push.
@@ -194,7 +200,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Least-privilege users `analytics_writer` / `analytics_reader` (`devops/clickhouse/analytics-init.sh`); facts append only.
 - [x] Read-only API `/api/analytics/*` with optional Chabi verification (`analytics:read`, granted to `operator`).
 - [x] Grafana: ClickHouse plugin and the *Wallet business* dashboard with the observability overlay.
-- [x] Unit and Testcontainers tests, `analytics-ci.yml`; verified on 192.168.0.50 with the storyline E2E.
+- [x] Unit and Testcontainers tests, `analytics-ci.yml`; verified on the test server with the storyline E2E.
 - [ ] Archify diagrams: add Analytics to the system and events diagrams.
 - [x] At scale: the refreshable views rewrite only the last `ANALYTICS_RECENT_DAYS` (7) days every 30 s, reading twice that many days of facts, into versioned `daily_*_versions` tables; a full rebuild (daily and on start) covers later outcomes (branch `feature/analytics-incremental`).
 - [ ] An Analytics page for operators in the web client.
@@ -205,7 +211,7 @@ Legend: `[ ]` open · `[x]` done · **(you)** needs the repo owner (accounts, ke
 - [x] Balanced, append-only journal: a deferred constraint trigger checks debits = credits per entry, triggers refuse UPDATE/DELETE/TRUNCATE; corrections are reversals (`accounting:adjust`).
 - [x] Idempotency: inbox by event id plus one entry per `(kind, source id)` with a stable id; any arrival order posts the same ledger.
 - [x] Read API `/api/*` (accounts, balances as of, journal entries, trial balance, reconciliation) behind `accounting:read`; unit, API, worker and Testcontainers tests, `accounting-ci.yml`; a storyline check.
-- [x] Run the Testcontainers tests and the storyline with `accounting` on 192.168.0.50 (13 integration tests; storyline 9/9 with the trial balance balanced).
+- [x] Run the Testcontainers tests and the storyline with `accounting` on the test server (13 integration tests; storyline 9/9 with the trial balance balanced).
 - [ ] Contract: an optional `amount` + `currency` on `payout.succeeded.v1` (additive) so a payout settles without waiting for Wallet's event; a card settlement event to clear `card-clearing`.
 - [ ] Daily close (lock a period, carry balances forward) and a runtime database role that cannot run DDL or disable the triggers.
 - [ ] Archify diagrams: add Accounting to the system and events diagrams.

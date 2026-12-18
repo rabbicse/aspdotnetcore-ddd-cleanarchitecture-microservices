@@ -3,6 +3,7 @@ using KYC.Application;
 using KYC.EventDriven.Infrastructure;
 using KYC.EventStore.EventStoreDB.Infrastructure;
 using KYC.Hosting;
+using KYC.Hosting.Health;
 using KYC.Observability.Infrastructure;
 using KYC.Read.Mongo.Infrastructure;
 using KYC.Search.Elasticsearch.Infrastructure;
@@ -10,11 +11,14 @@ using KYC.Worker;
 using KYC.Write.Infrastructure;
 using KYC.Write.Infrastructure.Persistence;
 using Mehedi.EventBus.Outbox;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // KYC.Worker: the event processor. It consumes kyc.customers and projects the customer's current state into the read
 // stores, and consumes Screening's results (screening.results) and verifies or rejects the customer. Both record each
 // event in the inbox (same PostgreSQL / SQL Server database as the write model).
-var builder = Host.CreateApplicationBuilder(args);
+// A web host rather than a bare generic host only so it can answer /health/live and /health/ready (as Wallet.Worker
+// and the other workers do); it maps no other endpoints.
+var builder = WebApplication.CreateBuilder(args);
 var configuration = builder.Configuration;
 
 // ---- Application and stores --------------------------------------------------------------------
@@ -44,9 +48,19 @@ builder.Services.AddEventDrivenInfrastructureServices(configuration)
 
 builder.AddObservability();
 
-var host = builder.Build();
+// ---- Health checks -----------------------------------------------------------------------------
+// /health/ready: the write database (inbox), the event store, MongoDB, Kafka and the cache; each check times out
+// after ReadinessChecks.CheckTimeout. /health/live runs none (the container probe).
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<ApplicationDbContext>("sql", tags: [ReadinessChecks.ReadyTag])
+    .AddKycReadinessChecks(configuration);
+
+var app = builder.Build();
 
 // The publisher's checkpoint must exist before this process appends (screening decisions); idempotent (ADR 0006).
-await host.Services.InitializeCustomerEventStoreAsync();
+await app.Services.InitializeCustomerEventStoreAsync();
 
-host.Run();
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadinessChecks.ReadyTag) });
+
+await app.RunAsync();

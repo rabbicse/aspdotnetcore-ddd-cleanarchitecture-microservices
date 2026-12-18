@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents.Consumed;
+using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Application.UseCases.Withdrawals.Commands;
@@ -75,7 +76,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
     }
 
     [Fact]
-    public async Task A_top_up_writes_the_wallet_the_ledger_the_key_and_the_outbox_row_together()
+    public async Task A_top_up_request_writes_the_top_up_the_key_and_the_charge_request_and_the_approval_the_posting()
     {
         var walletId = await db.OpenWalletAsync();
 
@@ -83,11 +84,20 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
 
         Assert.Equal(ResultStatus.Ok, result.Status);
         var topUpId = result.Value.Body!.TopUpId;
+        Assert.Equal("Pending", await db.ScalarAsync<string>("SELECT status FROM top_ups WHERE id = @id", ("id", topUpId)));
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT balance_minor FROM wallets WHERE id = @id", ("id", walletId)));
+        Assert.Equal(202, await db.ScalarAsync<int>(
+            "SELECT response_status FROM idempotency_keys WHERE key = @k", ("k", $"top-up:{walletId}:key-1")));
+        Assert.Equal(1L, await db.ScalarAsync<long>(
+            "SELECT count(*) FROM outbox_messages WHERE \"EventName\" = 'wallet.card-charge-requested.v1' AND \"Topic\" = 'partners.card-charge-requests' AND \"Key\" = @k",
+            ("k", topUpId.ToString())));
+
+        Assert.Equal(ResultStatus.Ok, (await db.SendAsync(new CompleteTopUpCommand(topUpId, 5_000, "BDT", "card-1"))).Status);
+
+        Assert.Equal("Completed", await db.ScalarAsync<string>("SELECT status FROM top_ups WHERE id = @id", ("id", topUpId)));
         Assert.Equal(5_000L, await db.ScalarAsync<long>("SELECT balance_minor FROM wallets WHERE id = @id", ("id", walletId)));
         Assert.Equal(0L, await db.ScalarAsync<long>("SELECT sum(amount_minor)::bigint FROM ledger_entries WHERE posting_id = @p", ("p", topUpId)));
         Assert.Equal(2L, await db.ScalarAsync<long>("SELECT count(*) FROM ledger_entries WHERE posting_id = @p", ("p", topUpId)));
-        Assert.Equal(201, await db.ScalarAsync<int>(
-            "SELECT response_status FROM idempotency_keys WHERE key = @k", ("k", $"top-up:{walletId}:key-1")));
         Assert.Equal(1L, await db.ScalarAsync<long>(
             "SELECT count(*) FROM outbox_messages WHERE \"EventName\" = 'wallet.topped-up.v1' AND \"Key\" = @k",
             ("k", walletId.ToString())));
@@ -97,13 +107,13 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
     public async Task A_failed_save_writes_no_outbox_row()
     {
         var walletId = await db.OpenWalletAsync();
-        await db.SendAsync(new TopUpWalletCommand(walletId, 5_000, "key-1"));
+        await db.FundAsync(walletId, 5_000, "key-1");
 
         // Someone changes the wallet between the load and the save of a top-up.
         await using var scope = db.CreateScope();
         var wallet = await Wallets(scope).GetAsync(walletId, CancellationToken.None);
         scope.ServiceProvider.GetRequiredService<ILedger>().Append(wallet!.TopUp(Guid.NewGuid(), Money.Of(1), TimeProvider.System));
-        await db.SendAsync(new TopUpWalletCommand(walletId, 7, "key-2"));
+        await db.FundAsync(walletId, 7, "key-2");
 
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(scope).SaveChangesAsync());
 
@@ -148,7 +158,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         var senderWallet = await Wallets(scope).GetAsync(sender, CancellationToken.None);
         var recipientWallet = await Wallets(scope).GetAsync(recipient, CancellationToken.None);
         scope.ServiceProvider.GetRequiredService<ILedger>().Append(transfer!.Complete(senderWallet!, recipientWallet!, TimeProvider.System));
-        await db.SendAsync(new TopUpWalletCommand(recipient, 1, "meanwhile"));
+        await db.FundAsync(recipient, 1, "meanwhile");
 
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(scope).SaveChangesAsync());
 
@@ -171,7 +181,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
     public async Task A_withdrawal_saga_runs_on_postgres()
     {
         var walletId = await db.OpenWalletAsync();
-        await db.SendAsync(new TopUpWalletCommand(walletId, 10_000, "key-1"));
+        await db.FundAsync(walletId, 10_000, "key-1");
 
         var accepted = await db.SendAsync(new RequestWithdrawalCommand(walletId, 4_000, "bank-ref-1", "key-2"));
         var withdrawalId = accepted.Value.Body!.WithdrawalId;
@@ -210,7 +220,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
     }
 
     [Fact]
-    public async Task A_top_up_completes_its_in_flight_key_with_the_response_and_an_expiry()
+    public async Task A_top_up_stores_its_key_completed_with_the_202_and_an_expiry()
     {
         var walletId = await db.OpenWalletAsync();
         var key = $"top-up:{walletId}:key-1";
@@ -219,31 +229,22 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
 
         Assert.Equal(ResultStatus.Ok, result.Status);
         Assert.Equal(result.Value.Body!.TopUpId, await db.ScalarAsync<Guid>("SELECT resource_id FROM idempotency_keys WHERE key = @k", ("k", key)));
-        Assert.Equal(1, await db.ScalarAsync<int>("SELECT version FROM idempotency_keys WHERE key = @k", ("k", key)));
-        Assert.True(await db.ScalarAsync<bool>("SELECT locked_until IS NULL FROM idempotency_keys WHERE key = @k", ("k", key)));
+        Assert.Equal(202, await db.ScalarAsync<int>("SELECT response_status FROM idempotency_keys WHERE key = @k", ("k", key)));
         Assert.True(await db.ScalarAsync<bool>(
             "SELECT expires_on = created_on + interval '24 hours' FROM idempotency_keys WHERE key = @k", ("k", key)));
     }
 
     [Fact]
-    public async Task A_top_up_left_in_flight_resumes_with_its_top_up_id()
+    public async Task The_timeout_lookup_finds_transfers_still_in_screening_since_the_cutoff()
     {
-        var walletId = await db.OpenWalletAsync();
-        var topUpId = Guid.NewGuid();
-        await using (var scope = db.CreateScope())
-        {
-            scope.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.InFlight(
-                IdempotencyKeys.Scope(TopUpWalletCommand.Operation, walletId, "crashed"),
-                IdempotencyKeys.Hash(new { WalletId = walletId, Amount = 5_000L }),
-                topUpId, DateTime.UtcNow.AddMinutes(-5), TimeSpan.FromHours(24), TimeSpan.FromSeconds(30)));
-            await UnitOfWork(scope).SaveChangesAsync();
-        }
+        var (_, _, transferId) = await RequestTransferAsync(10_000, 2_500);
+        await db.ScalarAsync<int>("UPDATE transfers SET created_on = now() - interval '20 minutes' WHERE id = @t RETURNING 1", ("t", transferId));
 
-        var result = await db.SendAsync(new TopUpWalletCommand(walletId, 5_000, "crashed"));
+        await using var scope = db.CreateScope();
+        var due = await scope.ServiceProvider.GetRequiredService<ITransferRepository>()
+            .FindWaitingSinceAsync(DateTime.UtcNow.AddMinutes(-10), 100, CancellationToken.None);
 
-        Assert.Equal(ResultStatus.Ok, result.Status);
-        Assert.Equal(topUpId, result.Value.Body!.TopUpId);
-        Assert.Equal(2L, await db.ScalarAsync<long>("SELECT count(*) FROM ledger_entries WHERE posting_id = @p", ("p", topUpId)));
+        Assert.Contains(transferId, due);
     }
 
     [Fact]
@@ -293,7 +294,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
     {
         var sender = await db.OpenWalletAsync();
         var recipient = await db.OpenWalletAsync();
-        await db.SendAsync(new TopUpWalletCommand(sender, balance, "seed"));
+        await db.FundAsync(sender, balance, "seed");
         var accepted = await db.SendAsync(new RequestTransferCommand(sender, recipient, amount, "transfer-1"));
         Assert.Equal(ResultStatus.Ok, accepted.Status);
         Assert.Equal(nameof(TransferStatus.Screening), accepted.Value.Body!.Status);

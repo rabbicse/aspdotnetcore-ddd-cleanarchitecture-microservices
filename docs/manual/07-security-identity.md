@@ -36,7 +36,7 @@ one). Its `client_id` is the `aud` of every user token and the one audience the 
 `identity-init` (`devops/identity/identity-init.sh`, every start, idempotent) creates tenant `wallet`, these
 permissions, and the role **`operator`** that carries all of them:
 
-`kyc:read kyc:review screening:read screening:review screening:admin wallet:read wallet:operate payout:read analytics:read accounting:read accounting:adjust realtime:read`
+`kyc:read kyc:review screening:read screening:admin wallet:read wallet:operate payout:read analytics:read accounting:read accounting:adjust realtime:read`
 
 A **customer** is any user signed in through `wallet-app` with no role; customers are recognised by audience and
 ownership, not by a role.
@@ -45,7 +45,7 @@ ownership, not by a role.
 |---|---|---|
 | KYC | Registers one customer (owned by their `sub`; a second is `409`), reads and updates it (`/api/customers/me`), uploads and downloads its documents, reads their own jobs | `kyc:read` (list, search, analytics); `kyc:review` (verify, reject, delete); either reaches every customer, document and job |
 | Wallet | Their own wallet (`/api/wallets/me`), its ledger, top-ups, transfers out and withdrawals; transfers they receive; any customer's wallet id and currency (to address a transfer) | `wallet:read` (read any wallet, ledger, transfer, withdrawal); `wallet:operate` (also move money on any wallet) |
-| Screening | — | `screening:read` (`/api/screenings`); `screening:admin` (`/api/sanctions`); `screening:review` is granted but no endpoint uses it yet |
+| Screening | — | `screening:read` (`/api/screenings`); `screening:admin` (`/api/sanctions`); no `screening:review` (no endpoint overrides a decision, so it is not granted) |
 | Payout | — (withdrawals go through Wallet) | `payout:read` (`/api/payouts`) |
 | Accounting | — | `accounting:read` (all reads); `accounting:adjust` (reversals) |
 | Analytics (Go) | — | `analytics:read` (`/api/analytics/*`, checked only with the `identity` overlay) |
