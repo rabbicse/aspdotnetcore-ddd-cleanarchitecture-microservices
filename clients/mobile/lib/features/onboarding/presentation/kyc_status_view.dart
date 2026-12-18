@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/saga/saga.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/saga_line.dart';
+import '../../../core/ui/theme.dart';
 import '../application/onboarding_providers.dart';
 import '../domain/customer.dart';
+import '../domain/kyc_saga.dart';
 
-/// Follows the customer's KYC status and shows [verified] once they pass.
+/// Follows the customer's KYC status on the identity line and shows [verified] once they pass.
 class KycStatusView extends ConsumerWidget {
   const KycStatusView({super.key, required this.customerId, required this.verified});
 
@@ -22,16 +26,22 @@ class KycStatusView extends ConsumerWidget {
           : const Center(child: CircularProgressIndicator());
     }
     return switch (customer.value) {
-      null => const _Padded(
-        WaitingView(title: 'Setting up your profile', message: 'Your registration has been received.'),
+      null => _Padded(
+        WaitingView(
+          icon: Icons.how_to_reg_outlined,
+          title: 'Setting up your profile',
+          message: 'Your registration has been received. KYC records it in a moment.',
+          child: SagaLine(saga: kycSaga(null)),
+        ),
       ),
       final c when c.status == KycStatus.verified => verified(context),
-      final c when c.status == KycStatus.rejected => _Padded(_RejectedCard(customer: c)),
+      final c when c.status == KycStatus.rejected => _Padded(KycRejectedPanel(customer: c)),
       final c => _Padded(
         WaitingView(
           icon: Icons.verified_user_outlined,
           title: 'Checking your details',
           message: 'Hi ${c.firstName}, we are verifying who you are. Add your documents in the meantime.',
+          child: SagaLine(saga: kycSaga(c)),
         ),
       ),
     };
@@ -47,26 +57,80 @@ class _Padded extends StatelessWidget {
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [child]);
 }
 
-class _RejectedCard extends StatelessWidget {
-  const _RejectedCard({required this.customer});
+/// The identity line suspended at Rejected, with the reason as a service alert.
+class KycRejectedPanel extends StatelessWidget {
+  const KycRejectedPanel({super.key, required this.customer});
 
   final Customer customer;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      color: theme.colorScheme.errorContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('We could not verify you', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Text(customer.rejectionReason ?? 'Your application was not approved.'),
-          ],
-        ),
+    final reason = customer.rejectionReason;
+    return Panel(
+      outline: TransitColors.scarlet,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(header: true, child: Text('We could not verify you', style: theme.textTheme.titleLarge)),
+          const SizedBox(height: 20),
+          SagaLine(saga: kycSaga(customer)),
+          const SizedBox(height: 16),
+          ServiceAlert(
+            title: 'Suspended at screening',
+            children: [
+              if (reason != null)
+                Text(reason, style: TransitText.mono.copyWith(color: TransitColors.porcelain, fontSize: 14))
+              else
+                Text('Your application was not approved.', style: theme.textTheme.bodyMedium),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text('Your wallet does not open while the application is rejected.', style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
+  }
+}
+
+/// The identity line in a small panel, for the Identity tab.
+class KycLinePanel extends ConsumerWidget {
+  const KycLinePanel({super.key, required this.customerId});
+
+  final String customerId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final customer = ref.watch(customerProvider(customerId)).value;
+    final saga = kycSaga(customer);
+    final (title, detail) = switch (saga.outcome) {
+      SagaOutcome.arrived => ('Verified', 'KYC verified who you are. Your wallet is open.'),
+      SagaOutcome.suspended => ('Rejected', customer?.rejectionReason ?? 'Your application was not approved.'),
+      SagaOutcome.moving when customer == null => ('Registered', 'KYC is recording your registration.'),
+      SagaOutcome.moving => ('Screening', 'Your name is being screened. This takes a few seconds.'),
+    };
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const LineChip(line: TransitLine.identity, label: 'KYC'),
+              const Spacer(),
+              Text(
+                stationCase(title),
+                style: TransitText.station.copyWith(
+                  color: saga.outcome == SagaOutcome.suspended ? TransitColors.scarletText : TransitColors.porcelain,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SagaLine(saga: saga),
+          const SizedBox(height: 12),
+          Text(detail, style: theme.textTheme.bodyMedium),
+        ],
       ),
     );
   }

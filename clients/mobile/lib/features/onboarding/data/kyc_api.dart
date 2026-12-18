@@ -2,15 +2,19 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../../../core/dev/dev_journal.dart';
 import '../../../core/http/api_client.dart';
 import '../../../core/http/api_exception.dart';
 import '../domain/customer.dart';
 
 /// KYC's customer endpoints.
 class KycApi {
-  KycApi(this._client, {required http.Client storageClient}) : _storage = storageClient;
+  KycApi(this._client, {required http.Client storageClient, this._journal}) : _storage = storageClient;
 
   final ApiClient _client;
+
+  /// Records the upload to object storage for the developer panel (the signature is redacted there).
+  final DevJournal? _journal;
 
   /// Talks to object storage for presigned uploads: no API base URL, no bearer token.
   final http.Client _storage;
@@ -54,12 +58,28 @@ class KycApi {
     );
 
     final http.Response stored;
+    final watch = Stopwatch()..start();
     try {
       // Send exactly the signed headers; the content type is part of the signature.
       stored = await _storage.put(uploadUrl, headers: headers, body: bytes);
     } on http.ClientException catch (e) {
+      _journal?.recordHttp(
+        method: 'PUT',
+        uri: uploadUrl,
+        requestHeaders: headers,
+        elapsed: watch.elapsed,
+        error: 'no connection',
+      );
       throw NetworkException(e);
     }
+    _journal?.recordHttp(
+      method: 'PUT',
+      uri: uploadUrl,
+      requestHeaders: headers,
+      responseHeaders: stored.headers,
+      status: stored.statusCode,
+      elapsed: watch.elapsed,
+    );
     if (stored.statusCode < 200 || stored.statusCode >= 300) {
       throw ApiException(stored.statusCode, detail: 'The file could not be stored (${stored.statusCode}).');
     }

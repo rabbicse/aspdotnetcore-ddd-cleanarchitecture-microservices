@@ -3,7 +3,9 @@ import 'dart:math';
 
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../../core/dev/dev_journal.dart';
 import '../../../core/http/api_client.dart';
+import '../../../core/saga/saga.dart';
 import '../domain/realtime_push.dart';
 
 /// The subprotocol the Realtime service selects; the token, if any, rides in a second one (`access_token.<jwt>`),
@@ -25,7 +27,8 @@ typedef RealtimeConnector = RealtimeSocket Function(Uri uri, List<String> protoc
 
 /// Live updates from the Realtime service: connects, yields the pushes that concern a wallet or customer, and
 /// reconnects with backoff (1 s doubling to 30 s, with jitter) when the socket drops, for example when the access
-/// token expires and the server closes it; the next attempt asks [AccessTokenSource] for a fresh one.
+/// token expires and the server closes it; the next attempt asks [AccessTokenSource] for a fresh one. With a
+/// [DevJournal], connections and pushes are recorded for the developer panel (the token never is).
 class RealtimeClient {
   RealtimeClient({
     required this._url,
@@ -33,6 +36,7 @@ class RealtimeClient {
     required this._signedIn,
     RealtimeConnector? connect,
     Duration Function(int attempt)? backoff,
+    this._journal,
   }) : _connect = connect ?? _channelConnector,
        _backoff = backoff ?? reconnectDelay;
 
@@ -41,6 +45,7 @@ class RealtimeClient {
   final bool _signedIn;
   final RealtimeConnector _connect;
   final Duration Function(int attempt) _backoff;
+  final DevJournal? _journal;
 
   bool get enabled => _url != null;
 
@@ -82,6 +87,7 @@ class RealtimeClient {
         await current.ready;
       } on Object {
         socket = null;
+        _journal?.recordSocket('could not connect, retrying', uri: uri);
         schedule(connect);
         return;
       }
@@ -89,16 +95,19 @@ class RealtimeClient {
         await current.close();
         return;
       }
+      _journal?.recordSocket('connected', uri: uri);
       current.stream.listen(
         (data) {
           final push = RealtimePush.tryParse(data);
           if (push == null || !push.concerns(walletId: walletId, customerId: customerId)) return;
           if (push.isHello) attempt = 0;
+          _record(push, walletId);
           controller.add(push);
         },
         onError: (Object _) {},
         onDone: () {
           if (socket == current) socket = null;
+          if (!stopped) _journal?.recordSocket('closed, reconnecting', uri: uri);
           schedule(connect);
         },
       );
@@ -113,6 +122,25 @@ class RealtimeClient {
       },
     );
     return controller.stream;
+  }
+
+  void _record(RealtimePush push, String? walletId) {
+    final journal = _journal;
+    if (journal == null) return;
+    final received = walletId != null && push.recipientWalletId?.toLowerCase() == walletId.toLowerCase();
+    journal.recordPush(
+      type: push.type,
+      status: push.status,
+      line: received ? TransitLine.moneyIn : null,
+      ids: {
+        'customer': push.customerId,
+        'wallet': push.walletId,
+        'transfer': push.transferId,
+        'withdrawal': push.withdrawalId,
+        'from': push.senderWalletId,
+        'to': push.recipientWalletId,
+      },
+    );
   }
 }
 

@@ -4,6 +4,7 @@ import 'dart:io' show SocketException;
 
 import 'package:http/http.dart' as http;
 
+import '../dev/dev_journal.dart';
 import 'api_exception.dart';
 
 /// Supplies the bearer token for API calls. The default sends none (auth off).
@@ -39,19 +40,23 @@ class ApiResponse {
 /// A small JSON-over-HTTP client for one API base URL.
 ///
 /// Adds `Authorization: Bearer` when a token is available, retries once after a token refresh on `401`, turns
-/// non-2xx answers into [ApiException] and transport failures into [NetworkException].
+/// non-2xx answers into [ApiException] and transport failures into [NetworkException]. With a [DevJournal], every
+/// attempt is recorded for the developer panel (method, path, status, time, idempotency key, correlation id; never
+/// a body or a token).
 class ApiClient {
   ApiClient({
     required http.Client httpClient,
     required this._baseUrl,
     this._tokens = const NoAccessToken(),
     this.timeout = const Duration(seconds: 15),
+    this._journal,
   }) : _http = httpClient;
 
   final http.Client _http;
   final Uri _baseUrl;
   final AccessTokenSource _tokens;
   final Duration timeout;
+  final DevJournal? _journal;
 
   Future<ApiResponse> get(String path, {Map<String, String>? query}) => send('GET', path, query: query);
 
@@ -106,14 +111,29 @@ class ApiClient {
       request.body = jsonEncode(body);
     }
     if (headers != null) request.headers.addAll(headers);
+    final watch = Stopwatch()..start();
+    void record({http.Response? response, String? error}) => _journal?.recordHttp(
+      method: method,
+      uri: uri,
+      requestHeaders: request.headers,
+      responseHeaders: response?.headers ?? const {},
+      status: response?.statusCode,
+      elapsed: watch.elapsed,
+      error: error,
+    );
     try {
       final streamed = await _http.send(request).timeout(timeout);
-      return await http.Response.fromStream(streamed).timeout(timeout);
+      final response = await http.Response.fromStream(streamed).timeout(timeout);
+      record(response: response);
+      return response;
     } on TimeoutException catch (e) {
+      record(error: 'timeout');
       throw NetworkException(e);
     } on SocketException catch (e) {
+      record(error: 'no connection');
       throw NetworkException(e);
     } on http.ClientException catch (e) {
+      record(error: 'no connection');
       throw NetworkException(e);
     }
   }

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/list_group.dart';
+import '../../../core/ui/theme.dart';
 import '../../app_lock/application/app_lock_controller.dart';
 import '../../app_lock/data/device_authenticator.dart';
 import '../../auth/application/auth_controller.dart';
@@ -20,46 +22,56 @@ class SecurityScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final email = ref.watch(authControllerProvider).value?.email;
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Security')),
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () => ref.refresh(mfaStatusProvider.future),
           child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              if (email != null) ListTile(leading: const Icon(Icons.person_outline), title: Text(email)),
-              const _SectionTitle('Two-step verification'),
-              const _MfaSection(),
-              const Divider(),
-              const _SectionTitle('Password'),
-              ListTile(
-                key: const Key('changePassword'),
-                leading: const Icon(Icons.password),
-                title: const Text('Change password'),
-                subtitle: const Text('Signs out your other devices'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () async {
-                  final changed = await Navigator.of(
-                    context,
-                  ).push<bool>(MaterialPageRoute(builder: (_) => const ChangePasswordScreen()));
-                  if ((changed ?? false) && context.mounted) {
-                    showMessage(context, 'Password changed. Your other devices are signed out.');
-                  }
-                },
-              ),
-              const Divider(),
-              const _SectionTitle('This device'),
-              const _AppLockTile(),
-              const Divider(),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: OutlinedButton.icon(
-                  key: const Key('signOut'),
-                  icon: const Icon(Icons.logout),
-                  label: const Text('Sign out'),
-                  onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
+              if (email != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.person_outline, color: TransitColors.muted),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(email, style: theme.textTheme.titleMedium)),
+                    ],
+                  ),
                 ),
+              const SectionTitle('Two-step verification', padding: EdgeInsets.fromLTRB(4, 24, 4, 10)),
+              const ListGroup(children: [_MfaSection()]),
+              const SectionTitle('Password', padding: EdgeInsets.fromLTRB(4, 24, 4, 10)),
+              ListGroup(
+                children: [
+                  ListTile(
+                    key: const Key('changePassword'),
+                    leading: const Icon(Icons.password),
+                    title: const Text('Change password'),
+                    subtitle: const Text('Signs out your other devices'),
+                    trailing: const Icon(Icons.chevron_right, color: TransitColors.porcelain),
+                    onTap: () async {
+                      final changed = await Navigator.of(
+                        context,
+                      ).push<bool>(MaterialPageRoute(builder: (_) => const ChangePasswordScreen()));
+                      if ((changed ?? false) && context.mounted) {
+                        showMessage(context, 'Password changed. Your other devices are signed out.');
+                      }
+                    },
+                  ),
+                ],
+              ),
+              const SectionTitle('This device', padding: EdgeInsets.fromLTRB(4, 24, 4, 10)),
+              const ListGroup(children: [_AppLockTile()]),
+              const SizedBox(height: 28),
+              OutlinedButton.icon(
+                key: const Key('signOut'),
+                icon: const Icon(Icons.logout),
+                label: const Text('Sign out'),
+                onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
               ),
             ],
           ),
@@ -67,21 +79,6 @@ class SecurityScreen extends ConsumerWidget {
       ),
     );
   }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary),
-    ),
-  );
 }
 
 /// A user-facing message for the errors of Chabi's self-service endpoints.
@@ -170,7 +167,7 @@ class _MfaSection extends ConsumerWidget {
         children: [
           ListTile(
             key: const Key('mfaOn'),
-            leading: const Icon(Icons.verified_user_outlined),
+            leading: const Icon(Icons.verified_user_outlined, color: TransitColors.porcelain),
             title: const Text('On: authenticator app'),
             subtitle: Text(
               [
@@ -191,6 +188,7 @@ class _MfaSection extends ConsumerWidget {
               TextButton(
                 key: const Key('turnOffMfa'),
                 onPressed: () => _turnOff(context, ref),
+                style: TextButton.styleFrom(foregroundColor: TransitColors.scarletText),
                 child: const Text('Turn off'),
               ),
               const SizedBox(width: 8),
@@ -203,14 +201,14 @@ class _MfaSection extends ConsumerWidget {
         leading: const Icon(Icons.shield_outlined),
         title: const Text('Off'),
         subtitle: const Text('Ask for a code from an authenticator app when signing in'),
-        trailing: FilledButton.tonal(
+        trailing: OutlinedButton(
           key: const Key('turnOnMfa'),
           onPressed: () => _turnOn(context, ref),
           child: const Text('Turn on'),
         ),
       ),
       AsyncError(:final error) => ListTile(
-        leading: const Icon(Icons.error_outline),
+        leading: const Icon(Icons.error_outline, color: TransitColors.scarletText),
         title: Text(describeSecurityError(error)),
         trailing: TextButton(onPressed: () => ref.invalidate(mfaStatusProvider), child: const Text('Retry')),
       ),
@@ -253,7 +251,7 @@ class _AppLockTileState extends ConsumerState<_AppLockTile> {
     final minutes = ref.watch(appConfigProvider).appLockAfter.inMinutes;
     return SwitchListTile(
       key: const Key('appLockSwitch'),
-      secondary: const Icon(Icons.fingerprint),
+      secondary: const Icon(Icons.fingerprint, color: TransitColors.porcelain),
       title: const Text('App lock'),
       subtitle: Text(
         supported || enabled

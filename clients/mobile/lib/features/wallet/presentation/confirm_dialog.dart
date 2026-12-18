@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/theme.dart';
+
 /// Asks the user to check a money movement before it is sent; `true` only when they confirm.
 Future<bool> confirmOperation(
   BuildContext context, {
@@ -14,22 +17,33 @@ Future<bool> confirmOperation(
       final theme = Theme.of(context);
       return AlertDialog(
         title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (label, value) in details) ...[
-              Text(label, style: theme.textTheme.labelMedium),
-              Text(value, style: theme.textTheme.bodyLarge),
-              const SizedBox(height: 8),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (label, value) in details) ...[
+                Semantics(
+                  label: label,
+                  child: ExcludeSemantics(child: Text(stationCase(label), style: TransitText.station)),
+                ),
+                const SizedBox(height: 4),
+                Text(value, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 14),
+              ],
+              if (warning != null)
+                ServiceAlert(
+                  title: 'Over the limit',
+                  children: [
+                    Text(
+                      warning,
+                      key: const Key('confirmWarning'),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: TransitColors.porcelain),
+                    ),
+                  ],
+                ),
             ],
-            if (warning != null)
-              Text(
-                warning,
-                key: const Key('confirmWarning'),
-                style: TextStyle(color: theme.colorScheme.error),
-              ),
-          ],
+          ),
         ),
         actions: [
           TextButton(

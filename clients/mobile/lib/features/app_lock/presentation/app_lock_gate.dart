@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ui/brand.dart';
+import '../../../core/ui/theme.dart';
 import '../application/app_lock_controller.dart';
 import '../data/device_authenticator.dart';
 
@@ -46,7 +48,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final lock = ref.watch(appLockProvider);
     // Until the setting is read, show nothing of the app (it may be locked).
-    if (lock.isLoading && !lock.hasValue) return ColoredBox(color: Theme.of(context).colorScheme.surface);
+    if (lock.isLoading && !lock.hasValue) return const ColoredBox(color: TransitColors.page);
     final locked = lock.value?.locked ?? false;
     return Stack(
       fit: StackFit.expand,
@@ -100,7 +102,7 @@ class _LockScreenState extends ConsumerState<_LockScreen> {
     final theme = Theme.of(context);
     return Material(
       key: const Key('appLock'),
-      color: theme.colorScheme.surface,
+      color: TransitColors.page,
       child: SafeArea(
         child: Center(
           child: Padding(
@@ -108,20 +110,24 @@ class _LockScreenState extends ConsumerState<_LockScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.lock_outline, size: 56, color: theme.colorScheme.primary),
-                const SizedBox(height: 12),
-                Text('Wallet is locked', style: theme.textTheme.headlineSmall),
+                const InterchangeMark(size: 64),
+                const SizedBox(height: 20),
+                Semantics(header: true, child: Text('$productName is locked', style: theme.textTheme.headlineSmall)),
                 const SizedBox(height: 8),
-                const Text('Use your fingerprint, face or screen lock to open it.', textAlign: TextAlign.center),
+                Text(
+                  'Use your fingerprint, face or screen lock to open it.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium,
+                ),
                 if (_error != null) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Text(
                     _error!,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: theme.colorScheme.error),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: TransitColors.scarletText),
                   ),
                 ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
                 FilledButton.icon(
                   key: const Key('unlock'),
                   onPressed: _busy ? null : _unlock,

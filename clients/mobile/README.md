@@ -1,6 +1,6 @@
-# Wallet mobile client
+# Digital Wallet (mobile)
 
-The Flutter app (Android and iOS) for the [digital-wallet showcase](../../docs/wallet/README.md). It covers the
+*Digital Wallet* is the Flutter app (Android and iOS) for the [digital-wallet showcase](../../docs/wallet/README.md). It covers the
 customer's side of the six core cases: sign up, KYC onboarding with document upload, the wallet, top-up, P2P transfer,
 withdrawal and the customer's notifications. It talks to the KYC and Wallet APIs and the Realtime WebSocket through the
 [API gateway](../../microservices/Gateway/README.md) (one base URL, `GATEWAY_URL`: `/kyc`, `/wallet`, `/realtime/ws`)
@@ -14,15 +14,15 @@ Screenshots (from the app's web build at phone size): [docs/screenshots](../../d
 |---|---|---|
 | Sign in | Email and password against Chabi, or create an account (only with `AUTH_MODE=chabi`). For an account with two-step verification, Chabi answers `401 mfa_required` with an `mfa_token` (5 minutes, kept in memory only) and the screen asks for the 6-digit code from the authenticator app or a recovery code, with a *Remember this device* checkbox (`remember_device`: later password sign-ins on this phone skip the step until Chabi's `trusted_until`, the tenant's `mfa_remember_days`). The `device.token` (`chd_…`) of the first sign-in on the phone is kept in secure storage (`chabi_device_token`, kept across sign-out: it names the device, not the session) and sent as `device_token` on every `/login` and `/login/mfa`, so Chabi knows the device and sends no new-device email; a new token in an answer (Chabi did not know the old one) replaces it | `POST /api/v1/auth/register`, `/login`, `/login/mfa`, `/refresh`, `/logout` (JSON) |
 | Forgot password | From the sign-in screen: Chabi emails a reset token (always `202`, so nobody learns whether an address has an account); the next screen takes the `chp_…` token, pasted as it is or as the whole link, and a new password. A reset signs out every session | `POST /api/v1/auth/password/forgot`, `/password/reset` |
-| Security | Account menu on the home screen (signed in only). Two-step verification: turn on with the password, then a QR code of the `otpauth://` URI (`qr_flutter`) for an authenticator on another device and the setup key to copy into one on this phone, then a code; the ten recovery codes are shown once. New recovery codes and turning it off need the password and a code. Change password (signs out the other devices). App lock switch. Sign out | `GET /api/v1/users/me/mfa`, `POST .../mfa/totp`, `.../mfa/totp/confirm`, `.../mfa/recovery-codes`, `.../mfa/disable`, `POST /api/v1/users/me/password` |
+| Security | Account menu (person icon) on the home screen (signed in only). Two-step verification: turn on with the password, then a QR code of the `otpauth://` URI (`qr_flutter`) for an authenticator on another device and the setup key to copy into one on this phone, then a code; the ten recovery codes are shown once. New recovery codes and turning it off need the password and a code. Change password (signs out the other devices). App lock switch. Sign out | `GET /api/v1/users/me/mfa`, `POST .../mfa/totp`, `.../mfa/totp/confirm`, `.../mfa/recovery-codes`, `.../mfa/disable`, `POST /api/v1/users/me/password` |
 | App lock | Opt-in (Security screen, signed in only): asks for biometrics, falling back to the device PIN, pattern or password (`local_auth`), when the app opens and when it comes back after `APP_LOCK_AFTER_MINUTES` in the background. The app stays underneath, hidden; a device setting, kept across sign-out | none |
 | Open your wallet | Register as a KYC customer: name, date of birth, optional city and country | `POST /api/customers` |
-| Wallet tab | Polls the KYC status (pending, rejected with its reason, verified), then polls until Wallet has opened the wallet; balance, available balance, money on hold, the top-ups still being followed, and the history | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=` (or `/api/wallets/me` signed in), `GET /api/wallets/{id}` |
-| History (wallet tab) | Segmented control: **Activity** (the ledger), **Transfers** (sent and received: "Sent to …" / "Received from …"), **Withdrawals**; newest first, status chips (Screening / Completed / Rejected, Payout pending / Completed / Failed) with the reason code, "Load more", pull-to-refresh, an empty state per list; re-read on every live push and after each operation. Tapping a transfer or withdrawal still in progress opens its status screen | `GET .../ledger?limit=`, `GET /api/wallets/{id}/transfers?limit=50&offset=`, `.../withdrawals?limit=50&offset=` |
+| Wallet tab | Polls the KYC status (pending, rejected with its reason, verified; drawn as the identity line), then polls until Wallet has opened the wallet; the balance, available and on hold, the *live line* (the newest operation still in progress, else the newest one, on its saga line; tap it to follow), the Top up / Send / Withdraw actions, the top-ups still being followed, and the history | `GET /api/customers/{id}` (or `/me` signed in), `GET /api/wallets?customerId=` (or `/api/wallets/me` signed in), `GET /api/wallets/{id}` |
+| History (wallet tab) | Segmented control: **Activity** (the ledger), **Transfers** (sent and received: "Sent to …" / "Received from …"), **Withdrawals**; a departures board, each row with its line colour and a compact saga line; newest first, status chips (Screening / Completed / Rejected, Payout pending / Completed / Failed) with the reason code, "Load more", pull-to-refresh, an empty state per list; re-read on every live push and after each operation. Tapping a transfer or withdrawal still in progress opens its status screen | `GET .../ledger?limit=`, `GET /api/wallets/{id}/transfers?limit=50&offset=`, `.../withdrawals?limit=50&offset=` |
 | Top up | Case 3: `202`, then waits up to 30 s for the card gateway. The top-up id is kept on the device (`pending_top_ups_{walletId}`) from the `202` until the top-up is final, so one still processing shows on the wallet tab as *Processing*: the refresh button re-reads it, tapping it follows it on the status screen; once *Completed* or *Declined* it shows that once and is forgotten (also when the server answers `404`/`403`). Shows when the server replayed an earlier request | `POST /api/wallets/{id}/top-ups` + `Idempotency-Key`, `GET /api/top-ups/{id}` |
 | Send money | Cases 4–5: shows the ৳50,000.00 limit per transfer; recipient by customer id (looked up to a wallet) or wallet id; a confirmation step (amount, recipient and its wallet; a warning above the limit, which Screening rejects) before anything is sent; then follows the transfer through screening | `POST /api/transfers`, `GET /api/transfers/{id}` |
 | Withdraw | Case 6: to a bank reference (`FAIL-…` is declined, `FLAKY-…` succeeds after retries); a confirmation step (amount, bank reference); follows the payout | `POST /api/withdrawals`, `GET /api/withdrawals/{id}` |
-| Documents tab | Identity document, selfie, proof of address from the camera or gallery, uploaded straight to object storage | `POST /api/customers/{id}/documents` → `PUT` presigned URL → `POST .../complete` |
+| Identity tab | The KYC line (Registered → Screening → Verified or Rejected), then the documents: identity document, selfie, proof of address from the camera or gallery, uploaded straight to object storage | `POST /api/customers/{id}/documents` → `PUT` presigned URL → `POST .../complete` |
 | Inbox tab | The emails Notification sent to `customer-{id}@wallet.example` | `GET {SANDBOX_URL}/api/messages?to=…` |
 
 Amounts travel as whole poisha (`long` minor units, BDT) and are shown as `৳1,234.50`; the user types taka. The app
@@ -42,13 +42,57 @@ attempt: retrying the same request after a timeout, a dropped connection or a `5
 most once; changing the amount or recipient, or a definitive answer (`2xx`, `4xx`), starts a new attempt
 (`lib/core/idempotency/idempotency_keys.dart`).
 
+## Design: Midnight Transit
+
+One dark world whatever the system setting (`lib/core/ui/theme.dart`): a midnight page (`#070C22`), enamel surfaces
+(`#0B1230`) with hairline borders, and porcelain (`#F4F1EA`) for text and for the only action colour (filled buttons
+are porcelain with midnight text, outlined buttons a porcelain outline). Every operation is a transit line with its
+own ink: **green** money in (top-ups, received transfers), **amber** transfers out, **cobalt** withdrawals, porcelain
+the identity (KYC) line. **Scarlet** is kept for what went wrong: rejected, failed, declined and destructive actions.
+No gradients, glass or glow; motion honours the system's reduce-motion setting (`MediaQuery.disableAnimations`).
+
+- **Type.** [Overpass](https://github.com/google/fonts/tree/main/ofl/overpass) for everything, with uppercase,
+  tracked station labels and tabular figures for money; Overpass Mono (ligatures off) only for ids, keys, codes and
+  the developer panel. The fonts are bundled in `assets/fonts` (static instances cut from the variable fonts; SIL Open
+  Font License, `OFL.txt`); nothing is fetched at run time. Overpass has no taka sign, so `TakaSign-*.ttf` (only
+  U+09F3, from Noto Sans Bengali, `OFL-NotoSansBengali.txt`) is the fallback family.
+- **Brand.** The wordmark *Digital Wallet* with the interchange mark (`lib/core/ui/brand.dart`): four short line
+  stubs in the four inks meeting at a porcelain ring. The sign-in screen draws the network map (hidden on short
+  screens so the form comes first).
+- **The saga line** (`lib/core/ui/saga_line.dart`, states in `lib/core/saga/saga.dart`) is the signature widget: the
+  stations of each saga, travelled part in the line's ink, the current station a ring that pulses a few beats, a
+  train dot that travels (220 ms, ease-out) when the state moves on, and for a failure a dashed scarlet branch from
+  the failed station to *Released* (the hold given back). Lines: KYC Registered → Screening → Verified | Rejected;
+  top-up Requested → Charging → Credited | Declined; transfer Requested → Held → Screening → Posted | Rejected →
+  Released; withdrawal Requested → Held → Paying out → Paid | Failed → Released. The mapping from API statuses is
+  pure Dart (`wallet/domain/wallet_sagas.dart`, `onboarding/domain/kyc_saga.dart`) and unit tested; screen readers
+  get one sentence per line ("Transfer line, at Screening, station 3 of 4, moving"). It is used on the KYC status,
+  as the live line on the wallet, on the status screens and, compact, in the history rows.
+- **Status screens** are arrival boards: the line, *En route* / *Arrived* / *Suspended*, the amount, the full saga
+  line and, for a failure, a scarlet service alert with the reason code.
+- **Navigation.** A station-tick bottom bar (Wallet, Identity, Inbox); the top bar carries the wordmark, the
+  developer button and the account menu.
+
+## Developer panel
+
+The terminal icon in the top bar (also on the sign-in, register and status screens) opens a bottom sheet with a live
+journal of the app's traffic, newest first (`lib/core/dev/dev_journal.dart`, `lib/app/developer_panel.dart`): every
+request `ApiClient` sends (method, path and query, status, time in ms, `Idempotency-Key`, `Idempotency-Replayed`,
+`X-Correlation-Id`/`traceparent` when present, whether it carried a token, or the network error), the presigned
+document upload, and the Realtime socket (connects, reconnects, each push with its type, status and ids). Each entry is
+tagged with its line colour. The journal is an in-memory Riverpod object (`devJournalProvider`, the last 300 entries)
+injected into the API clients and the Realtime client; *Clear* empties it. Bodies are never recorded, headers only
+from an allow-list, the host is dropped, and the values of `Authorization`, tokens, passwords, codes and secrets in a
+query are shown as `[redacted]`.
+
 ## Layout
 
 ```text
 lib/
   main.dart                  ProviderScope + WalletApp
   app/                       app shell, the gate (sign in → register → home), composition root (providers.dart)
-  core/                      config (dart-defines), HTTP client + RFC 9457 errors, money, idempotency, polling, storage
+  core/                      config (dart-defines), HTTP client + RFC 9457 errors, money, idempotency, polling, storage,
+                             saga states (saga/), developer journal (dev/), theme, brand and shared widgets (ui/)
   features/
     auth/                    Chabi API (login, MFA step, password reset) and self-service API (MFA, password),
                              session repository (secure storage, single-flight refresh), sign-in and reset screens
@@ -140,7 +184,7 @@ that permits it; release builds keep the default (HTTPS only). iOS: the build ph
 `NSAllowsLocalNetworking` to the built `Info.plist` of Debug builds; Release and Profile keep App Transport Security's
 defaults. (The app's HTTP goes through `dart:io`, which ATS does not govern; the exception covers anything that uses
 the platform's networking.) Bundle id `dev.rabbicse.walletMobile` (Android: `dev.rabbicse.wallet_mobile`; iOS ids allow no
-underscore), display name *Wallet*, iOS 13+; plugins come in through Swift Package Manager (no Podfile). Camera and photo-library permissions are declared in `ios/Runner/Info.plist`; Android's photo picker and camera
+underscore), display name *Digital Wallet*, iOS 13+; plugins come in through Swift Package Manager (no Podfile). Camera and photo-library permissions are declared in `ios/Runner/Info.plist`; Android's photo picker and camera
 intent need no permission.
 
 ## Test
@@ -173,3 +217,5 @@ the Android debug build on Linux on every push, both on Flutter 3.44.0. The unsi
   `limit` without an `offset`). Received transfers name the sender's wallet id only, never a name.
 - A top-up is followed only on the device that made it (its id is kept locally); there is no top-up list endpoint.
 - Notifications are read from the local message sandbox, so the Inbox only works against the compose stack.
+- The launcher icons are still Flutter's defaults (not redrawn for *Digital Wallet*); the Android launch screen is
+  midnight, the iOS launch storyboard is unchanged.
