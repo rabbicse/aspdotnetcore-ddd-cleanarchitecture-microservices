@@ -1,0 +1,12 @@
+// node render.mjs frames 3 12.5 ...  -> stills;  node render.mjs part <n> <of>  -> $WORK/seg<n>.mp4 (4K, 30 fps)
+import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import {spawn} from 'node:child_process';import {createRequire} from 'node:module';
+const root=process.env.ROOT||path.resolve(import.meta.dirname,'../../..'),W=process.env.WORK,CAP=process.env.CAP,FPS=30,{chromium}=createRequire(process.env.PW||root+'/clients/web/package.json')('playwright-core');
+const ty={'.html':'text/html','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.ttf':'font/ttf'};
+const srv=http.createServer((q,r)=>{const u=decodeURIComponent(q.url.split('?')[0]),b=u.startsWith('/__cap/')?CAP:root,f=path.join(b,u.replace('/__cap/','/'));if(!f.startsWith(b+path.sep)||!fs.existsSync(f)){r.writeHead(404);return r.end()}r.setHeader('content-type',ty[path.extname(f)]||'application/octet-stream');fs.createReadStream(f).pipe(r)});
+await new Promise(r=>srv.listen(0,'127.0.0.1',r));const b=await chromium.launch(process.env.CHROME?{executablePath:process.env.CHROME}:{});const [mode,...a]=process.argv.slice(2);
+const p=await b.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:mode==='frames'?1:2});p.on('pageerror',e=>{console.error('PAGE',e.message);if(mode!=='frames')process.exit(1)});await p.goto(`http://127.0.0.1:${srv.address().port}/docs/promo/tour/index.html${process.env.NOCAP?'?nocap':''}`);await p.waitForFunction('window.READY',null,{timeout:30000});
+if(mode==='frames')for(const t of a){await p.evaluate(`seek(${t})`);await p.screenshot({path:`${W}/f-${(+t).toFixed(1).padStart(6,'0')}.png`})}
+else{const n=+a[0],N=+a[1],F=Math.ceil(await p.evaluate('DUR')*FPS),s=Math.floor(F*n/N),e=Math.floor(F*(n+1)/N),t0=Date.now(),ff=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-framerate',FPS,'-c:v','mjpeg','-i','-','-c:v','libx264','-preset','fast','-crf','17','-threads','2','-pix_fmt','yuv420p','-vf','scale=in_range=full:out_range=tv','-color_range','tv',`${W}/seg${String(n).padStart(2,'0')}.mp4`],{stdio:['pipe','inherit','inherit']});
+ for(let i=s;i<e;i++){await p.evaluate(`seek(${i/FPS})`);const j=await p.screenshot({type:'jpeg',quality:95});if(!ff.stdin.write(j))await new Promise(r=>ff.stdin.once('drain',r));if((i-s)%150===0)console.log(`part ${n}: ${i-s}/${e-s} ${((Date.now()-t0)/1000)|0}s`)}
+ ff.stdin.end();await new Promise((r,x)=>ff.on('close',c=>c?x(c):r()));console.log(`part ${n} done ${e-s} frames`)}
+await b.close();srv.close();

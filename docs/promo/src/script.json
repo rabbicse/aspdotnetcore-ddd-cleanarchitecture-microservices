@@ -1,0 +1,13 @@
+[
+ {"id":"hook","say":["You press send. The money arrives.","What happens in between?"]},
+ {"id":"origin","say":["I started this project in May 2024, with a single service.","Today it is a complete digital wallet. Eight services in dot net, three in Go, and apps for web and mobile."],"cap":["I started this project in May 2024, with a single service.","Today it is a complete digital wallet. | Eight services in .NET, three in Go, | and apps for web and mobile."]},
+ {"id":"onboarding","say":["A customer registers.","Screening checks the name against a sanctions list.","KYC verifies, and a wallet opens."]},
+ {"id":"topup","say":["Top up.","The card gateway answers over Kafka, and the wallet is credited once, even if the client retries."],"cap":["Top up.","The card gateway answers over Kafka, | and the wallet is credited once, even if the client retries."]},
+ {"id":"transfer","say":["Send money.","The amount is held, screened, then posted to both wallets together."]},
+ {"id":"withdrawal","say":["And when the bank declines a withdrawal, the saga compensates.","The hold is released, and the money is available again."]},
+ {"id":"backbone","say":["Between services, everything travels through Kafka.","No service reads another's database.","An outbox, an inbox and idempotency keys make every retry safe."]},
+ {"id":"inside","say":["Inside, the domain comes first. Domain-driven design, Clean Architecture, and C Q R S.","The customer is event sourced. Its stream is the source of truth, and the read models follow."],"cap":["Inside, the domain comes first. | Domain-driven design, Clean Architecture and CQRS.","The customer is event sourced. | Its stream is the source of truth, and the read models follow."]},
+ {"id":"security","say":["Sign-in has two-step verification and passkeys, and every token is checked.","Reads go through a distributed cache.","I built the identity platform and the cache too, in Go."]},
+ {"id":"network","say":["Six cases, one network, tested end to end in C I, against the running stack."],"cap":["Six cases, one network, | tested end to end in CI against the running stack."]},
+ {"id":"cta","say":["It is open source.","Clone it, run it with Docker, and follow the money yourself."]}
+]

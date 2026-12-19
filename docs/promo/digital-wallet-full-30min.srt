@@ -1,0 +1,2104 @@
+1
+00:00:00,900 --> 00:00:02,276
+Somebody taps send.
+
+2
+00:00:02,836 --> 00:00:07,121
+Two thousand five hundred taka leaves one phone, and arrives on another.
+
+3
+00:00:07,681 --> 00:00:11,631
+In about a second and a half, ten separate processes have worked on it,
+
+4
+00:00:11,631 --> 00:00:12,577
+in two languages.
+
+5
+00:00:13,137 --> 00:00:15,513
+And no service called another one directly.
+
+6
+00:00:17,383 --> 00:00:21,667
+This is the system design of a digital wallet: microservices that can grow,
+
+7
+00:00:21,667 --> 00:00:24,066
+and that keep going when something breaks.
+
+8
+00:00:24,626 --> 00:00:29,404
+It is a proof of concept, an architectural skeleton, not a finished product.
+
+9
+00:00:29,404 --> 00:00:31,541
+But it runs, and you can break it.
+
+10
+00:00:32,533 --> 00:00:34,331
+From the outside, it is an app.
+
+11
+00:00:34,331 --> 00:00:37,927
+Every line on the map is one thing you can do with your money.
+
+12
+00:00:38,487 --> 00:00:42,732
+Here is a payment, moving from station to station, as it really happens.
+
+13
+00:00:43,292 --> 00:00:45,458
+And this is the same wallet, on a phone.
+
+14
+00:00:47,483 --> 00:00:52,115
+I started it in May 2024, with one service, and one question:
+
+15
+00:00:52,115 --> 00:00:54,468
+what does a real one look like?
+
+16
+00:00:55,028 --> 00:00:59,558
+It grew into eight services in ASP.NET Core, three in Go, a web app,
+
+17
+00:00:59,558 --> 00:01:00,690
+and a mobile app.
+
+18
+00:01:01,250 --> 00:01:04,954
+Most microservices examples stop where the hard part begins.
+
+19
+00:01:04,954 --> 00:01:09,954
+They never show the message that arrives twice, or the bank that does not answer.
+
+20
+00:01:11,816 --> 00:01:16,526
+Before the boxes and arrows, the requirements. Money must never disappear,
+
+21
+00:01:16,526 --> 00:01:18,372
+and it must never move twice.
+
+22
+00:01:18,932 --> 00:01:24,030
+The system has to be resilient. When one service is down, a payment may wait,
+
+23
+00:01:24,030 --> 00:01:25,685
+but it must not get lost.
+
+24
+00:01:26,245 --> 00:01:30,755
+It has to be scalable. When more people arrive, you start more copies,
+
+25
+00:01:30,755 --> 00:01:32,302
+and you rewrite nothing.
+
+26
+00:01:32,862 --> 00:01:36,538
+And when somebody asks, where is my payment, there has to be an answer.
+
+27
+00:01:38,416 --> 00:01:43,612
+So here is the plan. First a quick look at the product, and then the architecture,
+
+28
+00:01:43,612 --> 00:01:44,879
+one layer at a time.
+
+29
+00:01:45,439 --> 00:01:50,184
+Then come the two big tests. We break it on purpose, and we make it bigger.
+
+30
+00:01:50,744 --> 00:01:54,084
+And at the end, how it is secured, watched, and tested.
+
+31
+00:01:55,950 --> 00:01:58,674
+Every screen here is a recording of the running system.
+
+32
+00:01:59,234 --> 00:02:02,504
+Every number was measured, on one old desktop computer.
+
+33
+00:02:03,064 --> 00:02:07,889
+The money is fake, and so is the bank. The engineering problems are real.
+
+34
+00:02:10,000 --> 00:02:15,275
+Chapter one. First, what does it do? Let us open a wallet.
+
+35
+00:02:17,116 --> 00:02:19,074
+This is Ayesha, and she is new.
+
+36
+00:02:19,634 --> 00:02:22,950
+She types her name and her date of birth, and presses register.
+
+37
+00:02:23,510 --> 00:02:27,460
+Behind this page, her name is being checked against a sanctions list.
+
+38
+00:02:28,020 --> 00:02:31,870
+A few seconds later she is verified, and her wallet is open.
+
+39
+00:02:31,870 --> 00:02:34,309
+Nobody in an office had to approve it.
+
+40
+00:02:36,183 --> 00:02:39,035
+I also registered twenty people at the same moment.
+
+41
+00:02:39,595 --> 00:02:42,994
+The fastest wallet was open after one point three seconds,
+
+42
+00:02:42,994 --> 00:02:45,221
+and the slowest after three point one.
+
+43
+00:02:47,083 --> 00:02:51,027
+An empty wallet is not much use, so she adds eighty thousand taka.
+
+44
+00:02:51,587 --> 00:02:55,134
+The server answers at once: accepted, we are working on it.
+
+45
+00:02:55,694 --> 00:02:58,949
+The card gateway approves the charge, in its own time.
+
+46
+00:02:59,509 --> 00:03:01,155
+And the page updates by itself,
+
+47
+00:03:01,155 --> 00:03:04,022
+because the server told it that something had changed.
+
+48
+00:03:05,883 --> 00:03:09,472
+Because this is a project to learn from, the app has a developer panel.
+
+49
+00:03:10,032 --> 00:03:12,895
+It shows every call the page makes, as it happens.
+
+50
+00:03:13,455 --> 00:03:18,490
+Look at this header. Each payment carries its own key, called an idempotency key.
+
+51
+00:03:19,050 --> 00:03:23,091
+If the network drops and the app tries again, it sends the same key,
+
+52
+00:03:23,091 --> 00:03:24,874
+and the money moves only once.
+
+53
+00:03:26,750 --> 00:03:30,159
+Now she sends two thousand five hundred taka to Tanvir.
+
+54
+00:03:30,719 --> 00:03:33,548
+Watch the line. It is drawn like a metro map,
+
+55
+00:03:33,548 --> 00:03:36,439
+and each station is a real step in the system.
+
+56
+00:03:36,999 --> 00:03:43,126
+First the money is held. Then the transfer is screened. Then both wallets change,
+
+57
+00:03:43,126 --> 00:03:44,563
+in one transaction.
+
+58
+00:03:45,123 --> 00:03:48,920
+It looks simple, and that is the point. Remember this payment,
+
+59
+00:03:48,920 --> 00:03:50,390
+we will come back to it.
+
+60
+00:03:52,283 --> 00:03:54,125
+Not every payment should go through.
+
+61
+00:03:54,685 --> 00:03:58,336
+Fifty-two thousand is over the limit, so screening says no.
+
+62
+00:03:58,896 --> 00:04:01,891
+The red branch is compensation: the hold is released,
+
+63
+00:04:01,891 --> 00:04:03,869
+and she has all of her money again.
+
+64
+00:04:05,750 --> 00:04:07,603
+Withdrawals go to a bank account.
+
+65
+00:04:08,163 --> 00:04:11,527
+On the left, the bank accepts, and the money is paid out.
+
+66
+00:04:12,087 --> 00:04:15,309
+On the right, the bank declines. The withdrawal fails,
+
+67
+00:04:15,309 --> 00:04:18,770
+and the money goes straight back to her available balance.
+
+68
+00:04:20,649 --> 00:04:25,672
+The mobile app is written in Flutter, so one codebase covers Android and iOS.
+
+69
+00:04:26,232 --> 00:04:29,966
+Nadia registers, and waits for the same screening as everybody else.
+
+70
+00:04:30,526 --> 00:04:32,937
+A few seconds later, she has a wallet.
+
+71
+00:04:33,497 --> 00:04:37,238
+And like everywhere in this system, money is counted in whole poisha,
+
+72
+00:04:37,238 --> 00:04:39,299
+never in decimals that can be rounded.
+
+73
+00:04:41,183 --> 00:04:42,932
+She adds twenty thousand taka.
+
+74
+00:04:43,492 --> 00:04:47,363
+Then she sends some of it to Ayesha. The app asks her to confirm,
+
+75
+00:04:47,363 --> 00:04:50,698
+because a payment should never be one careless tap away.
+
+76
+00:04:51,258 --> 00:04:54,122
+After that she can follow it, one station at a time.
+
+77
+00:04:54,682 --> 00:04:58,008
+History, withdrawals and messages each have a tab of their own.
+
+78
+00:04:59,883 --> 00:05:04,430
+Both apps follow the same rules. If they do not know what happened to a payment,
+
+79
+00:05:04,430 --> 00:05:06,306
+they ask again with the same key.
+
+80
+00:05:06,866 --> 00:05:11,076
+Live updates carry no balances, only a hint that something changed.
+
+81
+00:05:11,076 --> 00:05:13,213
+The app then reads the real thing.
+
+82
+00:05:13,773 --> 00:05:17,078
+If the live connection is gone, it falls back to polling.
+
+83
+00:05:17,638 --> 00:05:20,314
+And if something is not there yet, it waits a moment,
+
+84
+00:05:20,314 --> 00:05:21,929
+instead of showing you an error.
+
+85
+00:05:24,066 --> 00:05:29,365
+Chapter two. The system design. What is behind those screens?
+
+86
+00:05:31,183 --> 00:05:33,141
+Everything enters through one gateway.
+
+87
+00:05:33,701 --> 00:05:38,071
+Behind it, KYC knows who you are, screening checks the sanctions list,
+
+88
+00:05:38,071 --> 00:05:42,878
+wallet holds the money, payout talks to the bank, accounting keeps the books,
+
+89
+00:05:42,878 --> 00:05:45,063
+and notification writes the emails.
+
+90
+00:05:45,623 --> 00:05:49,531
+And partners plays the outside world. It is the card network,
+
+91
+00:05:49,531 --> 00:05:51,645
+and a bank that fails on purpose.
+
+92
+00:05:52,205 --> 00:05:54,628
+They are connected by one thing: Kafka.
+
+93
+00:05:55,188 --> 00:06:00,454
+Three services in Go listen to the same events: one for audit, one for analytics,
+
+94
+00:06:00,454 --> 00:06:02,080
+and one for live updates.
+
+95
+00:06:02,640 --> 00:06:06,037
+Signing in is handled by Chabi, my own identity server.
+
+96
+00:06:07,916 --> 00:06:11,055
+The gateway is the only address a client needs to know.
+
+97
+00:06:11,615 --> 00:06:16,332
+It sends each request to the right service by its path, and it protects them:
+
+98
+00:06:16,332 --> 00:06:19,518
+a client that asks too often gets told to slow down.
+
+99
+00:06:20,078 --> 00:06:24,305
+Requests that are too big never get inside. And if one service is down,
+
+100
+00:06:24,305 --> 00:06:28,711
+you get a clear answer that names it, while everything else keeps working.
+
+101
+00:06:30,583 --> 00:06:33,609
+Each service has its own database, with its own login.
+
+102
+00:06:34,169 --> 00:06:37,380
+Wallet cannot read KYC’s tables, even by accident,
+
+103
+00:06:37,380 --> 00:06:39,820
+because PostgreSQL will not let it in.
+
+104
+00:06:40,380 --> 00:06:42,944
+That sounds strict, but it buys freedom.
+
+105
+00:06:42,944 --> 00:06:46,534
+A team can change its own tables on a Tuesday afternoon,
+
+106
+00:06:46,534 --> 00:06:48,329
+and nobody else has to know.
+
+107
+00:06:50,216 --> 00:06:52,233
+Why not simply call the other service?
+
+108
+00:06:52,793 --> 00:06:57,423
+Because then its bad day becomes your bad day. If screening is down,
+
+109
+00:06:57,423 --> 00:06:58,852
+every transfer fails.
+
+110
+00:06:59,412 --> 00:07:02,632
+With Kafka in the middle, wallet writes down what it needs,
+
+111
+00:07:02,632 --> 00:07:04,051
+and gets on with its work.
+
+112
+00:07:04,611 --> 00:07:08,718
+When screening comes back, it finds the message waiting, and carries on.
+
+113
+00:07:10,583 --> 00:07:14,358
+There are several databases here, and that is on purpose.
+
+114
+00:07:14,358 --> 00:07:18,265
+PostgreSQL keeps the money, and EventStoreDB keeps history.
+
+115
+00:07:18,825 --> 00:07:23,229
+MongoDB holds pages that are ready to read, with a cache in front.
+
+116
+00:07:23,229 --> 00:07:27,633
+Elasticsearch finds names, and ClickHouse counts millions of rows.
+
+117
+00:07:28,193 --> 00:07:33,645
+Files go to object storage. It is more to run, so I would not start there.
+
+118
+00:07:33,645 --> 00:07:36,444
+You add each one when you can say why.
+
+119
+00:07:38,566 --> 00:07:42,808
+Chapter three. Let us open one service, and look inside.
+
+120
+00:07:44,650 --> 00:07:47,585
+In the middle is the domain. It holds the rules,
+
+121
+00:07:47,585 --> 00:07:50,520
+and it knows nothing about databases or the web.
+
+122
+00:07:51,080 --> 00:07:55,593
+Around it is the application layer, with one class for each thing a person can do.
+
+123
+00:07:56,153 --> 00:08:01,411
+Then infrastructure: PostgreSQL, Kafka, Elasticsearch. And on the outside,
+
+124
+00:08:01,411 --> 00:08:03,045
+the API and the worker.
+
+125
+00:08:03,605 --> 00:08:07,255
+The arrows only point inward, and that is not just a promise.
+
+126
+00:08:07,255 --> 00:08:10,845
+A test fails if the domain ever depends on anything outside.
+
+127
+00:08:12,716 --> 00:08:15,740
+This is real code from the wallet, slightly shortened.
+
+128
+00:08:16,300 --> 00:08:19,184
+Before anything else, it protects the balance.
+
+129
+00:08:19,184 --> 00:08:21,567
+You cannot hold money you do not have.
+
+130
+00:08:22,127 --> 00:08:25,273
+Then it remembers the hold, and raises its version number,
+
+131
+00:08:25,273 --> 00:08:27,496
+which will matter when two requests race.
+
+132
+00:08:28,056 --> 00:08:32,024
+Last, it says what happened. It does not send anything.
+
+133
+00:08:32,024 --> 00:08:34,694
+Somebody else will take care of that.
+
+134
+00:08:36,583 --> 00:08:41,473
+Small types do a lot of work here. Money is always whole poisha with a currency,
+
+135
+00:08:41,473 --> 00:08:43,857
+and a birth date can never be tomorrow.
+
+136
+00:08:44,417 --> 00:08:47,466
+Once one of these objects exists, you can trust it,
+
+137
+00:08:47,466 --> 00:08:50,335
+so the same check is not repeated in ten places.
+
+138
+00:08:50,895 --> 00:08:54,453
+When a rule is broken, the client gets a clear answer.
+
+139
+00:08:54,453 --> 00:08:58,077
+And each use case is one command, handled by one class.
+
+140
+00:08:59,950 --> 00:09:04,485
+So what happens when a transfer arrives? First, who is asking?
+
+141
+00:09:04,485 --> 00:09:06,900
+You can only move your own money.
+
+142
+00:09:07,460 --> 00:09:11,856
+Have we seen this key before? Then here is the same answer again.
+
+143
+00:09:12,416 --> 00:09:14,873
+If it is new, the domain places the hold,
+
+144
+00:09:14,873 --> 00:09:19,429
+and everything is saved in one transaction: the transfer, the hold, the key,
+
+145
+00:09:19,429 --> 00:09:21,107
+and the event that goes out.
+
+146
+00:09:21,667 --> 00:09:22,836
+Only then do we answer.
+
+147
+00:09:24,716 --> 00:09:26,930
+Some things are the same in every service,
+
+148
+00:09:26,930 --> 00:09:29,461
+so I did not want to write them again and again.
+
+149
+00:09:30,021 --> 00:09:33,108
+They live in small packages, open source as well:
+
+150
+00:09:33,108 --> 00:09:37,958
+the building blocks of the domain, a mediator, the event bus, and the outbox.
+
+151
+00:09:38,518 --> 00:09:43,180
+And every service has the same folders. Once you know your way around one of them,
+
+152
+00:09:43,180 --> 00:09:44,203
+you know them all.
+
+153
+00:09:46,333 --> 00:09:50,668
+Chapter four. How do you remember everything, and still read it quickly?
+
+154
+00:09:52,483 --> 00:09:56,125
+Most systems store the latest state, and overwrite the old one.
+
+155
+00:09:56,685 --> 00:10:02,733
+KYC does not. A customer is a stream of events: created, and then verified.
+
+156
+00:10:02,733 --> 00:10:04,991
+Nothing is ever overwritten.
+
+157
+00:10:05,551 --> 00:10:09,612
+To get the customer back, you replay the events from the beginning.
+
+158
+00:10:09,612 --> 00:10:11,006
+That is event sourcing.
+
+159
+00:10:11,566 --> 00:10:14,939
+When somebody asks, why was this person rejected in March,
+
+160
+00:10:14,939 --> 00:10:16,509
+the answer is simply there.
+
+161
+00:10:18,383 --> 00:10:23,069
+Here it is in the real event store. Two events, and that is the whole customer.
+
+162
+00:10:23,629 --> 00:10:26,731
+Every new event says which one it expects to follow.
+
+163
+00:10:26,731 --> 00:10:31,265
+If someone else got there first, it is refused, and the request tries again.
+
+164
+00:10:31,825 --> 00:10:36,057
+Even the rule that a user can have one customer is kept by a small stream,
+
+165
+00:10:36,057 --> 00:10:36,744
+not by luck.
+
+166
+00:10:38,616 --> 00:10:43,210
+Writing and reading are separate. A command appends an event to the stream.
+
+167
+00:10:43,770 --> 00:10:48,805
+The event is published, and a worker turns it into views: a page in MongoDB,
+
+168
+00:10:48,805 --> 00:10:51,588
+a search index, and numbers for analytics.
+
+169
+00:10:52,148 --> 00:10:57,589
+A query never touches the event store. It reads the cache, and then MongoDB.
+
+170
+00:10:58,149 --> 00:11:02,476
+If a view is wrong, or you want a new one, you build it again from the events.
+
+171
+00:11:04,350 --> 00:11:08,467
+An operator can search customers by name, and it goes to Elasticsearch.
+
+172
+00:11:09,027 --> 00:11:12,887
+The index holds only what search needs: the name, the status,
+
+173
+00:11:12,887 --> 00:11:14,469
+and the city and country.
+
+174
+00:11:15,029 --> 00:11:18,078
+The birth date and the street are never copied there.
+
+175
+00:11:18,078 --> 00:11:20,725
+Data you did not copy is data you cannot leak.
+
+176
+00:11:22,616 --> 00:11:26,784
+In front of those reads is a distributed cache. It is DistCache,
+
+177
+00:11:26,784 --> 00:11:28,348
+another project of mine.
+
+178
+00:11:28,908 --> 00:11:33,182
+If the customer is in memory, the database is never asked. If not,
+
+179
+00:11:33,182 --> 00:11:35,255
+it is read once, and remembered.
+
+180
+00:11:35,815 --> 00:11:39,063
+When the customer changes, the worker clears the old copy,
+
+181
+00:11:39,063 --> 00:11:40,687
+after the new one is written.
+
+182
+00:11:41,247 --> 00:11:45,217
+Under load, half of these reads took less than two milliseconds.
+
+183
+00:11:45,217 --> 00:11:47,884
+And if you prefer Redis, it is one setting.
+
+184
+00:11:50,000 --> 00:11:53,115
+Chapter five. The hard part of events.
+
+185
+00:11:54,950 --> 00:11:58,395
+Here is a bug that hides in almost every event-driven demo.
+
+186
+00:11:58,395 --> 00:12:01,723
+You save to the database, and then you publish a message.
+
+187
+00:12:02,283 --> 00:12:05,459
+Now imagine that the process dies between those two lines.
+
+188
+00:12:06,019 --> 00:12:09,859
+The database says paid, and nobody else will ever hear about it.
+
+189
+00:12:09,859 --> 00:12:11,959
+There is not even an error to find.
+
+190
+00:12:13,850 --> 00:12:15,577
+The fix is called an outbox.
+
+191
+00:12:15,577 --> 00:12:19,341
+The change and its message are saved in the same transaction,
+
+192
+00:12:19,341 --> 00:12:20,637
+in the same database.
+
+193
+00:12:21,197 --> 00:12:25,782
+Then a small relay reads the table, and sends each message to Kafka.
+
+194
+00:12:25,782 --> 00:12:29,018
+These are real delays: a few tenths of a second.
+
+195
+00:12:29,578 --> 00:12:33,498
+If the relay dies, the row is still there, and it tries again.
+
+196
+00:12:33,498 --> 00:12:38,177
+So a message can be late, or it can arrive twice, but it cannot disappear.
+
+197
+00:12:40,050 --> 00:12:44,010
+So the receiver needs an inbox. It saves the id of each message,
+
+198
+00:12:44,010 --> 00:12:45,804
+together with its own change.
+
+199
+00:12:46,364 --> 00:12:48,961
+If the same id comes again, it skips it.
+
+200
+00:12:49,521 --> 00:12:54,606
+I tested that. I took a real event and sent twenty more copies of it to Kafka.
+
+201
+00:12:54,606 --> 00:12:59,234
+The balances did not move, and the ledger did not grow by a single row.
+
+202
+00:13:01,116 --> 00:13:03,075
+This is what an event really looks like.
+
+203
+00:13:03,635 --> 00:13:06,058
+It has an id, a version, and a trace number,
+
+204
+00:13:06,058 --> 00:13:08,426
+so you can follow it through every service.
+
+205
+00:13:08,986 --> 00:13:12,948
+And look at what is missing. There is no name, and no address.
+
+206
+00:13:12,948 --> 00:13:17,806
+An event is copied to many places, so it should carry as little as possible.
+
+207
+00:13:19,683 --> 00:13:24,088
+Kafka keeps order inside a partition. So every message has a key,
+
+208
+00:13:24,088 --> 00:13:28,154
+and all events of one wallet stay in line behind each other.
+
+209
+00:13:28,714 --> 00:13:33,377
+Different wallets can move side by side, and each service reads at its own speed.
+
+210
+00:13:33,937 --> 00:13:38,125
+And what if a message can never be processed? Let us look at that.
+
+211
+00:13:40,016 --> 00:13:43,470
+It is tried again, and each wait is longer than the one before.
+
+212
+00:13:44,030 --> 00:13:48,495
+After five attempts, it is moved to a dead letter topic, together with the reason.
+
+213
+00:13:49,055 --> 00:13:52,262
+So one bad message never blocks the ones behind it,
+
+214
+00:13:52,262 --> 00:13:56,539
+and it is not thrown away either. Somebody can look at it on Monday.
+
+215
+00:13:58,666 --> 00:14:02,432
+Chapter six. One payment, many databases.
+
+216
+00:14:04,250 --> 00:14:07,831
+The transfer lives in one database, the screening in another,
+
+217
+00:14:07,831 --> 00:14:12,117
+and the bank payment in a third. You cannot wrap them in one transaction.
+
+218
+00:14:12,677 --> 00:14:16,828
+So you use a saga: small steps, where every step can be undone.
+
+219
+00:14:17,388 --> 00:14:22,725
+There are two ways to run one. Either everybody reacts to everybody else,
+
+220
+00:14:22,725 --> 00:14:26,014
+or one service leads. This project uses both.
+
+221
+00:14:27,883 --> 00:14:30,860
+KYC announces: there is a new customer.
+
+222
+00:14:31,420 --> 00:14:35,049
+Screening hears it, checks the name, and announces the result.
+
+223
+00:14:35,609 --> 00:14:40,733
+KYC marks the customer as verified, and says so. Wallet hears that,
+
+224
+00:14:40,733 --> 00:14:42,185
+and opens a wallet.
+
+225
+00:14:42,745 --> 00:14:46,930
+Notification hears about the wallet, and writes a welcome email.
+
+226
+00:14:46,930 --> 00:14:49,023
+Nobody gave an order to anybody.
+
+227
+00:14:50,883 --> 00:14:53,770
+Money needs a leader, and here that is the wallet service.
+
+228
+00:14:54,330 --> 00:14:57,503
+It starts with a hold. The balance has not changed,
+
+229
+00:14:57,503 --> 00:15:00,178
+but that part of it is no longer available.
+
+230
+00:15:00,738 --> 00:15:05,654
+Then it asks screening, and waits. It does not block anything while it is waiting.
+
+231
+00:15:06,214 --> 00:15:08,770
+When the answer is yes, the hold is captured,
+
+232
+00:15:08,770 --> 00:15:11,724
+and both wallets change together in one transaction.
+
+233
+00:15:13,616 --> 00:15:16,706
+If the transfer is flagged, the hold is released.
+
+234
+00:15:16,706 --> 00:15:20,869
+And if no answer comes within ten minutes, the same thing happens.
+
+235
+00:15:21,429 --> 00:15:24,362
+We can give up, because screening never moves money.
+
+236
+00:15:24,362 --> 00:15:27,578
+There is nothing that could still happen behind our back.
+
+237
+00:15:28,138 --> 00:15:32,454
+With a bank, that is not true, and this is my favourite part of the whole system.
+
+238
+00:15:34,316 --> 00:15:38,485
+Payout asks the bank to pay six thousand taka, and nothing comes back.
+
+239
+00:15:39,045 --> 00:15:41,990
+Did the bank pay, or not? You do not know.
+
+240
+00:15:41,990 --> 00:15:46,968
+If you call it a failure and return the money, she might be paid twice.
+
+241
+00:15:47,528 --> 00:15:51,830
+So payout never guesses. It asks again, with exactly the same key,
+
+242
+00:15:51,830 --> 00:15:54,177
+and waits a little longer each time.
+
+243
+00:15:54,737 --> 00:15:59,690
+A bank that has already paid will say so. Only a real answer ends the story.
+
+244
+00:16:01,583 --> 00:16:06,729
+The test bank can behave, or misbehave. A normal payment takes one attempt.
+
+245
+00:16:07,289 --> 00:16:11,269
+This one is unavailable twice, and accepted at the third attempt.
+
+246
+00:16:11,269 --> 00:16:14,513
+It took just under ten seconds, and it was paid once.
+
+247
+00:16:15,073 --> 00:16:18,413
+And a closed account is a real no, so the money goes back.
+
+248
+00:16:18,973 --> 00:16:20,820
+Several workers can share this job,
+
+249
+00:16:20,820 --> 00:16:23,776
+because each one skips the rows that another has locked.
+
+250
+00:16:25,900 --> 00:16:29,561
+Chapter seven. What if somebody presses the button twice?
+
+251
+00:16:31,383 --> 00:16:35,152
+Here is a transfer, sent with a key. It is accepted.
+
+252
+00:16:35,712 --> 00:16:40,348
+Now the very same request again. We get the same transfer back,
+
+253
+00:16:40,348 --> 00:16:44,764
+and a header that says: this is a replay. No second payment.
+
+254
+00:16:45,324 --> 00:16:48,571
+And if I reuse the key with a different amount, it is refused,
+
+255
+00:16:48,571 --> 00:16:50,928
+because that is probably a bug in the client.
+
+256
+00:16:52,816 --> 00:16:55,201
+That was polite, one after the other.
+
+257
+00:16:55,201 --> 00:16:58,745
+So I sent fifty identical requests at the same instant.
+
+258
+00:16:59,305 --> 00:17:01,182
+Forty-five got the same answer.
+
+259
+00:17:01,182 --> 00:17:05,906
+Five were told that somebody else was already working on it, and to try again.
+
+260
+00:17:06,466 --> 00:17:12,138
+And in the database, there was exactly one transfer. A thousand taka moved, once.
+
+261
+00:17:14,016 --> 00:17:18,025
+Now a different race. Twenty separate payments of a thousand taka,
+
+262
+00:17:18,025 --> 00:17:19,179
+at the same moment.
+
+263
+00:17:19,739 --> 00:17:21,913
+But the wallet holds only five thousand.
+
+264
+00:17:22,473 --> 00:17:24,896
+Five were accepted, and fifteen were refused,
+
+265
+00:17:24,896 --> 00:17:27,427
+because there was not enough available balance.
+
+266
+00:17:27,987 --> 00:17:32,289
+The wallet ended at exactly zero. Not one taka below it.
+
+267
+00:17:34,150 --> 00:17:39,312
+It works because the same idea is used at three doors. Requests carry a key.
+
+268
+00:17:39,872 --> 00:17:44,257
+Messages carry an id. And the bank is always asked with the same key.
+
+269
+00:17:44,817 --> 00:17:49,460
+And behind all of them, every wallet has a version number. If two changes meet,
+
+270
+00:17:49,460 --> 00:17:53,809
+the slower one has to look again, and then there is no money left to take.
+
+271
+00:17:55,933 --> 00:18:00,616
+Chapter eight. Is it resilient? Let us pull some plugs.
+
+272
+00:18:02,450 --> 00:18:06,556
+I stop the screening worker. Now nobody can check a transfer.
+
+273
+00:18:07,116 --> 00:18:11,763
+Ayesha sends four thousand two hundred taka anyway. It is accepted,
+
+274
+00:18:11,763 --> 00:18:13,498
+and the money is on hold.
+
+275
+00:18:14,058 --> 00:18:18,464
+And then it waits. There is no error message, and nothing is lost.
+
+276
+00:18:19,024 --> 00:18:24,036
+I start the worker again, and it finds the message in Kafka, exactly where it was.
+
+277
+00:18:24,596 --> 00:18:27,483
+A few seconds later, the transfer is complete.
+
+278
+00:18:29,350 --> 00:18:32,341
+I did it again with five transfers and a stopwatch.
+
+279
+00:18:32,901 --> 00:18:35,335
+All five waited, with their money on hold.
+
+280
+00:18:35,895 --> 00:18:39,978
+Three point four seconds after the worker started, all of them were finished.
+
+281
+00:18:41,850 --> 00:18:45,378
+Stopping is gentle. This time I kill the wallet worker,
+
+282
+00:18:45,378 --> 00:18:47,175
+while a transfer is running.
+
+283
+00:18:47,735 --> 00:18:51,852
+Whatever it had not committed is rolled back, and the message is still in Kafka.
+
+284
+00:18:52,412 --> 00:18:55,166
+The new process needed thirty-nine seconds,
+
+285
+00:18:55,166 --> 00:18:58,945
+because Kafka first has to notice that the old one is gone.
+
+286
+00:18:58,945 --> 00:19:01,507
+But the money moved once, and only once.
+
+287
+00:19:03,383 --> 00:19:08,522
+And here is the unreliable bank, seen from the app. She withdraws six thousand.
+
+288
+00:19:09,082 --> 00:19:14,105
+The bank is unavailable, and then unavailable again. The app just says:
+
+289
+00:19:14,105 --> 00:19:14,883
+paying out.
+
+290
+00:19:15,443 --> 00:19:18,948
+On the third attempt it works. She waited a little longer,
+
+291
+00:19:18,948 --> 00:19:20,942
+and that is all she ever noticed.
+
+292
+00:19:22,816 --> 00:19:27,049
+So things got slow, but nothing got lost, and nothing happened twice.
+
+293
+00:19:27,609 --> 00:19:30,562
+That is the real idea behind all these patterns.
+
+294
+00:19:30,562 --> 00:19:33,022
+If doing something again is always safe,
+
+295
+00:19:33,022 --> 00:19:35,790
+then doing it again is how you repair things.
+
+296
+00:19:37,933 --> 00:19:42,941
+Chapter nine. Does it scale? What happens when more people come?
+
+297
+00:19:44,783 --> 00:19:48,943
+More people means more copies of a service. And a copy is easy to add,
+
+298
+00:19:48,943 --> 00:19:51,617
+if it remembers nothing between two requests.
+
+299
+00:19:52,177 --> 00:19:55,905
+So the APIs keep no sessions and no locks in memory.
+
+300
+00:19:55,905 --> 00:19:58,199
+Any copy can answer any request.
+
+301
+00:19:58,759 --> 00:20:02,516
+Balances, holds, keys and messages all live in the database,
+
+302
+00:20:02,516 --> 00:20:04,896
+so a copy can disappear at any moment.
+
+303
+00:20:05,456 --> 00:20:07,495
+And the database is protected too.
+
+304
+00:20:07,495 --> 00:20:11,931
+Hundreds of connections from the services share a small pool of real ones.
+
+305
+00:20:13,816 --> 00:20:18,624
+Behind the APIs are the workers, and here Kafka shares out the work.
+
+306
+00:20:18,624 --> 00:20:20,958
+Every topic has three partitions.
+
+307
+00:20:21,518 --> 00:20:26,483
+One worker reads all of them. Start two more, and each worker gets a part.
+
+308
+00:20:27,043 --> 00:20:32,008
+All messages about one transfer stay in the same partition, so they stay in order,
+
+309
+00:20:32,008 --> 00:20:33,704
+however many copies you run.
+
+310
+00:20:34,264 --> 00:20:38,774
+But a fourth worker has nothing left to do. The partitions are your ceiling,
+
+311
+00:20:38,774 --> 00:20:40,317
+so think about them early.
+
+312
+00:20:42,183 --> 00:20:46,209
+I wanted to know, so I measured it. Six hundred payments are waiting,
+
+313
+00:20:46,209 --> 00:20:50,294
+and one screening worker checks about thirty-five of them in a second.
+
+314
+00:20:50,854 --> 00:20:56,142
+Then I started a second copy, a third, and a fourth. And almost nothing happened.
+
+315
+00:20:56,702 --> 00:21:00,806
+Here is the first reason. Kafka shares out partitions by number,
+
+316
+00:21:00,806 --> 00:21:03,115
+and it does not look at the traffic.
+
+317
+00:21:03,115 --> 00:21:06,834
+So the second copy got a topic where nothing was going on.
+
+318
+00:21:07,394 --> 00:21:11,861
+And the second reason is simple. The whole system runs on one desktop,
+
+319
+00:21:11,861 --> 00:21:16,329
+and its processor was already full. More copies cannot help you there.
+
+320
+00:21:18,216 --> 00:21:21,930
+So I fixed both. These workers read only the busy topic,
+
+321
+00:21:21,930 --> 00:21:24,981
+and I switched off what the test did not need.
+
+322
+00:21:25,541 --> 00:21:29,819
+Now one copy checks eighty-seven a second, two copies a hundred and seven,
+
+323
+00:21:29,819 --> 00:21:32,190
+and three copies a hundred and forty-two.
+
+324
+00:21:32,750 --> 00:21:36,844
+The fourth one adds nothing, because there are only three partitions.
+
+325
+00:21:36,844 --> 00:21:39,039
+That is exactly what the design said.
+
+326
+00:21:39,599 --> 00:21:44,732
+And then you meet the next limit. Now the wallet worker is the slow one,
+
+327
+00:21:44,732 --> 00:21:50,079
+so that is the next one you copy. Scaling is never finished. It just moves.
+
+328
+00:21:51,950 --> 00:21:55,921
+Copies are not only for speed. Here are three of them,
+
+329
+00:21:55,921 --> 00:21:59,966
+and ten payments every second. Each dot is one payment.
+
+330
+00:22:00,526 --> 00:22:04,935
+After twelve seconds, I kill one worker, and I do not start it again.
+
+331
+00:22:04,935 --> 00:22:08,322
+Almost two thirds of the payments do not even notice.
+
+332
+00:22:08,882 --> 00:22:12,653
+The others were in the partition of the dead worker. They wait,
+
+333
+00:22:12,653 --> 00:22:14,150
+up to forty-five seconds,
+
+334
+00:22:14,150 --> 00:22:17,981
+until Kafka gives that partition to somebody who is still alive.
+
+335
+00:22:18,541 --> 00:22:22,920
+All four hundred and fifty payments were finished. None was lost,
+
+336
+00:22:22,920 --> 00:22:27,906
+and none was counted twice. So scaling out also makes you harder to break.
+
+337
+00:22:29,783 --> 00:22:32,937
+There is more than one way to share work. In Kafka,
+
+338
+00:22:32,937 --> 00:22:35,288
+every partition has exactly one owner.
+
+339
+00:22:35,848 --> 00:22:37,293
+Payouts come from a table,
+
+340
+00:22:37,293 --> 00:22:40,574
+and each copy skips the rows that somebody else has locked.
+
+341
+00:22:41,134 --> 00:22:45,998
+The outbox relay uses a lease. A copy claims some rows for a short time,
+
+342
+00:22:45,998 --> 00:22:48,363
+and if it dies, the lease runs out.
+
+343
+00:22:48,923 --> 00:22:53,130
+And sometimes you want only one. The KYC publisher has a leader,
+
+344
+00:22:53,130 --> 00:22:55,825
+and the other copies wait for their turn.
+
+345
+00:22:57,716 --> 00:23:04,149
+So what would change for a million people? First, every box that exists only once.
+
+346
+00:23:04,149 --> 00:23:08,228
+Here, Kafka is a single machine. It should be three.
+
+347
+00:23:08,788 --> 00:23:12,916
+The database needs a standby that can take over. And at some point,
+
+348
+00:23:12,916 --> 00:23:15,689
+you split the wallets over several databases.
+
+349
+00:23:16,249 --> 00:23:17,478
+That is the hard part,
+
+350
+00:23:17,478 --> 00:23:21,614
+because then the two wallets of one transfer may live in different places,
+
+351
+00:23:21,614 --> 00:23:23,850
+and one transaction is no longer enough.
+
+352
+00:23:24,410 --> 00:23:27,564
+The services themselves can stay the way they are.
+
+353
+00:23:27,564 --> 00:23:29,582
+That is what the design was for.
+
+354
+00:23:31,700 --> 00:23:34,804
+Chapter ten. Is this person on the list?
+
+355
+00:23:36,616 --> 00:23:40,513
+Ivan Sanctioned is on our list, so he does not get a wallet.
+
+356
+00:23:41,073 --> 00:23:44,871
+The decision took only a few seconds, and no money was ever involved.
+
+357
+00:23:45,431 --> 00:23:49,250
+But what if his name has a typo in it? And what about Ivana,
+
+358
+00:23:49,250 --> 00:23:50,905
+who is a different person?
+
+359
+00:23:52,783 --> 00:23:56,496
+The search engine is good at finding names that look similar.
+
+360
+00:23:56,496 --> 00:24:01,487
+But it should not decide who gets a wallet, so a small rule in plain C# does that.
+
+361
+00:24:02,047 --> 00:24:06,382
+Long words may have one typo, so the misspelled Ivan is caught.
+
+362
+00:24:06,382 --> 00:24:09,961
+Short words must be exact, so Ivana gets her wallet.
+
+363
+00:24:10,521 --> 00:24:14,424
+You can explain that decision to a customer, or to a regulator.
+
+364
+00:24:14,424 --> 00:24:16,717
+You cannot explain a relevance score.
+
+365
+00:24:18,583 --> 00:24:22,762
+The list lives in PostgreSQL, and the search index has to follow it.
+
+366
+00:24:22,762 --> 00:24:27,248
+Debezium reads the database’s own log, and sends every change on its way.
+
+367
+00:24:27,808 --> 00:24:32,275
+I added ten new entries, and each one could be searched after about one second.
+
+368
+00:24:32,835 --> 00:24:35,883
+If the index is behind, screening waits for it.
+
+369
+00:24:35,883 --> 00:24:38,996
+It never clears somebody because of an old list.
+
+370
+00:24:40,883 --> 00:24:44,298
+This is the one place where a name has to travel in an event,
+
+371
+00:24:44,298 --> 00:24:46,034
+so there is a promise attached.
+
+372
+00:24:46,594 --> 00:24:52,140
+After thirty days, the name is erased. The decision stays, and the name does not.
+
+373
+00:24:52,700 --> 00:24:55,783
+If a customer is deleted, it happens at once.
+
+374
+00:24:55,783 --> 00:24:58,524
+And the search index forgets it as well.
+
+375
+00:25:00,666 --> 00:25:03,213
+Chapter eleven. Does it all add up?
+
+376
+00:25:05,050 --> 00:25:10,090
+Every movement has two lines. One wallet goes down, and the other goes up,
+
+377
+00:25:10,090 --> 00:25:11,385
+by the same amount.
+
+378
+00:25:11,945 --> 00:25:15,076
+So if you add up everything, the answer must be zero.
+
+379
+00:25:15,076 --> 00:25:19,743
+At this moment there were one thousand and thirty lines in the wallet database.
+
+380
+00:25:20,303 --> 00:25:21,518
+And the sum is zero.
+
+381
+00:25:23,383 --> 00:25:25,862
+The accounting service goes one step further.
+
+382
+00:25:25,862 --> 00:25:30,159
+It keeps the books of the whole business, and it builds them only from events.
+
+383
+00:25:30,719 --> 00:25:33,297
+Debits on one side, credits on the other:
+
+384
+00:25:33,297 --> 00:25:37,321
+one hundred and thirty-five thousand four hundred taka, on both.
+
+385
+00:25:37,881 --> 00:25:41,017
+Then it compares its own numbers with the wallet events.
+
+386
+00:25:41,017 --> 00:25:42,810
+Every wallet it checked matched.
+
+387
+00:25:44,683 --> 00:25:47,294
+What if somebody tries to change the past?
+
+388
+00:25:47,294 --> 00:25:51,274
+A trigger in the database refuses every update and every delete.
+
+389
+00:25:51,834 --> 00:25:55,882
+Another one checks that each entry balances, at the moment it is committed.
+
+390
+00:25:56,442 --> 00:26:02,313
+So I tried to delete an entry. And PostgreSQL told me: the ledger is append-only.
+
+391
+00:26:02,873 --> 00:26:06,410
+You correct a mistake by adding a new entry, just like on paper.
+
+392
+00:26:08,533 --> 00:26:11,660
+Chapter twelve. Why is some of it in Go?
+
+393
+00:26:13,483 --> 00:26:17,377
+Most of the system is .NET, because the business rules are there,
+
+394
+00:26:17,377 --> 00:26:19,714
+and C# is very good at expressing them.
+
+395
+00:26:20,274 --> 00:26:25,211
+But three services only listen. Audit keeps a record, analytics counts,
+
+396
+00:26:25,211 --> 00:26:27,158
+and realtime tells the apps.
+
+397
+00:26:27,718 --> 00:26:31,551
+They move a lot of small messages, and have very few rules.
+
+398
+00:26:31,551 --> 00:26:34,085
+That is exactly where Go feels at home.
+
+399
+00:26:35,950 --> 00:26:39,167
+This is what the containers used while I was recording.
+
+400
+00:26:39,167 --> 00:26:43,144
+The .NET services sit between ninety-five and two hundred megabytes.
+
+401
+00:26:43,704 --> 00:26:46,789
+The Go services use about ten. Each.
+
+402
+00:26:47,349 --> 00:26:50,053
+They do different jobs, so it is not a fair race,
+
+403
+00:26:50,053 --> 00:26:52,647
+but for a small listener it is a very good fit.
+
+404
+00:26:54,516 --> 00:26:58,910
+The audit service records every event in the system, but only the envelope.
+
+405
+00:26:58,910 --> 00:27:00,433
+It never opens the letter.
+
+406
+00:27:00,993 --> 00:27:03,146
+So you can prove what happened and when,
+
+407
+00:27:03,146 --> 00:27:05,621
+without making one more copy of personal data.
+
+408
+00:27:06,181 --> 00:27:09,957
+This one was in the audit trail about a third of a second after it happened.
+
+409
+00:27:11,850 --> 00:27:15,973
+Analytics feeds this dashboard: new customers, money in and out,
+
+410
+00:27:15,973 --> 00:27:18,034
+and how often the bank says yes.
+
+411
+00:27:18,594 --> 00:27:23,204
+And realtime closes the circle. It pushes a small message to the right user,
+
+412
+00:27:23,204 --> 00:27:26,358
+and only to that user, and the app refreshes itself.
+
+413
+00:27:28,250 --> 00:27:33,459
+A push has to reach the right person. But the event only knows a customer number,
+
+414
+00:27:33,459 --> 00:27:34,167
+not a user.
+
+415
+00:27:34,727 --> 00:27:37,640
+So realtime listens when a customer is verified,
+
+416
+00:27:37,640 --> 00:27:42,252
+and remembers the owner in a Kafka topic that always keeps the latest value.
+
+417
+00:27:42,252 --> 00:27:44,254
+That topic is its whole database.
+
+418
+00:27:44,814 --> 00:27:48,047
+Then the push goes to one person, and to nobody else.
+
+419
+00:27:48,047 --> 00:27:51,950
+You can start more copies of it, and they all work the same way.
+
+420
+00:27:54,066 --> 00:27:57,182
+Chapter thirteen. Who is allowed to do what?
+
+421
+00:27:59,016 --> 00:28:03,547
+Chabi means key in Bangla. It is an identity server I wrote in Go,
+
+422
+00:28:03,547 --> 00:28:06,911
+and it looks after users, passwords and sessions.
+
+423
+00:28:07,471 --> 00:28:11,077
+First, the password. That is something you know.
+
+424
+00:28:11,637 --> 00:28:16,289
+Then a six digit code from an app on your phone. That is something you have.
+
+425
+00:28:16,849 --> 00:28:21,001
+And she is in. The wallet services never see the password at all.
+
+426
+00:28:22,883 --> 00:28:26,189
+Setting it up takes a minute, on the web or on the phone.
+
+427
+00:28:26,189 --> 00:28:28,916
+You scan a picture with your authenticator app.
+
+428
+00:28:29,476 --> 00:28:33,675
+You type one code to prove that it works, and two-step sign-in is on.
+
+429
+00:28:34,235 --> 00:28:38,016
+You also get ten recovery codes, for the day you lose your phone.
+
+430
+00:28:39,883 --> 00:28:43,251
+And if you do not like passwords, you can use a passkey.
+
+431
+00:28:43,251 --> 00:28:47,762
+Your laptop keeps a private key, and the server only knows the public half.
+
+432
+00:28:48,322 --> 00:28:50,472
+There is nothing to steal from the server,
+
+433
+00:28:50,472 --> 00:28:52,622
+and nothing you can type into a fake page.
+
+434
+00:28:53,182 --> 00:28:55,139
+So next time, it is one click.
+
+435
+00:28:57,016 --> 00:29:01,609
+After signing in, the app gets a signed token, and it lives for fifteen minutes.
+
+436
+00:29:02,169 --> 00:29:06,256
+The gateway checks the signature. And then the service checks it again,
+
+437
+00:29:06,256 --> 00:29:06,889
+for itself,
+
+438
+00:29:06,889 --> 00:29:10,977
+because it should not trust somebody just for being inside the network.
+
+439
+00:29:11,537 --> 00:29:16,260
+Then comes the question that matters most: is this your wallet? If not,
+
+440
+00:29:16,260 --> 00:29:19,254
+the answer is no, however good your token is.
+
+441
+00:29:21,116 --> 00:29:26,395
+So I tried it with two real users. Without a token, the door stays closed.
+
+442
+00:29:26,955 --> 00:29:29,645
+With her own token, Ayesha sees her wallet.
+
+443
+00:29:30,205 --> 00:29:34,980
+Tanvir has a perfectly good token too. But it is not his wallet,
+
+444
+00:29:34,980 --> 00:29:36,472
+so the answer is no.
+
+445
+00:29:37,032 --> 00:29:40,534
+And if you change a single letter in a token, the signature breaks,
+
+446
+00:29:40,534 --> 00:29:41,788
+and it is worth nothing.
+
+447
+00:29:43,650 --> 00:29:47,616
+The rest is many small decisions. Names never go into the logs,
+
+448
+00:29:47,616 --> 00:29:52,653
+tokens stay out of reach of scripts, and documents sit behind links that expire.
+
+449
+00:29:53,213 --> 00:29:57,119
+Every role in the database can do its own job, and nothing more.
+
+450
+00:29:57,119 --> 00:29:59,316
+Passwords are not in the repository.
+
+451
+00:29:59,876 --> 00:30:04,028
+None of this is clever. It just has to be done in every single place.
+
+452
+00:30:06,166 --> 00:30:08,969
+Chapter fourteen. Back to our payment.
+
+453
+00:30:10,783 --> 00:30:15,183
+This is one real transfer, from the first click. It enters through the gateway,
+
+454
+00:30:15,183 --> 00:30:18,302
+and the wallet answers in less than a fifth of a second.
+
+455
+00:30:18,862 --> 00:30:22,701
+Then the events take over. Screening checks it, while audit,
+
+456
+00:30:22,701 --> 00:30:25,196
+analytics and accounting write it down.
+
+457
+00:30:25,756 --> 00:30:28,839
+The wallet worker moves the money, at about one second.
+
+458
+00:30:29,399 --> 00:30:32,961
+And then everybody hears the news: the live update goes out,
+
+459
+00:30:32,961 --> 00:30:34,385
+and two emails are sent.
+
+460
+00:30:34,945 --> 00:30:39,511
+Ten processes, in .NET and in Go, and one trace that connects them all.
+
+461
+00:30:41,383 --> 00:30:45,192
+Normally a trace ends when a message goes into a queue. Here,
+
+462
+00:30:45,192 --> 00:30:49,251
+the trace id is saved in the outbox, travels in the Kafka header,
+
+463
+00:30:49,251 --> 00:30:51,061
+and the consumer picks it up.
+
+464
+00:30:51,621 --> 00:30:56,273
+So when somebody asks where their payment is, you open Jaeger, and you can see it.
+
+465
+00:30:58,150 --> 00:31:01,341
+Every service reports its metrics in the same way,
+
+466
+00:31:01,341 --> 00:31:06,319
+so they all fit on the same dashboards: requests, latency, memory, and errors.
+
+467
+00:31:06,879 --> 00:31:10,705
+My favourite number is the age of the oldest message in the outbox.
+
+468
+00:31:10,705 --> 00:31:13,160
+If that starts to grow, something is wrong,
+
+469
+00:31:13,160 --> 00:31:15,501
+even if every service says it is healthy.
+
+470
+00:31:17,383 --> 00:31:23,169
+In a system like this, the dangerous failures are the quiet ones. Nothing crashes.
+
+471
+00:31:23,169 --> 00:31:25,216
+Something just never arrives.
+
+472
+00:31:25,776 --> 00:31:30,451
+So there are five alerts, and each of them asks: is anything waiting for too long?
+
+473
+00:31:31,011 --> 00:31:35,524
+The last one even notices a customer who was verified, but never got a wallet.
+
+474
+00:31:37,416 --> 00:31:42,277
+Is it fast? Half of the transfers were accepted within eight milliseconds.
+
+475
+00:31:42,837 --> 00:31:45,586
+Half were completely finished in about half a second,
+
+476
+00:31:45,586 --> 00:31:47,453
+and almost all of them in about one.
+
+477
+00:31:48,013 --> 00:31:53,169
+Most of that time is spent waiting, because the outbox is read twice a second.
+
+478
+00:31:53,169 --> 00:31:57,333
+You could make it quicker. For a payment, I think this is fine.
+
+479
+00:31:59,466 --> 00:32:03,116
+Chapter fifteen. How do I know that any of this works?
+
+480
+00:32:04,950 --> 00:32:09,735
+There are one thousand four hundred and eighty-five fast tests on the .NET side.
+
+481
+00:32:09,735 --> 00:32:12,965
+I ran them all for this film, and none of them failed.
+
+482
+00:32:13,525 --> 00:32:15,971
+The Go services add ninety-nine more.
+
+483
+00:32:16,531 --> 00:32:20,336
+Above those, integration tests start real databases in containers,
+
+484
+00:32:20,336 --> 00:32:23,911
+because a fake database will happily agree with your mistakes.
+
+485
+00:32:25,783 --> 00:32:30,374
+Then there are nine tests that play the whole story. They register people,
+
+486
+00:32:30,374 --> 00:32:34,159
+move money, and read the emails, against the complete system.
+
+487
+00:32:34,719 --> 00:32:37,258
+All of them passed, in twenty-four seconds.
+
+488
+00:32:37,818 --> 00:32:41,493
+They also check that every wallet’s ledger adds up to its balance.
+
+489
+00:32:41,493 --> 00:32:45,558
+If one service breaks its promise to another, this is where you find out.
+
+490
+00:32:47,450 --> 00:32:52,461
+I also ran the load test for KYC, with up to twenty users at the same time.
+
+491
+00:32:53,021 --> 00:32:56,326
+Nineteen thousand requests, and not one of them failed.
+
+492
+00:32:56,886 --> 00:33:01,202
+Reading a customer stayed under eight milliseconds for ninety-five percent of them.
+
+493
+00:33:01,762 --> 00:33:06,099
+And a new customer could be read about a third of a second after being saved.
+
+494
+00:33:06,099 --> 00:33:08,689
+That is the real cost of eventual consistency.
+
+495
+00:33:10,550 --> 00:33:14,496
+Each service has its own pipeline on GitHub. Change the wallet,
+
+496
+00:33:14,496 --> 00:33:17,001
+and only the wallet is built and tested.
+
+497
+00:33:17,561 --> 00:33:21,224
+And when something lands on the main branch, the whole stack starts,
+
+498
+00:33:21,224 --> 00:33:24,779
+and the story is played from beginning to end, in the browser too.
+
+499
+00:33:26,900 --> 00:33:29,752
+The last chapter. Now it is your turn.
+
+500
+00:33:31,583 --> 00:33:34,689
+Clone the repository, and copy the example settings.
+
+501
+00:33:35,249 --> 00:33:40,842
+Choose your own passwords, and run one script. It starts thirty-four containers:
+
+502
+00:33:40,842 --> 00:33:44,757
+the databases, Kafka, all the services, and the web app.
+
+503
+00:33:45,317 --> 00:33:49,280
+Give it a few minutes the first time, and then open a wallet for yourself.
+
+504
+00:33:51,150 --> 00:33:55,395
+The best way to understand it is to add something. Copy the structure,
+
+505
+00:33:55,395 --> 00:33:58,610
+get a database, and choose the events you care about.
+
+506
+00:33:59,170 --> 00:34:02,662
+Say you want cashback. You listen for completed transfers,
+
+507
+00:34:02,662 --> 00:34:04,228
+and you do your own thing.
+
+508
+00:34:04,788 --> 00:34:08,096
+And you do not change a single line in the wallet service.
+
+509
+00:34:08,096 --> 00:34:10,206
+It does not even know that you exist.
+
+510
+00:34:12,083 --> 00:34:16,373
+So here is the whole design on one page. A service goes down,
+
+511
+00:34:16,373 --> 00:34:20,734
+and Kafka keeps the message. A process dies between two steps,
+
+512
+00:34:20,734 --> 00:34:22,493
+and the outbox remembers.
+
+513
+00:34:23,053 --> 00:34:27,798
+A message arrives twice, or somebody presses twice, and it still counts once.
+
+514
+00:34:28,358 --> 00:34:33,534
+There is no big transaction, so a saga holds the money until everybody has agreed.
+
+515
+00:34:33,534 --> 00:34:36,185
+And when more people come, you add copies.
+
+516
+00:34:36,745 --> 00:34:39,933
+And if somebody asks where their payment is, you can show them.
+
+517
+00:34:41,816 --> 00:34:45,964
+Let me be honest about it. It is a lot to run, and for a small team,
+
+518
+00:34:45,964 --> 00:34:49,196
+one well-built application is usually a better start.
+
+519
+00:34:49,756 --> 00:34:53,741
+And this is a proof of concept. It is the skeleton of an architecture,
+
+520
+00:34:53,741 --> 00:34:56,986
+not a finished product, and some parts are still missing.
+
+521
+00:34:57,546 --> 00:35:01,875
+But the patterns are real, and you do not have to take all of them.
+
+522
+00:35:01,875 --> 00:35:05,688
+Start with an outbox. That alone will save you a bad night.
+
+523
+00:35:08,483 --> 00:35:11,822
+Everything you have seen is open source, and I am still building it.
+
+524
+00:35:12,382 --> 00:35:14,633
+If it helps you, leave a star, or better,
+
+525
+00:35:14,633 --> 00:35:17,708
+open an issue and tell me what you would do differently.
+
+526
+00:35:18,268 --> 00:35:19,378
+Thank you for watching.
+

@@ -1,0 +1,89 @@
+# Posts for the videos
+
+- **YouTube, main video:** `digital-wallet-full-30min-4k.mp4` (35:24), subtitles `digital-wallet-full-30min.srt`.
+- **YouTube short version, LinkedIn, X:** `digital-wallet-short-4k.mp4` or `-1080p.mp4` (5:48), subtitles `digital-wallet-short.srt`.
+
+## LinkedIn
+
+How do you design a digital wallet that keeps going when a service dies, and grows when more people come?
+
+In May 2024 I made the first commit on that question: a single KYC service. Today it is an open-source proof of concept: an architectural skeleton that runs end to end, not a finished product. This video is its system design.
+
+Resilient:
+
+- Services talk to each other only through Kafka. If one is down, payments wait, and nothing is lost
+- An outbox, an inbox and idempotency keys: a message can arrive twice, but it counts once
+- Sagas that compensate: if the bank declines, the hold is released
+
+Scalable:
+
+- APIs that keep nothing in memory, and workers that share Kafka partitions
+- I measured it: one copy of the screening worker checked 87 payments a second, three copies 142. The fourth added nothing, because there are three partitions
+- My first try gave no speed-up at all. The video shows why
+
+Then I killed one of three workers with ten payments a second coming in. 63% of the payments after that did not notice. The others waited, 45 seconds at most. All 450 finished, none twice.
+
+Inside: 8 services in ASP.NET Core / .NET 10 and 3 in Go, DDD, Clean Architecture, CQRS, event sourcing, distributed caching on DistCache and sign-in on Chabi (two projects I wrote in Go), with web (Next.js) and mobile (Flutter) apps.
+
+To be clear: it is a proof of concept, not a product and not a bank. Some parts are still missing, the money, the card gateway and the bank are fake, and everything was measured on one desktop computer.
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+Which part would you have built differently?
+
+#systemdesign #microservices #dotnet #golang #kafka #ddd #eventsourcing
+
+## X
+
+System design of a digital wallet, in microservices. A proof of concept, not a product.
+
+I killed 1 of 3 workers under load. 63% of later payments didn't notice, the rest waited 45 s at most. 450 of 450 done, none twice.
+
+.NET 10, Go, Kafka. Open source:
+https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+## YouTube (35 minutes)
+
+**Title:** System design of a scalable, resilient digital wallet: microservices with .NET 10, Go and Kafka
+
+**Description:** The system design of an open-source digital wallet, from the requirements to the measurements. It is a proof of concept: an architectural skeleton that runs, not a finished product. First a short look at the product, recorded live on the running system. Then the architecture, one layer at a time: Clean Architecture and DDD, CQRS and event sourcing, Kafka with an outbox and an inbox, sagas and idempotency. Then the two big tests: I break it on purpose, to see what happens to the money, and I run one, two, three and four copies of a worker, to see if it really scales.
+
+Every number in the video was measured on one desktop computer (Intel i7-4790). For the second scaling round, the services that the test did not need were switched off. The money, the card gateway, the bank and the sanctions list are fake.
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+DistCache: https://github.com/rabbicse/distcache
+Chabi: https://github.com/rabbicse/chabi
+
+0:00 The idea and the requirements
+2:09 The product: web and mobile
+5:23 System design
+7:37 Inside a service: DDD and Clean Architecture
+9:45 CQRS, event sourcing and caching
+11:49 Kafka: outbox, inbox, dead letters
+13:57 Sagas
+16:24 Idempotency
+17:54 Resilience: breaking it on purpose
+19:36 Scaling: one copy, two, three, four
+23:30 Finding a name: search and change data capture
+24:59 The ledger
+26:07 Three services in Go
+27:53 Security
+30:05 Tracing, dashboards and alerts
+31:58 Tests
+33:25 Run it yourself, and the whole design on one page
+
+## YouTube (6 minutes)
+
+**Title:** I killed 1 of 3 workers while payments were coming in. Digital wallet system design
+
+**Description:** Six minutes of system design: a digital wallet in microservices that can grow, and that keeps going when something breaks. The requirements, the whole system, outbox, inbox and saga, fifty identical payments at once, a service that goes down in the middle of a payment, one to four copies of a worker, and one payment traced across ten processes. It is a proof of concept, not a finished product, and the money is fake.
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+0:00 The idea and the requirements
+0:51 The product
+1:06 System design
+2:06 Nothing lost, nothing counted twice
+3:00 Resilience
+3:37 Scaling
+4:46 Proof

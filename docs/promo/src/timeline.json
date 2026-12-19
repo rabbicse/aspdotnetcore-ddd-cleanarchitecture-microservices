@@ -1,0 +1,202 @@
+{
+ "duration": 110.14179100000001,
+ "scenes": [
+  {
+   "id": "hook",
+   "start": 0,
+   "end": 5.613356,
+   "cues": [
+    {
+     "t": 0.9,
+     "d": 2.236417,
+     "cap": "You press send. The money arrives."
+    },
+    {
+     "t": 3.4164169999999996,
+     "d": 1.446939,
+     "cap": "What happens in between?"
+    }
+   ]
+  },
+  {
+   "id": "origin",
+   "start": 5.613356,
+   "end": 19.323038,
+   "cues": [
+    {
+     "t": 6.613356,
+     "d": 4.605079,
+     "cap": "I started this project in May 2024, with a single service."
+    },
+    {
+     "t": 11.498435,
+     "d": 7.074603,
+     "cap": "Today it is a complete digital wallet. | Eight services in .NET, three in Go, | and apps for web and mobile."
+    }
+   ]
+  },
+  {
+   "id": "onboarding",
+   "start": 19.323038,
+   "end": 28.675759,
+   "cues": [
+    {
+     "t": 20.323038,
+     "d": 1.156916,
+     "cap": "A customer registers."
+    },
+    {
+     "t": 21.759954,
+     "d": 2.712154,
+     "cap": "Screening checks the name against a sanctions list."
+    },
+    {
+     "t": 24.752108,
+     "d": 3.173651,
+     "cap": "KYC verifies, and a wallet opens."
+    }
+   ]
+  },
+  {
+   "id": "topup",
+   "start": 28.675759,
+   "end": 37.493559,
+   "cues": [
+    {
+     "t": 29.675759,
+     "d": 0.513288,
+     "cap": "Top up."
+    },
+    {
+     "t": 30.469047,
+     "d": 6.274512,
+     "cap": "The card gateway answers over Kafka, | and the wallet is credited once, even if the client retries."
+    }
+   ]
+  },
+  {
+   "id": "transfer",
+   "start": 37.493559,
+   "end": 44.738071,
+   "cues": [
+    {
+     "t": 38.493559,
+     "d": 0.830068,
+     "cap": "Send money."
+    },
+    {
+     "t": 39.603626999999996,
+     "d": 4.384444,
+     "cap": "The amount is held, screened, then posted to both wallets together."
+    }
+   ]
+  },
+  {
+   "id": "withdrawal",
+   "start": 44.738071,
+   "end": 53.574874,
+   "cues": [
+    {
+     "t": 45.738071,
+     "d": 3.815556,
+     "cap": "And when the bank declines a withdrawal, the saga compensates."
+    },
+    {
+     "t": 49.833627,
+     "d": 2.991247,
+     "cap": "The hold is released, and the money is available again."
+    }
+   ]
+  },
+  {
+   "id": "backbone",
+   "start": 53.574874,
+   "end": 65.57312800000001,
+   "cues": [
+    {
+     "t": 54.574874,
+     "d": 3.044218,
+     "cap": "Between services, everything travels through Kafka."
+    },
+    {
+     "t": 57.899092,
+     "d": 2.317596,
+     "cap": "No service reads another's database."
+    },
+    {
+     "t": 60.496688000000006,
+     "d": 4.32644,
+     "cap": "An outbox, an inbox and idempotency keys make every retry safe."
+    }
+   ]
+  },
+  {
+   "id": "inside",
+   "start": 65.57312800000001,
+   "end": 79.80861500000002,
+   "cues": [
+    {
+     "t": 66.57312800000001,
+     "d": 6.718095,
+     "cap": "Inside, the domain comes first. | Domain-driven design, Clean Architecture and CQRS."
+    },
+    {
+     "t": 73.57122300000002,
+     "d": 5.487392,
+     "cap": "The customer is event sourced. | Its stream is the source of truth, and the read models follow."
+    }
+   ]
+  },
+  {
+   "id": "security",
+   "start": 79.80861500000002,
+   "end": 92.41457900000002,
+   "cues": [
+    {
+     "t": 80.80861500000002,
+     "d": 4.755329,
+     "cap": "Sign-in has two-step verification and passkeys, and every token is checked."
+    },
+    {
+     "t": 85.84394400000002,
+     "d": 1.946213,
+     "cap": "Reads go through a distributed cache."
+    },
+    {
+     "t": 88.07015700000002,
+     "d": 3.594422,
+     "cap": "I built the identity platform and the cache too, in Go."
+    }
+   ]
+  },
+  {
+   "id": "network",
+   "start": 92.41457900000002,
+   "end": 99.97628000000002,
+   "cues": [
+    {
+     "t": 93.41457900000002,
+     "d": 5.811701,
+     "cap": "Six cases, one network, | tested end to end in CI against the running stack."
+    }
+   ]
+  },
+  {
+   "id": "cta",
+   "start": 99.97628000000002,
+   "end": 110.14179100000001,
+   "cues": [
+    {
+     "t": 100.97628000000002,
+     "d": 1.07542,
+     "cap": "It is open source."
+    },
+    {
+     "t": 102.33170000000001,
+     "d": 3.860091,
+     "cap": "Clone it, run it with Docker, and follow the money yourself."
+    }
+   ]
+  }
+ ]
+}

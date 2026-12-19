@@ -1,0 +1,2 @@
+# The rendered films are too large for Git (the long 4K one is 1.6 GB). Build them with film/build.sh, tour/build.sh and src/build.sh.
+*.mp4

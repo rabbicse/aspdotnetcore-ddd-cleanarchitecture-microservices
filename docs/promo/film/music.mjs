@@ -1,0 +1,15 @@
+// node music.mjs long|short : original soundtrack, synthesised here (no samples). Warm pads, a plucked figure, a soft pulse, and a rising figure on every chapter card. -> $WORK/music-<film>.wav
+import fs from 'node:fs';const film=process.argv[2]||'long',T=JSON.parse(fs.readFileSync(`timeline-${film}.json`)),SR=24000,D=T.duration,N=Math.ceil(D*SR),L=new Float32Array(N),R=new Float32Array(N),B=60/88,bar=4*B;
+const hz=m=>440*2**((m-69)/12),memo=new Map(),put=(k,t,d,f,l,r)=>{let b=memo.get(k);if(!b){b=new Float32Array(d*SR|0);for(let i=0;i<b.length;i++)b[i]=f(i/SR);memo.set(k,b)}const a=Math.round(t*SR);for(let i=Math.max(0,-a),e=Math.min(b.length,N-a);i<e;i++){L[a+i]+=b[i]*l;R[a+i]+=b[i]*r}};
+const A=[[45,57,60,64,71],[41,53,60,64,67],[48,55,60,64,71],[43,55,59,62,69]],Bb=[[50,57,62,65,69],[46,58,62,65,69],[53,57,60,65,72],[48,55,60,64,67]],C=[[45,57,60,64],[40,52,59,64],[41,53,57,60],[43,55,59,62]],E_=[[48,55,60,64,67],[43,55,59,62,67],[45,57,60,64,69],[41,53,57,60,65]];
+// per chapter: chords, pluck, pulse, transpose
+const M=film==='long'?[[A,.6,.3,0],[E_,1,.8,0],[Bb,.8,.6,0],[A,.9,.8,2],[C,.7,.4,0],[E_,.8,.6,-2],[A,1,.9,0],[Bb,.8,.6,0],[C,.9,.8,2],[C,.6,.9,0],[A,.7,.5,-2],[E_,.8,.5,0],[Bb,1,.8,2],[C,.7,.6,0],[A,.9,.7,0],[E_,.9,.8,2],[E_,1,.6,0]]:[[A,.7,.4,0],[E_,1,.9,0],[A,1,.9,0],[Bb,.8,.6,0],[C,.9,.7,0],[C,.8,1,2],[E_,1,.8,0]];
+const pluck=(t,m,g,p)=>{const w=2*Math.PI*hz(m);for(const[dl,q]of[[0,1],[B*.75,.35],[B*1.5,.15]])put('p'+m,t+dl,1.1,x=>Math.min(1,x/.006)*Math.exp(-x*5)*(Math.sin(w*x)+.2*Math.sin(2*w*x)*Math.exp(-x*9))*.06,(dl?p:1-p)*q*g,(dl?1-p:p)*q*g)};
+for(let b=0;b*bar<D;b++){const t=b*bar,s=T.scenes.find(z=>t+bar/2<z.end)||T.scenes.at(-1),[P,pl,pu,tp]=M[Math.max(0,s.ch)],c=P[b%4].map(x=>x+tp);
+ c.forEach((m,k)=>[-.05,.05].forEach((dt,q)=>{const w=2*Math.PI*hz(m+dt);put('c'+m+dt+(k?1:0),t,bar+1.4,x=>Math.min(1,x/1.1)*Math.min(1,(bar+1.4-x)/1.4)*(Math.sin(w*x)+.25*Math.sin(2*w*x)+.08*Math.sin(3*w*x))*(k?.026:.055),q?.5:1,q?1:.5)}));
+ const pat=[[0,2,1,3,2,1,3,2],[0,-1,2,1,-1,3,2,-1],[3,2,1,0,2,-1,1,2],[0,-1,-1,2,-1,1,-1,3]][(b>>2)%4];for(let q=0;q<8;q++)if(pat[q]>=0)pluck(t+q*B/2,c[1+pat[q]%(c.length-1)]+12,pl,q%2?.72:.28);
+ if((b>>3)%4!==3)for(let q=0;q<4;q+=2)put('k',t+q*B,.4,x=>Math.sin(2*Math.PI*(46*x+2.6*(1-Math.exp(-x*30))))*Math.exp(-x*10)*.24,pu,pu)}
+let pc=-1;for(const s of T.scenes){if(s.ch!==pc&&pc>=0){const tp=M[s.ch][3],c=M[s.ch][0][0];[...c.slice(1),c[1]+12,c[2]+12].forEach((m,i)=>pluck(s.start+i*.11,m+tp+12,1.6,i%2?.7:.3))}pc=s.ch}
+const buf=Buffer.alloc(44+N*4);buf.write('RIFF',0);buf.writeUInt32LE(36+N*4,4);buf.write('WAVEfmt ',8);buf.writeUInt32LE(16,16);buf.writeUInt16LE(1,20);buf.writeUInt16LE(2,22);buf.writeUInt32LE(SR,24);buf.writeUInt32LE(SR*4,28);buf.writeUInt16LE(4,32);buf.writeUInt16LE(16,34);buf.write('data',36);buf.writeUInt32LE(N*4,40);
+for(let i=0;i<N;i++){const t=i/SR,g=Math.min(1,t/1.5)*Math.min(1,(D-t)/4);buf.writeInt16LE(Math.tanh(L[i]*g)*30000|0,44+i*4);buf.writeInt16LE(Math.tanh(R[i]*g)*30000|0,46+i*4)}
+fs.writeFileSync(`${process.env.WORK}/music-${film}.wav`,buf);

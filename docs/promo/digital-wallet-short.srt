@@ -1,0 +1,340 @@
+1
+00:00:00,900 --> 00:00:02,276
+Somebody taps send.
+
+2
+00:00:02,836 --> 00:00:07,226
+Two thousand five hundred taka leaves one phone, and arrives on another.
+
+3
+00:00:07,786 --> 00:00:12,333
+In about a second and a half, ten processes have worked on it, in two languages.
+
+4
+00:00:12,893 --> 00:00:15,269
+And no service called another one directly.
+
+5
+00:00:17,150 --> 00:00:21,433
+This is the system design of a digital wallet: microservices that can grow,
+
+6
+00:00:21,433 --> 00:00:23,832
+and that keep going when something breaks.
+
+7
+00:00:24,392 --> 00:00:29,350
+It is a proof of concept: an architectural skeleton, not a finished product.
+
+8
+00:00:29,350 --> 00:00:32,156
+But it runs, and you can break it yourself.
+
+9
+00:00:34,016 --> 00:00:38,331
+What does it need? Money must never disappear, and never move twice.
+
+10
+00:00:38,891 --> 00:00:42,824
+When a service is down, payments may wait, but they must not get lost.
+
+11
+00:00:43,384 --> 00:00:47,234
+When more people arrive, you add copies, and you rewrite nothing.
+
+12
+00:00:47,794 --> 00:00:50,635
+And somebody will always ask: where is my payment?
+
+13
+00:00:52,366 --> 00:00:57,330
+From the outside, it is an app. Every line on the map is one thing you can do.
+
+14
+00:00:57,890 --> 00:01:02,136
+Here is a payment, moving from station to station, as it really happens.
+
+15
+00:01:02,696 --> 00:01:04,861
+And this is the same wallet, on a phone.
+
+16
+00:01:07,583 --> 00:01:11,248
+Now the inside. Everything enters through one gateway.
+
+17
+00:01:11,808 --> 00:01:17,030
+Behind it are the services: who you are, sanctions, money, payouts, books,
+
+18
+00:01:17,030 --> 00:01:17,806
+and emails.
+
+19
+00:01:18,366 --> 00:01:21,423
+One more plays the outside world: a card network,
+
+20
+00:01:21,423 --> 00:01:23,482
+and a bank that fails on purpose.
+
+21
+00:01:24,042 --> 00:01:25,488
+They only meet in Kafka.
+
+22
+00:01:26,048 --> 00:01:30,330
+Three services in Go listen to the same events, for audit, analytics,
+
+23
+00:01:30,330 --> 00:01:31,385
+and live updates.
+
+24
+00:01:31,945 --> 00:01:35,401
+And Chabi, my own identity server, signs people in.
+
+25
+00:01:37,283 --> 00:01:40,286
+Each service has its own database, and its own login.
+
+26
+00:01:40,846 --> 00:01:44,790
+Nobody can read somebody else’s tables, not even by accident.
+
+27
+00:01:45,350 --> 00:01:49,084
+So a service can change, and grow, without asking the others.
+
+28
+00:01:50,950 --> 00:01:52,966
+Why not simply call the other service?
+
+29
+00:01:53,526 --> 00:01:56,207
+Because then its bad day becomes your bad day.
+
+30
+00:01:56,767 --> 00:02:00,110
+With Kafka in the middle, the wallet writes down what it needs,
+
+31
+00:02:00,110 --> 00:02:01,489
+and gets on with its work.
+
+32
+00:02:02,049 --> 00:02:04,970
+When the other side comes back, the message is waiting.
+
+33
+00:02:06,850 --> 00:02:12,448
+Now the hard part. A change and its message are saved in the same transaction.
+
+34
+00:02:12,448 --> 00:02:13,811
+That is the outbox.
+
+35
+00:02:14,371 --> 00:02:19,070
+A small relay then sends each message to Kafka, a few tenths of a second later.
+
+36
+00:02:19,630 --> 00:02:23,892
+If the relay dies, the row is still there. The message can be late,
+
+37
+00:02:23,892 --> 00:02:25,419
+but it cannot disappear.
+
+38
+00:02:27,283 --> 00:02:32,094
+But it can arrive twice. So the receiver remembers every message id.
+
+39
+00:02:32,094 --> 00:02:33,368
+That is the inbox.
+
+40
+00:02:33,928 --> 00:02:36,536
+If the same id comes again, it is skipped.
+
+41
+00:02:37,096 --> 00:02:41,539
+I sent twenty extra copies of one real event. Nothing changed.
+
+42
+00:02:43,416 --> 00:02:47,273
+There is no transaction across services, so the wallet leads a saga.
+
+43
+00:02:47,833 --> 00:02:50,081
+First, the money is put on hold.
+
+44
+00:02:50,641 --> 00:02:53,166
+Then it asks screening, and waits for the answer.
+
+45
+00:02:53,726 --> 00:02:58,235
+If the answer is yes, both wallets change together. If it is no,
+
+46
+00:02:58,235 --> 00:02:59,574
+the hold is let go.
+
+47
+00:03:01,450 --> 00:03:06,415
+So, does it hold? I sent fifty identical payments at the same instant.
+
+48
+00:03:06,975 --> 00:03:10,777
+Forty-five got the same answer, and five were told to try again.
+
+49
+00:03:11,337 --> 00:03:15,882
+There was exactly one transfer. A thousand taka moved, once.
+
+50
+00:03:17,750 --> 00:03:19,476
+Then I stopped the screening worker.
+
+51
+00:03:20,036 --> 00:03:24,572
+Ayesha sends money anyway. It is accepted, and put on hold.
+
+52
+00:03:25,132 --> 00:03:28,866
+And it waits. There is no error, and nothing is lost.
+
+53
+00:03:29,426 --> 00:03:32,696
+I start the worker again, and the message is still in Kafka.
+
+54
+00:03:33,256 --> 00:03:36,143
+A few seconds later, the transfer is complete.
+
+55
+00:03:38,016 --> 00:03:41,847
+And when more people come? You start more workers.
+
+56
+00:03:41,847 --> 00:03:44,375
+Every topic has three partitions.
+
+57
+00:03:44,935 --> 00:03:49,610
+One worker reads all of them. With three workers, each one gets a part.
+
+58
+00:03:50,170 --> 00:03:54,601
+All messages about one transfer stay in order, however many copies there are.
+
+59
+00:03:55,161 --> 00:03:59,361
+A fourth one would have nothing to do. The partitions are the ceiling.
+
+60
+00:04:01,250 --> 00:04:03,916
+I measured it, with six hundred payments waiting.
+
+61
+00:04:04,476 --> 00:04:08,441
+One copy checks eighty-seven a second, two copies a hundred and seven,
+
+62
+00:04:08,441 --> 00:04:10,764
+and three copies a hundred and forty-two.
+
+63
+00:04:11,324 --> 00:04:14,243
+The fourth adds nothing, exactly as the design said.
+
+64
+00:04:14,803 --> 00:04:18,327
+And then the next service becomes the limit, and you copy that one.
+
+65
+00:04:20,216 --> 00:04:25,667
+Copies also protect you. Three workers, and ten payments every second.
+
+66
+00:04:25,667 --> 00:04:27,536
+Each dot is one payment.
+
+67
+00:04:28,096 --> 00:04:33,050
+Now I kill one of them. Almost two thirds of the payments do not even notice.
+
+68
+00:04:33,610 --> 00:04:36,024
+The others wait, up to forty-five seconds,
+
+69
+00:04:36,024 --> 00:04:39,817
+until Kafka gives their partition to a worker that is still alive.
+
+70
+00:04:40,377 --> 00:04:44,009
+All four hundred and fifty were finished. None was lost,
+
+71
+00:04:44,009 --> 00:04:45,761
+and none was counted twice.
+
+72
+00:04:47,650 --> 00:04:50,781
+This is one real transfer, traced from the first click.
+
+73
+00:04:51,341 --> 00:04:55,655
+Screening checks it, while audit, analytics and accounting write it down.
+
+74
+00:04:56,215 --> 00:04:58,499
+At about one second, the money moves.
+
+75
+00:04:59,059 --> 00:05:02,106
+Then the live update goes out, and two emails are sent.
+
+76
+00:05:02,666 --> 00:05:05,642
+Ten processes, and one trace that connects them all.
+
+77
+00:05:07,516 --> 00:05:11,904
+So here is the whole design on one page. A service goes down,
+
+78
+00:05:11,904 --> 00:05:16,939
+and Kafka keeps the message. A process dies, and the outbox remembers.
+
+79
+00:05:17,499 --> 00:05:20,560
+Something arrives twice, and it still counts once.
+
+80
+00:05:21,120 --> 00:05:25,903
+A saga holds the money until everybody agrees. And when more people come,
+
+81
+00:05:25,903 --> 00:05:26,886
+you add copies.
+
+82
+00:05:27,446 --> 00:05:30,634
+And if somebody asks where their payment is, you can show them.
+
+83
+00:05:32,516 --> 00:05:35,903
+It is only a proof of concept, but all of it is open source.
+
+84
+00:05:36,463 --> 00:05:39,036
+Read it, run it, and then try to break it.
+
+85
+00:05:39,596 --> 00:05:43,389
+The full tour takes thirty-five minutes, and it is waiting for you.
+

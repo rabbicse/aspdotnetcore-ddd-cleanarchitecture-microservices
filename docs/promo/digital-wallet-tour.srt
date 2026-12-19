@@ -1,0 +1,420 @@
+1
+00:00:01,000 --> 00:00:03,649
+You press send. The money arrives.
+
+2
+00:00:04,069 --> 00:00:07,064
+But between those two moments, a lot can go wrong.
+
+3
+00:00:07,484 --> 00:00:10,675
+This is a digital wallet that shows how to get it right,
+
+4
+00:00:10,675 --> 00:00:13,638
+from the phone in your hand to the ledger behind it.
+
+5
+00:00:15,958 --> 00:00:20,436
+I started it in May 2024, with one service and one goal:
+
+6
+00:00:20,436 --> 00:00:23,635
+a true microservices system, end to end.
+
+7
+00:00:24,055 --> 00:00:28,665
+Today it is eight services in ASP.NET Core, three in Go, a web app,
+
+8
+00:00:28,665 --> 00:00:29,835
+and a mobile app.
+
+9
+00:00:31,555 --> 00:00:35,244
+First I will show you the product. Then we go underneath,
+
+10
+00:00:35,244 --> 00:00:36,538
+one layer at a time.
+
+11
+00:00:40,858 --> 00:00:43,043
+This is the web app, recorded live.
+
+12
+00:00:43,463 --> 00:00:46,658
+Ayesha opens a wallet with her name and date of birth.
+
+13
+00:00:47,078 --> 00:00:51,869
+Her name is screened against a sanctions list, KYC verifies her,
+
+14
+00:00:51,869 --> 00:00:55,088
+and a wallet opens. It takes a few seconds.
+
+15
+00:00:57,608 --> 00:00:59,838
+She tops up eighty thousand taka.
+
+16
+00:01:00,258 --> 00:01:04,055
+The card gateway approves, and the new balance appears on its own.
+
+17
+00:01:05,775 --> 00:01:08,946
+Open the developer panel, and you see the real calls.
+
+18
+00:01:09,366 --> 00:01:12,100
+Every payment carries an idempotency key,
+
+19
+00:01:12,100 --> 00:01:14,767
+so a retry never charges the card twice.
+
+20
+00:01:16,487 --> 00:01:20,193
+Now she sends two thousand five hundred taka to Tanvir.
+
+21
+00:01:20,613 --> 00:01:23,228
+The money is held, the transfer is screened,
+
+22
+00:01:23,228 --> 00:01:25,189
+and then both wallets are posted.
+
+23
+00:01:25,609 --> 00:01:29,384
+Remember this payment. We will follow it all the way down.
+
+24
+00:01:31,504 --> 00:01:34,211
+Of course, not every payment should go through.
+
+25
+00:01:34,631 --> 00:01:38,081
+Fifty-two thousand is over the limit, so screening stops it,
+
+26
+00:01:38,081 --> 00:01:39,519
+and the hold is released.
+
+27
+00:01:39,939 --> 00:01:42,241
+And here a bank declines a withdrawal.
+
+28
+00:01:42,241 --> 00:01:45,514
+The money goes straight back to her available balance.
+
+29
+00:01:47,234 --> 00:01:52,611
+The same wallet, on a phone. It is one Flutter app, for Android and iOS.
+
+30
+00:01:53,031 --> 00:01:55,785
+Nadia registers, adds twenty thousand taka,
+
+31
+00:01:55,785 --> 00:01:57,770
+and sends some of it to Ayesha.
+
+32
+00:01:58,190 --> 00:02:01,454
+She can follow every transfer station by station,
+
+33
+00:02:01,454 --> 00:02:03,985
+and each step also lands in her inbox.
+
+34
+00:02:05,705 --> 00:02:07,356
+So, what is underneath?
+
+35
+00:02:07,776 --> 00:02:12,653
+Both apps talk to one gateway. It routes each request, limits the rate,
+
+36
+00:02:12,653 --> 00:02:14,783
+and keeps the services private.
+
+37
+00:02:15,203 --> 00:02:19,311
+Behind it, each service has one job, and its own database.
+
+38
+00:02:19,311 --> 00:02:22,215
+No service ever reads another one's data.
+
+39
+00:02:22,635 --> 00:02:25,975
+Partners plays the outside world: a card gateway,
+
+40
+00:02:25,975 --> 00:02:28,634
+and a bank that fails one time in five.
+
+41
+00:02:29,054 --> 00:02:32,719
+Others simply listen. Notification sends the emails,
+
+42
+00:02:32,719 --> 00:02:37,230
+and three Go services handle audit, analytics, and live updates.
+
+43
+00:02:37,650 --> 00:02:39,904
+And no service calls another directly.
+
+44
+00:02:39,904 --> 00:02:42,632
+Everything between them travels through Kafka.
+
+45
+00:02:45,552 --> 00:02:48,909
+Onboarding is a choreography. Nobody is in charge.
+
+46
+00:02:49,329 --> 00:02:54,088
+KYC announces a new customer. Screening hears it, checks the name,
+
+47
+00:02:54,088 --> 00:02:55,890
+and announces the result.
+
+48
+00:02:56,310 --> 00:03:00,990
+KYC verifies the customer, and Wallet hears that and opens a wallet.
+
+49
+00:03:02,710 --> 00:03:06,624
+A transfer is different. Here, Wallet leads, with a saga.
+
+50
+00:03:07,044 --> 00:03:10,320
+First it places a hold. The money is still there,
+
+51
+00:03:10,320 --> 00:03:12,259
+but it cannot be spent twice.
+
+52
+00:03:12,679 --> 00:03:14,815
+Then it asks Screening, and waits.
+
+53
+00:03:15,235 --> 00:03:19,301
+If it is cleared, both wallets and the ledger change in one transaction.
+
+54
+00:03:19,721 --> 00:03:24,724
+If it is flagged, or no answer comes in ten minutes, the hold is released.
+
+55
+00:03:24,724 --> 00:03:26,144
+That is compensation.
+
+56
+00:03:27,864 --> 00:03:31,996
+The bank is the hardest part, because a timeout is not a failure.
+
+57
+00:03:31,996 --> 00:03:34,157
+The payment may have gone through.
+
+58
+00:03:34,577 --> 00:03:38,365
+So Payout never guesses. It asks again, with the same key,
+
+59
+00:03:38,365 --> 00:03:43,066
+and waits a little longer each time, until the bank gives a real answer.
+
+60
+00:03:44,786 --> 00:03:48,826
+How do we make sure no event gets lost, and none counts twice?
+
+61
+00:03:49,246 --> 00:03:54,055
+First, the outbox. The change and its event are saved in one transaction,
+
+62
+00:03:54,055 --> 00:03:56,492
+and a relay sends the event to Kafka.
+
+63
+00:03:56,912 --> 00:03:58,018
+Then, the inbox.
+
+64
+00:03:58,018 --> 00:04:02,372
+The receiver saves the event's id together with its own change.
+
+65
+00:04:02,372 --> 00:04:05,482
+If the same event comes again, it is skipped.
+
+66
+00:04:05,902 --> 00:04:09,235
+And a message that keeps failing is moved to a dead letter topic,
+
+67
+00:04:09,235 --> 00:04:11,338
+so it can be looked at and not forgotten.
+
+68
+00:04:13,058 --> 00:04:17,018
+Remember Ayesha's payment? This is the real event it ended with.
+
+69
+00:04:17,438 --> 00:04:21,074
+It carries ids, an amount, and a time. No names.
+
+70
+00:04:21,494 --> 00:04:26,195
+And these are its two rows in the ledger. One minus, one plus.
+
+71
+00:04:26,195 --> 00:04:28,242
+They always add up to zero.
+
+72
+00:04:29,962 --> 00:04:31,926
+Now let us open one service.
+
+73
+00:04:32,346 --> 00:04:35,989
+The domain sits in the middle. This is real code:
+
+74
+00:04:35,989 --> 00:04:40,672
+a wallet refuses a hold it cannot cover. No database, no Kafka,
+
+75
+00:04:40,672 --> 00:04:41,713
+just the rule.
+
+76
+00:04:42,133 --> 00:04:46,704
+Use cases sit around it, and the infrastructure plugs in from outside.
+
+77
+00:04:46,704 --> 00:04:48,727
+Every dependency points inward.
+
+78
+00:04:50,447 --> 00:04:53,978
+KYC goes one step further, with event sourcing.
+
+79
+00:04:54,398 --> 00:04:57,135
+A customer is not a row that gets overwritten.
+
+80
+00:04:57,135 --> 00:04:59,694
+It is a stream of everything that happened.
+
+81
+00:05:00,114 --> 00:05:02,527
+Reads are separate. That is CQRS.
+
+82
+00:05:02,527 --> 00:05:07,937
+Workers turn the stream into models made for reading: MongoDB for lookups,
+
+83
+00:05:07,937 --> 00:05:11,958
+Elasticsearch for search, and ClickHouse for analytics.
+
+84
+00:05:13,678 --> 00:05:18,028
+In front of those reads sits a distributed cache. It is DistCache,
+
+85
+00:05:18,028 --> 00:05:19,741
+which I also built, in Go.
+
+86
+00:05:20,161 --> 00:05:23,387
+If the answer is there, the database is never asked.
+
+87
+00:05:23,387 --> 00:05:27,048
+When the customer changes, the worker clears the old entry.
+
+88
+00:05:28,768 --> 00:05:33,530
+Sign-in is handled by Chabi, my own identity platform, also in Go.
+
+89
+00:05:33,950 --> 00:05:37,970
+It supports passwords, authenticator codes, and passkeys.
+
+90
+00:05:38,390 --> 00:05:41,111
+Every API checks the signed token for itself,
+
+91
+00:05:41,111 --> 00:05:43,953
+and a customer can only reach their own wallet.
+
+92
+00:05:45,673 --> 00:05:49,599
+Here is Ayesha's payment one last time, as a trace.
+
+93
+00:05:50,019 --> 00:05:53,642
+One click. Eight services, in .NET and in Go,
+
+94
+00:05:53,642 --> 00:05:55,976
+finished in about one second.
+
+95
+00:05:56,396 --> 00:05:59,103
+The trace travels inside the Kafka messages,
+
+96
+00:05:59,103 --> 00:06:01,379
+so Jaeger can show the whole journey.
+
+97
+00:06:04,299 --> 00:06:07,480
+Grafana shows the health of every service, with alerts,
+
+98
+00:06:07,480 --> 00:06:09,619
+for example when a payout gets stuck.
+
+99
+00:06:13,339 --> 00:06:16,546
+And it is tested the way it is used: unit tests,
+
+100
+00:06:16,546 --> 00:06:21,023
+real databases in containers, and all six wallet cases, end to end,
+
+101
+00:06:21,023 --> 00:06:22,827
+against the running system.
+
+102
+00:06:24,547 --> 00:06:27,347
+Want to try it? All you need is Docker.
+
+103
+00:06:27,767 --> 00:06:31,158
+Clone it, set your passwords, and run one script.
+
+104
+00:06:32,878 --> 00:06:35,446
+It is open source, and I am still building it.
+
+105
+00:06:35,866 --> 00:06:39,270
+If it helps you, leave a star. Thank you for watching.
+

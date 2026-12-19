@@ -1,0 +1,141 @@
+<!doctype html><meta charset="utf-8"><title>Digital Wallet promo</title>
+<style>
+@font-face{font-family:O;font-weight:400;src:url(/clients/mobile/assets/fonts/Overpass-Regular.ttf)}
+@font-face{font-family:O;font-weight:600;src:url(/clients/mobile/assets/fonts/Overpass-SemiBold.ttf)}
+@font-face{font-family:O;font-weight:700;src:url(/clients/mobile/assets/fonts/Overpass-Bold.ttf)}
+@font-face{font-family:T;src:url(/clients/mobile/assets/fonts/TakaSign-SemiBold.ttf);unicode-range:U+09F3}
+@font-face{font-family:M;src:url(/clients/mobile/assets/fonts/OverpassMono-Regular.ttf)}
+:root{--mid:#070C22;--panel:#0B1230;--rule:#1B2550;--p:#F4F1EA;--p2:#AFB1B7;--in:#22B14C;--out:#FFC20E;--bank:#2F6BFF;--al:#E21D2D;--alt:#FF6B6B}
+*{box-sizing:border-box;margin:0}body{width:1920px;height:1080px;overflow:hidden;background:var(--mid);color:var(--p);font-family:T,O,sans-serif;font-feature-settings:"tnum"}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+.sc{position:absolute;width:1920px;height:1080px}.sc>*{position:absolute}
+h1{font-size:104px;line-height:1.04;letter-spacing:-.025em;font-weight:700}
+h2{font-size:76px;line-height:1.06;letter-spacing:-.02em;font-weight:700}
+.b{font-size:31px;line-height:1.42;color:var(--p2)}.m{font-family:M;font-size:25px;color:var(--p2);line-height:1.7}
+.shot{border:1.5px solid #2B3870;border-radius:12px;overflow:hidden;background:var(--panel)}
+.shot i{position:absolute;inset:0;background-repeat:no-repeat}
+svg text{font-family:T,O;font-weight:700;fill:var(--p)}
+#cap{position:absolute;left:0;right:0;bottom:44px;text-align:center;font-size:40px;font-weight:600;line-height:1.2}
+#cap span{background:var(--mid);padding:10px 24px 4px;border-radius:8px}
+</style>
+<div id="world"><svg id="track" style="position:absolute;left:0;top:0;overflow:visible" width="10" height="10"></svg></div><div id="cap"></div>
+<script>
+const C={id:'#F4F1EA',in:'#22B14C',out:'#FFC20E',bank:'#2F6BFF',al:'#E21D2D'},DX=2620,DY=700,TY=760,W=document.getElementById('world'),SVG=document.getElementById('track');
+const S='/docs/screenshots/';
+// crop: image file, native size, crop box (x,y,w) and the box it fills
+const crop=(f,nw,x,y,w,L,T,BW,BH,a='')=>{const k=BW/w;return `<div class="shot" ${a} style="left:${L}px;top:${T}px;width:${BW}px;height:${BH}px"><i style="background-image:url(${S+f});background-size:${nw*k}px auto;background-position:${-x*k}px ${-y*k}px"></i></div>`};
+const phone=(f,L,T,w,h,a='')=>crop(f,780,0,0,780,L,T,w,h,a);
+const at=(n,html)=>`<div data-at="${n}" `+html;
+const head=(t,b,w=560,x=110)=>`<h2 style="left:${x}px;top:110px;width:${w}px">${t}</h2><div class="b" style="left:${x}px;top:${t.includes('<br>')?300:215}px;width:${w}px">${b}</div>`;
+const dotnet=['KYC','Wallet','Screening','Payout','Partners','Notification','Accounting','Gateway'],go=['Audit','Analytics','Realtime'];
+// data-at: "cue+offset" when the element enters; data-out when it leaves. st: stations [label,x,cue,offset]
+const scenes={
+hook:{c:'out',st:[['Send',330,0,0],['?',960,0,1.2],['Received',1590,0,1.7]],h:`
+ <h1 style="left:150px;top:150px;font-size:250px;letter-spacing:-.035em" data-at="0+-.6">৳2,500.00</h1>
+ <h2 style="left:165px;top:455px;width:1500px;color:var(--p2)" data-at="1+0">What happens in between?</h2>`},
+origin:{c:'id',st:[['May 2024',250,0,0],['Dec 2026',1670,1,.2]],h:`
+ <div data-at="0+-.4" style="left:150px;top:110px;width:1600px"><h1>One service,<br>one first commit.</h1>
+ <div class="m" style="margin-top:44px;font-size:33px;line-height:1.75"><span style="color:var(--p)">2024-05-02</span>&nbsp; Initial commit<br><span style="color:var(--p)">2024-05-02</span>&nbsp; Add initial domain layer implementation for KYC service<br><span style="color:var(--p)">2024-05-06</span>&nbsp; Update Application layer for KYC service</div></div>
+ <div data-at="1+0" style="left:150px;top:100px;width:1650px"><h1>A complete digital wallet.</h1></div>
+ <div data-at="1+2.3" style="left:150px;top:290px;width:1000px"><div class="b" style="color:var(--p);font-weight:700">.NET 10</div><div style="columns:2;font-size:52px;font-weight:700;line-height:1.45">${dotnet.join('<br>')}</div></div>
+ <div data-at="1+4.1" style="left:1060px;top:290px"><div class="b" style="color:var(--p);font-weight:700">Go</div><div style="font-size:52px;font-weight:700;line-height:1.45">${go.join('<br>')}</div></div>
+ <div data-at="1+5.2" style="left:1450px;top:290px"><div class="b" style="color:var(--p);font-weight:700">Apps</div><div style="font-size:52px;font-weight:700;line-height:1.45">Web<br>Mobile</div></div>`},
+onboarding:{c:'id',st:[['Registered',300,0,.6],['Screening',760,1,.3],['Verified',1220,2,.2],['Wallet opened',1640,2,1.4]],h:
+ head('Onboarding','Services react to each other’s events. No central coordinator.')+`<div class="m" style="left:110px;top:440px" data-at="1+0">kyc.customer-created.v1</div><div class="m" style="left:110px;top:484px" data-at="2+0">kyc.customer-verified.v1</div><div class="m" style="left:110px;top:528px" data-at="2+1.4">wallet.opened.v1</div>`
+ +crop('web/01-onboarding.png',1440,268,232,1156,730,110,1080,490)+crop('web/02-kyc-pending.png',1440,268,232,1156,730,110,1080,490,'data-at="1+-.1"')+crop('web/03-kyc-verified.png',1440,268,232,1156,730,110,1080,490,'data-at="2+0"')},
+topup:{c:'in',st:[['Requested',300,0,.1],['Charging',960,1,.4],['Credited',1620,1,3]],h:
+ head('Top up','The API answers 202 Pending at once. The money follows over Kafka.')+`<div class="m" style="left:110px;top:440px" data-at="1+0">202 Pending</div><div class="m" style="left:110px;top:484px" data-at="1+3.6">Idempotency-Key</div>`
+ +crop('web/07-top-up.png',1128,0,0,1128,730,180,1080,300)+crop('web/20-developer-panel.png',1440,268,56,1172,730,90,1080,545,'data-at="1+2.6"')},
+transfer:{c:'out',st:[['Requested',300,0,.1],['Held',760,1,.5],['Screening',1220,1,1.2],['Posted',1620,1,2.4]],h:
+ head('Send money','An orchestrated saga. Over ৳50,000, or with a flagged party, it is stopped.')+
+ crop('web/08-transfer.png',1128,0,0,1128,730,140,1080,420)+phone('mobile/06-transfer-status.png',1370,60,330,610,'data-at="1+2.3"')},
+withdrawal:{c:'bank',st:[['Requested',300,0,-.5],['Held',700,0,0],['Paying out',1100,0,.9],['Paid',1560,99,0]],br:1,h:
+ head('When it fails','Compensation is part of the design.')+`<div class="m" style="left:110px;top:440px;color:var(--alt)" data-at="0+2">bank-declined</div><div class="m" style="left:110px;top:484px" data-at="1+0">hold released</div>`
+ +crop('web/09-withdrawal.png',1128,0,0,1128,730,200,1080,172)+crop('web/22-withdrawal-failed.png',1128,0,62,1128,730,80,1080,520,'data-at="0+1.7"')},
+backbone:{c:'id',st:[],h:`<h2 style="left:110px;top:70px" data-at="0+-.5">Kafka is the only line between services</h2><svg id="bb" style="left:0;top:0" width="1920" height="1080"></svg>`},
+inside:{c:'id',st:[['Created',250,1,.1],['Document uploaded',620,1,.5],['Verified',990,1,.9]],h:`
+ <div data-at="0+-.5" style="left:110px;top:90px"><h2>The domain comes first</h2></div>
+ <svg style="left:0;top:0" width="1920" height="1080"><g data-at="0+1.8">${[['API and workers',110,560,'#0B1230'],['Infrastructure',180,420,'#0F1840'],['Application',250,280,'#152052']].map(([t,o,w,f],i)=>`<rect x="${110+i*95}" y="${225+i*52}" width="${940-i*190}" height="${400-i*104}" rx="14" fill="${f}" stroke="#2B3870" stroke-width="2"/><text x="580" y="${262+i*52}" text-anchor="middle" font-size="25" style="fill:#AFB1B7">${t}</text>`).join('')}<rect x="395" y="383" width="370" height="84" rx="12" fill="#F4F1EA"/><text x="580" y="437" text-anchor="middle" font-size="36" style="fill:#070C22">Domain</text></g></svg>
+ <div data-at="0+2.2" style="left:1200px;top:225px;font-size:50px;font-weight:700;line-height:1.5">Domain-driven design<br>Clean Architecture<br>CQRS</div>
+ <div data-at="1+0" style="left:1200px;top:470px;font-size:50px;font-weight:700;line-height:1.3">Event sourcing<div class="m" style="font-size:26px">customer-{id} on EventStoreDB</div></div>
+ <svg style="left:0;top:0" width="1920" height="1080"><g data-at="1+3.2"><path d="M1100 ${TY}H1240L1290 ${TY-50}H1340M1240 ${TY}H1340M1240 ${TY}L1290 ${TY+50}H1340" fill="none" stroke="#F4F1EA" stroke-width="5"/>${['MongoDB','Elasticsearch','ClickHouse'].map((t,i)=>`<rect x="1340" y="${TY-72+i*50}" width="300" height="44" rx="6" fill="#070C22"/><circle cx="1350" cy="${TY-50+i*50}" r="9" fill="#F4F1EA"/><text x="1374" y="${TY-41+i*50}" font-size="27">${t}</text>`).join('')}</g></svg>`,stop:1240},
+security:{c:'id',st:[['Sign in',300,0,.1],['Two-step code',760,0,.9],['Token checked',1220,0,3],['Cached read',1620,1,.3]],h:
+ head('Secure,<br>and fast','Signed tokens, checked by every API. Reads served from cache.')+`<div data-at="2+0" style="left:110px;top:440px;font-size:34px;font-weight:700;line-height:1.45">Chabi <span class="b">identity</span><br>DistCache <span class="b">distributed cache</span></div>`
+ +crop('web/16-mfa-step.png',1440,480,70,800,730,90,860,500)+phone('mobile/13-totp-setup.png',1500,60,310,560,'data-at="0+1.5"')},
+network:{c:'id',st:[],h:`<h2 style="left:110px;top:80px" data-at="0+-.5">Six cases. One network.</h2><svg id="net" style="left:170px;top:190px" width="1580" height="614" viewBox="0 0 1080 420"></svg>`,notrack:1},
+cta:{c:'id',st:[],h:`<svg id="mark" style="left:110px;top:90px;overflow:visible" width="330" height="330" viewBox="0 0 32 32"></svg>
+ <h1 style="left:480px;top:165px;font-size:150px" data-at="0+-.5">Digital Wallet</h1><div class="b" style="left:486px;top:335px;font-size:38px" data-at="0+-.2">DDD, CQRS, event sourcing and sagas on .NET 10 and Go</div>
+ <div data-at="1+0" style="left:150px;top:490px;font-size:40px;font-weight:700;white-space:nowrap">github.com/rabbicse/<br><span style="font-size:58px">aspdotnetcore-ddd-cleanarchitecture-microservices</span></div>
+ <div class="m" data-at="1+1" style="left:150px;top:670px;font-size:34px">$ devops/scripts/up.sh all</div><div class="b" data-at="1+1" style="left:150px;top:745px">Open source, GPL v3. Demo money only.</div>`,notrack:1}};
+const ease=x=>x<=0?0:x>=1?1:1-Math.pow(2,-10*x)*(1-x),io=x=>x<=0?0:x>=1?1:x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,cl=x=>Math.max(0,Math.min(1,x));
+let T,ids,els=[],rings=[],trains=[],kaf=[];const NS='http://www.w3.org/2000/svg';
+const mk=(p,n,a,t)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;p.appendChild(e);return e};
+const ox=i=>i*DX,oy=i=>(i%2)*DY; let train;
+async function init(){T=await(await fetch('timeline.json')).json();ids=T.scenes.map(s=>s.id);
+ const tm=(i,a)=>{const m=/^(\d+)\+(.*)$/.exec(a);return (T.scenes[i].cues[+m[1]]||{t:1e9}).t+ +m[2]};
+ // faint street grid
+ for(let x=-600;x<DX*11+1500;x+=180)mk(SVG,'path',{d:`M${x} -900V2700`,stroke:'#0E1638','stroke-width':2});
+ for(let y=-900;y<2700;y+=180)mk(SVG,'path',{d:`M-600 ${y}H${DX*11+1500}`,stroke:'#0E1638','stroke-width':2});
+ ids.forEach((id,i)=>{const s=scenes[id],x=ox(i),y=oy(i)+TY,c=C[s.c];
+  if(i<ids.length-1){const y2=oy(i+1)+TY,g=scenes[ids[i+1]].notrack?60:0;if(!s.notrack)mk(SVG,'path',{d:`M${x-(i?0:500)} ${y}H${x+1920}L${x+DX-g} ${y2-g*Math.sign(y2-y)}`,fill:'none',stroke:c,'stroke-width':14,'stroke-linejoin':'round','stroke-linecap':'round'});else mk(SVG,'path',{d:`M${x+1980} ${y+60*Math.sign(y2-y)}L${x+DX-g} ${y2-g*Math.sign(y2-y)}`,fill:'none',stroke:c,'stroke-width':14})}
+  if(s.br)mk(SVG,'path',{d:`M${x+1100} ${y}H${x+1920}`,stroke:'#464E64','stroke-width':6}),mk(SVG,'path',{d:`M${x+1106} ${y}H${x+1920}`,stroke:'#070C22','stroke-width':16}),mk(SVG,'path',{d:`M${x+1100} ${y}H${x+1920}`,stroke:'#464E64','stroke-width':6});
+  if(s.br){const b=mk(SVG,'path',{d:`M${x+1100} ${y}L${x+1190} ${y+90}H${x+1380}`,fill:'none',stroke:C.al,'stroke-width':12,'stroke-linejoin':'round',pathLength:1,'stroke-dasharray':1});b.dataset.draw=T.scenes[i].cues[0].t+1.5;
+   const g=mk(SVG,'g',{});mk(g,'path',{d:`M${x+1380} ${y+90}H${x+1700}`,stroke:C.al,'stroke-width':8,'stroke-dasharray':'4 20','stroke-linecap':'round'});mk(g,'circle',{cx:x+1700,cy:y+90,r:18,fill:'#070C22',stroke:C.al,'stroke-width':6,'stroke-dasharray':'9 7'});mk(g,'text',{x:x+1700,y:y+142,'text-anchor':'middle','font-size':25,'letter-spacing':2.4},'RELEASED');g._at=T.scenes[i].cues[1].t;els.push(g);
+   const f=mk(SVG,'g',{});mk(f,'circle',{cx:x+1380,cy:y+90,r:20,fill:'#070C22',stroke:C.al,'stroke-width':8});mk(f,'path',{d:`M${x+1373} ${y+83}l14 14m0 -14l-14 14`,stroke:C.al,'stroke-width':5});mk(f,'text',{x:x+1380,y:y+142,'text-anchor':'middle','font-size':25,'letter-spacing':2.4},'FAILED');f._at=T.scenes[i].cues[0].t+2.1;els.push(f)}
+  if(s.stop)mk(SVG,'path',{d:`M${x+s.stop} ${y}H${x+1920}`,stroke:'#070C22','stroke-width':18});
+  if(s.stop)mk(SVG,'path',{d:`M${x+1690} ${y}H${x+1925}`,stroke:c,'stroke-width':14});
+  s.st.forEach(([l,sx,q,o])=>{const t=q===99?1e9:T.scenes[i].cues[q].t+o,r=mk(SVG,'circle',{cx:x+sx,cy:y,r:17,fill:'#070C22',stroke:q===99?'#464E64':'#F4F1EA','stroke-width':7}),tx=mk(SVG,'text',{x:x+sx,y:y-42,'text-anchor':'middle','font-size':26,'letter-spacing':2.6},l.toUpperCase());rings.push([r,tx,t,q===99])});
+  const d=document.createElement('div');d.className='sc';d.style.cssText=`left:${x}px;top:${oy(i)}px`;d.innerHTML=s.h;W.appendChild(d);d.querySelectorAll('[data-at]').forEach(e=>{e._at=tm(i,e.dataset.at);els.push(e)})
+  s.el=d});
+ // origin: first board leaves when the second enters
+ const o=scenes.origin.el.querySelectorAll('[data-at]');o[0]._out=o[1]._at-.15;
+ // backbone
+ const bb=document.getElementById('bb'),sv=[['KYC','EventStoreDB'],['Wallet','PostgreSQL'],['Screening','PostgreSQL'],['Payout','PostgreSQL'],['Partners','PostgreSQL'],['Notification','PostgreSQL'],['Accounting','PostgreSQL'],['Audit','ClickHouse'],['Analytics','ClickHouse'],['Realtime','']],bi=ids.indexOf('backbone'),q=T.scenes[bi].cues;
+ sv.forEach(([n,db],k)=>{const x=150+k*180;const g=mk(bb,'g',{});g._at=q[0].t+.1+k*.08;els.push(g);
+  mk(g,'path',{d:`M${x} 400V${TY}`,stroke:'#AFB1B7','stroke-width':5});mk(g,'circle',{cx:x,cy:TY,r:13,fill:'#070C22',stroke:'#F4F1EA','stroke-width':6});mk(g,'circle',{cx:x,cy:400,r:19,fill:'#070C22',stroke:'#F4F1EA','stroke-width':7});mk(g,'text',{x,y:355,'text-anchor':'middle','font-size':27},n);
+  if(k>6)mk(g,'text',{x,y:322,'text-anchor':'middle','font-size':20,style:'fill:#AFB1B7'},'Go');
+  if(db){const d=mk(bb,'g',{});d._at=q[1].t+k*.06;els.push(d);mk(d,'path',{d:`M${x-34} 262v-40a34 10 0 0 1 68 0v40a34 10 0 0 1 -68 0M${x-34} 222a34 10 0 0 0 68 0`,fill:'none',stroke:'#AFB1B7','stroke-width':4});mk(d,'text',{x,y:194,'text-anchor':'middle','font-size':21,style:'fill:#AFB1B7'},db)}});
+ const lab=(t,y,o)=>{const g=mk(bb,'g',{});g._at=q[2].t+o;els.push(g);const w=t.length*17+40;mk(g,'rect',{x:960-w/2,y:y-32,width:w,height:46,rx:8,fill:'#070C22',stroke:'#F4F1EA','stroke-width':2.5});mk(g,'text',{x:960,y,'text-anchor':'middle','font-size':27},t)};
+ lab('Outbox: the event commits with the change',480,0);lab('Inbox: every event is handled once',560,.9);lab('Idempotency keys: a retry is safe',640,1.8);
+ [['KYC','Screening'],['Screening','KYC'],['KYC','Wallet'],['Wallet','Partners'],['Partners','Wallet'],['Wallet','Accounting'],['Wallet','Notification'],['Wallet','Audit'],['Wallet','Analytics'],['Wallet','Realtime'],['Wallet','Screening'],['Screening','Wallet'],['Wallet','Payout'],['Payout','Partners'],['Partners','Payout'],['Payout','Wallet']].forEach(([a,b],k)=>{const X=n=>150+sv.findIndex(s=>s[0]===n)*180;kaf.push([mk(bb,'circle',{r:10,fill:'#F4F1EA',stroke:'#070C22','stroke-width':3}),X(a),X(b),q[0].t+1+k*.52])});
+ mk(SVG,'text',{x:ox(bi)+960,y:oy(bi)+TY+58,'text-anchor':'middle','font-size':30,'letter-spacing':4},'APACHE KAFKA');
+ // network map, same geometry as clients/web/components/network-map.tsx
+ const nt=document.getElementById('net'),ni=ids.indexOf('network'),n0=T.scenes[ni].cues[0].t-.5,ln=(d,c,o,w=8)=>{const e=mk(nt,'path',{d,fill:'none',stroke:c,'stroke-width':w,'stroke-linejoin':'round','stroke-linecap':'round',pathLength:1,'stroke-dasharray':1});e.dataset.draw=n0+o},dash=(d,o)=>{const e=mk(nt,'path',{d,fill:'none',stroke:C.al,'stroke-width':5,'stroke-dasharray':'2 12','stroke-linecap':'round'});e._at=n0+o;els.push(e)};
+ dash('M820 170L900 250L820 330',2.3);dash('M900 250H562',2.5);dash('M240 250L320 330H420',2.1);
+ ln('M80 250H540',C.id,0);ln('M540 80V250',C.in,.5);ln('M540 250L620 170H980',C.out,1);ln('M540 250L620 330H980',C.bank,1.4);
+ [[240,250],[400,250],[540,165],[720,170],[820,170],[720,330],[820,330]].forEach(p=>mk(nt,'circle',{cx:p[0],cy:p[1],r:7,fill:C.id,stroke:'#070C22','stroke-width':3.5}));
+ [[80,250],[540,80],[980,170],[980,330],[420,330,1],[900,250,1]].forEach(p=>mk(nt,'circle',{cx:p[0],cy:p[1],r:10,fill:'#070C22',stroke:p[2]?C.al:C.id,'stroke-width':4.5}));
+ mk(nt,'circle',{cx:540,cy:250,r:20,fill:'#070C22',stroke:C.id,'stroke-width':6});
+ [['Onboarding',60,196,'start'],['KYC rejected',444,336,'start'],['Top up',518,86,'end'],['Transfer',1000,118,'end'],['Withdrawal',1000,396,'end'],['Failure &',924,240,'start'],['compensation',924,260,'start']].forEach(a=>mk(nt,'text',{x:a[1],y:a[2],'text-anchor':a[3],'font-size':17,'letter-spacing':1.3},a[0].toUpperCase()));
+ [['Registered',80,226],['Screening',240,226],['Verified',400,226],['Held',720,148],['Screening',820,148],['Posted',980,148],['Held',720,360],['Paying out',820,360],['Paid',980,360],['Wallet',540,298]].forEach(a=>mk(nt,'text',{x:a[1],y:a[2],'text-anchor':'middle','font-size':11.5,'letter-spacing':1.1,style:'fill:#AFB1B7'},a[0].toUpperCase()));
+ // brand mark: four inks meet at the ring
+ const mr=document.getElementById('mark'),m0=T.scenes[ids.indexOf('cta')].start+.5;[['M2.5 16h7',C.in],['M16 2.5v7',C.id],['m26.5 5.5 -5.7 5.7',C.out],['m26.5 26.5 -5.7 -5.7',C.bank]].forEach(([d,c],k)=>{const e=mk(mr,'path',{d,fill:'none',stroke:c,'stroke-width':3.2,'stroke-linecap':'round',pathLength:1,'stroke-dasharray':1});e.dataset.draw=m0+k*.15});
+ mk(mr,'circle',{cx:16,cy:16,r:6,fill:'#070C22',stroke:C.id,'stroke-width':3});
+ train=mk(SVG,'g',{});mk(train,'rect',{x:-44,y:-24,width:88,height:48,rx:24,fill:'#070C22'});train.b=mk(train,'rect',{x:-36,y:-16,width:72,height:32,rx:16,fill:'#F4F1EA'});
+ // train keyframes along the world
+ ids.forEach((id,i)=>{const s=T.scenes[i],k=scenes[id],x=ox(i),y=oy(i)+TY;let P=x+(i?60:-100);if(i===0)trains.push([0,P,y]);else trains.push([s.start+.75,P,y]);
+  k.st.forEach(([l,sx,c,o])=>{if(c===99)return;const t=s.cues[c].t+o;trains.push([t-.45,P,y]);P=x+sx;trains.push([t+.05,P,y])});
+  if(k.br){const a=s.cues[0].t+1.5;trains.push([a,P,y],[a+.2,x+1190,y+90],[a+.6,x+1380,y+90]);P=x+1380;const b=s.cues[1].t;trains.push([b,P,y+90],[b+.5,x+1700,y+90],[s.end-.35,x+1700,y+90]);return}
+  if(id==='backbone'){trains.push([s.start+1,x+60,y],[s.end-.5,x+1800,y]);P=x+1800}
+  trains.push([s.end-.25,P,y])});
+ trains.sort((a,b)=>a[0]-b[0]);
+ await document.fonts.ready;await Promise.all([...document.querySelectorAll('.shot i')].map(e=>{const im=new Image;im.src=/url\("?(.*?)"?\)/.exec(e.style.backgroundImage)[1];return im.decode()}));
+ window.DUR=T.duration;window.READY=1}
+function seek(t){let i=T.scenes.findIndex(s=>t<s.end);if(i<0)i=T.scenes.length-1;const s=T.scenes[i];
+ // camera: ride between scenes over 1.1 s around the cut
+ let cx=ox(i),cy=oy(i);const D=.55;const mv=(a,b,u)=>{const e=io(u),px=ox(a)+DX*e;cx=px;const v=cl((e*DX-960-0)/DY+.5*(1-0));cy=oy(a)+(oy(b)-oy(a))*io(cl(e*1.0))};
+ if(i<ids.length-1&&t>s.end-D)mv(i,i+1,(t-s.end+D)/(2*D));else if(i>0&&t<s.start+D)mv(i-1,i,(t-s.start+D)/(2*D));
+ W.style.transform=`translate(${-cx}px,${-cy}px)`;
+ T.scenes.forEach((z,k)=>{scenes[z.id].el.style.visibility=Math.abs(k-i)<=1?'':'hidden'});
+ for(const e of els){const u=ease((t-e._at)/.5),o=e._out?cl((e._out-t)/.15):1;e.style.opacity=cl((t-e._at)/.18)*o;const svg=e.namespaceURI===NS;if(!svg||e.tagName==='g')e.style.transform=e.classList.contains('shot')||svg?'':`translateY(${(1-u)*26}px)`;if(e.classList.contains('shot'))e.style.clipPath=`inset(0 ${(1-u)*100}% 0 0)`,e.style.opacity=t<e._at?0:1}
+ document.querySelectorAll('[data-draw]').forEach(e=>{const u=io((t-e.dataset.draw)/.7);e.style.strokeDashoffset=1-u;e.style.opacity=u>0?1:0});
+ for(const[r,tx,a,off]of rings){const u=ease((t-a)/.3);r.setAttribute('fill',u>.1&&!off?'#F4F1EA':'#070C22');r.setAttribute('r',17+7*Math.sin(Math.PI*cl((t-a)/.45)));tx.style.fill=u>.1&&!off?'#F4F1EA':'#878B98'}
+ let k=trains.findIndex(p=>p[0]>t);if(k<0)k=trains.length-1;const a=trains[Math.max(0,k-1)],b=trains[k],u=b[0]>a[0]?io((t-a[0])/(b[0]-a[0])):1;let X=a[1]+(b[1]-a[1])*u,Y=a[2]+(b[2]-a[2])*u,R=0;
+ if(b[1]-a[1]>900&&a[2]!==b[2]){const si=Math.round((b[1]-a[1]>0?Math.floor(a[1]/DX):0)),ex=ox(si)+1920,yy=oy(si)+TY,y2=oy(si+1)+TY;Y=X<ex?a[2]:X<ox(si+1)?yy+(y2-yy)*(X-ex)/DY:y2;if(X>=ex&&X<ox(si+1))R=y2>yy?45:-45}else if(a[2]!==b[2])R=45;
+ train.setAttribute('transform',`translate(${X} ${Y}) rotate(${R})`);
+ const ci=Math.max(0,Math.min(ids.length-1,Math.floor(X/DX)));train.b.setAttribute('fill','#F4F1EA');train.style.opacity=(ids[i]==='network'&&t>s.start+.4)||ids[i]==='cta'?0:1;
+ for(const[e,x1,x2,t0]of kaf){const v=(t-t0)/1.5;e.style.opacity=v>0&&v<1?1:0;const L1=TY-400,L2=Math.abs(x2-x1),L=2*L1+L2,d=io(v)*L;let x=x1,y=400+d;if(d>L1){x=x1+Math.sign(x2-x1)*Math.min(L2,d-L1);y=TY}if(d>L1+L2)y=TY-(d-L1-L2);e.setAttribute('cx',x);e.setAttribute('cy',y)}
+ let cap='';for(const c of s.cues)if(t>=c.t-.05&&t<c.t+c.d+.2){const p=c.cap.split('|').map(q=>q.trim()),L=p.join('').length;let w=c.t;for(const q of p){if(t>=w-.05)cap=q;w+=c.d*q.length/L}}
+ const el=document.getElementById('cap');if(el._c!==cap){el._c=cap;el.innerHTML=cap?'<span></span>':'';if(cap)el.firstChild.textContent=cap}}
+init();
+</script>

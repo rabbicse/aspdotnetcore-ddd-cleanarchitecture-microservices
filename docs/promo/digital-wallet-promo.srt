@@ -1,0 +1,120 @@
+1
+00:00:00,900 --> 00:00:03,136
+You press send. The money arrives.
+
+2
+00:00:03,416 --> 00:00:04,863
+What happens in between?
+
+3
+00:00:06,613 --> 00:00:11,218
+I started this project in May 2024, with a single service.
+
+4
+00:00:11,498 --> 00:00:14,134
+Today it is a complete digital wallet.
+
+5
+00:00:14,134 --> 00:00:16,630
+Eight services in .NET, three in Go,
+
+6
+00:00:16,630 --> 00:00:18,573
+and apps for web and mobile.
+
+7
+00:00:20,323 --> 00:00:21,479
+A customer registers.
+
+8
+00:00:21,759 --> 00:00:24,472
+Screening checks the name against a sanctions list.
+
+9
+00:00:24,752 --> 00:00:27,925
+KYC verifies, and a wallet opens.
+
+10
+00:00:29,675 --> 00:00:30,189
+Top up.
+
+11
+00:00:30,469 --> 00:00:32,821
+The card gateway answers over Kafka,
+
+12
+00:00:32,821 --> 00:00:36,743
+and the wallet is credited once, even if the client retries.
+
+13
+00:00:38,493 --> 00:00:39,323
+Send money.
+
+14
+00:00:39,603 --> 00:00:43,988
+The amount is held, screened, then posted to both wallets together.
+
+15
+00:00:45,738 --> 00:00:49,553
+And when the bank declines a withdrawal, the saga compensates.
+
+16
+00:00:49,833 --> 00:00:52,824
+The hold is released, and the money is available again.
+
+17
+00:00:54,574 --> 00:00:57,619
+Between services, everything travels through Kafka.
+
+18
+00:00:57,899 --> 00:01:00,216
+No service reads another's database.
+
+19
+00:01:00,496 --> 00:01:04,823
+An outbox, an inbox and idempotency keys make every retry safe.
+
+20
+00:01:06,573 --> 00:01:09,144
+Inside, the domain comes first.
+
+21
+00:01:09,144 --> 00:01:13,291
+Domain-driven design, Clean Architecture and CQRS.
+
+22
+00:01:13,571 --> 00:01:15,360
+The customer is event sourced.
+
+23
+00:01:15,360 --> 00:01:19,058
+Its stream is the source of truth, and the read models follow.
+
+24
+00:01:20,808 --> 00:01:25,563
+Sign-in has two-step verification and passkeys, and every token is checked.
+
+25
+00:01:25,843 --> 00:01:27,790
+Reads go through a distributed cache.
+
+26
+00:01:28,070 --> 00:01:31,664
+I built the identity platform and the cache too, in Go.
+
+27
+00:01:33,414 --> 00:01:35,245
+Six cases, one network,
+
+28
+00:01:35,245 --> 00:01:39,226
+tested end to end in CI against the running stack.
+
+29
+00:01:40,976 --> 00:01:42,051
+It is open source.
+
+30
+00:01:42,331 --> 00:01:46,191
+Clone it, run it with Docker, and follow the money yourself.
+
