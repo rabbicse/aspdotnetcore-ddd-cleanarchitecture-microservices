@@ -1,11 +1,20 @@
+<h1 align="center">Digital Wallet</h1>
+
 <p align="center">
-  <img src="assets/banner.svg" alt="Digital Wallet System: DDD, Clean Architecture and event-driven microservices on .NET 10 and Go" width="100%">
+  <b>The system design of a scalable and resilient digital wallet, in code you can run and break.</b><br>
+  .NET 10 and Go microservices that talk only through Kafka, with sagas, an outbox, an inbox and idempotency at every layer.
 </p>
 
 <p align="center">
-  <b>A digital wallet built the way real money systems are built.</b><br>
-  .NET 10 microservices and Go services, wired by Kafka, with sagas, outbox and inbox, and idempotency at every layer.
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/preview-still.webp">
+    <img src="assets/preview.webp" width="100%" alt="Twenty-five second preview, without sound: what the design has to survive, the whole system, the outbox, a transfer saga, one to four copies of a worker, killing one of three workers, one payment traced across ten processes, and the whole design on one page">
+  </picture>
 </p>
+
+> [!NOTE]
+> This is a **proof of concept**: an architectural skeleton that runs end to end, not a finished product. The money, the
+> card gateway, the bank and the sanctions list are fake.
 
 <p align="center">
   <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white" alt=".NET 10">
@@ -18,6 +27,7 @@
 
 <p align="center">
   <a href="#-quick-start">Quick start</a> ·
+  <a href="#-what-happens-when-i-break-it">I break it</a> ·
   <a href="#-the-story">The story</a> ·
   <a href="#-screenshots">Screenshots</a> ·
   <a href="#-services">Services</a> ·
@@ -29,6 +39,19 @@
 <p align="center">
   <a href="docs/system-design/README.md#0-system-landscape"><img src="docs/system-design/system-landscape.svg" width="100%" alt="Digital Wallet reference architecture: Next.js and Flutter clients; the YARP API gateway and Chabi identity; KYC, Wallet, Screening, Payout and Partners publish to and consume from Apache Kafka, the only link between services, and Accounting, Notification, Realtime, Audit and Analytics consume from it, each card listing its topics and data stores; observability with OpenTelemetry, Jaeger, Prometheus, Loki and Grafana; platform with Docker Compose, GitHub Actions, PgBouncer, Debezium and k6"></a>
 </p>
+
+## 🧨 What happens when I break it
+
+| I did this | This happened |
+|---|---|
+| Sent the **same payment 50 times** at the same instant | One transfer. The money moved once |
+| Delivered **20 extra copies** of one real event | Nothing changed: same balances, same number of ledger rows |
+| **Stopped Screening**, then sent a payment | It waited in Kafka, and finished 3.4 s after the restart |
+| **Killed one of three workers** at 10 payments a second | All 450 payments finished, none twice. 63% of those sent after the kill did not notice; the rest waited, 45 s at most |
+| Ran **1, 2, 3 and 4 copies** of the screening worker | 87, 107, 142 and 141 checks a second: three partitions, so a fourth copy adds nothing |
+| Followed **one payment** | 58 spans across 10 processes, in one trace |
+
+<sub>Measured on one desktop computer (Intel i7-4790). For the copies, the services that test did not need were switched off; with the whole stack on the same machine it was 35, 35, 39 and 39.</sub>
 
 ## ✨ What's inside
 
