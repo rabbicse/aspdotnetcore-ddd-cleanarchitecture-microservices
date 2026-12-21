@@ -54,6 +54,11 @@ stages mapped domain events through `IOutbox`, the relay in the API, and the Wor
 inbox (dead letters to `<s>.dlq`). `Testing` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`)
 and the test factories use SQLite.
 
+The DDD rules all .NET services follow (KYC is the model: the aggregate decides, transitions are idempotent by state,
+self-validating value objects, write ports in the Domain, a `Version` concurrency token on every aggregate, consumers
+that turn bad input into a terminal domain outcome instead of a dead letter) are the project skill
+`.claude/skills/kyc-ddd-patterns/SKILL.md`; read it before adding or changing an aggregate, command or consumer.
+
 Cross-service rules:
 
 - Personal data in events. Integration events carry ids, statuses and times only, with one deliberate exception:
