@@ -1,0 +1,39 @@
+# The gateway as several replicas behind HAProxy (added by the helper scripts with "gateway scale"; "web" implies
+# "gateway"). HAProxy keeps the gateway's host port and is now the edge:
+#
+#   client -> gateway-lb (HAProxy) :${GATEWAY_PORT:-18090} --round robin--> gateway x2 :8080 -> services (x N, DNS)
+#   web (Next.js server proxy) -> gateway:8080 (Docker DNS spreads it over the replicas)
+#
+# HAProxy finds the replicas through Docker's DNS (resolvers docker, server-template), checks each on /health/ready,
+# and sends X-Forwarded-For with the client's address (dropping any the client sent); the gateway trusts it
+# (KnownProxyHosts) like it trusts the web app. The replicas share the rate-limit buckets in gateway-limits, so a
+# client's budget is the same whichever replica it lands on; while Valkey is unreachable each replica enforces
+# 1/ExpectedReplicas of it. Concurrency and WebSocket caps stay per replica. Config: devops/gateway/haproxy.cfg.
+services:
+  gateway:
+    deploy:
+      replicas: 2
+    # HAProxy owns the host port now.
+    ports: !reset []
+    environment:
+      ForwardedHeaders__KnownProxyHosts__1: "gateway-lb"
+      RateLimiting__ExpectedReplicas: "2"
+
+  gateway-lb:
+    image: ${GATEWAY_LB_IMAGE:-haproxy:3.4.10-alpine}
+    networks: [kyc-net]
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-18090}:8080"
+    volumes:
+      - ../gateway/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      # 200 while at least one gateway replica passes its check (monitor-uri in haproxy.cfg).
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/lb/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
