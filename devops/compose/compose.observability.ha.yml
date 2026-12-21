@@ -1,0 +1,53 @@
+# The ha overlay's observability (after compose.observability.yml and compose.ha.yml):
+#   - postgres-exporter / postgres-standby-exporter: one postgres_exporter per PostgreSQL node (role
+#     "postgres_exporter", pg_monitor), with the replication, slot, pg_stat_recovery and pg_stat_lock queries of
+#     devops/observability/postgres-exporter/queries.yaml; Prometheus job "postgres" (observability/scrape.d.ha);
+#   - kafka-exporter sees all three brokers (kafka_brokers, in-sync replicas per partition);
+#   - the ha alerts (observability/alerts-ha/ha.rules.yml): standby not streaming, replication lag, replay backlog or
+#     pause, failover slot not synced, WAL retained by a slot, a Kafka broker missing, partitions under-replicated or
+#     below min.insync.replicas. Grafana dashboard "HA replication".
+# No host ports: Prometheus scrapes on kyc-net.
+
+x-ha-postgres-exporter: &postgres-exporter
+  image: prometheuscommunity/postgres-exporter:v0.21.1
+  networks: [kyc-net]
+  command:
+    - --extend.query-path=/etc/postgres-exporter/queries.yaml
+    - --collector.stat_wal_receiver
+  volumes:
+    - ../observability/postgres-exporter:/etc/postgres-exporter:ro
+  restart: unless-stopped
+  # No healthcheck: the image is distroless. Metrics: http://<name>:9187/metrics on kyc-net.
+
+services:
+  postgres-exporter:
+    <<: *postgres-exporter
+    environment:
+      DATA_SOURCE_URI: "postgres:5432/postgres?sslmode=disable"
+      DATA_SOURCE_USER: postgres_exporter
+      DATA_SOURCE_PASS: "${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in devops/.env}"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+
+  postgres-standby-exporter:
+    <<: *postgres-exporter
+    environment:
+      DATA_SOURCE_URI: "postgres-standby:5432/postgres?sslmode=disable"
+      DATA_SOURCE_USER: postgres_exporter
+      DATA_SOURCE_PASS: "${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in devops/.env}"
+    depends_on:
+      postgres-standby:
+        condition: service_healthy
+
+  kafka-exporter:
+    command: !override
+      - --kafka.server=kafka:9092
+      - --kafka.server=kafka-2:9092
+      - --kafka.server=kafka-3:9092
+      - --kafka.version=3.9.0
+
+  prometheus:
+    volumes:
+      - ../observability/alerts-ha:/etc/prometheus/alerts-ha:ro
+      - ../observability/scrape.d.ha:/etc/prometheus/scrape.d:ro

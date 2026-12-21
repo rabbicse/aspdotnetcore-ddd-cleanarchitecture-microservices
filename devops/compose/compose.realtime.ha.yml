@@ -1,0 +1,6 @@
+# The ha overlay's Realtime (after compose.realtime.yml and compose.ha.yml): all three Kafka brokers (franz-go seeds;
+# it produces realtime.owners with acks=all and idempotence, its defaults).
+services:
+  realtime:
+    environment:
+      REALTIME_KAFKA_BROKERS: "kafka:9092,kafka-2:9092,kafka-3:9092"

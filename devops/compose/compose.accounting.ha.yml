@@ -1,0 +1,16 @@
+# The ha overlay's Accounting (after compose.accounting.yml, compose.ha.yml and compose.postgres.ha.yml): the same connection strings
+# as compose.accounting.yml, but through both PgBouncers (Npgsql multi-host, load balanced, a bouncer that is down is skipped)
+# and all three Kafka brokers (any one of them is enough to bootstrap; listing all survives the first one being down).
+
+x-accounting-ha-connection: &accounting-ha-connection "Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;Database=accounting;Username=accounting;Password=${ACCOUNTING_DB_PASSWORD:?Set ACCOUNTING_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+
+services:
+  accounting-api:
+    environment:
+      ConnectionStrings__AccountingConnection: *accounting-ha-connection
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"
+
+  accounting-worker:
+    environment:
+      ConnectionStrings__AccountingConnection: *accounting-ha-connection
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"

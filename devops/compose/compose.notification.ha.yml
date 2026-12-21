@@ -1,0 +1,11 @@
+# The ha overlay's Notification (after compose.notification.yml, compose.ha.yml and compose.postgres.ha.yml): the same connection strings
+# as compose.notification.yml, but through both PgBouncers (Npgsql multi-host, load balanced, a bouncer that is down is skipped)
+# and all three Kafka brokers (any one of them is enough to bootstrap; listing all survives the first one being down).
+
+x-notification-ha-connection: &notification-ha-connection "Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;Database=notification;Username=notification;Password=${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+
+services:
+  notification-worker:
+    environment:
+      ConnectionStrings__NotificationConnection: *notification-ha-connection
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"
