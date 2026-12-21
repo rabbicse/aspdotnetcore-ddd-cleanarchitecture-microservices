@@ -34,6 +34,10 @@ type Kafka struct {
 type Consumer struct {
 	ClickHouse ClickHouse
 	Kafka      Kafka
+	// MigrateOnStart creates the ClickHouse schema before consuming (AUDIT_MIGRATE_ON_START, default true). Compose
+	// turns it off and creates it once, in the one-shot audit-migrate ("audit-consumer migrate"), so replicas
+	// never race.
+	MigrateOnStart bool
 	// HealthAddr serves /health/live and /health/ready for the container's health check.
 	HealthAddr string
 }
@@ -44,7 +48,7 @@ type API struct {
 	HTTPAddr   string
 }
 
-// LoadConsumer reads AUDIT_CLICKHOUSE_*, AUDIT_KAFKA_* and AUDIT_HEALTH_ADDR.
+// LoadConsumer reads AUDIT_CLICKHOUSE_*, AUDIT_KAFKA_*, AUDIT_MIGRATE_ON_START and AUDIT_HEALTH_ADDR.
 func LoadConsumer() (Consumer, error) {
 	ch, err := loadClickHouse("AUDIT_CLICKHOUSE_WRITER_USER", "audit_writer", "AUDIT_CLICKHOUSE_WRITER_PASSWORD")
 	if err != nil {
@@ -61,8 +65,14 @@ func LoadConsumer() (Consumer, error) {
 		return Consumer{}, err
 	}
 
+	migrate, err := boolVar("AUDIT_MIGRATE_ON_START", true)
+	if err != nil {
+		return Consumer{}, err
+	}
+
 	return Consumer{
-		ClickHouse: ch,
+		ClickHouse:     ch,
+		MigrateOnStart: migrate,
 		Kafka: Kafka{
 			Brokers:         list(env("AUDIT_KAFKA_BROKERS", "localhost:29092")),
 			ClientID:        env("AUDIT_KAFKA_CLIENT_ID", "audit-consumer"),
@@ -125,6 +135,18 @@ func intVar(name string, fallback int) (int, error) {
 		return 0, errors.New(name + " must be a positive integer")
 	}
 	return n, nil
+}
+
+func boolVar(name string, fallback bool) (bool, error) {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return fallback, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, errors.New(name + " must be true or false")
+	}
+	return b, nil
 }
 
 func durationVar(name string, fallback time.Duration) (time.Duration, error) {
