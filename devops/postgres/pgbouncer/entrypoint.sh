@@ -16,6 +16,12 @@ set -eu
 # Space-separated service databases; role name = database name, password in PGBOUNCER_<NAME>_PASSWORD.
 : "${PGBOUNCER_SERVICE_DATABASES:=}"
 : "${PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS:=20}"
+# Read-only routes (the ha overlay): "<db>_ro" for every database in PGBOUNCER_READONLY_DATABASES, pointing at the hot
+# standby PGBOUNCER_READONLY_HOST. Same role and password as "<db>"; the standby is a physical copy, so it has them.
+: "${PGBOUNCER_READONLY_DATABASES:=}"
+: "${PGBOUNCER_READONLY_HOST:=}"
+: "${PGBOUNCER_READONLY_PORT:=5432}"
+: "${PGBOUNCER_READONLY_MAX_DB_CONNECTIONS:=20}"
 
 src=/opt/kyc-pgbouncer/pgbouncer.ini.template
 conf_dir=/etc/pgbouncer
@@ -44,6 +50,18 @@ for db in $PGBOUNCER_SERVICE_DATABASES; do
   printf '"%s" "%s"\n' "$db" "$(printf '%s' "$password" | sed 's/"/""/g')" >> "$service_users"
 done
 
+if [ -n "$PGBOUNCER_READONLY_DATABASES" ]; then
+  : "${PGBOUNCER_READONLY_HOST:?PGBOUNCER_READONLY_HOST is not set (PGBOUNCER_READONLY_DATABASES needs it)}"
+  for db in $PGBOUNCER_READONLY_DATABASES; do
+    case " $PGBOUNCER_DB_NAME $PGBOUNCER_SERVICE_DATABASES " in
+      *" $db "*) ;;
+      *) echo "pgbouncer: read-only database '$db' is not one of '$PGBOUNCER_DB_NAME $PGBOUNCER_SERVICE_DATABASES'" >&2; exit 1 ;;
+    esac
+    printf '%s_ro = host=%s port=%s dbname=%s max_db_connections=%s\n' \
+      "$db" "$PGBOUNCER_READONLY_HOST" "$PGBOUNCER_READONLY_PORT" "$db" "$PGBOUNCER_READONLY_MAX_DB_CONNECTIONS" >> "$service_dbs"
+  done
+fi
+
 sed \
   -e "s|@PGBOUNCER_DB_HOST@|${PGBOUNCER_DB_HOST}|g" \
   -e "s|@PGBOUNCER_DB_PORT@|${PGBOUNCER_DB_PORT}|g" \
@@ -64,5 +82,5 @@ printf '"%s" "%s"\n' "$PGBOUNCER_DB_USER" "$escaped_password" > "$conf_dir/userl
 cat "$service_users" >> "$conf_dir/userlist.txt"
 rm -f "$service_dbs" "$service_users"
 
-echo "pgbouncer: config rendered for databases '${PGBOUNCER_DB_NAME}${PGBOUNCER_SERVICE_DATABASES:+ $PGBOUNCER_SERVICE_DATABASES}' on ${PGBOUNCER_DB_HOST}:${PGBOUNCER_DB_PORT}"
+echo "pgbouncer: config rendered for databases '${PGBOUNCER_DB_NAME}${PGBOUNCER_SERVICE_DATABASES:+ $PGBOUNCER_SERVICE_DATABASES}' on ${PGBOUNCER_DB_HOST}:${PGBOUNCER_DB_PORT}${PGBOUNCER_READONLY_DATABASES:+, read-only '$PGBOUNCER_READONLY_DATABASES' (as <db>_ro) on ${PGBOUNCER_READONLY_HOST}:${PGBOUNCER_READONLY_PORT}}"
 exec /usr/bin/pgbouncer "$conf_dir/pgbouncer.ini"
