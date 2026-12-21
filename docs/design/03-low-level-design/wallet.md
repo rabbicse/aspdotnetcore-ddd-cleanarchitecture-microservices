@@ -206,6 +206,12 @@ Pipeline: `LoggingBehavior` (Mehedi.Application.SharedKernel) → `ValidationBeh
 | `GetTransferQuery` | `GetTransferQueryHandler` | - | sender's or recipient's owner, or operator |
 | `GetWithdrawalQuery` | `GetWithdrawalQueryHandler` | - | wallet owner or operator |
 
+Queries read through `IWalletReadStore` (`Abstractions/IWalletReadStore.cs`), never the domain repositories: wallets
+(by id, customer, owner), the ledger, transfers, top-ups and withdrawals, untracked. The write ports keep only what
+commands need (the lists and the owner lookup moved to the read store). `IReadConsistency`
+(`Abstractions/ReadConsistency`) is the read-your-writes port: the write position after a commit and the wait for the
+standby; `ReadPosition` is its token (`hex/hex`, validated). Neither touches the Domain.
+
 Ownership: `ICurrentCaller` with the extensions `CanRead(ownerId)` and `CanOperate(ownerId)`: the owner (token `sub`
 = `ownerId`), `wallet:read` operators read any wallet, `wallet:operate` operators also move money; with auth off every
 caller may. Ownership is checked before an idempotency replay.
@@ -233,6 +239,10 @@ Full contract: [microservices/Wallet/docs/api.md](../../../microservices/Wallet/
 | `POST` | `/api/withdrawals` | owner, `wallet:operate` | `{ walletId, amount, bankAccountRef }` | `202` `{ withdrawalId, status: "PayoutPending" }` + `Location` | `400`, `403`, `404`, `409`, `422` | required |
 | `GET` | `/api/withdrawals/{withdrawalId}` | owner, operator | - | `200` | `403`, `404` | - |
 | `GET` | `/api/me` | signed-in user | - | `200` caller echo | `401` | - |
+
+Every successful write answers `X-Read-After: <lsn>`; a `GET` that sends it back waits for the standby to replay it
+(or reads the primary after `Wallet:ReadConsistency:WaitTimeout`), and a malformed one is `400`
+(`Http/ReadAfterMiddleware.cs`, after authorization; section 7).
 
 Amounts are `long` minor units (1 BDT = 100). A declined card is not an error: the top-up ends `Declined`. Through
 the gateway every route gets the `/wallet` prefix, and `Location` comes back as `/wallet/api/...`.
@@ -281,6 +291,20 @@ Migrations (`Persistence/Migrations`): `InitialCreate` (outbox, inbox), `WalletC
 `IdempotencyExpiry` (key expiry, unique ledger posting per wallet), `AsyncTopUps` (`top_ups`, the `(status,
 created_on)` indexes of transfers and withdrawals; drops `idempotency_keys.locked_until` and deletes keys an older
 version left in flight). `Database:MigrateOnStartup=true` makes Wallet.API apply them.
+
+Read side (`Persistence/Reads`): with `ConnectionStrings:WalletReadConnection` (a PostgreSQL 19 streaming standby,
+PgBouncer database `wallet_ro`) the queries read a second `WalletDbContext` on it, registered as a keyed scoped
+service (`ReadOnlyWalletContext.ServiceKey`, so EF's tools still see one context type), untracked and with a
+`SaveChanges` interceptor that throws. `WalletReadStore` picks its context at the first query: the standby, or the
+write context when this request's wait fell back (`ReadRoute`), or always the write context when no read connection
+is set. Read-your-writes (`PostgresReadConsistency`): after a write, `SELECT pg_current_wal_insert_lsn()` on the write
+connection (at or past the commit record); before a `GET` with `X-Read-After`, `WAIT FOR LSN '<lsn>' WITH (MODE
+'standby_replay', TIMEOUT '<ms>ms', NO_THROW)` on a plain `NpgsqlConnection` to the read connection, as its own
+autocommit statement (WAIT must be top level, with no snapshot or locks held). `ReadAfterWriteRouter` maps `success` /
+`not in recovery` to the standby and `timeout` / a failed wait to the primary. WAIT takes no bind parameters, so the
+position is a literal; `ReadPosition`'s `\A[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}\z` is what makes that safe. Through
+PgBouncer the WAIT and the query may use different server connections to the standby, which is fine: replay is per
+server.
 
 Concurrency: every wallet change bumps `wallets.version`. `UnitOfWork` stages the mapped events with `IOutbox`, saves,
 and turns `DbUpdateConcurrencyException` and PostgreSQL unique violations (`23505`: a racing idempotency key, a second
@@ -397,6 +421,8 @@ withdrawals wait for their answer, because the card gateway or the bank may stil
 | Key | Default | Notes |
 |---|---|---|
 | `ConnectionStrings:WalletConnection` | - | PostgreSQL `wallet` through PgBouncer |
+| `ConnectionStrings:WalletReadConnection` | unset (queries read `WalletConnection`) | the standby, PgBouncer `wallet_ro` (`ha` overlay) |
+| `Wallet:ReadConsistency:WaitTimeout` | 2 s | how long a `GET` with `X-Read-After` waits for the standby before it reads the primary; 1 ms to 2147483647 ms |
 | `ConnectionStrings:Kafka` / `Messaging:Kafka:BootstrapServers`, `Messaging:Kafka:ClientId` | - / `wallet-api`, `wallet-worker` | |
 | `Messaging:Outbox:{RelayEnabled,BatchSize,MaxAttempts}` | `true` (API), 50, 10 | |
 | `Messaging:Consumer:{Enabled,GroupId,DeadLetterTopic,MaxAttempts}` | `true`, `wallet`, `wallet.dlq`, 5 | `Enabled=false` in Testing |
@@ -437,7 +463,10 @@ scripts add the `partners` overlay with it, since a top-up never finishes withou
 - **Metrics**: meter `Wallet` with `PendingSagaMonitor`'s gauges (`wallet.topups.pending.count`, `.stuck.count`,
   `.oldest.age`, `.stuck.threshold` and the same four for `wallet.withdrawals.pending.*`; a count older than five
   intervals is not reported), `Mehedi.EventBus.Outbox` (relay backlog, failures,
-  dead letters, oldest pending age) and `Npgsql`, plus ASP.NET Core and runtime instruments.
+  dead letters, oldest pending age) and `Npgsql`, plus ASP.NET Core and runtime instruments. Read-your-writes:
+  `wallet.read_consistency.fallbacks` (counter, `reason` = `timeout` | `error`: reads the primary served because the
+  standby was behind or the wait failed) and `wallet.read_consistency.wait.duration` (histogram, s, by `outcome`).
+  A fallback is also a warning log with the position.
 - **Logs**: `LoggerMessage` source-generated, ids and amounts only.
 - **Health**: `/health/live`; `/health/ready` checks the database (`db`). The overlay
   `compose.wallet.observability.yml` wires the exporter.
@@ -451,9 +480,9 @@ scripts add the `partners` overlay with it, since a top-up never finishes withou
 |---|---|---|
 | `Wallet.Domain.UnitTests` | no | `WalletAccount`, `Money`, postings, `TopUp`, `Transfer`, `Withdrawal`, seed work, `DomainDependencyTests` |
 | `Wallet.Application.UnitTests` | no | `TopUpHandlerTests` (pending with key and `202`, replay, approval, decline, contradicting answers), `TransferTimeoutHandlerTests`, transfer and withdrawal handlers, ownership, integration event mapper |
-| `Wallet.Infrastructure.UnitTests` | no | migrations up to date, unit of work and outbox staging, concurrency, idempotency store, `SagaStoreTests` (top-up with its charge request, timeout lookup, the monitor's gauges), observability (SQLite) |
-| `Wallet.Infrastructure.IntegrationTests` | yes | `WriteStoreTests` on Testcontainers PostgreSQL (`WALLET_TEST_POSTGRES_IMAGE`), including the top-up request and approval and the timeout lookup |
-| `Wallet.API.Tests` | no | HTTP contract, health, errors, `AuthTests`, `OwnershipApiTests`, `IdempotencyApiTests`, messaging wiring |
+| `Wallet.Infrastructure.UnitTests` | no | `ReadConsistencyTests` (routing on each WAIT answer with a fake port, the fallback counter, the WAIT statement, the read-only context, which context reads), migrations up to date, unit of work and outbox staging, concurrency, idempotency store, `SagaStoreTests` (top-up with its charge request, timeout lookup, the monitor's gauges), observability (SQLite) |
+| `Wallet.Infrastructure.IntegrationTests` | yes | `WriteStoreTests` on Testcontainers PostgreSQL (`WALLET_TEST_POSTGRES_IMAGE`), including the top-up request and approval and the timeout lookup; `ReadConsistencyTests`: `WAIT` on a lone primary (`not in recovery`, no bind parameters) and, through Wallet.API, a primary plus a `pg_basebackup -R` standby with `recovery_min_apply_delay` (a read without the token is stale, with it it waits and sees the write, with a short timeout it falls back to the primary) |
+| `Wallet.API.Tests` | no | HTTP contract, health, errors, `ReadConsistencyApiTests` (`X-Read-After` on writes, `400` on a malformed one, waits), `AuthTests`, `OwnershipApiTests`, `IdempotencyApiTests`, messaging wiring |
 | `Wallet.Worker.Tests` | no | `ConsumerTests`: consumers through the dispatcher and inbox (card charge approved and declined, screening and payout results), the timeout sweep, host wiring |
 
 The storyline suite (`tests/Storyline.EndToEndTests`) runs cases 1, 3, 4-5 and 6 across services, including the top-up
@@ -466,3 +495,6 @@ replay and `422`.
 - Top-ups and withdrawals left waiting are not resolved automatically: they raise `TopUpsStuckPending` /
   `WithdrawalsStuckPending` and a person resolves them (a withdrawal's hold stays open meanwhile).
 - Expired idempotency keys (after 24 h) can be reused and start a new operation.
+- Reads without `X-Read-After` may be a little stale on the standby, and saga results written by Wallet.Worker carry
+  no position to the client. A standby that is down fails the reads that do not wait; point `wallet_ro` at the
+  primary meanwhile.

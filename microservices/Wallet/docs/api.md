@@ -6,6 +6,7 @@ document is at `/openapi/v1.json`.
 - Amounts are `long` **minor units** (poisha) of **BDT**; the currency is always `"BDT"`.
 - Ids are GUIDs; times are UTC ISO 8601.
 - Errors are RFC 9457 problem details (`application/problem+json`); validation failures carry an `errors` map.
+- `GET`s may read a standby: send back a write's `X-Read-After` to see it ("Reading your own writes").
 
 ## Auth
 
@@ -174,3 +175,26 @@ Timeouts: a transfer still in `Screening` after `Sagas:TransferTimeout` (10 minu
 card gateway or the bank may still move the money); one waiting longer than `Sagas:Monitoring:TopUpStuckAfter` (5
 minutes) or `WithdrawalStuckAfter` (30 minutes) raises an operator alert (`TopUpsStuckPending`,
 `WithdrawalsStuckPending`), and the client keeps seeing `Pending` / `PayoutPending`.
+
+## Reading your own writes
+
+With a read connection configured (`ConnectionStrings:WalletReadConnection`, a streaming PostgreSQL standby; the
+`ha` compose overlay sets it), every `GET` reads the standby, which can be a little behind the primary the `POST`s
+write to. To read what you just wrote:
+
+- Every successful write (a `2xx` answer to a `POST`, replays included) carries **`X-Read-After: <lsn>`**, the
+  primary's log position after the commit (for example `0/16B3748`). Without PostgreSQL (SQLite in tests) there is
+  no header.
+- Send it back on the next `GET` (**`X-Read-After: 0/16B3748`**). Wallet.API first waits until the standby has
+  replayed that far (`WAIT FOR LSN`, up to `Wallet:ReadConsistency:WaitTimeout`, 2 s by default), then reads it; if
+  the standby is still behind after the timeout, or the wait fails, the read goes to the primary instead. Either
+  way the answer shows the write. Keep the newest position you got and send it with every read that must see it.
+- A value that is not exactly one position (`hex/hex`, at most 8 hex digits each side) is **`400`** problem details;
+  a `GET` without the header reads the standby as it is (may lag by a few milliseconds, more under load).
+- Results that arrive through Kafka (a top-up approved, a transfer screened, a payout paid) are written by
+  Wallet.Worker, not by your request, so no header names them: keep polling, or re-read after Realtime's push (the
+  push can, rarely, reach you before the standby has the change; the next poll sees it).
+- Through the gateway the header passes both ways and is exposed to browsers (CORS `Access-Control-Expose-Headers`).
+
+Without a read connection (development, tests, the default stack) the `GET`s read the primary, the header is still
+returned and accepted, and nothing waits.

@@ -177,6 +177,10 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) and `version`; indexed `(status, created_on)`, and per wallet and `created_on` for the history |
   | `idempotency_keys` | scoped key, request hash, resource id, stored status and body, `expires_on` (indexed), `version` |
 
+- **Read side**: the queries read through `IWalletReadStore` (`Persistence/Reads`), on a read-only `WalletDbContext`
+  over `ConnectionStrings:WalletReadConnection` (a streaming standby) when it is set, else on the write database.
+  Writes answer `X-Read-After: <lsn>`; a `GET` that sends it back waits for the standby (`WAIT FOR LSN`, up to
+  `Wallet:ReadConsistency:WaitTimeout`, 2 s) or reads the primary (docs/wallet/README.md, "Reads from the standby").
 - **Idempotency keys**: `Idempotency:KeyLifetime` (24 h) and
   `Idempotency:Cleanup` (`Enabled`, `Interval` 15 min, `BatchSize` 1000). `IdempotencyKeyCleanupService`, a
   `BackgroundService` in Wallet.API (`AddIdempotencyKeyCleanup`; off in Testing), deletes expired keys in batches.
