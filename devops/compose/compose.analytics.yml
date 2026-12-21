@@ -7,6 +7,8 @@
 #    from the integration events on Kafka (the public contract), never from another service's database.
 #      analytics-init      one-shot: databases "analytics" (facts) and "analytics_daily" (aggregates), users
 #                          analytics_writer / analytics_reader (devops/clickhouse/analytics-init.sh)
+#      analytics-migrate   one-shot: the consumer image with "migrate" creates the fact tables and recreates the
+#                          views once, then exits; the consumer and the API wait for it
 #      analytics-consumer  reads every domain topic (group "analytics", dead letters to analytics.dlq)
 #      analytics-api       read-only HTTP API on http://localhost:${ANALYTICS_API_PORT:-18085}/api/analytics/overview
 # With the observability overlay the scripts also add compose.analytics.observability.yml (traces, and the Grafana
@@ -46,6 +48,25 @@ services:
         condition: service_healthy
     restart: "no"
 
+  analytics-migrate:
+    image: analytics-consumer:local
+    networks: [kyc-net]
+    command: ["migrate"]
+    environment:
+      ANALYTICS_CLICKHOUSE_ADDR: "clickhouse:9000"
+      ANALYTICS_CLICKHOUSE_DATABASE: "analytics"
+      ANALYTICS_CLICKHOUSE_DAILY_DATABASE: "analytics_daily"
+      ANALYTICS_REFRESH_INTERVAL: "${ANALYTICS_REFRESH_INTERVAL:-30s}"
+      ANALYTICS_RECENT_DAYS: "${ANALYTICS_RECENT_DAYS:-7}"
+      ANALYTICS_REBUILD_INTERVAL: "${ANALYTICS_REBUILD_INTERVAL:-24h}"
+      ANALYTICS_CLICKHOUSE_WRITER_PASSWORD: "${ANALYTICS_CLICKHOUSE_WRITER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+    depends_on:
+      analytics-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: "no"
+
   analytics-consumer:
     build:
       context: ../../microservices/Analytics
@@ -64,8 +85,10 @@ services:
       ANALYTICS_RECENT_DAYS: "${ANALYTICS_RECENT_DAYS:-7}"
       ANALYTICS_REBUILD_INTERVAL: "${ANALYTICS_REBUILD_INTERVAL:-24h}"
       ANALYTICS_CLICKHOUSE_WRITER_PASSWORD: "${ANALYTICS_CLICKHOUSE_WRITER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+      # analytics-migrate created the schema; a replica never migrates (compose.analytics.scale.yml runs several).
+      ANALYTICS_MIGRATE_ON_START: "false"
     depends_on:
-      analytics-init:
+      analytics-migrate:
         condition: service_completed_successfully
       kafka:
         condition: service_started
@@ -92,7 +115,7 @@ services:
       # observability overlay).
       ANALYTICS_ONBOARDING_STUCK_AFTER: "${ANALYTICS_ONBOARDING_STUCK_AFTER:-15m}"
     depends_on:
-      # The consumer creates the tables and views; the API's user may only read.
-      analytics-consumer:
-        condition: service_healthy
+      # analytics-migrate creates the tables and views; the API's user may only read.
+      analytics-migrate:
+        condition: service_completed_successfully
     restart: unless-stopped

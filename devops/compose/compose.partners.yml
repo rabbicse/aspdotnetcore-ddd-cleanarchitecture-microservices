@@ -1,7 +1,8 @@
 # Partners (microservices/Partners): the system's external partners, faked, reached only through Kafka.
+#   partners-migrate one-shot: the worker image with --migrate applies the migrations once and exits; the worker waits
 #   partners-worker  consumes partners.card-charge-requests and partners.bank-payment-requests (group "partners",
 #                    behind the inbox) and answers on partners.card-charge-results and partners.bank-payment-results
-#                    through its own outbox relay; applies its migrations at startup; dead letters to partners.dlq
+#                    through its own outbox relay; dead letters to partners.dlq
 #
 # Storage: database "partners" (role "partners", PARTNERS_DB_PASSWORD) on the shared PostgreSQL, created by
 # postgres/init/02-services.sh and reached through PgBouncer in transaction mode: the fake card gateway's memory
@@ -15,6 +16,24 @@
 # PARTNERS_CARD_DECLINE_RATE is set.
 
 services:
+  partners-migrate:
+    image: partners-worker:local
+    networks: [kyc-net]
+    command: ["--migrate"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      ConnectionStrings__PartnersConnection: "Host=pgbouncer;Port=6432;Database=partners;Username=partners;Password=${PARTNERS_DB_PASSWORD:?Set PARTNERS_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Observability__Enabled: "false"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: "no"
+
   partners-worker:
     build:
       context: ../../microservices/Partners
@@ -27,7 +46,8 @@ services:
       # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions.
       ConnectionStrings__PartnersConnection: "Host=pgbouncer;Port=6432;Database=partners;Username=partners;Password=${PARTNERS_DB_PASSWORD:?Set PARTNERS_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
       ConnectionStrings__Kafka: "kafka:9092"
-      Database__MigrateOnStartup: "true"
+      # partners-migrate applied the migrations; a replica never migrates (compose.partners.scale.yml runs several).
+      Database__MigrateOnStartup: "false"
       Partners__Bank__FailureRate: "${PARTNERS_BANK_FAILURE_RATE:-0.2}"
       Partners__Bank__DeclineShare: "${PARTNERS_BANK_DECLINE_SHARE:-0.2}"
       Partners__Bank__Seed: "${PARTNERS_BANK_SEED:-}"
@@ -35,10 +55,10 @@ services:
       # Switched on by compose.partners.observability.yml (with the observability overlay).
       Observability__Enabled: "false"
     depends_on:
+      partners-migrate:
+        condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy
-      postgres-init:
-        condition: service_completed_successfully
       kafka:
         condition: service_started
       # The partners.* topics (and partners.dlq) are created up front by kafka-init.

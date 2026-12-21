@@ -27,6 +27,18 @@ services:
       pgbouncer:
         condition: service_healthy
 
+  kyc-migrate:
+    environment:
+      Database__Provider: Postgres
+      # Through PgBouncer like the API (EF Core's migration lock is a table lock inside the migration's transaction).
+      ConnectionStrings__PostgresConnection: "Host=pgbouncer;Port=6432;Database=kyc;Username=kyc;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__JobsConnection: "Host=postgres;Port=5432;Database=kyc;Username=kyc;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+
   worker:
     environment:
       Database__Provider: Postgres
