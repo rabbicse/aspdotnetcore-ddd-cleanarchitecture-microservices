@@ -20,6 +20,12 @@ scrape_configs:
     static_configs:
       - targets: ["otel-collector:8888"]
 
+  # Kafka topic end offsets and consumer-group offsets/lag (danielqsj/kafka-exporter, compose.observability.yml); the
+  # dead-letter and lag alerts in alerts/messaging.rules.yml use them.
+  - job_name: kafka-exporter
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

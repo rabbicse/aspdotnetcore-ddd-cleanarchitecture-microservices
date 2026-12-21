@@ -12,6 +12,15 @@ on:
       - "devops/**"
       - "tests/Storyline.EndToEndTests/**"
       - ".github/workflows/storyline-e2e.yml"
+  # Also gate pull requests: a change to one service's events can break a saga in another, and only this suite
+  # runs the services together.
+  pull_request:
+    paths:
+      - "microservices/**"
+      - "tools/message-sandbox/**"
+      - "devops/**"
+      - "tests/Storyline.EndToEndTests/**"
+      - ".github/workflows/storyline-e2e.yml"
   workflow_dispatch:
 
 permissions:

@@ -51,7 +51,7 @@ and logs to Loki (13100); Grafana (13000) has all three as datasources, plus Cli
 | What | Where |
 |---|---|
 | Dashboards (provisioned from `devops/observability/grafana/dashboards`) | *KYC API overview* (`kyc-overview`), *Wallet services* (`wallet-services`), *Wallet business* (`wallet-business`, ClickHouse) |
-| Alerting rules | `devops/observability/alerts/*.rules.yml`, unit-tested by `payout.rules.test.yml` and `wallet.rules.test.yml` with `promtool` |
+| Alerting rules | `devops/observability/alerts/*.rules.yml`, unit-tested by their `*.rules.test.yml` files with `promtool`; `messaging.rules.yml` covers dead-letter topics, consumer-group lag (from `kafka-exporter`) and the outbox backlog |
 | The alerts | `PayoutsStuckPending`: `max(payout_pending_stuck_count) > 0` for 2m, severity `warning`; threshold `Payout:Monitoring:StuckAfter` (`PAYOUT_STUCK_AFTER`, 15 min) applied in payout-worker. `TopUpsStuckPending` and `WithdrawalsStuckPending`: `max(wallet_topups_pending_stuck_count) > 0` / `max(wallet_withdrawals_pending_stuck_count) > 0` for 2m; thresholds `Sagas:Monitoring:TopUpStuckAfter` (5 min) and `WithdrawalStuckAfter` (30 min) applied in wallet-worker |
 | Routing | None: no Alertmanager, so alerts show in Prometheus `/alerts` and Grafana only |
 | Retention | Prometheus 7 days (`--storage.tsdb.retention.time=7d`), Loki 168 h, Jaeger in-memory storage (lost with its container) |
@@ -310,7 +310,7 @@ Scaling rules are in [manual 11.9](../manual/11-operations.md#119-scaling). Cons
 - **Infrastructure images** are pinned in the compose files. Upgrade one at a time and check data compatibility:
   PostgreSQL major versions need `pg_upgrade` or dump/restore (the image is 19; `io_method` needs 18+);
   EventStoreDB is 24.10 with KurrentDB.Client 1.6.1; Elasticsearch stays on the 8.x client line for the 8.15 server.
-- **Go toolchain**: modules declare `go 1.26.0`; images build with `golang:1.27`.
+- **Go toolchain**: modules declare `go 1.27.0`; images build with `golang:1.27`.
 
 ## 10.10 Housekeeping
 

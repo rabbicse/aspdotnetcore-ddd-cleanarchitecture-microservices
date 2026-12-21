@@ -84,7 +84,8 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 A message that keeps failing is retried with backoff, then published to the consuming service's dead-letter topic
 (`kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`,
 `accounting.dlq`, `audit.dlq`, `analytics.dlq`) and the partition moves on. **Nothing reads a dead-letter topic
-automatically.** The procedure:
+automatically.** The alert `MessagesDeadLettered` (critical, `devops/observability/alerts/messaging.rules.yml`) fires
+as soon as a dead-letter topic's end offset moves, with the topic and `service` as labels. The procedure:
 
 1. **Inspect.** Read the topic with its headers; `dlq-error`, `dlq-error-type`, `dlq-source-topic`,
    `dlq-source-position`, `dlq-consumer` and `dlq-attempts` say what failed, where and how often.
@@ -115,7 +116,9 @@ Typical causes per service:
 
 The **outbox** has a dead-letter state of its own: after `Messaging:Outbox:MaxAttempts` (10) failed publishes a row
 is marked dead-lettered in `outbox_messages`; the gauge `outbox.messages.dead_lettered.current` counts them and they
-need an operator. A broker outage alone only delays events.
+need an operator (alert `OutboxMessagesDeadLettered`). A broker outage alone only delays events (alerts
+`OutboxRelayStuck`, `OutboxBacklogGrowing`); a consumer that stops or falls behind shows as `ConsumerGroupStalled` or
+`ConsumerGroupLagHigh`.
 
 ## 11.5 Stuck payouts (`PayoutsStuckPending`)
 

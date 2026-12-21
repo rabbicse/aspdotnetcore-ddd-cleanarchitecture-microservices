@@ -536,6 +536,7 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
 API --OTLP/gRPC--> otel-collector --+--> Jaeger v2 (traces)
                                     +--> Prometheus exporter :8889 <-- Prometheus scrape (metrics)
                                     +--> Loki /otlp (logs, native OTLP)
+Kafka <-- kafka-exporter :9308 <-- Prometheus scrape (topic offsets, consumer-group lag)
 Grafana: Prometheus + Jaeger + Loki datasources, dashboards "KYC API overview" and "Wallet services";
          with analytics: ClickHouse datasource "Analytics", dashboard "Wallet business"
 Prometheus: alerting rules from observability/alerts/*.rules.yml (no Alertmanager)
@@ -548,6 +549,11 @@ Prometheus: alerting rules from observability/alerts/*.rules.yml (no Alertmanage
   Elasticsearch (Screening), SMTP (Notification, MailKit) and one `payout attempt` span per bank attempt (payout-worker);
   database calls outside any span (the relay's and processor's polling) are dropped. Metrics: ASP.NET Core,
   HttpClient, runtime, Npgsql, the outbox relay (`outbox_*`), MailKit SMTP and Payout's `payout_pending_*`.
+
+- `kafka-exporter` (`danielqsj/kafka-exporter:v1.12.0`, job `kafka-exporter`, no host port) reads the broker
+  (`kafka:9092`) for every topic partition's end offset (`kafka_topic_partition_current_offset`) and each consumer
+  group's committed offset and lag per topic (`kafka_consumergroup_current_offset_sum`, `kafka_consumergroup_lag_sum`);
+  the messaging alerts use them. It restarts until Kafka is reachable.
 
 - Collector pipelines: `memory_limiter` on every signal, batching in the exporters' sending queue (the `batch` processor
   is deprecated in current collectors). Config: `observability/otel-collector.yaml`.
@@ -586,14 +592,23 @@ Grafana state, and are unit-tested with `promtool`. Reload after editing:
 | `CustomersStuckPending` | `max(kyc_customers_pending_stuck_count) > 0` | 5m | A customer has been Pending (no screening result) longer than `KYC_PENDING_STUCK_AFTER` (`Monitoring:PendingCustomers:StuckAfter`, default 15 min), counted by kyc-worker from the MongoDB read model. Nothing verifies or rejects on a timer; look at screening-worker, `screening.results` and kyc-worker's `kyc-screening` group. See `microservices/KYC/docs/observability.md`. |
 | `VerifiedCustomersWithoutWallet` | `max(analytics_onboarding_verified_without_wallet_count) > 0` | 5m | A customer was verified longer ago than `ANALYTICS_ONBOARDING_STUCK_AFTER` (15 min) and no `wallet.opened.v1` followed. Computed by analytics-api from the event facts (Wallet cannot see a verification that never reached it); needs the `analytics` overlay. See `microservices/Analytics/README.md`, *Onboarding check*. |
 | `PayoutsStuckPending` | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, default 15 min): usually the bank keeps timing out (outcome unknown, asked again forever) or payout-worker is not processing. Its Wallet hold stays open. See `microservices/Payout/README.md`, *Stuck payouts*. |
+| `MessagesDeadLettered` (critical) | `sum by (topic) (delta(kafka_topic_partition_current_offset{topic=~".+[.]dlq"}[15m])) > 0` | - | A consumer gave up on a message and published it to its dead-letter topic (`wallet.dlq`, `kyc.customers.dlq`, ...); fires at once, clears 15 minutes after the last one. Nothing reads a DLQ: inspect, fix, replay (`docs/manual/11-operations.md`, *Dead letters and replay*). |
+| `ConsumerGroupStalled` | lag `> 0` on a topic `unless` the group's committed offset moved in 10m (`kafka_consumergroup_lag_sum`, `kafka_consumergroup_current_offset_sum`) | 5m | A service's group has unread messages and commits nothing: worker down, out of the group, or stuck retrying one message. Groups: `kyc-projections`, `kyc-screening`, `screening`, `screening-indexer`, `wallet`, `payout`, `partners`, `notification`, `accounting`, `audit-trail`, `analytics`. |
+| `ConsumerGroupLagHigh` | `max by (consumergroup, topic) (kafka_consumergroup_lag_sum{...}) > 1000` | 10m | The group consumes but stays far behind its producers; check its processing time, or scale it (up to 3 replicas per domain topic). |
+| `OutboxRelayStuck` | `max by (job) (outbox_messages_pending) > 0 unless on (job) sum by (job) (increase(outbox_messages_published_total[10m])) > 0` | 5m | Messages wait in a service's outbox (`kyc-api`, `wallet-api`, `screening-api`, `payout-api`, `partners-worker`) and nothing was published for 10 minutes: Kafka unreachable, the relay off, or every row failing. |
+| `OutboxBacklogGrowing` | `max by (job) (outbox_messages_pending) > 100 and on (job) max by (job) (delta(outbox_messages_pending[10m])) > 0` | 10m | The relay publishes, but slower than the service stages events. |
+| `OutboxMessagesDeadLettered` (critical) | `max by (job) (outbox_messages_dead_lettered_current) > 0` | - | The relay gave up on rows after `Messaging:Outbox:MaxAttempts`; they stay in `outbox_messages` until an operator re-arms them. |
 
 Test the rules:
 
 ```bash
 cd devops/observability/alerts
 docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules \
-  analytics.rules.test.yml kyc.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
+  analytics.rules.test.yml kyc.rules.test.yml messaging.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
 ```
+
+The messaging alerts (`messaging.rules.yml`) carry a `service` label taken from the topic (`wallet.dlq` -> `wallet`),
+the consumer group (`kyc-screening` -> `kyc`) or the job (`wallet/wallet-api` -> `wallet`); the others set it in the rule.
 
 ## Troubleshooting
 
