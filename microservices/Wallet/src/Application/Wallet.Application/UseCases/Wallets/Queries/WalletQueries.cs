@@ -1,15 +1,15 @@
 using FluentValidation;
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
+using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.UseCases.Wallets.DTOs;
-using Wallet.Domain.Ledger;
-using Wallet.Domain.Wallets;
 
 namespace Wallet.Application.UseCases.Wallets.Queries;
 
-// Wallet has no separate read model: its queries read the write database (one row and its open holds), which is
-// strongly consistent, unlike KYC's projections.
+// Wallet has no separate read model: its queries read the same tables through IWalletReadStore, on the standby when
+// ConnectionStrings:WalletReadConnection is set (else the primary). A standby may be slightly behind; a client that
+// sends back a write's X-Read-After waits until the standby has replayed it (docs/wallet/README.md).
 
 /// <summary>A wallet by its id. Its owner and operators only (403 otherwise).</summary>
 public sealed record GetWalletQuery(Guid WalletId) : IRequest<Result<WalletResponse>>;
@@ -42,7 +42,7 @@ public sealed class GetLedgerQueryValidator : AbstractValidator<GetLedgerQuery>
         RuleFor(query => query.Limit).InclusiveBetween(1, GetLedgerQuery.MaxLimit);
 }
 
-public sealed class WalletQueryHandlers(IWalletRepository wallets, ILedger ledger, ICurrentCaller caller) :
+public sealed class WalletQueryHandlers(IWalletReadStore reads, ICurrentCaller caller) :
     IRequestHandler<GetWalletQuery, Result<WalletResponse>>,
     IRequestHandler<GetWalletByCustomerQuery, Result<WalletLookup>>,
     IRequestHandler<GetMyWalletQuery, Result<WalletResponse>>,
@@ -51,7 +51,7 @@ public sealed class WalletQueryHandlers(IWalletRepository wallets, ILedger ledge
     public async Task<Result<WalletResponse>> Handle(GetWalletQuery request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var wallet = await wallets.GetAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
+        var wallet = await reads.GetWalletAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
         if (wallet is null)
         {
             return Result<WalletResponse>.NotFound($"No wallet found by Id: {request.WalletId}");
@@ -65,7 +65,7 @@ public sealed class WalletQueryHandlers(IWalletRepository wallets, ILedger ledge
     public async Task<Result<WalletLookup>> Handle(GetWalletByCustomerQuery request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var wallet = await wallets.GetByCustomerIdAsync(request.CustomerId, cancellationToken).ConfigureAwait(false);
+        var wallet = await reads.GetWalletByCustomerAsync(request.CustomerId, cancellationToken).ConfigureAwait(false);
         if (wallet is null)
         {
             return Result<WalletLookup>.NotFound($"No wallet found for customer: {request.CustomerId}");
@@ -85,7 +85,7 @@ public sealed class WalletQueryHandlers(IWalletRepository wallets, ILedger ledge
             return Result<WalletResponse>.NotFound("There is no signed-in user, so there is no wallet of theirs.");
         }
 
-        var wallet = await wallets.GetByOwnerAsync(subject, cancellationToken).ConfigureAwait(false);
+        var wallet = await reads.GetWalletByOwnerAsync(subject, cancellationToken).ConfigureAwait(false);
         return wallet is null
             ? Result<WalletResponse>.NotFound("You have no wallet (yet). It opens when KYC verifies you.")
             : Result<WalletResponse>.Success(WalletResponse.From(wallet));
@@ -94,7 +94,7 @@ public sealed class WalletQueryHandlers(IWalletRepository wallets, ILedger ledge
     public async Task<Result<IReadOnlyList<LedgerEntryResponse>>> Handle(GetLedgerQuery request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var wallet = await wallets.GetAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
+        var wallet = await reads.GetWalletAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
         if (wallet is null)
         {
             return Result<IReadOnlyList<LedgerEntryResponse>>.NotFound($"No wallet found by Id: {request.WalletId}");
@@ -105,7 +105,7 @@ public sealed class WalletQueryHandlers(IWalletRepository wallets, ILedger ledge
             return Result<IReadOnlyList<LedgerEntryResponse>>.Forbidden();
         }
 
-        var entries = await ledger.GetEntriesAsync(request.WalletId, request.Limit, cancellationToken).ConfigureAwait(false);
+        var entries = await reads.GetLedgerAsync(request.WalletId, request.Limit, cancellationToken).ConfigureAwait(false);
         return Result<IReadOnlyList<LedgerEntryResponse>>.Success([.. entries.Select(LedgerEntryResponse.From)]);
     }
 }

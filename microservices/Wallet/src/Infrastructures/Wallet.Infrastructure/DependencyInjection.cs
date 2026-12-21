@@ -18,6 +18,7 @@ using Wallet.Domain.Withdrawals;
 using Wallet.Infrastructure.Messaging;
 using Wallet.Infrastructure.Monitoring;
 using Wallet.Infrastructure.Persistence;
+using Wallet.Infrastructure.Persistence.Reads;
 using Wallet.Infrastructure.Sagas;
 
 namespace Wallet.Infrastructure;
@@ -155,7 +156,8 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers the ports on the scoped <see cref="WalletDbContext"/> (repositories, the append-only ledger, the
-    /// idempotency keys), so one <c>SaveChanges</c> commits them together. Part of
+    /// idempotency keys), so one <c>SaveChanges</c> commits them together, and the query side's
+    /// <see cref="IWalletReadStore"/> on the same context. Part of
     /// <see cref="AddWalletInfrastructureServices"/>; public for tests that wire the write store by hand.
     /// </summary>
     public static IServiceCollection AddWalletRepositories(this IServiceCollection services)
@@ -168,6 +170,10 @@ public static class DependencyInjection
         services.AddScoped<IWithdrawalRepository, WithdrawalRepository>();
         services.AddScoped<ILedger, EfLedger>();
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
+
+        // The query side, on the same context.
+        services.TryAddScoped<IWalletReadStore>(provider =>
+            new WalletReadStore(provider.GetRequiredService<WalletDbContext>));
         return services;
     }
 

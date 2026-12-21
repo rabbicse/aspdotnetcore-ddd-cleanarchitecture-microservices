@@ -27,7 +27,7 @@ public class OwnershipHandlerTests
 
     private readonly Ports _ports = new();
 
-    private WalletQueryHandlers Queries() => new(_ports.Wallets, _ports.Ledger, _ports.Caller);
+    private WalletQueryHandlers Queries() => new(_ports.Reads, _ports.Caller);
 
     private TopUpWalletCommandHandler TopUp() => new(
         _ports.Wallets, _ports.TopUps, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
@@ -41,11 +41,11 @@ public class OwnershipHandlerTests
         _ports.Wallets, _ports.Withdrawals, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
         _ports.Caller, _ports.Options, Ports.Log<RequestWithdrawalCommandHandler>());
 
-    private GetTransferQueryHandler GetTransfer() => new(_ports.Transfers, _ports.Wallets, _ports.Caller);
+    private GetTransferQueryHandler GetTransfer() => new(_ports.Reads, _ports.Caller);
 
-    private GetTopUpQueryHandler GetTopUp() => new(_ports.TopUps, _ports.Wallets, _ports.Caller);
+    private GetTopUpQueryHandler GetTopUp() => new(_ports.Reads, _ports.Caller);
 
-    private GetWithdrawalQueryHandler GetWithdrawal() => new(_ports.Withdrawals, _ports.Wallets, _ports.Caller);
+    private GetWithdrawalQueryHandler GetWithdrawal() => new(_ports.Reads, _ports.Caller);
 
     // ---- reading a wallet ------------------------------------------------------------------------
 
@@ -73,7 +73,7 @@ public class OwnershipHandlerTests
 
         Assert.Equal(ResultStatus.Forbidden, byId.Status);
         Assert.Equal(ResultStatus.Forbidden, ledger.Status);
-        await _ports.Ledger.DidNotReceiveWithAnyArgs().GetEntriesAsync(default, default, default);
+        await _ports.Reads.DidNotReceiveWithAnyArgs().GetLedgerAsync(default, default, default);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public class OwnershipHandlerTests
     public async Task My_wallet_is_the_one_i_own()
     {
         var wallet = _ports.Wallet(ownerId: Alice);
-        _ports.Wallets.GetByOwnerAsync(Alice, Arg.Any<CancellationToken>()).Returns(wallet);
+        _ports.Reads.GetWalletByOwnerAsync(Alice, Arg.Any<CancellationToken>()).Returns(wallet);
 
         _ports.Caller.Customer(Alice);
         var mine = await Queries().Handle(new GetMyWalletQuery(), CancellationToken.None);
@@ -142,7 +142,7 @@ public class OwnershipHandlerTests
         var result = await Queries().Handle(new GetMyWalletQuery(), CancellationToken.None);
 
         Assert.Equal(ResultStatus.NotFound, result.Status);
-        await _ports.Wallets.DidNotReceiveWithAnyArgs().GetByOwnerAsync(default!, default);
+        await _ports.Reads.DidNotReceiveWithAnyArgs().GetWalletByOwnerAsync(default!, default);
     }
 
     // ---- moving money ----------------------------------------------------------------------------
@@ -224,7 +224,7 @@ public class OwnershipHandlerTests
         var sender = _ports.Wallet(10_000, Alice);
         var recipient = _ports.Wallet(ownerId: Bob);
         var transfer = Domain.Transfers.Transfer.Request(Guid.NewGuid(), sender, recipient, Money.Of(100), _ports.Clock);
-        _ports.Transfers.GetAsync(transfer.Id, Arg.Any<CancellationToken>()).Returns(transfer);
+        _ports.Reads.GetTransferAsync(transfer.Id, Arg.Any<CancellationToken>()).Returns(transfer);
 
         var statuses = new Dictionary<string, ResultStatus>();
         foreach (var (name, signIn) in new (string, Action)[]
@@ -250,7 +250,7 @@ public class OwnershipHandlerTests
     {
         var wallet = _ports.Wallet(10_000, Alice);
         var withdrawal = Withdrawal.Request(Guid.NewGuid(), wallet, Money.Of(100), "bank-ref", _ports.Clock);
-        _ports.Withdrawals.GetAsync(withdrawal.Id, Arg.Any<CancellationToken>()).Returns(withdrawal);
+        _ports.Reads.GetWithdrawalAsync(withdrawal.Id, Arg.Any<CancellationToken>()).Returns(withdrawal);
 
         _ports.Caller.Customer(Alice);
         var owner = await GetWithdrawal().Handle(new GetWithdrawalQuery(withdrawal.Id), CancellationToken.None);
@@ -269,7 +269,7 @@ public class OwnershipHandlerTests
     {
         var wallet = _ports.Wallet(ownerId: Alice);
         var topUp = Wallet.Domain.TopUps.TopUp.Request(Guid.NewGuid(), wallet, Money.Of(100), _ports.Clock);
-        _ports.TopUps.GetAsync(topUp.Id, Arg.Any<CancellationToken>()).Returns(topUp);
+        _ports.Reads.GetTopUpAsync(topUp.Id, Arg.Any<CancellationToken>()).Returns(topUp);
 
         _ports.Caller.Customer(Alice);
         var owner = await GetTopUp().Handle(new GetTopUpQuery(topUp.Id), CancellationToken.None);
@@ -285,6 +285,25 @@ public class OwnershipHandlerTests
         Assert.Equal(ResultStatus.Ok, reader.Status);
         Assert.Equal(ResultStatus.Forbidden, stranger.Status);
         Assert.Equal(ResultStatus.NotFound, unknown.Status);
+    }
+
+    [Fact]
+    public async Task Queries_read_through_the_read_store_never_the_write_repositories()
+    {
+        var wallet = _ports.Wallet(1_000, Alice);
+        _ports.Wallets.ClearReceivedCalls();
+        _ports.Caller.Customer(Alice);
+
+        var byId = await Queries().Handle(new GetWalletQuery(wallet.Id), CancellationToken.None);
+        var byCustomer = await Queries().Handle(new GetWalletByCustomerQuery(wallet.CustomerId), CancellationToken.None);
+        var ledger = await Queries().Handle(new GetLedgerQuery(wallet.Id, 10), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, byId.Status);
+        Assert.Equal(ResultStatus.Ok, byCustomer.Status);
+        Assert.Equal(ResultStatus.Ok, ledger.Status);
+        await _ports.Reads.Received(1).GetLedgerAsync(wallet.Id, 10, Arg.Any<CancellationToken>());
+        Assert.Empty(_ports.Wallets.ReceivedCalls());
+        Assert.Empty(_ports.Ledger.ReceivedCalls());
     }
 
     [Fact]

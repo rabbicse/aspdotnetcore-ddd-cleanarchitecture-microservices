@@ -41,6 +41,9 @@ internal sealed class Ports
 
     public ILedger Ledger { get; } = Substitute.For<ILedger>();
 
+    /// <summary>The query side's port (the read connection): what every query handler reads.</summary>
+    public IWalletReadStore Reads { get; } = Substitute.For<IWalletReadStore>();
+
     public InMemoryIdempotencyStore Idempotency { get; } = new();
 
     public IdempotencyOptions IdempotencySettings { get; } = new();
@@ -57,7 +60,7 @@ internal sealed class Ports
         SaveSucceeds();
     }
 
-    /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository.</summary>
+    /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository and the read store.</summary>
     public WalletAccount Wallet(long balance = 0, string? ownerId = null)
     {
         var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), Clock, ownerId, Clock.GetUtcNow().UtcDateTime);
@@ -71,6 +74,8 @@ internal sealed class Ports
         wallet.ClearDomainEvents();
         Wallets.GetAsync(wallet.Id, Arg.Any<CancellationToken>()).Returns(wallet);
         Wallets.GetByCustomerIdAsync(wallet.CustomerId, Arg.Any<CancellationToken>()).Returns(wallet);
+        Reads.GetWalletAsync(wallet.Id, Arg.Any<CancellationToken>()).Returns(wallet);
+        Reads.GetWalletByCustomerAsync(wallet.CustomerId, Arg.Any<CancellationToken>()).Returns(wallet);
         return wallet;
     }
 

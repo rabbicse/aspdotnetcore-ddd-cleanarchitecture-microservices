@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Wallet.Application.Abstractions;
 using Wallet.Application.IntegrationEvents;
 using Wallet.Application.Sagas;
 using Wallet.Domain.Customers;
@@ -210,7 +211,7 @@ public class SagaStoreTests
 
         await using (var read = store.CreateScope())
         {
-            Assert.Equal(active, (await Wallets(read).GetByOwnerAsync("chabi-user-1", CancellationToken.None))!.Id);
+            Assert.Equal(active, (await Reads(read).GetWalletByOwnerAsync("chabi-user-1", CancellationToken.None))!.Id);
         }
 
         await using (var scope = store.CreateScope())
@@ -221,7 +222,7 @@ public class SagaStoreTests
 
         await using (var read = store.CreateScope())
         {
-            Assert.Equal(suspended, (await Wallets(read).GetByOwnerAsync("chabi-user-1", CancellationToken.None))!.Id);
+            Assert.Equal(suspended, (await Reads(read).GetWalletByOwnerAsync("chabi-user-1", CancellationToken.None))!.Id);
         }
 
         await using (var scope = store.CreateScope())
@@ -231,7 +232,7 @@ public class SagaStoreTests
         }
 
         await using var last = store.CreateScope();
-        Assert.Null(await Wallets(last).GetByOwnerAsync("chabi-user-1", CancellationToken.None));
+        Assert.Null(await Reads(last).GetWalletByOwnerAsync("chabi-user-1", CancellationToken.None));
     }
 
     [Fact]
@@ -353,6 +354,8 @@ public class SagaStoreTests
     private static IQueryable<OutboxMessage> Outbox(AsyncServiceScope scope) => Db(scope).Set<OutboxMessage>().AsNoTracking();
 
     private static IWalletRepository Wallets(AsyncServiceScope scope) => scope.ServiceProvider.GetRequiredService<IWalletRepository>();
+
+    private static IWalletReadStore Reads(AsyncServiceScope scope) => scope.ServiceProvider.GetRequiredService<IWalletReadStore>();
 
     private static ITopUpRepository TopUps(AsyncServiceScope scope) => scope.ServiceProvider.GetRequiredService<ITopUpRepository>();
 
