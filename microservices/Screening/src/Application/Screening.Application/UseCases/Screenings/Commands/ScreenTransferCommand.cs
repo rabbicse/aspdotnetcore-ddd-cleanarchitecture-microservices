@@ -3,7 +3,6 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Screening.Application.UseCases.Screenings.DTOs;
-using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.ScreeningChecks;
 
 namespace Screening.Application.UseCases.Screenings.Commands;
@@ -27,13 +26,14 @@ public sealed class ScreenTransferCommandValidator : AbstractValidator<ScreenTra
         RuleFor(command => command.RecipientCustomerId).NotEmpty();
         RuleFor(command => command.SourceEventId).NotEmpty();
         RuleFor(command => command.Amount).GreaterThan(0);
-        RuleFor(command => command.Currency).Equal(TransferRules.Currency);
+        RuleFor(command => command.Currency).Equal(Money.Bdt);
     }
 }
 
 /// <summary>
-/// Applies <see cref="TransferRules"/> (amount over the limit; recipient or sender flagged at onboarding, from their
-/// latest customer checks), stores the check, and stages <c>screening.transfer-cleared.v1</c> or
+/// Looks up the sender's and the recipient's latest customer checks and lets the aggregate decide
+/// (<see cref="ScreeningCheck.ScreenTransfer"/> applies <see cref="TransferScreeningPolicy"/>: amount over the limit,
+/// then recipient, then sender flagged), stores the check, and stages <c>screening.transfer-cleared.v1</c> or
 /// <c>screening.transfer-flagged.v1</c> in the outbox, in one transaction.
 /// </summary>
 /// <remarks>
@@ -41,7 +41,8 @@ public sealed class ScreenTransferCommandValidator : AbstractValidator<ScreenTra
 /// (a redelivery past the inbox, or Wallet asking again under a new event id) is not screened again: the stored result
 /// is re-sent unchanged (<see cref="ScreeningCheck.ResendResult"/>: same screening id, so the same <c>event-id</c>,
 /// outcome and time). A requester that lost the first answer gets it; one that has it drops the copy in its inbox.
-/// Never a new decision, never an error. A customer Screening has never seen counts as not flagged.
+/// Never a new decision, never an error. A customer Screening has never seen counts as not flagged
+/// (<see cref="TransferScreeningPolicy.IsFlaggedParty"/>).
 /// </remarks>
 public sealed partial class ScreenTransferCommandHandler(
     IScreeningCheckRepository checks,
@@ -69,8 +70,9 @@ public sealed partial class ScreenTransferCommandHandler(
             return ScreeningOutcome.From(existing, alreadyScreened: true);
         }
 
-        var senderFlagged = await IsFlaggedAsync(request.SenderCustomerId, cancellationToken);
-        var recipientFlagged = await IsFlaggedAsync(request.RecipientCustomerId, cancellationToken);
+        var amount = Money.Create(request.Amount, request.Currency);
+        var latestSenderCheck = await checks.FindLatestForCustomerAsync(request.SenderCustomerId, cancellationToken);
+        var latestRecipientCheck = await checks.FindLatestForCustomerAsync(request.RecipientCustomerId, cancellationToken);
 
         var now = timeProvider.GetUtcNow();
         var check = ScreeningCheck.ScreenTransfer(
@@ -78,10 +80,9 @@ public sealed partial class ScreenTransferCommandHandler(
             request.TransferId,
             request.SenderCustomerId,
             request.RecipientCustomerId,
-            request.Amount,
-            request.Currency,
-            senderFlagged,
-            recipientFlagged,
+            amount,
+            latestSenderCheck,
+            latestRecipientCheck,
             request.SourceEventId,
             request.RequestedOnUtc,
             now.UtcDateTime);
@@ -92,9 +93,6 @@ public sealed partial class ScreenTransferCommandHandler(
         LogScreened(logger, request.TransferId, check.Id, check.Status, check.ReasonCode);
         return ScreeningOutcome.From(check, alreadyScreened: false);
     }
-
-    private async Task<bool> IsFlaggedAsync(Guid customerId, CancellationToken cancellationToken) =>
-        (await checks.FindLatestForCustomerAsync(customerId, cancellationToken))?.IsFlagged == true;
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Transfer {TransferId} screened by check {ScreeningId}: {Status} {ReasonCode}")]

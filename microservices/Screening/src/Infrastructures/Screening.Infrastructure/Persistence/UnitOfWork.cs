@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Screening.Application.Abstractions;
 using Screening.Application.Idempotency;
+using Screening.Domain.SeedWork;
 
 namespace Screening.Infrastructure.Persistence;
 
@@ -66,7 +67,8 @@ public sealed partial class UnitOfWork(
         }
         catch (DbUpdateConcurrencyException conflict)
         {
-            // A row's version (sanctions_entries.version) moved under us: another request changed it first.
+            // A row's concurrency token (sanctions_entries.version, screening_checks.screened_name) moved under us:
+            // another request changed it first. Nothing of this unit of work was saved.
             throw new ConcurrencyConflictException("Another request changed the same data first.", conflict);
         }
         catch (DbUpdateException failed) when (failed.Entries.Any(entry => entry.Entity is IdempotencyRecord && entry.State == EntityState.Added))

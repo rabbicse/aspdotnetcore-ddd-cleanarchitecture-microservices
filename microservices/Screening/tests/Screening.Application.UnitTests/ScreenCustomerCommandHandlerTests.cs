@@ -4,7 +4,6 @@ using Screening.Application.UseCases.Sanctions.DTOs;
 using Screening.Application.UseCases.Sanctions.Queries;
 using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.Commands;
-using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.ScreeningChecks;
 using Screening.Domain.ScreeningChecks.Events;
 
@@ -17,7 +16,7 @@ public class ScreenCustomerCommandHandlerTests
     private readonly FixedTimeProvider _clock = new();
     private readonly ListLogger<ScreenCustomerCommandHandler> _logger = new();
 
-    private readonly ISanctionsEntryRepository _entries = Substitute.For<ISanctionsEntryRepository>();
+    private readonly ISanctionsEntryReader _entries = Substitute.For<ISanctionsEntryReader>();
     private readonly ISanctionsMatcher _matcher = Substitute.For<ISanctionsMatcher>();
 
     public ScreenCustomerCommandHandlerTests()

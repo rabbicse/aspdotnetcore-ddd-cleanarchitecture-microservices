@@ -61,7 +61,7 @@ public class ScreeningsApiTests(ScreeningAPIFactory factory) : IClassFixture<Scr
     public async Task A_transfers_check_is_listed_by_transfer_id()
     {
         var transfer = await SaveAsync(ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 5_000_001, "BDT", false, false,
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(5_000_001, "BDT"), null, null,
             Guid.NewGuid(), Requested, Requested));
         using var client = factory.CreateClient();
 

@@ -1,7 +1,6 @@
 using Mehedi.Core.SharedKernel;
 using NSubstitute;
 using Screening.Application.UseCases.Screenings.Commands;
-using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.ScreeningChecks;
 
 namespace Screening.Application.UnitTests;

@@ -88,7 +88,7 @@ Each service owns one consistency boundary or a few, and the aggregate is the so
 | Service | Aggregates and value objects | Key invariants |
 |---|---|---|
 | KYC | `Customer` (with `CustomerDocument`s), `PersonName`, `DateOfBirth`, `Address` | Lifecycle `Pending → Verified / Rejected`; `UpdateDetails` resets to `Pending`; `Delete` is a soft delete; one live customer per owner |
-| Screening | `ScreeningCheck`, `SanctionsEntry`, `ScreenedName`, `SanctionsMatchRule`, `TransferRules` | One check per customer details version; a transfer is screened once |
+| Screening | `ScreeningCheck`, `SanctionsEntry`, `ScreenedName`, `SanctionsMatchRule`, `TransferScreeningPolicy`, `Money` | One check per customer details version; a transfer is screened once |
 | Wallet | `Wallet` (with `Hold`s), `Transfer`, `Withdrawal`, `LedgerEntry`, `Money` | Available balance never below zero; each posting sums to zero; a hold closes once |
 | Payout | `Payout` | One payout per withdrawal; one final state |
 | Notification | `CustomerNotification` (the Notification aggregate) | One message per business key |

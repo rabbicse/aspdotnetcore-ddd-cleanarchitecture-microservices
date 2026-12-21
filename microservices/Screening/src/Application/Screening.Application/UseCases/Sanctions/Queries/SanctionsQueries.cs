@@ -32,7 +32,7 @@ public sealed class SearchSanctionsQueryValidator : AbstractValidator<SearchSanc
     }
 }
 
-public sealed class ListSanctionsEntriesQueryHandler(ISanctionsEntryRepository entries)
+public sealed class ListSanctionsEntriesQueryHandler(ISanctionsEntryReader entries)
     : IRequestHandler<ListSanctionsEntriesQuery, Result<IReadOnlyList<SanctionsEntryDto>>>
 {
     public async Task<Result<IReadOnlyList<SanctionsEntryDto>>> Handle(ListSanctionsEntriesQuery request, CancellationToken cancellationToken)
@@ -43,14 +43,14 @@ public sealed class ListSanctionsEntriesQueryHandler(ISanctionsEntryRepository e
     }
 }
 
-public sealed class GetSanctionsEntryQueryHandler(ISanctionsEntryRepository entries)
+public sealed class GetSanctionsEntryQueryHandler(ISanctionsEntryReader entries)
     : IRequestHandler<GetSanctionsEntryQuery, Result<SanctionsEntryDto>>
 {
     public async Task<Result<SanctionsEntryDto>> Handle(GetSanctionsEntryQuery request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var entry = await entries.FindAsync(request.Id, cancellationToken).ConfigureAwait(false);
-        return entry is null ? Result<SanctionsEntryDto>.NotFound() : Result<SanctionsEntryDto>.Success(SanctionsEntryDto.From(entry));
+        var entry = await entries.GetAsync(request.Id, cancellationToken).ConfigureAwait(false);
+        return entry is null ? Result<SanctionsEntryDto>.NotFound() : Result<SanctionsEntryDto>.Success(entry);
     }
 }
 
@@ -76,7 +76,7 @@ public sealed class SearchSanctionsQueryHandler(ISanctionsMatcher index)
 /// Whether the sanctions index holds the same list as the table: compares their fingerprints (count, sum of versions).
 /// Customer screening waits for it (an entry not indexed yet would be missed); the worker's readiness reports it.
 /// </summary>
-public sealed class SanctionsIndexReadiness(ISanctionsEntryRepository entries, ISanctionsMatcher index)
+public sealed class SanctionsIndexReadiness(ISanctionsEntryReader entries, ISanctionsMatcher index)
 {
     /// <exception cref="SearchUnavailableException">The index cannot be reached.</exception>
     public async Task<SanctionsIndexSync> CheckAsync(CancellationToken cancellationToken = default)

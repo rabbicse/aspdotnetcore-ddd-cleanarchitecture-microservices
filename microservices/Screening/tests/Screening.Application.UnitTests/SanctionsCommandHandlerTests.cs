@@ -3,11 +3,10 @@ using Mehedi.Core.SharedKernel;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
-using Screening.Application.Abstractions;
 using Screening.Application.Idempotency;
 using Screening.Application.UseCases.Sanctions.Commands;
-using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Domain.Sanctions;
+using Screening.Domain.SeedWork;
 
 namespace Screening.Application.UnitTests;
 
@@ -173,6 +172,19 @@ public class SanctionsCommandHandlerTests
         var result = new CreateSanctionsEntryCommandValidator().Validate(Command(fullName));
 
         Assert.False(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData("Anna Watchlist")]
+    [InlineData("  Ánna  Watch-List ")]
+    [InlineData("Anna")]
+    [InlineData("  ")]
+    [InlineData("!!! ???")]
+    public void The_validator_asks_the_domain_whether_a_name_can_be_listed(string fullName)
+    {
+        var valid = new CreateSanctionsEntryCommandValidator().Validate(Command(fullName)).IsValid;
+
+        Assert.Equal(SanctionsEntry.IsListedName(fullName), valid);
     }
 
     [Fact]

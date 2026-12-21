@@ -33,6 +33,38 @@ public class SanctionsEntryTests
         Assert.Throws<DomainException>(() => Entry(fullName));
     }
 
+    [Theory]
+    [InlineData("Anna Watchlist", true)]
+    [InlineData("  Ánna  Watch-List ", true)]
+    [InlineData("Anna", false)]
+    [InlineData("  ", false)]
+    [InlineData("!!! ???", false)]
+    [InlineData(null, false)]
+    public void IsListedName_is_the_rule_Create_enforces(string? name, bool listed)
+    {
+        Assert.Equal(listed, SanctionsEntry.IsListedName(name));
+
+        if (listed)
+        {
+            Assert.NotNull(Entry(name!));
+        }
+        else
+        {
+            Assert.Throws<DomainException>(() => Entry(name!));
+        }
+    }
+
+    [Fact]
+    public void A_name_over_the_length_limit_is_not_a_listed_name()
+    {
+        var longest = "Anna " + new string('x', SanctionsEntry.MaxNameLength - 5);
+        var tooLong = longest + "x";
+
+        Assert.True(SanctionsEntry.IsListedName(longest));
+        Assert.False(SanctionsEntry.IsListedName(tooLong));
+        Assert.Throws<DomainException>(() => Entry(tooLong));
+    }
+
     [Fact]
     public void An_alias_needs_two_words_too_and_repeats_are_dropped()
     {

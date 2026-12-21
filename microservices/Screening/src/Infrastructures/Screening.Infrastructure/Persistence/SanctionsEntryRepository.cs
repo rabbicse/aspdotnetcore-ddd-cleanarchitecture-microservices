@@ -6,8 +6,12 @@ using Screening.Domain.Sanctions;
 
 namespace Screening.Infrastructure.Persistence;
 
-/// <summary>EF Core implementation of <see cref="ISanctionsEntryRepository"/> (table <c>sanctions_entries</c>).</summary>
-public sealed class SanctionsEntryRepository(ScreeningDbContext dbContext) : ISanctionsEntryRepository
+/// <summary>
+/// EF Core implementation of both ports of table <c>sanctions_entries</c>: the domain's
+/// <see cref="ISanctionsEntryRepository"/> (tracked aggregates) and the application's <see cref="ISanctionsEntryReader"/>
+/// (no-tracking DTOs and the fingerprint).
+/// </summary>
+public sealed class SanctionsEntryRepository(ScreeningDbContext dbContext) : ISanctionsEntryRepository, ISanctionsEntryReader
 {
     private DbSet<SanctionsEntry> Entries => dbContext.Set<SanctionsEntry>();
 
@@ -15,6 +19,12 @@ public sealed class SanctionsEntryRepository(ScreeningDbContext dbContext) : ISa
 
     public Task<SanctionsEntry?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         Entries.FirstOrDefaultAsync(entry => entry.Id == id, cancellationToken);
+
+    public async Task<SanctionsEntryDto?> GetAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var entry = await Entries.AsNoTracking().FirstOrDefaultAsync(entry => entry.Id == id, cancellationToken);
+        return entry is null ? null : SanctionsEntryDto.From(entry);
+    }
 
     public async Task<IReadOnlyList<SanctionsEntryDto>> ListAsync(bool includeRemoved, int limit, CancellationToken cancellationToken = default)
     {

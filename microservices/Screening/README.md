@@ -201,21 +201,24 @@ runs at startup and then every `NameRetention:Interval`:
 | `NameRetention:Enabled` | `true` | `false` in `Testing` |
 | `NameRetention:Retention` | `30.00:00:00` | must be positive (checked at startup) |
 | `NameRetention:Interval` | `01:00:00` | a name outlives its 30 days by at most about this |
-| `NameRetention:BatchSize` | `500` | checks per statement |
+| `NameRetention:BatchSize` | `500` | checks per batch (one transaction) |
 
-- **Erase means `NULL`.** `screened_name` becomes `NULL` and `name_erased_on_utc` records when, exactly what
-  `ForgetName` does to one aggregate. No marker value: a marker would still be a searchable string, and `NULL` is what
+- **Erase means `NULL`.** `screened_name` becomes `NULL` and `name_erased_on_utc` records when: the purge calls the
+  aggregate (`ScreeningCheck.ForgetNameIfDue`, which asks `NameRetentionPolicy.IsDue` and then `ForgetName`), so the
+  rule and the erasure have one implementation. No marker value: a marker would still be a searchable string, and `NULL` is what
   a transfer check already holds. Everything else stays: status, reason code, ids (check, customer, source event),
   requested and screened times, `matched_sanctions_entry_id` and `match_score`. No event is published (nothing outside
   Screening ever received the name from it).
-- **Batches.** Each batch is one short statement that commits on its own: `UPDATE screening_checks SET screened_name =
-  NULL, name_erased_on_utc = now WHERE screened_name IS NOT NULL AND screened_on_utc < cutoff AND id IN (the oldest
-  BatchSize such ids)`, repeated until a batch comes back short. The partial index `ix_screening_checks_name_retention`
+- **Batches.** Each batch loads the oldest `BatchSize` candidates (`screened_name IS NOT NULL AND screened_on_utc <
+  cutoff`, the same filter as `IsDue`, which `ScreenedNamePurgeTests` checks on the same rows), erases them through the
+  aggregate and saves them in one short transaction (one unit of work), repeated until a batch comes back short. The partial index `ix_screening_checks_name_retention`
   (`screened_on_utc WHERE screened_name IS NOT NULL`, migration `ScreenedNameRetentionIndex`) only holds checks that
   still have a name, so it shrinks as the purge works and the query stays cheap.
-- **Several replicas.** No leader, no `SKIP LOCKED` needed: two replicas that pick the same rows serialise on the row
-  locks, PostgreSQL re-checks `screened_name IS NOT NULL` on the committed row, and the second skips it. Each name is
-  erased once (one CDC change per check, `name_erased_on_utc` = the first erasure); covered on PostgreSQL by two
+- **Several replicas.** No leader, no `SKIP LOCKED` needed: `screened_name` is the check's concurrency token (erasing it
+  is the only change a check ever gets), so each UPDATE is `... WHERE id = @id AND screened_name = <as loaded>`. Two
+  replicas that load the same rows serialise on the row locks, PostgreSQL re-checks the token on the committed row, the
+  second one's batch matches nothing and rolls back (`ConcurrencyConflictException`), and it loads the next candidates.
+  The same holds for the purge racing a customer deletion (the consumer retries). Each name is erased once (one CDC change per check, `name_erased_on_utc` = the first erasure); covered on PostgreSQL by two
   concurrent purges in `ScreenedNamePurgeTests` (integration). A run that fails (database away) is logged and retried at the next interval. Logs carry counts
   only.
 - **What still needs the name: nothing.** A later version of the customer's details is screened with the name of its
@@ -326,9 +329,9 @@ Screening.Application → Screening.Domain`.
 ```text
 Screening/
 ├── src/
-│   ├── Core/Screening.Domain/                      # ScreeningCheck, ScreenedName, SanctionsEntry, SanctionsMatchRule, TransferRules
+│   ├── Core/Screening.Domain/                      # ScreeningCheck, ScreenedName, SanctionsEntry, SanctionsMatchRule, TransferScreeningPolicy, Money, repository ports
 │   ├── Application/Screening.Application/          # UseCases/Screenings: ScreenCustomer/ScreenTransfer commands,
-│   │                                               # queries, ports; IntegrationEvents: contract, consumers, mapper
+│   │                                               # queries, read ports; IntegrationEvents: contract, consumers, mapper
 │   ├── Infrastructures/Screening.Infrastructure/   # EF Core (checks, sanctions, keys, outbox, inbox), repositories, Kafka, auth, OTel
 │   ├── Infrastructures/Screening.Search.Elasticsearch.Infrastructure/  # matcher, check search, CDC indexer, index health
 │   └── Presentation/
