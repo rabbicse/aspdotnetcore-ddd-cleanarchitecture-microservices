@@ -191,7 +191,7 @@ sequenceDiagram
 ## 9. Background processing
 
 The only processing is the Kafka consumer hosted by `Notification.Worker` (Mehedi.EventBus.Kafka consumer, inbox
-filter, retries in place). `Database:MigrateOnStartup` applies migrations at start (`true` in compose). No scheduled
+filter, retries in place). `notification-migrate` (the worker image with `--migrate`) applies the migrations once in compose. No scheduled
 jobs.
 
 ## 10. Configuration
@@ -210,7 +210,7 @@ jobs.
 | `Smtp:From` | `Wallet <no-reply@wallet.example>` |
 | `Smtp:Username`, `Smtp:Password` | unset; the password is a secret (user-secrets or `Smtp__Password`) |
 | `Smtp:Timeout` | `00:00:15` per attempt |
-| `Database:MigrateOnStartup` | `false` (`true` in compose) |
+| `Database:MigrateOnStartup` | `false` (compose: `notification-migrate`, `--migrate`) |
 | `Observability:*`, `OTEL_EXPORTER_OTLP_*` | OTLP export |
 
 The message sandbox can inject SMTP failures with `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` (for example `0.5` or `1`) to

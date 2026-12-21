@@ -37,8 +37,8 @@ The first start takes a few minutes (images, restore, build). `up.sh` returns wh
 Host ports are deliberately non-default so the stack can run next to locally installed databases; the full table
 (and how to change them) is in [`devops/README.md`](../../../devops/README.md#ports).
 
-The API applies database migrations on startup (`Database:MigrateOnStartup=true` in the `Docker` environment), so
-the database is created for you. For the SQL Server write store use `devops/scripts/up.sh mssql` instead.
+The one-shot `kyc-migrate` (the API image with `--migrate`) applies the database migrations before the API and the
+worker start, so the database is created for you. For the SQL Server write store use `devops/scripts/up.sh mssql` instead.
 
 Stop and keep the data: `devops/scripts/up.sh all down`. Stop and **delete** the data: `devops/scripts/up.sh all down --volumes`.
 
@@ -94,7 +94,8 @@ Run it with `ASPNETCORE_ENVIRONMENT=Development` so the startup project finds it
 (`WriteModelTests.The_migrations_are_up_to_date_with_the_model`) fails the build if you change the entity model
 and forget to add a migration.
 
-Migrations run automatically when `Database:MigrateOnStartup` is `true`. Leave it `false` in production and
+Migrations run on start when `Database:MigrateOnStartup` is `true` (`Development`), or once with
+`dotnet KYC.API.dll --migrate` (what compose's `kyc-migrate` does). Leave the setting `false` in production and
 apply migrations as a deployment step (`dotnet ef database update` or a migration bundle).
 
 ## Troubleshooting

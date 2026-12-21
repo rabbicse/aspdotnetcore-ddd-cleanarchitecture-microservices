@@ -280,7 +280,7 @@ effect; other events on those topics are skipped.
 Migrations (`Persistence/Migrations`): `InitialCreate` (outbox, inbox), `WalletCore`, `WalletOwner`,
 `IdempotencyExpiry` (key expiry, unique ledger posting per wallet), `AsyncTopUps` (`top_ups`, the `(status,
 created_on)` indexes of transfers and withdrawals; drops `idempotency_keys.locked_until` and deletes keys an older
-version left in flight). `Database:MigrateOnStartup=true` makes Wallet.API apply them.
+version left in flight). Compose's one-shot `wallet-migrate` (Wallet.API with `--migrate`) applies them.
 
 Concurrency: every wallet change bumps `wallets.version`. `UnitOfWork` stages the mapped events with `IOutbox`, saves,
 and turns `DbUpdateConcurrencyException` and PostgreSQL unique violations (`23505`: a racing idempotency key, a second
@@ -405,7 +405,7 @@ withdrawals wait for their answer, because the card gateway or the bank may stil
 | `Sagas:TransferTimeout` | 10 min (`WALLET_TRANSFER_TIMEOUT`) | worker |
 | `Sagas:TimeoutSweep:{Enabled,Interval,BatchSize}` | `true`, 30 s, 100 | worker; off in Testing |
 | `Sagas:Monitoring:{Enabled,Interval,TopUpStuckAfter,WithdrawalStuckAfter}` | `true`, 30 s, 5 min, 30 min | worker; `WALLET_TOPUP_STUCK_AFTER`, `WALLET_WITHDRAWAL_STUCK_AFTER`; off in Testing |
-| `Database:MigrateOnStartup` | `false` (`true` in Docker) | |
+| `Database:MigrateOnStartup` | `false` | Compose migrates once in `wallet-migrate` (`--migrate`) |
 | `Auth:*`, `Observability:*` | auth on; off in Development, Docker, Testing | |
 
 Compose: overlay `compose.wallet.yml` (`wallet-api` on `127.0.0.1:18081`, `wallet-worker`, `WALLET_DB_PASSWORD`); the

@@ -84,6 +84,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
 | Everything | `up.sh all` (= `postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
 | Wallet services | `up.sh postgres wallet screening payout notification` (`wallet` and `payout` bring `partners`; Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
+| Every API and worker as 2 replicas | `up.sh all scale` (see *Scale mode* below; only the gateway, the web client and the dev tools keep host ports; `SCALE_REPLICAS=3` for three) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout partners notification accounting`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | General ledger | `up.sh postgres wallet screening payout accounting` (Accounting API on <http://localhost:18087/api/trial-balance> and `/api/reconciliation`) |
 | Web client | `up.sh postgres minio wallet notification realtime web` (<http://localhost:13080>; adds `gateway`) |
@@ -229,7 +230,22 @@ service waits for it, which is why each has at least one dependant.
 | `postgres-init` | postgres | `postgres/init/02-services.sh` | the service roles and databases | `pgbouncer` |
 | `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
-| `analytics-init` | analytics | `clickhouse/analytics-init.sh` | databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` | `analytics-consumer` |
+| `analytics-init` | analytics | `clickhouse/analytics-init.sh` | databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` | `analytics-migrate` |
+
+The schema is a one-shot too: **`<svc>-migrate`** runs the service's own image in migrate-only mode, applies its
+migrations once and exits 0, before any replica of the service starts. The apps run with
+`Database__MigrateOnStartup=false` (Go consumers: `*_MIGRATE_ON_START=false`), so however many replicas run (*Scale
+mode*), nothing migrates twice or concurrently.
+
+| Container | Overlay | Runs | Applies | Waited for by |
+|---|---|---|---|---|
+| `kyc-migrate` | base (+ postgres / mssql) | `kyc-api:local --migrate` | the write database (provider's own migrations) and the job store (schema `jobs`) | `api`, `worker` |
+| `wallet-migrate`, `screening-migrate`, `payout-migrate`, `accounting-migrate` | the service | `<svc>-api:local --migrate` | the service's EF migrations (Screening's create the publication `screening_cdc`; Accounting's the ledger guards) | the API and the worker (Screening: and `debezium-init`) |
+| `notification-migrate`, `partners-migrate` | the service | `<svc>-worker:local --migrate` | the service's EF migrations | the worker |
+| `audit-migrate`, `analytics-migrate` | audit / analytics | `<svc>-consumer:local migrate` | the ClickHouse tables (Analytics: and its refreshable views) | the consumer and the API (Analytics: and Grafana) |
+
+A migration that fails leaves its one-shot exited non-zero and the service's API and worker not started: read
+`up.sh … -- logs wallet-migrate`, fix, run `up` again (it retries).
 
 ### Secrets in devops/.env
 
@@ -433,15 +449,15 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 ### Wallet services, message sandbox and web client
 
 - Overlays `wallet`, `screening`, `payout`: each runs `<svc>-api` and `<svc>-worker`, built from
-  `microservices/<Svc>`, on database `<svc>` through PgBouncer. The API applies the migrations at startup and runs the
-  outbox relay; the worker starts once the API is healthy and consumes behind the inbox (dead letters to `<svc>.dlq`).
+  `microservices/<Svc>`, on database `<svc>` through PgBouncer. `<svc>-migrate` applies the migrations first; the API runs
+  the outbox relay and the worker consumes behind the inbox (dead letters to `<svc>.dlq`).
   Auth is off unless the `identity` overlay is added, which layers `compose.<svc>.identity.yml` (`Auth__*`, audience
   `WALLET_APP_CLIENT_ID`).
 - Overlay `partners` (in `all`; `wallet` and `payout` imply it): `partners-worker`, the fake card gateway and the fake
   bank ([microservices/Partners](../microservices/Partners/README.md)), on database `partners`. No API and no host
   port: Wallet and Payout reach it only through Kafka (`partners.card-charge-requests/results`,
-  `partners.bank-payment-requests/results`), consumer group `partners`, dead letters `partners.dlq`. It applies its own
-  migrations and runs its own outbox relay. A `beneficiaryRef` starting `FAIL-` is always declined, `FLAKY-` is
+  `partners.bank-payment-requests/results`), consumer group `partners`, dead letters `partners.dlq`. `partners-migrate`
+  applies its migrations; it runs its own outbox relay. A `beneficiaryRef` starting `FAIL-` is always declined, `FLAKY-` is
   unavailable twice and then accepted, `OK-` is always accepted; anything else fails at `PARTNERS_BANK_FAILURE_RATE`
   (a lost answer costs Payout its `BankTimeout` before it asks again with the same key). Without the overlay, top-ups
   stay `Pending` and payouts are asked again forever.
@@ -451,7 +467,7 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   email and SMS provider that keeps messages in memory. Notification emails `customer-{customerId}@wallet.example`;
   read them at <http://localhost:18099/?to=customer-<id>@wallet.example> or
   `GET http://localhost:18099/api/messages?to=…`.
-- Overlay `accounting`: `accounting-api` (:18087; applies the migrations, publishes nothing) and `accounting-worker`
+- Overlay `accounting`: `accounting-api` (:18087; publishes nothing; `accounting-migrate` applies the migrations) and `accounting-worker`
   (group `accounting`, dead letters `accounting.dlq`), the general ledger posted from `wallet.events`,
   `screening.requests`, `payout.requests` and `payout.results`. It only reads events, so add it next to `wallet` and
   `payout`; with `identity` it requires `accounting:read` / `accounting:adjust` (`compose.accounting.identity.yml`). See
@@ -483,9 +499,40 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   (alert `PayoutsStuckPending`, see *Alerts*). Wallet's own saga gauges (pending top-ups and withdrawals) feed
   `TopUpsStuckPending` and `WithdrawalsStuckPending`; see microservices/Wallet/README.md.
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
-  the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on
+  the four services and the sandbox on their host ports; in scale mode through the gateway's routes, see its README); `.github/workflows/storyline-e2e.yml` runs it in CI on
   `postgres search wallet screening payout partners notification accounting`, the smallest set that covers the storyline (Screening matches
   names on Elasticsearch).
+
+### Scale mode (several replicas of every service)
+
+`up.sh <overlays> scale` adds `compose/compose.scale.yml` (KYC's `api` and `worker`) and, for each chosen overlay
+that has one, `compose/compose.<overlay>.scale.yml`. Every API and worker, the Go consumers and APIs, Realtime and the
+web client run `SCALE_REPLICAS` (default 2) replicas (`deploy.replicas`); the one-shots stay single, so the
+migrations run once before any replica starts. It replicates the services, not the infrastructure (that is the `ha`
+overlay): `up.sh all scale ha` for both.
+
+- **Host ports.** Two replicas cannot bind one host port, so the APIs lose theirs (`ports: !reset []`): reach them
+  through the gateway (<http://localhost:18090>/kyc, /wallet, /screening, /payout, /accounting, /analytics,
+  /realtime/ws). `audit-api` has no gateway route and is reached inside the network only. Kept: the gateway (18090),
+  the infrastructure's ports, Kafka Connect (18084; single, one connector task), the message sandbox (18099, 11025;
+  single: its inbox is in memory, two would split it), and the web client, whose port becomes a range, one per replica
+  (13080 and `WEB_SCALE_LAST_PORT`, default 13081; Realtime's allowed origins include both).
+- **What is safe with replicas** (no code relies on being alone): the outbox relays (each claim is a serializable
+  `UPDATE` with a per-row lease, and a row whose older same-key row is leased or backing off is not due, so two
+  relays never publish one key at once; a relay slower than its lease, 30 s, can publish a row twice, which the
+  consumers' inbox drops), KYC's event publisher (one lease holder), KYC's job workers and Payout's processors
+  (`SKIP LOCKED` + leases), Wallet's sweeps (version checks), Screening's name purge (concurrency token), the
+  idempotency-key cleanups (plain deletes), the consumers (fixed group ids behind the inbox), Realtime (every replica
+  reads every event; no sticky sessions) and Analytics (ClickHouse refreshes its views itself).
+- **Limits.** A consumer group gives each partition to one replica: the domain topics have 3 partitions
+  (`kafka/topics.txt`), so a fourth worker replica only stands by, and `screening.cdc.sanctions_entries` (1 partition)
+  is indexed by one screening-worker. Realtime's `REALTIME_MAX_CONNECTIONS_PER_USER` counts per replica. A worker
+  replica stopped mid-message hands its partition to another, which processes the message again: the inbox makes that
+  harmless, except Notification's SMTP window (an email accepted but not yet recorded `Sent` is sent again, with the
+  same `Message-ID`). Per-replica gauges (stuck sagas, outbox backlog) are exported by each replica; the alerts take
+  `max`.
+- **Storyline in scale mode:** `STORYLINE_KYC_URL=http://localhost:18090/kyc` and so on for each API, the sandbox on
+  :18099 ([README](../tests/Storyline.EndToEndTests/README.md)).
 
 ### Change data capture (Screening)
 
@@ -498,7 +545,7 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
   by Screening's migration; the slot `screening_cdc` by Debezium on its first start. Debezium connects to
   `postgres:5432` directly (replication does not work through PgBouncer).
 - `debezium-init` (one-shot, every start) `PUT`s [`debezium/screening-cdc.json`](debezium/screening-cdc.json) to
-  `/connectors/screening-cdc/config` once `screening-api` has migrated, and waits until connector and task run.
+  `/connectors/screening-cdc/config` once `screening-migrate` has migrated, and waits until connector and task run.
 - Topics (all from `kafka-init`, `topics.txt`): `screening.cdc.sanctions_entries` (compacted),
   `screening.cdc.screening_checks` (7 days), `__debezium-heartbeat.screening.cdc`, and Connect's compacted
   `screening-connect.{configs,offsets,status}` (`kafka-init.sh` reads an optional `cleanup.policy` column). They are

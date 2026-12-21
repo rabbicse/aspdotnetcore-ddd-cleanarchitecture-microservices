@@ -168,7 +168,7 @@ Wallet), and the emails it sends are visible in the message sandbox, whose API t
 | `Smtp:From` | `Wallet <no-reply@wallet.example>` | |
 | `Smtp:Username`, `Smtp:Password` | unset | authenticate only when set; the password is a secret (user-secrets or `Smtp__Password`) |
 | `Smtp:Timeout` | `00:00:15` | connect + send + quit, per attempt |
-| `Database:MigrateOnStartup` | `false` (`true` in compose) | |
+| `Database:MigrateOnStartup` | `false` | Compose migrates once in `notification-migrate` (`--migrate`) |
 
 In compose (overlay `notification`, `devops/compose/compose.notification.yml`), the worker sends to the sandbox at
 `message-sandbox:1025`; open <http://localhost:18099> to read what it sent. To watch the retries and the dead-letter

@@ -160,8 +160,8 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 `Mehedi.EventBus.Outbox` 1.0.0.
 
 - **Write store**: `WalletDbContext` on PostgreSQL (`ConnectionStrings:WalletConnection`, database `wallet` through
-  PgBouncer in transaction mode; no `EnableRetryOnFailure`). `Database:MigrateOnStartup=true` makes Wallet.API apply
-  the migrations at startup (`InitialCreate`: outbox and inbox; `WalletCore`: the tables below; `WalletOwner`;
+  PgBouncer in transaction mode; no `EnableRetryOnFailure`). Compose's one-shot `wallet-migrate` (Wallet.API with `--migrate`;
+  `Database:MigrateOnStartup=true` for a single instance by hand) applies the migrations (`InitialCreate`: outbox and inbox; `WalletCore`: the tables below; `WalletOwner`;
   `IdempotencyExpiry`: key expiry, unique ledger posting per wallet; `AsyncTopUps`: `top_ups`, the
   `(status, created_on)` indexes of transfers and withdrawals, and drops `idempotency_keys.locked_until`, deleting the
   keys an older version left in flight; `WalletHistoryIndexes`: `(from_wallet_id, created_on)` and

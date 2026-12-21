@@ -102,7 +102,7 @@ The beneficiary reference is read for its demo prefix only: never stored, never 
 One host, one image (`--target worker`, also the default):
 
 - **Partners.Worker**: the Kafka consumer, the **outbox relay** (there is no API to host it; `Messaging:Outbox:RelayEnabled`
-  is true here) and, with `Database:MigrateOnStartup` (on in `Docker`), the migrations. A web host only for
+  is true here) and, with `Database:MigrateOnStartup` or `--migrate` (compose's one-shot `partners-migrate`), the migrations. A web host only for
   `/health/live` and `/health/ready` (database check). Container port 8080.
 
 No HTTP API: Wallet and Payout learn everything from the result topics, and the fakes' tables can be read with SQL.

@@ -69,6 +69,10 @@ Cross-service rules:
   the owner id. A consumer that stores the name (Screening) owns its retention; the Audit service reads
   only the envelope (key and `event-*` headers), never the payload.
 - Every service follows `docs/idempotency.md` (`Idempotency-Key` on creating POSTs, inbox on consumers).
+- Migrations never run in an app replica: compose's one-shot `<svc>-migrate` runs the service's image with `--migrate`
+  (Go consumers: `migrate`) once, and the apps run with `Database__MigrateOnStartup=false` (`*_MIGRATE_ON_START=false`).
+  The `scale` overlay (`compose.scale.yml` + `compose.<overlay>.scale.yml`) then runs every API and worker as
+  `SCALE_REPLICAS` (2) replicas without host ports (through the gateway); see `devops/README.md` *Scale mode*.
 - Postgres is reached through PgBouncer in transaction mode: no session state, no `LISTEN` through it, and never
   `EnableRetryOnFailure` in KYC's write side.
 
