@@ -5,6 +5,7 @@ using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.SeedWork;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 
@@ -14,7 +15,7 @@ namespace Wallet.Application.UseCases.Transfers.Commands;
 /// Case 4, step 3: Screening cleared the transfer (<c>screening.transfer-cleared.v1</c>). One transaction captures the
 /// hold, debits the sender, credits the recipient, appends the ledger posting (both wallets, summing to zero), marks
 /// the transfer <c>Completed</c> and adds <c>wallet.transfer-completed.v1</c> to the outbox. A finished transfer is
-/// left as is (the result arrived twice, or after the other one).
+/// left as is (the result arrived twice, or after the other one; <see cref="Transfer.Complete"/> decides).
 /// </summary>
 public sealed record CompleteTransferCommand(Guid TransferId) : IRequest<Result<Unit>>;
 
@@ -55,12 +56,6 @@ public sealed partial class TransferScreeningResultHandlers(
             return Result<Unit>.NotFound($"No transfer found by Id: {request.TransferId}");
         }
 
-        if (transfer.IsFinished)
-        {
-            Ignore(transfer, TransferStatus.Completed);
-            return Result<Unit>.Success(Unit.Value);
-        }
-
         var sender = await wallets.GetAsync(transfer.FromWalletId, cancellationToken).ConfigureAwait(false);
         var recipient = await wallets.GetAsync(transfer.ToWalletId, cancellationToken).ConfigureAwait(false);
         if (sender is null || recipient is null)
@@ -68,7 +63,14 @@ public sealed partial class TransferScreeningResultHandlers(
             return Result<Unit>.Error($"A wallet of transfer {transfer.Id} is missing.");
         }
 
-        ledger.Append(transfer.Complete(sender, recipient, clock));
+        var settlement = transfer.Complete(sender, recipient, clock);
+        if (settlement.Posting is not { } posting)
+        {
+            LogUnchanged(logger, transfer.Id, transfer.Status, settlement.Outcome);
+            return Result<Unit>.Success(Unit.Value);
+        }
+
+        ledger.Append(posting);
 
         if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -89,19 +91,18 @@ public sealed partial class TransferScreeningResultHandlers(
             return Result<Unit>.NotFound($"No transfer found by Id: {request.TransferId}");
         }
 
-        if (transfer.IsFinished)
-        {
-            Ignore(transfer, TransferStatus.Rejected);
-            return Result<Unit>.Success(Unit.Value);
-        }
-
         var sender = await wallets.GetAsync(transfer.FromWalletId, cancellationToken).ConfigureAwait(false);
         if (sender is null)
         {
             return Result<Unit>.Error($"The sender's wallet of transfer {transfer.Id} is missing.");
         }
 
-        transfer.Reject(sender, request.ReasonCode, clock);
+        var outcome = transfer.Reject(sender, request.ReasonCode, clock);
+        if (outcome != TransitionOutcome.Applied)
+        {
+            LogUnchanged(logger, transfer.Id, transfer.Status, outcome);
+            return Result<Unit>.Success(Unit.Value);
+        }
 
         if (!await TrySaveAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -112,18 +113,18 @@ public sealed partial class TransferScreeningResultHandlers(
         return Result<Unit>.Success(Unit.Value);
     }
 
-    // A finished transfer never moves money again: the same result twice (another event id, so the inbox let it
-    // through) is a no-op; a contradicting one (cleared after flagged, or the other way round) is a no-op too, but
-    // worth a warning, because Screening should answer once per transfer.
-    private void Ignore(Transfer transfer, TransferStatus outcome)
+    // A finished transfer never moves money again (the aggregate decides): the same result twice (another event id, so
+    // the inbox let it through) is logged as such; a contradicting one (cleared after flagged, or the other way round)
+    // with a warning, because Screening should answer once per transfer.
+    private static void LogUnchanged(ILogger log, Guid transferId, TransferStatus status, TransitionOutcome outcome)
     {
-        if (transfer.Status == outcome)
+        if (outcome == TransitionOutcome.Contradicted)
         {
-            LogAlreadyFinished(logger, transfer.Id, transfer.Status);
+            LogContradicting(log, transferId, status);
         }
         else
         {
-            LogContradicting(logger, transfer.Id, transfer.Status, outcome);
+            LogAlreadyFinished(log, transferId, status);
         }
     }
 
@@ -150,6 +151,6 @@ public sealed partial class TransferScreeningResultHandlers(
     private static partial void LogAlreadyFinished(ILogger logger, Guid transferId, TransferStatus status);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Transfer {TransferId} is already {Status}; a late screening result asking for {Outcome} is ignored")]
-    private static partial void LogContradicting(ILogger logger, Guid transferId, TransferStatus status, TransferStatus outcome);
+        Message = "Transfer {TransferId} is already {Status}; a late, contradicting screening result changes nothing")]
+    private static partial void LogContradicting(ILogger logger, Guid transferId, TransferStatus status);
 }

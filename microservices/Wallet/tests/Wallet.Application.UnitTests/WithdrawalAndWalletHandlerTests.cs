@@ -127,11 +127,47 @@ public class OpenWalletCommandHandlerTests
         _ports.Customers.FindAsync(existing.CustomerId, Arg.Any<CancellationToken>())
             .Returns(VerifiedCustomer.Record(existing.CustomerId, _ports.Clock.GetUtcNow().UtcDateTime));
 
-        var result = await Handler().Handle(new OpenWalletCommand(existing.CustomerId, DateTime.UtcNow), CancellationToken.None);
+        // The same verification redelivered (the wallet was opened on it).
+        var result = await Handler().Handle(new OpenWalletCommand(existing.CustomerId, existing.StatusAsOf!.Value), CancellationToken.None);
 
         Assert.Equal(existing.Id, result.Value);
         _ports.Wallets.DidNotReceiveWithAnyArgs().Add(default!);
         _ports.Customers.DidNotReceiveWithAnyArgs().Add(default!);
+        await _ports.UnitOfWork.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
+    }
+
+    [Fact]
+    public async Task Verifying_a_customer_again_reactivates_the_suspended_wallet()
+    {
+        var existing = _ports.Wallet();
+        existing.Suspend(WalletAccount.KycPendingReason, _ports.Clock);
+        existing.ClearDomainEvents();
+        _ports.Customers.FindAsync(existing.CustomerId, Arg.Any<CancellationToken>())
+            .Returns(VerifiedCustomer.Record(existing.CustomerId, _ports.Clock.GetUtcNow().UtcDateTime));
+
+        var result = await Handler().Handle(new OpenWalletCommand(existing.CustomerId, DateTime.UtcNow), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, result.Status);
+        Assert.Equal(existing.Id, result.Value);
+        Assert.Equal(WalletStatus.Active, existing.Status);
+        Assert.Contains(existing.DomainEvents, e => e is WalletReactivatedDomainEvent);
+        _ports.Wallets.DidNotReceiveWithAnyArgs().Add(default!);
+        await _ports.UnitOfWork.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_closed_wallet_stays_closed_when_the_customer_is_verified_again()
+    {
+        var existing = _ports.Wallet();
+        existing.Close(_ports.Clock);
+        _ports.Customers.FindAsync(existing.CustomerId, Arg.Any<CancellationToken>())
+            .Returns(VerifiedCustomer.Record(existing.CustomerId, _ports.Clock.GetUtcNow().UtcDateTime));
+
+        var result = await Handler().Handle(new OpenWalletCommand(existing.CustomerId, DateTime.UtcNow), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, result.Status);
+        Assert.Equal(WalletStatus.Closed, existing.Status);
+        _ports.Wallets.DidNotReceiveWithAnyArgs().Add(default!);
         await _ports.UnitOfWork.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
     }
 

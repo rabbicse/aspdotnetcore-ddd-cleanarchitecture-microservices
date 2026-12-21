@@ -56,7 +56,8 @@ public sealed record PayoutRequestedIntegrationEvent(
 
 /// <summary>
 /// A top-up was accepted; the card gateway (Partners) must charge it. Topic <c>partners.card-charge-requests</c>, key
-/// topUpId, which is also the gateway's idempotency key.
+/// topUpId, which is also the gateway's idempotency key. Sent again (a new event id, the same payload) for a top-up the
+/// gateway has not answered within <c>Sagas:TopUpResendAfter</c>.
 /// </summary>
 [EventName("wallet.card-charge-requested.v1")]
 public sealed record CardChargeRequestedIntegrationEvent(Guid TopUpId, Guid WalletId, long Amount, string Currency)

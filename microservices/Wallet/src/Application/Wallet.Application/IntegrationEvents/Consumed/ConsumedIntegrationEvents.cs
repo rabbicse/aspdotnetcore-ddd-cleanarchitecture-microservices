@@ -14,6 +14,22 @@ namespace Wallet.Application.IntegrationEvents.Consumed;
 [EventName("kyc.customer-verified.v1")]
 public sealed record CustomerVerifiedIntegrationEvent(Guid CustomerId, string? OwnerId = null) : IntegrationEvent;
 
+/// <summary>
+/// <c>kyc.customer-updated.v1</c> on <c>kyc.customers</c>: the customer is Pending again, so their wallet is suspended
+/// until the next verification. The payload also carries the name: Wallet declares only the id, so the name is never
+/// read nor stored here.
+/// </summary>
+[EventName("kyc.customer-updated.v1")]
+public sealed record CustomerUpdatedIntegrationEvent(Guid CustomerId) : IntegrationEvent;
+
+/// <summary><c>kyc.customer-rejected.v1</c> on <c>kyc.customers</c>: the customer's wallet is suspended.</summary>
+[EventName("kyc.customer-rejected.v1")]
+public sealed record CustomerRejectedIntegrationEvent(Guid CustomerId) : IntegrationEvent;
+
+/// <summary><c>kyc.customer-deleted.v1</c> on <c>kyc.customers</c>: the customer's wallet is closed for good.</summary>
+[EventName("kyc.customer-deleted.v1")]
+public sealed record CustomerDeletedIntegrationEvent(Guid CustomerId) : IntegrationEvent;
+
 /// <summary><c>screening.transfer-cleared.v1</c> on <c>screening.results</c>: the transfer can be posted.</summary>
 [EventName("screening.transfer-cleared.v1")]
 public sealed record TransferClearedIntegrationEvent(Guid ScreeningId, Guid TransferId) : IntegrationEvent;

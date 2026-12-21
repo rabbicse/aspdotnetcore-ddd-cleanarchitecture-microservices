@@ -24,13 +24,20 @@ internal sealed class WalletRepository(WalletDbContext dbContext) : IWalletRepos
     public Task<WalletAccount?> GetByCustomerIdAsync(Guid customerId, CancellationToken cancellationToken) =>
         Wallets.SingleOrDefaultAsync(wallet => wallet.CustomerId == customerId, cancellationToken);
 
+    // A closed wallet (the customer was deleted) is never "mine" again: after a re-registration the new one is.
     public Task<WalletAccount?> GetByOwnerAsync(string ownerId, CancellationToken cancellationToken) =>
-        Wallets.Where(wallet => wallet.OwnerId == ownerId)
-            .OrderBy(wallet => wallet.OpenedOn)
+        Wallets.Where(wallet => wallet.OwnerId == ownerId && wallet.Status != WalletStatus.Closed)
+            .OrderBy(wallet => wallet.Status == WalletStatus.Active ? 0 : 1)
+            .ThenBy(wallet => wallet.OpenedOn)
             .ThenBy(wallet => wallet.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
     public void Add(WalletAccount wallet) => dbContext.Add(wallet);
+
+    // Marking the token modified (same value) makes EF write `version = v WHERE version = v`: the save fails if a
+    // lifecycle change bumped it meanwhile, and two requests that only read the wallet both pass.
+    public void ConfirmUnchanged(WalletAccount wallet) =>
+        dbContext.Entry(wallet).Property(nameof(WalletAccount.Version)).IsModified = true;
 }
 
 internal sealed class VerifiedCustomerRepository(WalletDbContext dbContext) : IVerifiedCustomerRepository
@@ -77,6 +84,21 @@ internal sealed class TopUpRepository(WalletDbContext dbContext) : ITopUpReposit
 {
     public async Task<TopUp?> GetAsync(Guid topUpId, CancellationToken cancellationToken) =>
         await dbContext.Set<TopUp>().FindAsync([topUpId], cancellationToken).ConfigureAwait(false);
+
+    // Index IX_top_ups_status_created_on: only the (few) pending top-ups are scanned. The aggregate checks again
+    // (TopUp.RequestChargeAgain); this only picks the candidates, and skips those already asked for too often.
+    public async Task<IReadOnlyList<Guid>> FindChargeRequestsDueAsync(
+        DateTime cutoff, int maxResends, int limit, CancellationToken cancellationToken) =>
+        await dbContext.Set<TopUp>()
+            .AsNoTracking()
+            .Where(topUp => topUp.Status == TopUpStatus.Pending
+                            && topUp.ChargeResends < maxResends
+                            && (topUp.ChargeResentOn ?? topUp.CreatedOn) <= cutoff)
+            .OrderBy(topUp => topUp.ChargeResentOn ?? topUp.CreatedOn)
+            .Select(topUp => topUp.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
     public void Add(TopUp topUp) => dbContext.Add(topUp);
 }

@@ -4,11 +4,11 @@
 > contract: [docs/api.md](docs/api.md). With auth on, a wallet is for its owner (the Chabi `sub` KYC recorded) and
 > operators only ([ownership](docs/api.md#ownership)).
 
-Owns the money. Opens a wallet for every verified customer, credits top-ups once the card gateway approves them and orchestrates the two sagas that move money out of a wallet: peer-to-peer transfers (screened by Screening) and withdrawals (paid out by Payout). Holds instead of up-front debits, a double-entry ledger, idempotency keys and optimistic concurrency on `wallets.version`.
+Owns the money. Opens a wallet for every verified customer, credits top-ups once the card gateway approves them and orchestrates the two sagas that move money out of a wallet: peer-to-peer transfers (screened by Screening) and withdrawals (paid out by Payout). Holds instead of up-front debits, a double-entry ledger, idempotency keys and optimistic concurrency on every aggregate's `version`.
 
 Pattern it teaches: Invariants (no negative balance), holds, double-entry ledger, idempotency keys, optimistic concurrency, **orchestrated saga**.
 
-Owns: `Wallet` (with `Hold`s, `Money` in BDT minor units), `TopUp`, `Transfer` and `Withdrawal` (saga state), `LedgerEntry` (append only).
+Owns: `Wallet` (with `Hold`s, `Money` in BDT minor units, and a status: `Active` / `Suspended` / `Closed`), `TopUp`, `Transfer` and `Withdrawal` (saga state), `LedgerEntry` (append only).
 
 ## Core cases
 
@@ -17,6 +17,15 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
 - 1 Onboarding, cleared: Wallet.Worker consumes `kyc.customer-verified.v1`, records a `verified_customers` row and opens
   a wallet with a zero balance, owned by the event's `ownerId` (the Chabi `sub` that registered the customer) (both idempotent: a redelivery or a second verification opens nothing), publishing
   `wallet.opened.v1`.
+- 1b Customer lifecycle: KYC's later events on `kyc.customers` change the wallet's status (Wallet reads only the
+  customer id from them, never the name). `kyc.customer-updated.v1` (the customer is Pending again) suspends it with
+  reason `kyc-pending`, `kyc.customer-rejected.v1` with `kyc-rejected`; the next `kyc.customer-verified.v1` reactivates
+  it. `kyc.customer-deleted.v1` closes it for good (reason `customer-deleted`; the balance and the ledger stay, and a
+  later verification does not reopen it). Only an `Active` wallet can be topped up, send a transfer, withdraw, or be
+  the recipient of a new transfer (else `409`); a top-up, transfer or withdrawal already in flight settles normally
+  whatever the status. Each change is idempotent (the same suspension again changes nothing), and a customer without
+  a wallet is skipped. `GET /api/wallets/me` is the owner's live wallet: an active one first, never a closed one. The
+  status changes stay internal (no integration event yet).
 - 3 Top-up (`TopUp`: Pending -> Completed | Declined): `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`
   checks ownership, then the key, then stores in ONE transaction the pending top-up, the idempotency record (with its
   `202` answer) and `wallet.card-charge-requested.v1` (topic `partners.card-charge-requests`, key topUpId) in the
@@ -24,7 +33,9 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
   the gateway answers on `partners.card-charge-results`. `partners.card-charge-approved.v1` credits the wallet, posts
   the ledger (wallet +, card gateway -) and publishes `wallet.topped-up.v1`; `partners.card-charge-declined.v1` marks
   the top-up Declined and publishes `wallet.top-up-declined.v1` (reason code only). `GET /api/top-ups/{id}`. A top-up
-  is never failed on a timer (the card may still be charged): a long wait is an alert ([below](#saga-timeouts-and-stuck-sagas)).
+  is never failed on a timer (the card may still be charged): its charge is asked for again after
+  `Sagas:TopUpResendAfter`, and a long wait is an alert ([below](#saga-timeouts-and-stuck-sagas)). The approved
+  amount and currency must be the top-up's (`TopUp.Complete`), else nothing is credited.
 - 4-5 P2P transfer saga (`Transfer`: Screening -> Completed | Rejected): `POST /api/transfers` places a hold on the
   sender, stores the transfer and stages `wallet.transfer-screening-requested.v1`, then answers `202`.
   `screening.transfer-cleared.v1` captures the hold, credits the recipient, posts the ledger (sender -, recipient +)
@@ -43,14 +54,15 @@ Every path that changes money is idempotent, and the database backs each rule up
 | Entry point | Guard |
 |---|---|
 | `POST /api/wallets/{id}/top-ups`, `POST /api/transfers`, `POST /api/withdrawals` | `Idempotency-Key` per operation and wallet, stored in the same transaction as the change: replay (`Idempotency-Replayed: true`), `422` for another body, `409` for a racing second request with the same key; ownership checked first; keys expire after 24 h and Wallet.API deletes them ([docs/api.md](docs/api.md#idempotency)) |
-| Card charge request (top-up) | `partners.card-charge-requests` is keyed by, and carries, the top-up id for the card gateway to dedupe on; one request per top-up (same transaction as the top-up and its key) |
-| `partners.card-charge-approved/declined.v1` | inbox; a finished top-up ignores any later answer (a contradicting one is logged as a warning); an approval for another amount or currency fails (retried, then `wallet.dlq`) and credits nothing |
-| `kyc.customer-verified.v1` | inbox; a known customer or an existing wallet is left as is (no error); unique `wallets.customer_id` makes a racing second wallet a retried conflict, never a second wallet |
+| Card charge request (top-up) | `partners.card-charge-requests` is keyed by, and carries, the top-up id for the card gateway to dedupe on; the first request is in the same transaction as the top-up and its key; a repeat (`TopUpResendService`) is the same payload under a new event id, recorded on the top-up (`charge_resends`, `top_ups.version`) |
+| `partners.card-charge-approved/declined.v1` | inbox; a finished top-up absorbs any later answer (`AlreadyDone`, or `Contradicted`, logged as a warning; the consumer succeeds); an approval for another amount or currency fails (retried, then `wallet.dlq`) and credits nothing |
+| `kyc.customer-verified.v1` | inbox; a known customer or an existing wallet is left as is (no error), except a suspended wallet, which is reactivated; unique `wallets.customer_id` makes a racing second wallet a retried conflict, never a second wallet |
+| `kyc.customer-updated/rejected/deleted.v1` | inbox; the wallet's status transition is idempotent (`AlreadyDone`), a closed wallet ignores a suspension, and a customer without a wallet is skipped |
 | `screening.transfer-cleared/flagged.v1` | inbox; a finished transfer ignores any later result (a contradicting one is logged as a warning) |
 | `payout.succeeded/failed.v1` | inbox; a finished withdrawal ignores any later result (likewise) |
-| Hold capture or release | a hold closes once (`DomainException` otherwise); every change bumps `wallets.version`, so two results handled at once cannot both commit |
+| Hold capture or release | a hold closes once (`DomainException` otherwise); every change bumps the aggregate's `version` (wallets, top-ups, transfers, withdrawals, verified customers), so two results handled at once cannot both commit |
 | Ledger | unique `(posting_id, wallet_id)`: a top-up, transfer or withdrawal posts to a wallet once, whatever the code does |
-| Transfer timeout | `ExpireTransferCommand` re-checks the transfer under the wallet's version: a result that arrived meanwhile wins, and a timed-out transfer ignores a late result like any finished one |
+| Transfer timeout | `ExpireTransferCommand` asks the transfer (`Transfer.Expire`: `NotDue`, or a finished transfer's answer) under its and the wallet's version: a result that arrived meanwhile wins, and a timed-out transfer ignores a late result like any finished one |
 | Outgoing events | the outbox row's id is the event id (`event-id` header) on every relay attempt; `screening.requests` and `payout.requests` are keyed by, and carry, the transfer and withdrawal id for Screening and Payout to dedupe on |
 
 So a message redelivered after the inbox row is gone (`InboxRetention`) still changes nothing.
@@ -62,7 +74,7 @@ Produces:
 | Topic | Key | Events |
 |---|---|---|
 | `wallet.events` | walletId (the sender's for transfers) | `wallet.opened.v1`, `-topped-up.v1`, `-top-up-declined.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` |
-| `partners.card-charge-requests` | topUpId | `wallet.card-charge-requested.v1` (`topUpId`, `walletId`, `amount`, `currency`) |
+| `partners.card-charge-requests` | topUpId | `wallet.card-charge-requested.v1` (`topUpId`, `walletId`, `amount`, `currency`); may be repeated for a top-up left unanswered, under a new event id |
 | `screening.requests` | transferId | `wallet.transfer-screening-requested.v1` |
 | `payout.requests` | withdrawalId | `wallet.payout-requested.v1` |
 
@@ -70,7 +82,7 @@ Consumes:
 
 | Topic | Events |
 |---|---|
-| `kyc.customers` | `kyc.customer-verified.v1` |
+| `kyc.customers` | `kyc.customer-verified.v1`, `kyc.customer-updated.v1`, `kyc.customer-rejected.v1`, `kyc.customer-deleted.v1` (Wallet reads `customerId` only) |
 | `screening.results` | `screening.transfer-cleared.v1`, `screening.transfer-flagged.v1` |
 | `payout.results` | `payout.succeeded.v1`, `payout.failed.v1` |
 | `partners.card-charge-results` | `partners.card-charge-approved.v1` (`topUpId`, `amount`, `currency`, `cardReference`), `partners.card-charge-declined.v1` (`topUpId`, `amount`, `currency`, `reasonCode`) |
@@ -91,20 +103,28 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
   A wallet, its ledger and its transfers and withdrawals are for the wallet's owner and
   operators (`wallet:read`; `wallet:operate` to also move money); `GET /api/wallets/me` is the caller's own. See
   [docs/api.md](docs/api.md#ownership) and [docs/identity.md](../../docs/identity.md).
-- **Wallet.Worker**: runs the Kafka consumers, the transfer timeout sweep and the stuck-saga monitor. It is a web host
+- **Wallet.Worker**: runs the Kafka consumers, the transfer timeout sweep, the top-up re-ask sweep and the stuck-saga monitor. It is a web host
   only so it can answer `/health/live` and `/health/ready`.
 
 ## Saga timeouts and stuck sagas
 
 Only a transfer is ended on a timer. Screening's answer moves no money outside Wallet, so giving up is safe; the card
 gateway and the bank do move money outside, so failing a top-up or a withdrawal on a timer could lose or duplicate it.
-Those are reported instead, and a person looks.
+A top-up's charge is asked for again instead (the gateway is idempotent on the top-up id), and both are reported, so a
+person looks.
 
 - **Transfer timeout**: `TransferTimeoutService` (Wallet.Worker, `Sagas:TimeoutSweep`: `Enabled`, `Interval` 30 s,
   `BatchSize` 100) finds transfers still in `Screening` since `Sagas:TransferTimeout` (10 min, `WALLET_TRANSFER_TIMEOUT`
   in compose; indexed `(status, created_on)`) and sends `ExpireTransferCommand` for each: the transfer is rejected with
   reason `screening-timeout`, the hold is released and `wallet.transfer-rejected.v1` is published. A full batch is
   followed at once by the next one.
+- **Top-up re-ask**: `TopUpResendService` (Wallet.Worker, `Sagas:TopUpResendSweep`: `Enabled`, `Interval` 30 s,
+  `BatchSize` 100) finds top-ups still `Pending` `Sagas:TopUpResendAfter` (5 min) after their charge was last asked
+  for, asked again fewer than `Sagas:TopUpMaxResends` (3) times, and sends `ResendCardChargeCommand` for each:
+  `TopUp.RequestChargeAgain` counts the repeat (`charge_resends`, `charge_resent_on`) and stages
+  `wallet.card-charge-requested.v1` again (same top-up id and amount, a new event id). The card gateway answers a
+  known top-up id with the answer it kept, so the card is charged at most once. After the last repeat the top-up stays
+  `Pending` and alerts; it is never failed.
 - **Stuck top-ups and withdrawals**: `PendingSagaMonitor` (Wallet.Worker, `Sagas:Monitoring`: `Enabled`, `Interval`
   30 s, `TopUpStuckAfter` 5 min / `WALLET_TOPUP_STUCK_AFTER`, `WithdrawalStuckAfter` 30 min /
   `WALLET_WITHDRAWAL_STUCK_AFTER`) counts the waiting rows and reports, on meter `Wallet`:
@@ -125,7 +145,7 @@ Those are reported instead, and a person looks.
   `WithdrawalsStuckPending` (`devops/observability/alerts/wallet.rules.yml`, promtool tests in
   `wallet.rules.test.yml`) fire when a stuck count stays above zero for 2 minutes.
 
-Both are off in `Testing`.
+All three are off in `Testing`.
 
 **Onboarding (case 1) has no gauge here, on purpose.** Wallet.Worker records the verified customer and opens the
 wallet in one transaction, so `verified_customers` never holds a customer without a wallet: a verification that never
@@ -149,22 +169,23 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 
   | Table | Holds |
   |---|---|
-  | `verified_customers` | customers KYC verified (id, verified_on, owner_id); the wallet's foreign key |
-  | `wallets` | `balance_minor`, `currency`, `version` (concurrency token), unique `customer_id`, indexed `owner_id` |
+  | `verified_customers` | customers KYC verified (id, verified_on, owner_id, `version`); the wallet's foreign key |
+  | `wallets` | `balance_minor`, `currency`, `status` (`Active`/`Suspended`/`Closed`), `status_reason`, `status_changed_on`, `version` (concurrency token), unique `customer_id`, indexed `owner_id` |
   | `holds` | per wallet: amount, reason (`Transfer`/`Withdrawal`) and its id, `Open`/`Captured`/`Released` |
   | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`), each posting sums to zero |
-  | `top_ups` | saga state: wallet, customer, amount, `Pending`/`Completed`/`Declined`, decline reason, card reference; indexed `(status, created_on)` |
-  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`); indexed `(status, created_on)`, and per wallet and `created_on` for the history |
+  | `top_ups` | saga state: wallet, customer, amount, `Pending`/`Completed`/`Declined`, decline reason, card reference, `charge_resends`, `charge_resent_on`, `version`; indexed `(status, created_on)` |
+  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) and `version`; indexed `(status, created_on)`, and per wallet and `created_on` for the history |
   | `idempotency_keys` | scoped key, request hash, resource id, stored status and body, `expires_on` (indexed), `version` |
 
 - **Idempotency keys**: `Idempotency:KeyLifetime` (24 h) and
   `Idempotency:Cleanup` (`Enabled`, `Interval` 15 min, `BatchSize` 1000). `IdempotencyKeyCleanupService`, a
   `BackgroundService` in Wallet.API (`AddIdempotencyKeyCleanup`; off in Testing), deletes expired keys in batches.
-- **Concurrency**: every change bumps `wallets.version`; `UnitOfWork` turns `DbUpdateConcurrencyException` and unique
+- **Concurrency**: every aggregate (`SeedWork/AggregateRoot`) carries a `version` mapped as the concurrency token, and
+  every change bumps it; `UnitOfWork` turns `DbUpdateConcurrencyException` and unique
   violations (a racing idempotency key, a second wallet for a customer, or a second ledger posting to a wallet) into `ConcurrencyConflictException`, which
   the API answers with `409` and the consumers retry.
 - **Publishing**: `UnitOfWork` maps the changed aggregates' domain events through `IIntegrationEventMapper`
-  (`WalletIntegrationEventMapper`; hold events stay internal) and stages them with `IOutbox` in the same `SaveChanges`.
+  (`WalletIntegrationEventMapper`; hold, transfer-received and wallet status events stay internal) and stages them with `IOutbox` in the same `SaveChanges`.
   The outbox relay runs in Wallet.API (`Messaging:Outbox:RelayEnabled`, off in Wallet.Worker) and publishes to Kafka
   (`ConnectionStrings:Kafka` or `Messaging:Kafka:BootstrapServers`). The published events are declared in
   `Wallet.Application/IntegrationEvents`.
@@ -192,7 +213,7 @@ Wallet/
 │   │                                               # outbox, inbox, Kafka, migrations; OpenTelemetry
 │   └── Presentation/
 │       ├── Wallet.API/                             # OpenAPI, RFC 9457 errors, /health/*
-│       └── Wallet.Worker/                          # Kafka consumers behind the inbox, transfer timeout, stuck-saga gauges; /health/* only
+│       └── Wallet.Worker/                          # Kafka consumers behind the inbox, transfer timeout, top-up re-ask, stuck-saga gauges; /health/* only
 └── tests/
     ├── Wallet.Domain.UnitTests/                    # aggregates, money, postings, DomainDependencyTests
     ├── Wallet.Application.UnitTests/               # handlers (NSubstitute, FixedTimeProvider), idempotency, mapper
@@ -202,8 +223,9 @@ Wallet/
     └── Wallet.Worker.Tests/                        # WebApplicationFactory: consumers through the dispatcher, inbox
 ```
 
-Not here yet: a real card gateway (the gateway behind `partners.card-charge-*` is a fake), and an automatic
-resolution of top-ups or withdrawals left waiting (they alert; a person resolves them).
+Not here yet: a real card gateway (the gateway behind `partners.card-charge-*` is a fake), an automatic resolution of
+top-ups (after the last re-ask) or withdrawals left waiting (they alert; a person resolves them), and published wallet
+status events (`wallet.suspended.v1` / `-closed.v1` for Realtime and the clients).
 
 ## Build and test
 

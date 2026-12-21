@@ -3,10 +3,11 @@ using Wallet.Infrastructure;
 using Wallet.Infrastructure.Observability;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-// Wallet.Worker: the host of Wallet's Kafka consumers: opens wallets (kyc.customer-verified.v1), credits top-ups
-// (partners.card-charge-results) and drives the transfer and withdrawal sagas (screening.results, payout.results); it
-// also times out transfers Screening never answers and counts stuck top-ups and withdrawals. Its outbox rows are
-// published by Wallet.API's relay.
+// Wallet.Worker: the host of Wallet's Kafka consumers: opens, suspends, reactivates and closes wallets (kyc.customers:
+// customer-verified, -updated, -rejected, -deleted), credits top-ups (partners.card-charge-results) and drives the
+// transfer and withdrawal sagas (screening.results, payout.results); it also times out transfers Screening never
+// answers, asks again for top-up charges the card gateway never answered, and counts stuck top-ups and withdrawals.
+// Its outbox rows are published by Wallet.API's relay.
 var builder = WebApplication.CreateBuilder(args);
 
 // ---- Application and infrastructure ----------------------------------------------------------
@@ -14,14 +15,14 @@ builder.Services.AddApplications();
 builder.Services.AddWalletInfrastructureServices(builder.Configuration);
 
 // ---- Consuming -------------------------------------------------------------------------------
-// Inbox outermost (see KYC.Worker): kyc.customers (customer-verified), screening.results (transfer-*),
+// Inbox outermost (see KYC.Worker): kyc.customers (customer-verified/-updated/-rejected/-deleted), screening.results (transfer-*),
 // payout.results (payout.*), partners.card-charge-results (partners.card-charge-*); retried, then dead-lettered to
 // wallet.dlq. Messaging:Consumer:Enabled=false in Testing.
 builder.Services.AddWalletConsumers(builder.Configuration);
 
 // ---- Sagas -----------------------------------------------------------------------------------
-// Transfer timeout sweep (Sagas:TransferTimeout) and the stuck top-up / withdrawal gauges (Sagas:Monitoring); both off
-// in Testing.
+// Transfer timeout sweep (Sagas:TransferTimeout), top-up re-ask sweep (Sagas:TopUpResendAfter) and the stuck top-up /
+// withdrawal gauges (Sagas:Monitoring); all off in Testing.
 builder.Services.AddWalletSagaSupervision(builder.Configuration);
 
 // ---- Observability (OpenTelemetry over OTLP; off in Testing) ----------------------------------

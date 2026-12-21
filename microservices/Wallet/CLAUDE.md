@@ -3,17 +3,35 @@
 Loaded when working in this folder; the root `CLAUDE.md` has the shared commands and cross-service rules.
 Paths under `docs/`, `devops/` and `microservices/` are from the repository root.
 
-**Wallet** (cases 1, 3, 4–5, 6): opens a wallet on `kyc.customer-verified.v1`; top-ups are asynchronous (`POST
+**Wallet** (cases 1, 3, 4–5, 6): opens a wallet on `kyc.customer-verified.v1` (a suspended one is reactivated);
+`kyc.customer-updated.v1` / `-rejected.v1` suspend it (`kyc-pending` / `kyc-rejected`), `-deleted.v1` closes it for
+good (balance and ledger kept); only an `Active` wallet can be topped up, send, withdraw or receive a new transfer
+(`409`), and sagas already in flight settle whatever the status; `GET /api/wallets/me` is the owner's live wallet (never
+a closed one). Wallet reads only the customer id from KYC events, never the name. Top-ups are asynchronous (`POST
 .../top-ups` → `202` Pending + `wallet.card-charge-requested.v1`; the card gateway in Partners answers over Kafka and
 Wallet.Worker credits it or marks it Declined, `wallet.top-up-declined.v1`; `GET /api/top-ups/{id}`);
+a pending top-up is asked for again (`TopUpResendService`: the same `wallet.card-charge-requested.v1`, new event id)
+after `Sagas:TopUpResendAfter` (5 min), at most `Sagas:TopUpMaxResends` (3) times, and never failed;
 transfer saga (hold → Screening) and withdrawal saga (hold → Payout) with compensation; a transfer Screening has not
 answered within `Sagas:TransferTimeout` is rejected (`screening-timeout`, hold released); stuck top-ups and
 withdrawals are never failed on a timeout but reported (gauges, alerts `TopUpsStuckPending` /
 `WithdrawalsStuckPending`); double-entry ledger,
-`wallets.version` concurrency, idempotency keys per operation and wallet (expire after 24 h, `Idempotency:KeyLifetime`,
+a `version` concurrency token on every aggregate's table (in `SeedWork/AggregateRoot`, bumped by every change), idempotency keys per operation and wallet (expire after 24 h, `Idempotency:KeyLifetime`,
 deleted by Wallet.API's `IdempotencyKeyCleanupService`; a top-up commits its key, the Pending top-up and the charge
 request in one transaction, and the top-up id is the gateway's idempotency key; ledger `(posting_id, wallet_id)` is
 unique). HTTP contract `microservices/Wallet/docs/api.md`.
 Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
 it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`;
 history `GET /api/wallets/{id}/transfers` (sent and received) and `.../withdrawals` (newest first, `limit`/`offset`).
+
+Domain rules (`.claude/skills/kyc-ddd-patterns`): the aggregate decides, handlers orchestrate. A saga answer for a
+finished top-up, transfer or withdrawal is absorbed by the aggregate (`TransitionOutcome.AlreadyDone` / `Contradicted`,
+`Settlement` without a posting) and the handler returns success, so consumers never fail on duplicates; the approved
+amount must match the top-up (`TopUp.Complete`, else nothing is credited and the message is dead-lettered).
+`WalletAccount.TopUp` and `ReceiveTransfer` are internal (the domain tests see them through `InternalsVisibleTo`): money
+comes in only through `TopUp.Complete` and `Transfer.Complete`. Lifecycle (`WalletSuspended`/`Reactivated`/`Closed`)
+and `TransferReceived` domain events stay internal (no integration event). Lifecycle facts are ordered by KYC's
+`occurred-on`: `WalletAccount.StatusAsOf` is the newest fact applied, an older one (a dead letter replayed late) is
+`TransitionOutcome.Outdated`, and a deletion closes whenever it happened. A request that relies on a wallet it does not
+change (a transfer's recipient, a top-up's wallet) calls `IWalletRepository.ConfirmUnchanged`, so a suspension or
+closure committing meanwhile fails its save instead of letting money into a closed wallet.

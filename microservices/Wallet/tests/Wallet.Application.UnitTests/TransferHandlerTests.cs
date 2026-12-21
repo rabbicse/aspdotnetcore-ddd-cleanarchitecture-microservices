@@ -81,6 +81,22 @@ public class TransferHandlerTests
     }
 
     [Fact]
+    public async Task A_recipient_whose_wallet_is_not_active_is_a_conflict_and_nothing_is_held()
+    {
+        var sender = _ports.Wallet(10_000);
+        var recipient = _ports.Wallet();
+        recipient.Suspend(WalletAccount.KycRejectedReason, _ports.Clock);
+
+        var result = await RequestHandler().Handle(
+            new RequestTransferCommand(sender.Id, recipient.Id, 2_500, "key-1"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Conflict, result.Status);
+        Assert.Empty(sender.Holds);
+        _ports.Transfers.DidNotReceiveWithAnyArgs().Add(default!);
+        Assert.Empty(_ports.Idempotency.Added);
+    }
+
+    [Fact]
     public async Task Not_enough_money_is_a_conflict_and_nothing_is_stored()
     {
         var sender = _ports.Wallet(1_000);

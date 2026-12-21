@@ -19,8 +19,8 @@ public enum WithdrawalStatus
 
 /// <summary>
 /// A withdrawal to a bank account and the state of its orchestrated saga (case 6): a hold on the wallet, a payout
-/// request to Payout, then capture (the bank paid) or release (the bank failed). A result for a finished withdrawal
-/// changes nothing.
+/// request to Payout, then capture (the bank paid) or release (the bank failed). The same result again changes
+/// nothing; a contradicting one changes nothing either and is only reported (<see cref="TransitionOutcome.Contradicted"/>).
 /// </summary>
 public sealed class Withdrawal : AggregateRoot<Guid>
 {
@@ -70,14 +70,16 @@ public sealed class Withdrawal : AggregateRoot<Guid>
 
     public DateTime UpdatedOn { get; private set; }
 
-    /// <summary>Completed or failed: the saga is over and later results are ignored.</summary>
+    /// <summary>Completed or failed: the saga is over and later results change nothing.</summary>
     public bool IsFinished => Status != WithdrawalStatus.PayoutPending;
 
     /// <summary>
     /// Starts a withdrawal: places a hold for <paramref name="amount"/> on the wallet and asks Payout to pay it out
-    /// (<see cref="WithdrawalRequestedDomainEvent"/>).
+    /// (<see cref="WithdrawalRequestedDomainEvent"/>). The wallet must be active.
     /// </summary>
-    /// <exception cref="DomainException">Zero amount, a missing or too long reference, or not enough available balance.</exception>
+    /// <exception cref="DomainException">
+    /// Zero amount, a missing or too long reference, the wallet is not active, or not enough available balance.
+    /// </exception>
     public static Withdrawal Request(
         Guid withdrawalId, WalletAccount wallet, Money amount, string bankAccountRef, TimeProvider clock)
     {
@@ -109,46 +111,71 @@ public sealed class Withdrawal : AggregateRoot<Guid>
 
     /// <summary>
     /// The bank paid out: captures the hold (the balance drops) and returns the ledger posting (wallet −, bank +) to
-    /// append in the same unit of work.
+    /// append in the same unit of work. A completed withdrawal changes nothing (<see cref="Settlement.AlreadyDone"/>), a
+    /// failed one neither (<see cref="Settlement.Contradicted"/>).
     /// </summary>
-    /// <exception cref="DomainException">The withdrawal is finished, or the wallet is not its own.</exception>
-    public Posting Complete(WalletAccount wallet, TimeProvider clock)
+    /// <exception cref="DomainException">The wallet is not the withdrawal's.</exception>
+    public Settlement Complete(WalletAccount wallet, TimeProvider clock)
     {
+        ArgumentNullException.ThrowIfNull(wallet);
         ArgumentNullException.ThrowIfNull(clock);
-        EnsurePending(wallet);
+        if (FinishedAnswer(WithdrawalStatus.Completed) is { } answer)
+        {
+            return Settlement.Unchanged(answer);
+        }
+
+        EnsureOwnWallet(wallet);
 
         var captured = wallet.CaptureHold(HoldId, clock);
         var now = clock.GetUtcNow().UtcDateTime;
         Status = WithdrawalStatus.Completed;
         UpdatedOn = now;
+        BumpVersion();
         AddDomainEvent(new WithdrawalCompletedDomainEvent(Id, WalletId, CustomerId, Amount.MinorUnits, Amount.Currency, now));
-        return Posting.Withdrawal(Id, WalletId, captured, now);
+        return Settlement.Posted(Posting.Withdrawal(Id, WalletId, captured, now));
     }
 
-    /// <summary>The payout failed (compensation): releases the hold. Nothing leaves the wallet.</summary>
-    /// <exception cref="DomainException">The withdrawal is finished, or the wallet is not its own.</exception>
-    public void Fail(WalletAccount wallet, string reasonCode, TimeProvider clock)
+    /// <summary>
+    /// The payout failed (compensation): releases the hold. Nothing leaves the wallet. A failed withdrawal changes
+    /// nothing (<see cref="TransitionOutcome.AlreadyDone"/>), a completed one neither
+    /// (<see cref="TransitionOutcome.Contradicted"/>).
+    /// </summary>
+    /// <exception cref="DomainException">The wallet is not the withdrawal's.</exception>
+    public TransitionOutcome Fail(WalletAccount wallet, string reasonCode, TimeProvider clock)
     {
+        ArgumentNullException.ThrowIfNull(wallet);
         ArgumentNullException.ThrowIfNull(clock);
-        EnsurePending(wallet);
+        if (FinishedAnswer(WithdrawalStatus.Failed) is { } answer)
+        {
+            return answer;
+        }
+
+        EnsureOwnWallet(wallet);
 
         wallet.ReleaseHold(HoldId, clock);
         var now = clock.GetUtcNow().UtcDateTime;
         Status = WithdrawalStatus.Failed;
         FailureReason = ReasonCode.Normalize(reasonCode, MaxReasonLength);
         UpdatedOn = now;
+        BumpVersion();
         AddDomainEvent(new WithdrawalFailedDomainEvent(
             Id, WalletId, CustomerId, Amount.MinorUnits, Amount.Currency, FailureReason, now));
+        return TransitionOutcome.Applied;
     }
 
-    private void EnsurePending(WalletAccount wallet)
+    // Null while the payout is pending (the transition may run); otherwise how a finished withdrawal answers `outcome`.
+    private TransitionOutcome? FinishedAnswer(WithdrawalStatus outcome)
     {
-        ArgumentNullException.ThrowIfNull(wallet);
-        if (IsFinished)
+        if (!IsFinished)
         {
-            throw new DomainException($"The withdrawal is already {Status.ToString().ToLowerInvariant()}.");
+            return null;
         }
 
+        return Status == outcome ? TransitionOutcome.AlreadyDone : TransitionOutcome.Contradicted;
+    }
+
+    private void EnsureOwnWallet(WalletAccount wallet)
+    {
         if (wallet.Id != WalletId)
         {
             throw new DomainException("The wallet is not the withdrawal's.");

@@ -14,16 +14,16 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 
 | Topic | Key | Partitions | Retention | Producer | Consumers | Status |
 |---|---|---|---|---|---|---|
-| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated, deleted), Wallet (verified), Notification (rejected), Audit (all), Analytics (all), Realtime (verified, rejected, deleted) | in use |
+| `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated, deleted), Wallet (verified, updated, rejected, deleted), Notification (rejected), Audit (all), Analytics (all), Realtime (verified, rejected, deleted) | in use |
 | `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics | in use |
 | `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
 | `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime | in use |
 | `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics | in use |
 | `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics | in use |
-| `partners.card-charge-requests` | topUpId | 3 | 7 days | Wallet | Partners (fake card gateway), Audit, Analytics | in use |
-| `partners.card-charge-results` | topUpId | 3 | 7 days | Partners | Wallet, Audit, Analytics | in use |
-| `partners.bank-payment-requests` | payoutId | 3 | 7 days | Payout | Partners (fake bank), Audit, Analytics | in use |
-| `partners.bank-payment-results` | payoutId | 3 | 7 days | Partners | Payout, Audit, Analytics | in use |
+| `partners.card-charge-requests` | topUpId | 3 | 7 days | Wallet | Partners (fake card gateway), Audit, Analytics (subscribed, not decoded) | in use |
+| `partners.card-charge-results` | topUpId | 3 | 7 days | Partners | Wallet, Audit, Analytics (subscribed, not decoded) | in use |
+| `partners.bank-payment-requests` | payoutId | 3 | 7 days | Payout | Partners (fake bank), Audit, Analytics (subscribed, not decoded) | in use |
+| `partners.bank-payment-results` | payoutId | 3 | 7 days | Partners | Payout, Audit, Analytics (subscribed, not decoded) | in use |
 
 Dead-letter topics are listed under [Dead letters](#dead-letters).
 
@@ -148,6 +148,13 @@ Source: `microservices/KYC/src/Application/KYC.Application/UseCases/Customers/In
 | `kyc.customer-deleted.v1` | a customer was deleted (soft delete); consumers should forget it | `customerId` uuid | in use |
 
 `status` is the `KYCStatus` name (`Pending`, `Verified`, `Rejected`); today it is always `Pending` on these two events.
+
+Wallet follows the customer's lifecycle: `kyc.customer-updated.v1` (back to `Pending`) and `kyc.customer-rejected.v1`
+suspend the wallet (no new top-up, transfer out, withdrawal or transfer in; sagas in flight still settle),
+`kyc.customer-verified.v1` reactivates it, and `kyc.customer-deleted.v1` closes it for good. Wallet reads only
+`customerId` from these events: its consumed records declare no name field, so the name is never read or stored.
+A `kyc.customer-updated.v1` that Wallet fails to handle is dead-lettered whole, name included, to `wallet.dlq` (as it
+already was to `screening.dlq`): that topic's 30-day retention bounds it.
 `ownerId` was added to `kyc.customer-verified.v1` as an optional field (additive, so the event stays v1): an event
 published before it, or a customer registered with auth off, has no owner, and Wallet then opens a wallet that only
 operators can use.
@@ -238,7 +245,10 @@ compares the `balance` of `wallet.topped-up.v1` with its sub-ledger
 | `wallet.payout-requested.v1` | a withdrawal was accepted and the funds are on hold | `withdrawalId` uuid, `walletId` uuid, `amount` long, `currency` string, `beneficiaryRef` string |
 
 `beneficiaryRef` is an opaque reference to the destination the customer registered in Wallet, not an account number.
-It is at most **128 characters**: Payout refuses a longer one (the request fails and is dead-lettered to `payout.dlq`).
+It is at most **128 characters**. A request Payout cannot carry out (an empty wallet id, an amount that is not
+positive, a currency that is not an ISO 4217 code, a missing or too long `beneficiaryRef`) is not dead-lettered: Payout
+fails it at once and publishes `payout.failed.v1` with `reasonCode` `invalid-request` and `attempts` 0, so Wallet
+releases the hold. Only a request without a withdrawal id or payout id still goes to `payout.dlq`.
 Payout never logs it, and its read API shows only the last four characters. Payout treats `withdrawalId` as its
 idempotency key (a duplicate request is ignored).
 
@@ -255,6 +265,10 @@ answers definitively; `attempts-exhausted` follows only a definitive "not proces
 `topUpId` is the card gateway's **idempotency key**: one top-up id is charged at most once, whatever the number of
 requests. Wallet stages the request once, with the top-up, in one transaction; the outbox may relay it more than once
 (same `event-id`), and Partners' inbox and its `fake_card.charges` table (primary key `top_up_id`) absorb the copies.
+A top-up still `Pending` `Sagas:TopUpResendAfter` (5 min) after its charge was asked for is asked again, at most
+`Sagas:TopUpMaxResends` (3) times: the same `wallet.card-charge-requested.v1` payload under a **new** `event-id`, so it
+passes Partners' inbox and reaches `fake_card.charges`, which answers with the answer it kept (same result event id).
+A consumer of this event must therefore stay idempotent on `topUpId`, never on `event-id` alone.
 No card data: the showcase has none, and a real gateway would get a token, never a card number.
 
 ### `partners.card-charge-results` (Partners, in use)
@@ -304,7 +318,7 @@ attempt with the same key learns of the payment. Payout maps the outcome to `pay
 | Event | When | Payload |
 |---|---|---|
 | `payout.succeeded.v1` | the bank accepted the payout | `payoutId` uuid, `withdrawalId` uuid, `attempts` int, `bankReference` string |
-| `payout.failed.v1` | the bank declined, or every attempt failed | `payoutId` uuid, `withdrawalId` uuid, `attempts` int, `reasonCode` string (`bank-declined` or `attempts-exhausted`) |
+| `payout.failed.v1` | the bank declined, or every attempt failed | `payoutId` uuid, `withdrawalId` uuid, `attempts` int, `reasonCode` string (`bank-declined`, `attempts-exhausted` or `invalid-request`) |
 
 Source: `microservices/Payout/src/Application/Payout.Application/IntegrationEvents/PayoutIntegrationEvents.cs`. The
 bank's own decline code (for example `account-closed`) stays in Payout as the payout's `lastError`; the event carries

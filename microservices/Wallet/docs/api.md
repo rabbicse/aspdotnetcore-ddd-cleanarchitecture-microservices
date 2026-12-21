@@ -35,8 +35,10 @@ only operators can use it. The application decides through `ICurrentCaller`
 - `POST /api/transfers`: the owner of `fromWalletId`. The recipient can be anyone's wallet.
 - `GET /api/transfers/{id}`: the owner of the sender's **or** of the recipient's wallet, so both sides can follow it.
 - `POST /api/withdrawals` and `GET /api/withdrawals/{id}`: the wallet's owner.
-- `GET /api/wallets/me`: the caller's own wallet (the one whose owner is the token's `sub`); `404` until KYC has
-  verified the customer the caller registered, and always `404` with auth off (there is no user).
+- `GET /api/wallets/me`: the caller's own live wallet (the one whose owner is the token's `sub`, not `Closed`; an
+  `Active` one before a `Suspended` one, then the newest); `404` until KYC has verified the customer the caller
+  registered, after that customer was deleted (until a new registration is verified), and always `404` with auth off
+  (there is no user).
 - `GET /api/wallets?customerId=`: anyone signed in may look a customer's wallet up, so a client can address a
   transfer; a caller who is neither the owner nor an operator gets only `{ walletId, customerId, currency }`.
 - An unknown id is `404` for everyone; an existing one that is not the caller's is `403` problem details. On the
@@ -75,8 +77,10 @@ A client that just got verified polls `GET /api/wallets/me` (or `GET /api/wallet
 
 ```jsonc
 // WalletResponse. balance is what the wallet holds; availableBalance = balance minus open holds.
+// status: Active | Suspended (KYC sent the customer back to Pending, or rejected them) | Closed (the customer was
+// deleted); statusReason: null | kyc-pending | kyc-rejected | customer-deleted.
 { "walletId": "...", "customerId": "...", "balance": 650000, "availableBalance": 550000,
-  "currency": "BDT", "version": 9, "openedOn": "2026-12-16T14:33:51.99Z" }
+  "currency": "BDT", "version": 9, "openedOn": "2026-12-16T14:33:51.99Z", "status": "Active", "statusReason": null }
 
 // WalletSummary: GET /api/wallets?customerId= for a caller who neither owns the wallet nor is an operator.
 { "walletId": "...", "customerId": "...", "currency": "BDT" }
@@ -118,6 +122,10 @@ raw account number; it travels to Payout as `beneficiaryRef` in `wallet.payout-r
 ### Business rules (`409`)
 
 - Not enough **available** balance for a transfer or withdrawal (nothing is stored).
+- The wallet is not `Active` (suspended or closed): no top-up, transfer out or withdrawal; and no transfer **to** a
+  wallet that is not `Active`. What was accepted before still settles (an approved top-up is credited, a cleared
+  transfer reaches its recipient, a hold is captured or released). The next `kyc.customer-verified.v1` reactivates a
+  suspended wallet; a closed one stays closed.
 - Another request changed the wallet at the same moment (optimistic concurrency on `wallets.version`, or a racing
   request with the same idempotency key). Retry with the same key.
 

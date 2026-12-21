@@ -7,7 +7,9 @@ namespace Wallet.Application.Sagas;
 /// Only the transfer saga has a timeout: Screening's silence moves no money, so the hold can be released safely.
 /// Withdrawals and top-ups have none on purpose: the bank may still pay out a withdrawal, and the card gateway may
 /// have charged a top-up whose answer is still on its way, so releasing or failing either on a timer could pay twice
-/// or keep a customer's money. They are counted instead (<see cref="Monitoring"/>) and alerted on.
+/// or keep a customer's money. A pending top-up's charge is asked for again instead (<see cref="TopUpResendAfter"/>,
+/// at most <see cref="TopUpMaxResends"/> times; the gateway is idempotent on the top-up id and re-sends the answer it
+/// kept), and both are counted (<see cref="Monitoring"/>) and alerted on.
 /// </remarks>
 public sealed class SagaOptions
 {
@@ -19,11 +21,27 @@ public sealed class SagaOptions
     /// <summary>The sweep that rejects timed-out transfers (<c>Sagas:TimeoutSweep</c>).</summary>
     public TimeoutSweepOptions TimeoutSweep { get; set; } = new();
 
+    /// <summary>
+    /// How long a pending top-up waits for the card gateway's answer, since its charge was last asked for, before the
+    /// charge is asked for again (<c>wallet.card-charge-requested.v1</c>, same top-up id and amount). Default 5 minutes.
+    /// </summary>
+    public TimeSpan TopUpResendAfter { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How many times a pending top-up's charge is asked for again at most (default 3); then it is only alerted on.</summary>
+    public int TopUpMaxResends { get; set; } = 3;
+
+    /// <summary>The sweep that asks again for pending top-ups' charges (<c>Sagas:TopUpResendSweep</c>).</summary>
+    public TimeoutSweepOptions TopUpResendSweep { get; set; } = new();
+
     /// <summary>The stuck top-up and withdrawal metrics (<c>Sagas:Monitoring</c>).</summary>
     public SagaMonitoringOptions Monitoring { get; set; } = new();
 }
 
-/// <summary>The periodic sweep for transfers past <see cref="SagaOptions.TransferTimeout"/> (<c>Sagas:TimeoutSweep</c>).</summary>
+/// <summary>
+/// A periodic sweep of Wallet.Worker: the transfers past <see cref="SagaOptions.TransferTimeout"/>
+/// (<c>Sagas:TimeoutSweep</c>), or the top-ups past <see cref="SagaOptions.TopUpResendAfter"/>
+/// (<c>Sagas:TopUpResendSweep</c>).
+/// </summary>
 public sealed class TimeoutSweepOptions
 {
     /// <summary>Runs the sweep in Wallet.Worker. Off in Testing.</summary>
@@ -32,7 +50,7 @@ public sealed class TimeoutSweepOptions
     /// <summary>The pause between two sweeps (default 30 seconds).</summary>
     public TimeSpan Interval { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>Transfers expired per sweep at most (default 100); a full batch sweeps again at once.</summary>
+    /// <summary>Sagas handled per sweep at most (default 100); a full batch sweeps again at once.</summary>
     public int BatchSize { get; set; } = 100;
 }
 

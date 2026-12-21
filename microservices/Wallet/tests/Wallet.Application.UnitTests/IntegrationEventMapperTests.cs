@@ -139,6 +139,32 @@ public class IntegrationEventMapperTests
     }
 
     [Fact]
+    public void A_charge_asked_for_again_is_the_same_card_charge_request_under_a_new_event_id()
+    {
+        var topUpId = Guid.NewGuid();
+        var walletId = Guid.NewGuid();
+        var first = _mapper.Map(new TopUpRequestedDomainEvent(topUpId, walletId, Guid.NewGuid(), 5_000, "BDT", Now))!;
+
+        var again = _mapper.Map(new TopUpChargeRequestedAgainDomainEvent(topUpId, walletId, Guid.NewGuid(), 5_000, "BDT", 1, Now))!;
+
+        Assert.Equal(("partners.card-charge-requests", topUpId.ToString()), (again.Topic, again.Key));
+        Assert.IsType<CardChargeRequestedIntegrationEvent>(first.Event);
+        Assert.NotEqual(first.Event.EventId, again.Event.EventId);
+        Assert.Equal(
+            new CardChargeRequestedIntegrationEvent(topUpId, walletId, 5_000, "BDT") { EventId = again.Event.EventId, OccurredOnUtc = Now },
+            again.Event);
+    }
+
+    [Fact]
+    public void Lifecycle_and_received_events_stay_internal()
+    {
+        Assert.Null(_mapper.Map(new WalletSuspendedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), "kyc-pending", Now)));
+        Assert.Null(_mapper.Map(new WalletReactivatedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Now)));
+        Assert.Null(_mapper.Map(new WalletClosedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), 0, Now)));
+        Assert.Null(_mapper.Map(new TransferReceivedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, "BDT", 1, Now)));
+    }
+
+    [Fact]
     public void Hold_events_stay_internal()
     {
         Assert.Null(_mapper.Map(new HoldPlacedDomainEvent(Guid.NewGuid(), Guid.NewGuid(), 1, HoldReason.Transfer, Guid.NewGuid(), Now)));

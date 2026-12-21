@@ -20,7 +20,8 @@ public enum TransferStatus
 /// <summary>
 /// A peer-to-peer transfer and the state of its orchestrated saga (cases 4 and 5). Wallet owns the process: the
 /// transfer places a hold on the sender, waits for Screening, then either posts both wallets or releases the hold.
-/// The transfer survives restarts because it is stored; a result for a finished transfer changes nothing.
+/// The transfer survives restarts because it is stored. The same result again changes nothing; a contradicting one
+/// changes nothing either and is only reported (<see cref="TransitionOutcome.Contradicted"/>).
 /// </summary>
 /// <remarks>
 /// <see cref="Complete"/> and <see cref="Reject"/> change the wallets they are given as well as the transfer: both
@@ -77,14 +78,17 @@ public sealed class Transfer : AggregateRoot<Guid>
 
     public DateTime UpdatedOn { get; private set; }
 
-    /// <summary>Completed or rejected: the saga is over and later results are ignored.</summary>
+    /// <summary>Completed or rejected: the saga is over and later results change nothing.</summary>
     public bool IsFinished => Status != TransferStatus.Screening;
 
     /// <summary>
     /// Starts a transfer: places a hold for <paramref name="amount"/> on the sender (the available balance drops, the
-    /// balance does not) and asks for screening (<see cref="TransferRequestedDomainEvent"/>).
+    /// balance does not) and asks for screening (<see cref="TransferRequestedDomainEvent"/>). Both wallets must be
+    /// active.
     /// </summary>
-    /// <exception cref="DomainException">Same wallet, zero amount, or not enough available balance.</exception>
+    /// <exception cref="DomainException">
+    /// Same wallet, zero amount, a wallet that is not active, or not enough available balance.
+    /// </exception>
     public static Transfer Request(
         Guid transferId, WalletAccount sender, WalletAccount recipient, Money amount, TimeProvider clock)
     {
@@ -107,6 +111,12 @@ public sealed class Transfer : AggregateRoot<Guid>
             throw new DomainException("A transfer must be more than zero.");
         }
 
+        sender.EnsureActive("move money out");
+        if (!recipient.IsActive)
+        {
+            throw new DomainException("The recipient's wallet is not active: it cannot receive a transfer.");
+        }
+
         var hold = sender.PlaceHold(Guid.NewGuid(), amount, HoldReason.Transfer, transferId, clock);
         var now = clock.GetUtcNow().UtcDateTime;
         var transfer = new Transfer(transferId, sender, recipient, amount, hold.Id, now);
@@ -117,34 +127,49 @@ public sealed class Transfer : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Screening cleared the transfer: captures the hold (the sender's balance drops), credits the recipient and
-    /// returns the ledger posting (sender −, recipient +) to append in the same unit of work.
+    /// Screening cleared the transfer: captures the hold (the sender's balance drops), credits the recipient (whatever
+    /// its status by now: the transfer was accepted) and returns the ledger posting (sender −, recipient +) to append in
+    /// the same unit of work. A completed transfer changes nothing (<see cref="Settlement.AlreadyDone"/>), a rejected one
+    /// neither (<see cref="Settlement.Contradicted"/>).
     /// </summary>
-    /// <exception cref="DomainException">The transfer is finished, or the wallets are not its own.</exception>
-    public Posting Complete(WalletAccount sender, WalletAccount recipient, TimeProvider clock)
+    /// <exception cref="DomainException">The wallets are not the transfer's.</exception>
+    public Settlement Complete(WalletAccount sender, WalletAccount recipient, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
-        EnsureScreening();
+        if (FinishedAnswer(TransferStatus.Completed) is { } answer)
+        {
+            return Settlement.Unchanged(answer);
+        }
+
         EnsureWallets(sender, recipient);
 
         var captured = sender.CaptureHold(HoldId, clock);
-        recipient.Credit(captured);
+        recipient.ReceiveTransfer(Id, captured, clock);
 
         var now = clock.GetUtcNow().UtcDateTime;
         Status = TransferStatus.Completed;
         UpdatedOn = now;
+        BumpVersion();
         AddDomainEvent(new TransferCompletedDomainEvent(
             Id, FromWalletId, SenderCustomerId, ToWalletId, RecipientCustomerId, Amount.MinorUnits, Amount.Currency, now));
-        return Posting.Transfer(Id, FromWalletId, ToWalletId, captured, now);
+        return Settlement.Posted(Posting.Transfer(Id, FromWalletId, ToWalletId, captured, now));
     }
 
-    /// <summary>Screening flagged the transfer (compensation): releases the hold on the sender. Nothing moves.</summary>
-    /// <exception cref="DomainException">The transfer is finished, or the wallet is not the sender's.</exception>
-    public void Reject(WalletAccount sender, string reasonCode, TimeProvider clock)
+    /// <summary>
+    /// Screening flagged the transfer (compensation): releases the hold on the sender. Nothing moves. A rejected transfer
+    /// changes nothing (<see cref="TransitionOutcome.AlreadyDone"/>), a completed one neither
+    /// (<see cref="TransitionOutcome.Contradicted"/>).
+    /// </summary>
+    /// <exception cref="DomainException">The wallet is not the sender's.</exception>
+    public TransitionOutcome Reject(WalletAccount sender, string reasonCode, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(sender);
         ArgumentNullException.ThrowIfNull(clock);
-        EnsureScreening();
+        if (FinishedAnswer(TransferStatus.Rejected) is { } answer)
+        {
+            return answer;
+        }
+
         if (sender.Id != FromWalletId)
         {
             throw new DomainException("The wallet is not the transfer's sender.");
@@ -156,26 +181,47 @@ public sealed class Transfer : AggregateRoot<Guid>
         Status = TransferStatus.Rejected;
         RejectionReason = ReasonCode.Normalize(reasonCode, MaxReasonLength);
         UpdatedOn = now;
+        BumpVersion();
         AddDomainEvent(new TransferRejectedDomainEvent(
             Id, FromWalletId, SenderCustomerId, Amount.MinorUnits, Amount.Currency, RejectionReason, now));
+        return TransitionOutcome.Applied;
     }
 
     /// <summary>
-    /// Screening did not answer in time: the transfer is rejected with <see cref="ScreeningTimeoutReason"/> and the
-    /// hold released (compensation), as for a flagged transfer. A screening result that arrives later is ignored.
+    /// Screening did not answer within <paramref name="timeout"/>: the transfer is rejected with
+    /// <see cref="ScreeningTimeoutReason"/> and the hold released (compensation), as for a flagged transfer. A transfer
+    /// not that old yet changes nothing (<see cref="TransitionOutcome.NotDue"/>), nor does a finished one. A screening
+    /// result that arrives later changes nothing either.
     /// </summary>
-    /// <exception cref="DomainException">The transfer is finished, or the wallet is not the sender's.</exception>
-    public void Expire(WalletAccount sender, TimeProvider clock) => Reject(sender, ScreeningTimeoutReason, clock);
+    /// <exception cref="DomainException">The wallet is not the sender's.</exception>
+    public TransitionOutcome Expire(WalletAccount sender, TimeSpan timeout, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        if (FinishedAnswer(TransferStatus.Rejected) is { } answer)
+        {
+            return answer;
+        }
+
+        if (!HasTimedOut(clock.GetUtcNow().UtcDateTime - timeout))
+        {
+            return TransitionOutcome.NotDue;
+        }
+
+        return Reject(sender, ScreeningTimeoutReason, clock);
+    }
 
     /// <summary>Whether the transfer is still waiting for Screening and was requested at or before <paramref name="cutoff"/>.</summary>
     public bool HasTimedOut(DateTime cutoff) => !IsFinished && CreatedOn <= cutoff;
 
-    private void EnsureScreening()
+    // Null while in Screening (the transition may run); otherwise how a finished transfer answers a request for `outcome`.
+    private TransitionOutcome? FinishedAnswer(TransferStatus outcome)
     {
-        if (IsFinished)
+        if (!IsFinished)
         {
-            throw new DomainException($"The transfer is already {Status.ToString().ToLowerInvariant()}.");
+            return null;
         }
+
+        return Status == outcome ? TransitionOutcome.AlreadyDone : TransitionOutcome.Contradicted;
     }
 
     private void EnsureWallets(WalletAccount sender, WalletAccount recipient)

@@ -86,8 +86,15 @@ Nothing in onboarding is ended on a timer; a stalled one is reported instead: `C
 customer Pending longer than 15 minutes) and `VerifiedCustomersWithoutWallet` (analytics-api, which reads both
 `kyc.customer-verified.v1` and `wallet.opened.v1`: verified 15 minutes ago, no wallet yet).
 
-Out of scope: a verified customer who changes their details goes back to `Pending` and is screened again, but their
-wallet stays open meanwhile. Freezing it would be the next step.
+The wallet follows the customer. When a verified customer changes their details (`kyc.customer-updated.v1`, back to
+`Pending`) or is rejected (`kyc.customer-rejected.v1`), Wallet suspends the wallet: no new top-up, transfer out,
+withdrawal or transfer in (`409`), while sagas already in flight settle normally. The next `kyc.customer-verified.v1`
+reactivates it. `kyc.customer-deleted.v1` closes it for good; `GET /api/wallets/me` returns the owner's active wallet
+first, then the oldest, and never a closed one. `WalletResponse` shows `status` and `statusReason`. Lifecycle
+events apply in KYC's `occurred-on` order: an older one replayed from `wallet.dlq` after a newer one changes nothing.
+A transfer to a recipient (or a top-up of a wallet) that is suspended or closed while the request is saved fails
+with a conflict instead of being accepted. The suspended, reactivated and closed
+events stay inside Wallet for now.
 
 ### 3. Top-up (request and result over Kafka)
 
@@ -97,8 +104,10 @@ id is the gateway's idempotency key) in the outbox. The fake card gateway in Par
 answers on `partners.card-charge-results`; Wallet.Worker then credits the wallet, writes the ledger and publishes
 `wallet.topped-up.v1` in one transaction, or marks the top-up `Declined` (`wallet.top-up-declined.v1`).
 `GET /api/top-ups/{id}` shows where it stands. Sending the same key again returns the same `202` and changes nothing.
-Keys expire after 24 h. A top-up whose answer never comes is not failed (the card may have been charged): it is
-reported (`TopUpsStuckPending`).
+Keys expire after 24 h. A top-up whose answer never comes is not failed (the card may have been charged): Wallet.Worker
+asks the gateway again after `Sagas:TopUpResendAfter` (5 min), at most `Sagas:TopUpMaxResends` (3) times, with the same
+top-up id (the gateway answers with the answer it kept), and a top-up still pending after that is reported
+(`TopUpsStuckPending`).
 
 ![Top-up sequence](diagrams/topup-sequence.svg)
 
@@ -174,7 +183,7 @@ The full contract (payload fields, headers, dead-letter topics, partitions, vers
 
 | Topic | Key | Producer | Events | Consumers |
 |---|---|---|---|---|
-| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) |
+| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified, updated, rejected, deleted), Notification (rejected), Audit (all), Analytics (all) |
 | `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening, Accounting, Audit, Analytics |
 | `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics |
 | `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-top-up-declined.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Accounting, Audit, Analytics, Realtime |
@@ -202,8 +211,13 @@ so one trace follows a transfer through every service in Jaeger.
 
 [Open the interactive diagram](diagrams/wallet-class.html) · [Wallet database](diagrams/wallet-erd.html)
 
-- `Wallet` (aggregate): `Balance`, `AvailableBalance` (balance minus open holds), its `Hold`s and a `Version`.
-  Invariant: available balance never goes below zero. Methods: `Credit`, `PlaceHold`, `CaptureHold`, `ReleaseHold`.
+- `Wallet` (aggregate): `Balance`, `AvailableBalance` (balance minus open holds), its `Hold`s, a `Status` (`Active`,
+  `Suspended`, `Closed`) and a `Version`. Invariants: available balance never goes below zero; money moves only on an
+  `Active` wallet. Methods: `PlaceHold`, `CaptureHold`, `ReleaseHold`, `Suspend`, `Reactivate`, `Close`; credits
+  happen only through `TopUp.Complete` and `ReceiveTransfer` (each raises an event), never through a public `Credit`.
+- Every aggregate (`Wallet`, `TopUp`, `Transfer`, `Withdrawal`, the verified-customer copy) has a `version`
+  optimistic-concurrency column, and a repeated or contradicting result changes nothing (the transition returns an
+  outcome instead of throwing).
 - `Transfer` and `Withdrawal` (aggregates, saga state): they hold ids and amounts only and move through their lifecycle.
 - `LedgerEntry`: append only. Every posting writes entries that sum to zero, so the ledger always balances.
 - `Money`: a value object in minor units (whole poisha) with one currency, `BDT`.

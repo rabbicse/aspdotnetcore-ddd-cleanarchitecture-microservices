@@ -12,8 +12,9 @@ namespace Wallet.Application.IntegrationEvents;
 /// Maps Wallet's domain events to the integration events it publishes (docs/events.md; see KYC's
 /// CustomerIntegrationEventMapper). Keys are lower-case UUID strings (<see cref="Guid.ToString()"/>):
 /// <c>wallet.events</c> by wallet id (the sender's for transfers), <c>screening.requests</c> by transfer id,
-/// <c>payout.requests</c> by withdrawal id, <c>partners.card-charge-requests</c> by top-up id. The hold events stay
-/// internal.
+/// <c>payout.requests</c> by withdrawal id, <c>partners.card-charge-requests</c> by top-up id. A top-up's charge asked
+/// for again is the same <c>wallet.card-charge-requested.v1</c> (same top-up id and amount, a new event id). The hold,
+/// transfer-received and wallet lifecycle (suspended, reactivated, closed) events stay internal.
 /// </summary>
 public sealed class WalletIntegrationEventMapper : IIntegrationEventMapper
 {
@@ -31,6 +32,9 @@ public sealed class WalletIntegrationEventMapper : IIntegrationEventMapper
                 e),
 
             TopUpRequestedDomainEvent e => Outgoing(WalletTopics.CardChargeRequests, e.TopUpId,
+                new CardChargeRequestedIntegrationEvent(e.TopUpId, e.WalletId, e.Amount, e.Currency), e),
+
+            TopUpChargeRequestedAgainDomainEvent e => Outgoing(WalletTopics.CardChargeRequests, e.TopUpId,
                 new CardChargeRequestedIntegrationEvent(e.TopUpId, e.WalletId, e.Amount, e.Currency), e),
 
             TopUpDeclinedDomainEvent e => WalletEvent(e.WalletId,

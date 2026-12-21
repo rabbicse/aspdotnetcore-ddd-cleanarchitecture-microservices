@@ -10,6 +10,7 @@ using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Infrastructure.Persistence;
@@ -175,7 +176,7 @@ public class IdempotencyStoreTests
         var sender = await Wallets(scope).GetAsync(transfer!.FromWalletId, CancellationToken.None);
         var recipient = await Wallets(scope).GetAsync(transfer.ToWalletId, CancellationToken.None);
         Assert.False(transfer.IsFinished);
-        scope.ServiceProvider.GetRequiredService<ILedger>().Append(transfer.Complete(sender!, recipient!, TimeProvider.System));
+        scope.ServiceProvider.GetRequiredService<ILedger>().Append(transfer.Complete(sender!, recipient!, TimeProvider.System).Posting!);
     }
 
     private static async Task<Guid> OpenWalletAsync(TestWriteStore store, long balance = 0)
@@ -186,7 +187,10 @@ public class IdempotencyStoreTests
         var wallet = WalletAccount.Open(Guid.NewGuid(), customerId, TimeProvider.System);
         if (balance > 0)
         {
-            scope.ServiceProvider.GetRequiredService<ILedger>().Append(wallet.TopUp(Guid.NewGuid(), Money.Of(balance), TimeProvider.System));
+            // Funded the public way: an approved card top-up (WalletAccount.TopUp is internal to the domain).
+            var funding = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(balance), TimeProvider.System);
+            scope.ServiceProvider.GetRequiredService<ILedger>().Append(
+                funding.Complete(wallet, Money.Of(balance), "seed", TimeProvider.System).Posting!);
         }
 
         Wallets(scope).Add(wallet);

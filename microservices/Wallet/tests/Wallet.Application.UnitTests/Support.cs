@@ -60,10 +60,12 @@ internal sealed class Ports
     /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository.</summary>
     public WalletAccount Wallet(long balance = 0, string? ownerId = null)
     {
-        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), Clock, ownerId);
+        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), Clock, ownerId, Clock.GetUtcNow().UtcDateTime);
         if (balance > 0)
         {
-            wallet.TopUp(Guid.NewGuid(), Money.Of(balance), Clock);
+            // Funded the public way: an approved card top-up (WalletAccount.TopUp is internal to the domain).
+            TopUp.Request(Guid.NewGuid(), wallet, Money.Of(balance), Clock)
+                .Complete(wallet, Money.Of(balance), "seed", Clock);
         }
 
         wallet.ClearDomainEvents();

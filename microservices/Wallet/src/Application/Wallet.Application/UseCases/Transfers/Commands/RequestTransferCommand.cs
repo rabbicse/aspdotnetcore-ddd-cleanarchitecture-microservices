@@ -95,6 +95,7 @@ public sealed partial class RequestTransferCommandHandler(
         }
 
         transfers.Add(transfer);
+        wallets.ConfirmUnchanged(recipient); // accepted on its status: a closure committing meanwhile fails this save
 
         var response = new TransferAcceptedResponse(transfer.Id, transfer.Status.ToString());
         check.Remember(idempotency, transfer.Id, 202, response, now, options.Value.KeyLifetime);

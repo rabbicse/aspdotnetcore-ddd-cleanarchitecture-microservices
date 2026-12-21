@@ -18,7 +18,10 @@ public static class WalletTopics
     /// <summary>Consumed: the card gateway's answers (approved, declined), keyed by top-up id.</summary>
     public const string CardChargeResults = "partners.card-charge-results";
 
-    /// <summary>Consumed: KYC's customer events (Wallet handles <c>kyc.customer-verified.v1</c>).</summary>
+    /// <summary>
+    /// Consumed: KYC's customer events (Wallet handles <c>kyc.customer-verified.v1</c>, <c>-updated.v1</c>,
+    /// <c>-rejected.v1</c> and <c>-deleted.v1</c>).
+    /// </summary>
     public const string KycCustomers = "kyc.customers";
 
     /// <summary>Consumed: Screening's results (Wallet handles the transfer results).</summary>

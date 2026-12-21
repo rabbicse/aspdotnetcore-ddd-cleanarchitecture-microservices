@@ -170,10 +170,226 @@ public class WalletAccountTests
     {
         var wallet = Wallets.WithBalance(0, _clock);
 
-        wallet.Credit(Money.Of(10));
+        wallet.TopUp(Guid.NewGuid(), Money.Of(10), _clock);
         var hold = wallet.PlaceHold(Guid.NewGuid(), Money.Of(5), HoldReason.Transfer, Guid.NewGuid(), _clock);
         wallet.CaptureHold(hold.Id, _clock);
+        wallet.Suspend(WalletAccount.KycPendingReason, _clock);
+        wallet.Reactivate(_clock);
+        wallet.Close(_clock);
 
-        Assert.Equal(3, wallet.Version);
+        Assert.Equal(6, wallet.Version);
+    }
+
+    [Fact]
+    public void Receiving_a_transfer_credits_the_wallet_and_says_so()
+    {
+        var wallet = Wallets.WithBalance(1_000, _clock);
+        var transferId = Guid.NewGuid();
+
+        wallet.ReceiveTransfer(transferId, Money.Of(250), _clock);
+
+        Assert.Equal(Money.Of(1_250), wallet.Balance);
+        Assert.Equal(2, wallet.Version);
+        var received = Assert.IsType<TransferReceivedDomainEvent>(Assert.Single(wallet.DomainEvents));
+        Assert.Equal(transferId, received.TransferId);
+        Assert.Equal(250, received.Amount);
+        Assert.Equal(1_250, received.Balance);
+    }
+
+    [Fact]
+    public void Receiving_nothing_is_refused()
+    {
+        var wallet = Wallets.WithBalance(1_000, _clock);
+
+        Assert.Throws<DomainException>(() => wallet.ReceiveTransfer(Guid.NewGuid(), Money.Zero, _clock));
+        Assert.Equal(Money.Of(1_000), wallet.Balance);
+        Assert.Empty(wallet.DomainEvents);
+    }
+
+    // ---- lifecycle -------------------------------------------------------------------------------
+
+    [Fact]
+    public void A_wallet_opens_active()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+
+        Assert.Equal(WalletStatus.Active, wallet.Status);
+        Assert.True(wallet.IsActive);
+        Assert.Null(wallet.StatusReason);
+        Assert.Null(wallet.StatusChangedOn);
+    }
+
+    [Fact]
+    public void Suspending_refuses_new_money_movements_and_says_why()
+    {
+        var wallet = Wallets.WithBalance(1_000, _clock);
+        _clock.Now = _clock.Now.AddMinutes(1);
+
+        var outcome = wallet.Suspend(WalletAccount.KycPendingReason, _clock);
+
+        Assert.Equal(TransitionOutcome.Applied, outcome);
+        Assert.Equal(WalletStatus.Suspended, wallet.Status);
+        Assert.False(wallet.IsActive);
+        Assert.Equal("kyc-pending", wallet.StatusReason);
+        Assert.Equal(_clock.Now.UtcDateTime, wallet.StatusChangedOn);
+        var suspended = Assert.IsType<WalletSuspendedDomainEvent>(Assert.Single(wallet.DomainEvents));
+        Assert.Equal("kyc-pending", suspended.ReasonCode);
+        Assert.Equal(wallet.CustomerId, suspended.CustomerId);
+        Assert.Throws<DomainException>(() =>
+            wallet.PlaceHold(Guid.NewGuid(), Money.Of(100), HoldReason.Withdrawal, Guid.NewGuid(), _clock));
+        Assert.Empty(wallet.Holds);
+    }
+
+    [Fact]
+    public void A_lifecycle_fact_older_than_the_one_the_wallet_follows_changes_nothing()
+    {
+        var verifiedOn = _clock.Now.UtcDateTime;
+        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), _clock, verifiedOn: verifiedOn);
+        wallet.ClearDomainEvents();
+
+        // A kyc.customer-updated.v1 from before the verification, replayed late from the dead-letter topic.
+        var replayed = wallet.Suspend(WalletAccount.KycPendingReason, _clock, verifiedOn.AddMinutes(-5));
+
+        Assert.Equal(TransitionOutcome.Outdated, replayed);
+        Assert.Equal(WalletStatus.Active, wallet.Status);
+        Assert.Equal(verifiedOn, wallet.StatusAsOf);
+        Assert.Equal(0, wallet.Version);
+        Assert.Empty(wallet.DomainEvents);
+
+        // The newer update suspends; a stale verification replayed after it does not reactivate.
+        Assert.Equal(TransitionOutcome.Applied, wallet.Suspend(WalletAccount.KycPendingReason, _clock, verifiedOn.AddMinutes(10)));
+        Assert.Equal(TransitionOutcome.Outdated, wallet.Reactivate(_clock, verifiedOn));
+        Assert.Equal(WalletStatus.Suspended, wallet.Status);
+        Assert.Equal(verifiedOn.AddMinutes(10), wallet.StatusAsOf);
+    }
+
+    [Fact]
+    public void A_repeat_confirmed_by_a_newer_fact_remembers_its_time_without_an_event()
+    {
+        var verifiedOn = _clock.Now.UtcDateTime;
+        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), _clock, verifiedOn: verifiedOn);
+        wallet.ClearDomainEvents();
+
+        // Verified again later (a re-verification after an update that was dead-lettered): still active.
+        var again = wallet.Reactivate(_clock, verifiedOn.AddHours(1));
+
+        Assert.Equal(TransitionOutcome.AlreadyDone, again);
+        Assert.Equal(verifiedOn.AddHours(1), wallet.StatusAsOf);
+        Assert.Equal(1, wallet.Version);
+        Assert.Empty(wallet.DomainEvents);
+        // So the dead-lettered update, replayed now, is older and changes nothing.
+        Assert.Equal(TransitionOutcome.Outdated, wallet.Suspend(WalletAccount.KycPendingReason, _clock, verifiedOn.AddMinutes(30)));
+        Assert.Equal(WalletStatus.Active, wallet.Status);
+    }
+
+    [Fact]
+    public void A_deletion_closes_the_wallet_whenever_it_happened()
+    {
+        var verifiedOn = _clock.Now.UtcDateTime;
+        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), _clock, verifiedOn: verifiedOn);
+
+        Assert.Equal(TransitionOutcome.Applied, wallet.Close(_clock, verifiedOn.AddMinutes(-1)));
+        Assert.Equal(WalletStatus.Closed, wallet.Status);
+        Assert.Equal(verifiedOn, wallet.StatusAsOf); // never moves back
+    }
+
+    [Fact]
+    public void Suspending_again_for_the_same_reason_changes_nothing_and_a_new_reason_is_recorded()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+        wallet.Suspend(WalletAccount.KycPendingReason, _clock);
+        wallet.ClearDomainEvents();
+        var version = wallet.Version;
+
+        var again = wallet.Suspend(WalletAccount.KycPendingReason, _clock);
+
+        Assert.Equal(TransitionOutcome.AlreadyDone, again);
+        Assert.Empty(wallet.DomainEvents);
+        Assert.Equal(version, wallet.Version);
+
+        var rejected = wallet.Suspend(WalletAccount.KycRejectedReason, _clock);
+
+        Assert.Equal(TransitionOutcome.Applied, rejected);
+        Assert.Equal("kyc-rejected", wallet.StatusReason);
+        Assert.IsType<WalletSuspendedDomainEvent>(Assert.Single(wallet.DomainEvents));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void A_suspension_needs_a_reason(string reason)
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+
+        Assert.Throws<DomainException>(() => wallet.Suspend(reason, _clock));
+        Assert.Throws<DomainException>(() => wallet.Suspend(new string('x', WalletAccount.MaxStatusReasonLength + 1), _clock));
+        Assert.True(wallet.IsActive);
+    }
+
+    [Fact]
+    public void Reactivating_a_suspended_wallet_lets_money_move_again()
+    {
+        var wallet = Wallets.WithBalance(1_000, _clock);
+        wallet.Suspend(WalletAccount.KycRejectedReason, _clock);
+        wallet.ClearDomainEvents();
+
+        var outcome = wallet.Reactivate(_clock);
+
+        Assert.Equal(TransitionOutcome.Applied, outcome);
+        Assert.Equal(WalletStatus.Active, wallet.Status);
+        Assert.Null(wallet.StatusReason);
+        Assert.IsType<WalletReactivatedDomainEvent>(Assert.Single(wallet.DomainEvents));
+        Assert.True(wallet.PlaceHold(Guid.NewGuid(), Money.Of(100), HoldReason.Transfer, Guid.NewGuid(), _clock).IsOpen);
+    }
+
+    [Fact]
+    public void Reactivating_an_active_wallet_changes_nothing()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+
+        Assert.Equal(TransitionOutcome.AlreadyDone, wallet.Reactivate(_clock));
+        Assert.Empty(wallet.DomainEvents);
+        Assert.Equal(0, wallet.Version);
+    }
+
+    [Fact]
+    public void Closing_is_terminal_keeps_the_balance_and_is_idempotent()
+    {
+        var wallet = Wallets.WithBalance(1_000, _clock);
+
+        var closed = wallet.Close(_clock);
+
+        Assert.Equal(TransitionOutcome.Applied, closed);
+        Assert.Equal(WalletStatus.Closed, wallet.Status);
+        Assert.Equal(WalletAccount.CustomerDeletedReason, wallet.StatusReason);
+        Assert.Equal(Money.Of(1_000), wallet.Balance);
+        Assert.Equal(1_000, Assert.IsType<WalletClosedDomainEvent>(Assert.Single(wallet.DomainEvents)).Balance);
+        wallet.ClearDomainEvents();
+        var version = wallet.Version;
+
+        Assert.Equal(TransitionOutcome.AlreadyDone, wallet.Close(_clock));
+        Assert.Equal(TransitionOutcome.Contradicted, wallet.Reactivate(_clock));
+        Assert.Equal(TransitionOutcome.Contradicted, wallet.Suspend(WalletAccount.KycPendingReason, _clock));
+        Assert.Equal(WalletStatus.Closed, wallet.Status);
+        Assert.Empty(wallet.DomainEvents);
+        Assert.Equal(version, wallet.Version);
+    }
+
+    [Fact]
+    public void Holds_already_placed_still_settle_on_a_suspended_or_closed_wallet()
+    {
+        var wallet = Wallets.WithBalance(1_000, _clock);
+        var captured = wallet.PlaceHold(Guid.NewGuid(), Money.Of(400), HoldReason.Withdrawal, Guid.NewGuid(), _clock);
+        var released = wallet.PlaceHold(Guid.NewGuid(), Money.Of(100), HoldReason.Transfer, Guid.NewGuid(), _clock);
+        wallet.Suspend(WalletAccount.KycPendingReason, _clock);
+        wallet.Close(_clock);
+
+        wallet.CaptureHold(captured.Id, _clock);
+        wallet.ReleaseHold(released.Id, _clock);
+        wallet.TopUp(Guid.NewGuid(), Money.Of(50), _clock); // an approved top-up is always credited
+        wallet.ReceiveTransfer(Guid.NewGuid(), Money.Of(25), _clock); // so is a cleared transfer
+
+        Assert.Equal(Money.Of(675), wallet.Balance);
+        Assert.Equal(Money.Of(675), wallet.AvailableBalance);
     }
 }

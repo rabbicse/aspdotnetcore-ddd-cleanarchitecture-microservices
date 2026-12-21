@@ -5,7 +5,12 @@ namespace Wallet.Application.UseCases.Wallets.DTOs;
 
 // The HTTP contract the web and mobile clients build against: amounts are long minor units (poisha) of BDT.
 
-/// <summary>A wallet: <c>GET /api/wallets/{walletId}</c> and <c>GET /api/wallets?customerId=</c>.</summary>
+/// <summary>
+/// A wallet: <c>GET /api/wallets/{walletId}</c> and <c>GET /api/wallets?customerId=</c>. <see cref="Status"/> is
+/// <c>Active</c>, <c>Suspended</c> (KYC sent the customer back to Pending, or rejected them: no new money movement) or
+/// <c>Closed</c> (the customer was deleted); <see cref="StatusReason"/> says why (<c>kyc-pending</c>,
+/// <c>kyc-rejected</c>, <c>customer-deleted</c>), null while active.
+/// </summary>
 public sealed record WalletResponse(
     Guid WalletId,
     Guid CustomerId,
@@ -13,14 +18,16 @@ public sealed record WalletResponse(
     long AvailableBalance,
     string Currency,
     int Version,
-    DateTime OpenedOn)
+    DateTime OpenedOn,
+    string Status,
+    string? StatusReason)
 {
     public static WalletResponse From(WalletAccount wallet)
     {
         ArgumentNullException.ThrowIfNull(wallet);
         return new WalletResponse(
             wallet.Id, wallet.CustomerId, wallet.Balance.MinorUnits, wallet.AvailableBalance.MinorUnits, wallet.Currency,
-            wallet.Version, wallet.OpenedOn);
+            wallet.Version, wallet.OpenedOn, wallet.Status.ToString(), wallet.StatusReason);
     }
 }
 

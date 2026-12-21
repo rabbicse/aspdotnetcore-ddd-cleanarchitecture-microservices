@@ -94,6 +94,7 @@ public sealed partial class TopUpWalletCommandHandler(
         }
 
         topUps.Add(topUp);
+        wallets.ConfirmUnchanged(wallet); // accepted on its status: a suspension committing meanwhile fails this save
 
         var response = new TopUpAcceptedResponse(topUp.Id, topUp.Status.ToString());
         check.Remember(idempotency, topUp.Id, 202, response, now, options.Value.KeyLifetime);

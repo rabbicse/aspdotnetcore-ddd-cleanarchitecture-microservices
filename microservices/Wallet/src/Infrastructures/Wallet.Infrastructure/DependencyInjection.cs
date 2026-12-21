@@ -88,6 +88,10 @@ public static class DependencyInjection
             .Validate(options => options.TransferTimeout > TimeSpan.Zero, "Sagas:TransferTimeout must be positive.")
             .Validate(options => options.TimeoutSweep.Interval > TimeSpan.Zero && options.TimeoutSweep.BatchSize > 0,
                 "Sagas:TimeoutSweep:Interval and BatchSize must be positive.")
+            .Validate(options => options.TopUpResendAfter > TimeSpan.Zero && options.TopUpMaxResends >= 0,
+                "Sagas:TopUpResendAfter must be positive and Sagas:TopUpMaxResends not negative.")
+            .Validate(options => options.TopUpResendSweep.Interval > TimeSpan.Zero && options.TopUpResendSweep.BatchSize > 0,
+                "Sagas:TopUpResendSweep:Interval and BatchSize must be positive.")
             .Validate(options => options.Monitoring.Interval > TimeSpan.Zero
                                  && options.Monitoring.TopUpStuckAfter > TimeSpan.Zero
                                  && options.Monitoring.WithdrawalStuckAfter > TimeSpan.Zero,
@@ -114,9 +118,10 @@ public static class DependencyInjection
 
     /// <summary>
     /// Registers Wallet.Worker's saga supervision: the transfer timeout sweep (<see cref="TransferTimeoutService"/>,
-    /// unless <c>Sagas:TimeoutSweep:Enabled=false</c>) and the stuck top-up / withdrawal metrics
+    /// unless <c>Sagas:TimeoutSweep:Enabled=false</c>), the top-up re-ask sweep (<see cref="TopUpResendService"/>, unless
+    /// <c>Sagas:TopUpResendSweep:Enabled=false</c>) and the stuck top-up / withdrawal metrics
     /// (<see cref="PendingSagaMonitor"/> on the <c>Wallet</c> meter, counted unless <c>Sagas:Monitoring:Enabled=false</c>).
-    /// Both are registered as singletons either way, so tests can drive them by hand.
+    /// All are registered as singletons either way, so tests can drive them by hand.
     /// </summary>
     public static IServiceCollection AddWalletSagaSupervision(this IServiceCollection services, IConfiguration configuration)
     {
@@ -127,11 +132,17 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IPendingSagaStatisticsReader, PendingSagaStatisticsReader>();
         services.TryAddSingleton<TransferTimeoutService>();
+        services.TryAddSingleton<TopUpResendService>();
         services.TryAddSingleton<PendingSagaMonitor>();
 
         if (configuration.GetValue($"{SagaOptions.SectionName}:TimeoutSweep:Enabled", defaultValue: true))
         {
             services.AddHostedService(provider => provider.GetRequiredService<TransferTimeoutService>());
+        }
+
+        if (configuration.GetValue($"{SagaOptions.SectionName}:TopUpResendSweep:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<TopUpResendService>());
         }
 
         if (configuration.GetValue($"{SagaOptions.SectionName}:Monitoring:Enabled", defaultValue: true))

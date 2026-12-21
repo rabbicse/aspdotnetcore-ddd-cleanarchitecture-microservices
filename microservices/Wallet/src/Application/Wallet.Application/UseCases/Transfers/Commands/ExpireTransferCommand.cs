@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Sagas;
+using Wallet.Domain.SeedWork;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 
@@ -15,7 +16,7 @@ namespace Wallet.Application.UseCases.Transfers.Commands;
 /// Cases 4-5, timeout: Screening has not answered within <see cref="SagaOptions.TransferTimeout"/>. One transaction
 /// releases the hold, marks the transfer <c>Rejected</c> with <see cref="Transfer.ScreeningTimeoutReason"/> and adds
 /// <c>wallet.transfer-rejected.v1</c> to the outbox. A transfer that finished meanwhile, or is not old enough (the
-/// sweeper's list was stale), is left as is. A screening result that arrives later is ignored, as for any finished
+/// sweeper's list was stale), is left as is: <see cref="Transfer.Expire"/> decides. A screening result that arrives later is ignored, as for any finished
 /// transfer. Racing a screening result, <c>wallets.version</c> lets only one of them commit; the loser retries and
 /// finds the transfer finished.
 /// </summary>
@@ -44,19 +45,17 @@ public sealed partial class ExpireTransferCommandHandler(
             return Result<Unit>.NotFound($"No transfer found by Id: {request.TransferId}");
         }
 
-        var cutoff = clock.GetUtcNow().UtcDateTime - options.Value.TransferTimeout;
-        if (!transfer.HasTimedOut(cutoff))
-        {
-            return Result<Unit>.Success(Unit.Value);
-        }
-
         var sender = await wallets.GetAsync(transfer.FromWalletId, cancellationToken).ConfigureAwait(false);
         if (sender is null)
         {
             return Result<Unit>.Error($"The sender's wallet of transfer {transfer.Id} is missing.");
         }
 
-        transfer.Expire(sender, clock);
+        // The transfer decides whether it timed out; one that is not due, or finished meanwhile, changes nothing.
+        if (transfer.Expire(sender, options.Value.TransferTimeout, clock) != TransitionOutcome.Applied)
+        {
+            return Result<Unit>.Success(Unit.Value);
+        }
 
         try
         {
