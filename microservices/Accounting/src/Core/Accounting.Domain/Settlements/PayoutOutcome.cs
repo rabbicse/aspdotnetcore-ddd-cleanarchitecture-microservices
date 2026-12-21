@@ -1,3 +1,4 @@
+using Accounting.Domain.Monetary;
 using Accounting.Domain.SeedWork;
 
 namespace Accounting.Domain.Settlements;
@@ -32,7 +33,7 @@ public sealed class PayoutOutcome : AggregateRoot<Guid>
 
     public bool Succeeded { get; private set; }
 
-    /// <summary><c>bank-declined</c> or <c>attempts-exhausted</c> when it failed.</summary>
+    /// <summary><c>bank-declined</c>, <c>attempts-exhausted</c> or <c>invalid-request</c> when it failed.</summary>
     public string? ReasonCode { get; private set; }
 
     public Guid EventId { get; private set; }
@@ -40,6 +41,10 @@ public sealed class PayoutOutcome : AggregateRoot<Guid>
     public DateTime OccurredAt { get; private set; }
 
     public DateTime RecordedAt { get; private set; }
+
+    /// <summary>Whether a later result for the same withdrawal says the opposite. The first outcome stands; the
+    /// contradiction is only logged (the reconciliation lists Payout and Wallet disagreeing).</summary>
+    public bool Contradicts(bool succeeded) => Succeeded != succeeded;
 
     public static PayoutOutcome Record(
         Guid withdrawalId, Guid payoutId, bool succeeded, string? reasonCode, Guid eventId, DateTime occurredAt, DateTime recordedAt)
@@ -71,10 +76,10 @@ public sealed class WalletBalanceReport : AggregateRoot<Guid>
     /// <summary>For EF Core.</summary>
     private WalletBalanceReport()
     {
-        Currency = string.Empty;
+        Currency = null!;
     }
 
-    private WalletBalanceReport(Guid topUpId, Guid walletId, long balance, string currency, DateTime asOf) : base(topUpId)
+    private WalletBalanceReport(Guid topUpId, Guid walletId, long balance, Currency currency, DateTime asOf) : base(topUpId)
     {
         WalletId = walletId;
         Balance = balance;
@@ -90,24 +95,25 @@ public sealed class WalletBalanceReport : AggregateRoot<Guid>
     /// <summary>The wallet's balance after the top-up, minor units (Wallet's <c>Balance</c>: holds included).</summary>
     public long Balance { get; private set; }
 
-    public string Currency { get; private set; }
+    public Currency Currency { get; private set; }
 
     /// <summary>The top-up's <c>occurred-on</c>.</summary>
     public DateTime AsOf { get; private set; }
 
-    public static WalletBalanceReport Record(Guid topUpId, Guid walletId, long balance, string currency, DateTime asOf)
+    /// <summary>The reported balance with its currency (<see cref="Balance"/> and <see cref="Currency"/>).</summary>
+    public Money ReportedBalance => Money.Restore(Balance, Currency);
+
+    /// <param name="balance">Never negative, an ISO 4217 currency: <see cref="Money"/> checked both.</param>
+    public static WalletBalanceReport Record(Guid topUpId, Guid walletId, Money balance, DateTime asOf)
     {
+        ArgumentNullException.ThrowIfNull(balance);
         if (topUpId == Guid.Empty || walletId == Guid.Empty)
         {
             throw new DomainException("A balance report needs the top-up and the wallet.");
         }
 
-        if (balance < 0)
-        {
-            throw new DomainException("A wallet balance cannot be negative.");
-        }
-
-        return new WalletBalanceReport(topUpId, walletId, balance, currency, DateTime.SpecifyKind(asOf.ToUniversalTime(), DateTimeKind.Utc));
+        return new WalletBalanceReport(topUpId, walletId, balance.Amount, balance.Currency,
+            DateTime.SpecifyKind(asOf.ToUniversalTime(), DateTimeKind.Utc));
     }
 
     protected override Guid GenerateNewId() => Guid.CreateVersion7();

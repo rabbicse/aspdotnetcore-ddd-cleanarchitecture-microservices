@@ -5,14 +5,15 @@ namespace Accounting.Application.UseCases.Reports;
 /// <summary>Builds the reports from the totals and items the queries return. Pure, so unit-tested without a database.</summary>
 public static class LedgerReports
 {
-    /// <summary>Every account of the chart, per currency it has entries in (an account without entries shows BDT zeros).</summary>
+    /// <summary>Every account of the chart, per currency it has entries in (an empty ledger shows zeros in the chart's
+    /// <see cref="ChartOfAccounts.FunctionalCurrency"/>).</summary>
     public static IReadOnlyList<AccountBalanceDto> Balances(IReadOnlyList<AccountTotals> totals)
     {
         ArgumentNullException.ThrowIfNull(totals);
         var currencies = totals.Select(total => total.Currency).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (currencies.Count == 0)
         {
-            currencies.Add("BDT");
+            currencies.Add(ChartOfAccounts.FunctionalCurrency.Code);
         }
 
         return

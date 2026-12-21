@@ -1,3 +1,5 @@
+using Accounting.Domain.Monetary;
+
 namespace Accounting.Domain.Accounts;
 
 /// <summary>
@@ -6,6 +8,12 @@ namespace Accounting.Domain.Accounts;
 /// </summary>
 public static class ChartOfAccounts
 {
+    /// <summary>
+    /// The ledger's functional currency: the one its accounts are kept and reported in when nothing says otherwise (an
+    /// empty ledger's balances and trial balance show it). Entries still carry their own currency.
+    /// </summary>
+    public static Currency FunctionalCurrency { get; } = Currency.Create("BDT");
+
     /// <summary>Money the card gateway owes us for approved top-ups. Its settlement to the bank is not an event yet.</summary>
     public const string CardClearing = "card-clearing";
 

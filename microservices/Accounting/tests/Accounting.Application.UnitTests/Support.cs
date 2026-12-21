@@ -20,14 +20,11 @@ public sealed class InMemoryLedger : IJournalRepository, ISettlementRepository, 
 
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 17, 12, 0, 0, TimeSpan.Zero));
 
-    public Task<bool> ExistsAsync(string kind, Guid sourceId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Entries.Any(entry => entry.Kind == kind && entry.SourceId == sourceId));
-
     public Task<JournalEntry?> FindAsync(Guid entryId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Entries.FirstOrDefault(entry => entry.Id == entryId));
 
-    public Task<JournalEntry?> FindBySourceAsync(Guid sourceId, IReadOnlyList<string> kinds, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Entries.FirstOrDefault(entry => entry.SourceId == sourceId && kinds.Contains(entry.Kind)));
+    public Task<IReadOnlyList<JournalEntry>> FindBySourceAsync(Guid sourceId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<JournalEntry>>([.. Entries.Where(entry => entry.SourceId == sourceId)]);
 
     public void Add(JournalEntry entry) => Entries.Add(entry);
 

@@ -22,7 +22,7 @@ public class LedgerApiTests(AccountingAPIFactory factory) : IClassFixture<Accoun
     private async Task<(Guid Wallet, Guid TopUp)> TopUpAsync(long amount, long reportedBalance)
     {
         var e = new WalletToppedUpIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), amount, "BDT", reportedBalance);
-        await RecordAsync(PostingRules.For(e, e.EventId));
+        await RecordAsync(AccountingEventTranslator.For(e, e.EventId));
         return (e.WalletId, e.TopUpId);
     }
 
@@ -46,7 +46,7 @@ public class LedgerApiTests(AccountingAPIFactory factory) : IClassFixture<Accoun
 
         var page = await client.GetFromJsonAsync<PagedDto<JournalEntryDto>>(new Uri($"/api/journal-entries?walletId={wallet}", UriKind.Relative));
         var entry = Assert.Single(page!.Items);
-        Assert.Equal((EntryKind.TopUp, topUp, 12_345L, "wallet.topped-up.v1"), (entry.Kind, entry.SourceId, entry.Amount, entry.SourceEvent));
+        Assert.Equal((EntryKind.TopUp.Code, topUp, 12_345L, "wallet.topped-up.v1"), (entry.Kind, entry.SourceId, entry.Amount, entry.SourceEvent));
         Assert.Equal(JournalEntry.IdFor(EntryKind.TopUp, topUp), entry.Id);
 
         var one = await client.GetFromJsonAsync<JournalEntryDto>(new Uri($"/api/journal-entries/{entry.Id}", UriKind.Relative));
@@ -70,6 +70,19 @@ public class LedgerApiTests(AccountingAPIFactory factory) : IClassFixture<Accoun
 
         Assert.All(past!.Accounts, account => Assert.Equal(0, account.Balance));
         Assert.Equal(All.Count, past.Accounts.Count);
+    }
+
+    [Fact]
+    public async Task The_journal_filters_by_kind_and_an_unknown_kind_matches_nothing()
+    {
+        var (_, topUp) = await TopUpAsync(77, 77);
+        using var client = factory.CreateClient();
+
+        var topUps = await client.GetFromJsonAsync<PagedDto<JournalEntryDto>>(new Uri($"/api/journal-entries?kind=top-up&sourceId={topUp}", UriKind.Relative));
+        var fees = await client.GetFromJsonAsync<PagedDto<JournalEntryDto>>(new Uri("/api/journal-entries?kind=fee", UriKind.Relative));
+
+        Assert.Equal(EntryKind.TopUp.Code, Assert.Single(topUps!.Items).Kind);
+        Assert.Equal((0, 0), (fees!.Total, fees.Items.Count));
     }
 
     [Fact]
@@ -102,7 +115,7 @@ public class LedgerApiTests(AccountingAPIFactory factory) : IClassFixture<Accoun
         Assert.Equal(reversal!.Id, again!.Id);
         // The reversal lives on its own controller; Location still points at the ledger's entry endpoint.
         Assert.Equal($"/api/journal-entries/{reversal.Id}", first.Headers.Location!.AbsolutePath);
-        Assert.Equal((EntryKind.Reversal, entryId, "anonymous"), (reversal.Kind, reversal.ReversesEntryId!.Value, reversal.PostedBy));
+        Assert.Equal((EntryKind.Reversal.Code, entryId, "anonymous"), (reversal.Kind, reversal.ReversesEntryId!.Value, reversal.PostedBy));
 
         var original = await client.GetFromJsonAsync<JournalEntryDto>(new Uri($"/api/journal-entries/{entryId}", UriKind.Relative));
         Assert.Equal(reversal.Id, original!.ReversedByEntryId);
@@ -120,11 +133,11 @@ public class LedgerApiTests(AccountingAPIFactory factory) : IClassFixture<Accoun
     {
         var (wallet, _) = await TopUpAsync(1_000, reportedBalance: 1_500); // Wallet says 1,500, the ledger knows 1,000
         var withdrawalId = Guid.NewGuid();
-        await RecordAsync(PostingRules.For(new PayoutRequestedIntegrationEvent(withdrawalId, Guid.NewGuid(), 200, "BDT"), Guid.NewGuid()));
+        await RecordAsync(AccountingEventTranslator.For(new PayoutRequestedIntegrationEvent(withdrawalId, Guid.NewGuid(), 200, "BDT"), Guid.NewGuid()));
         var paid = new PayoutSucceededIntegrationEvent(Guid.NewGuid(), withdrawalId, 1);
-        await RecordAsync(PostingRules.For(paid, paid.EventId));
+        await RecordAsync(AccountingEventTranslator.For(paid, paid.EventId));
         var parked = new PayoutSucceededIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), 1); // no amount known yet
-        await RecordAsync(PostingRules.For(parked, parked.EventId));
+        await RecordAsync(AccountingEventTranslator.For(parked, parked.EventId));
         using var client = factory.CreateClient();
 
         var report = await client.GetFromJsonAsync<ReconciliationDto>(new Uri("/api/reconciliation", UriKind.Relative));

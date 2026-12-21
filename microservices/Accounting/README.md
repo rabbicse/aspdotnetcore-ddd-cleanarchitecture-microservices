@@ -19,7 +19,9 @@ Owns: `JournalEntry` (with its `JournalLine`s), the chart of accounts, and two s
 ## Chart of accounts
 
 Seeded by the initial migration (table `accounts`) from `ChartOfAccounts` in the Domain. Money is in minor units
-(poisha; 1 BDT = 100) and every entry carries its currency (BDT only today).
+(poisha; 1 BDT = 100) and every entry carries its currency (BDT only today: the chart's `FunctionalCurrency`, which
+an empty ledger's balances are shown in). Amounts and currencies are the `Money` and `Currency` value objects in the
+Domain; the columns stay `bigint` and `varchar(3)`.
 
 | Number | Code | Type | Meaning |
 |---|---|---|---|
@@ -44,8 +46,11 @@ appear in the trial balance.
 
 ## Posting rules
 
-`PostingRules` (Application) maps each event to one command; every rule is unit-tested. Kind + source id is the
-entry's **business key** (unique index), and the entry id is derived from it (UUID v8 of
+`PostingPolicy` (Domain) drafts the entry of each business fact and owns which outcomes exclude each other;
+`SettlementPolicy` (Domain) decides when a withdrawal's bank leg is due. `AccountingEventTranslator` (Application) only
+translates each event's payload into their inputs (ids, `Money`) and one command; the handler loads the entries about
+the source, asks the policies and saves. Every rule is unit-tested in the Domain. Kind (`EntryKind`, stored as its
+code) + source id is the entry's **business key** (unique index), and the entry id is derived from it (UUID v8 of
 `SHA-256("journal-entry:{kind}:{sourceId}")`), so the same fact always has the same id.
 
 | Event (topic) | Entry kind, source id | Debit | Credit |
@@ -71,7 +76,11 @@ entry's **business key** (unique index), and the entry id is derived from it (UU
   remove this wait is listed under [Contract gaps](#contract-gaps).
 - A late or contradicting end of a finished transfer or withdrawal (`transfer-rejected` after `transfer-completed`,
   `withdrawal-completed` after `withdrawal-released`, a `payout.failed` after a recorded success) is logged as a
-  warning and ignored, never posted, never dead-lettered.
+  warning and ignored, never posted, never dead-lettered. The database backs the exclusion: a filtered unique index
+  per pair (`ux_journal_entries_transfer_outcome`, `ux_journal_entries_withdrawal_outcome`: one row per `source_id`
+  where `kind` is either end), so two consumers racing with both ends cannot both commit. The migration that adds them
+  (`ExclusiveOutcomeIndexes`) fails on a ledger that already holds both ends for one source id; its comment has the
+  query to run before deploying on an existing database.
 - `card-clearing` grows and `bank-settlement` goes into credit, because the card gateway's settlement to the bank (Dr
   `bank-settlement` / Cr `card-clearing`) and any funding of the bank account are not events today.
 
@@ -82,7 +91,8 @@ entry's **business key** (unique index), and the entry id is derived from it (UU
 | At least two lines, amounts > 0, debits = credits | `Post`/`Reverse` throw `DomainException` | deferred constraint trigger `journal_*_balanced` checks each entry at commit (also amount = debits, lines' currency/time/source = the entry's); check constraints `amount > 0`, `side IN ('Debit','Credit')` |
 | Accounts from the chart | `ChartOfAccounts.Find` | foreign key `journal_lines.account_code → accounts.code` |
 | Customer lines name a wallet, others never | checked per line | |
-| One entry per business key | `ExistsAsync` before posting | unique index `(kind, source_id)`; primary key = derived id |
+| One entry per business key | `PostingPolicy.Decide` on the source's entries before posting | unique index `(kind, source_id)`; primary key = derived id |
+| A transfer or withdrawal ends one way | `PostingPolicy.Decide` (`ExclusiveOutcomes`) | filtered unique indexes on `source_id` per pair of ends |
 | Append-only | no method changes an entry; repositories have no update/delete; the unit of work refuses modified or deleted rows | `BEFORE UPDATE OR DELETE` row triggers and `BEFORE TRUNCATE` statement triggers on `journal_entries`, `journal_lines`, `payout_outcomes`, `wallet_balance_reports` (SQLSTATE 55000) |
 | Corrections | `Reverse`: a new entry with the sides swapped, effective now; a reversal cannot be reversed; an entry is reversed at most once (business key `reversal` + original id) | the same unique index |
 
@@ -99,7 +109,8 @@ Following [docs/idempotency.md](../../docs/idempotency.md):
   are no-ops. So the same fact republished under a new event id posts nothing.
 - **Concurrent duplicates**: two consumers posting the same fact at once both pass the existence check; the unique
   index lets one commit, the other fails (`DuplicateEntryException`), the transport retries it, and the retry finds the
-  entry and does nothing.
+  entry and does nothing. Two consumers posting *opposite* ends of one transfer or withdrawal at once meet the same
+  way on the filtered outcome index; the retry finds the winner's end and ignores itself as a contradiction.
 - **Out of order**: four topics, no ordering between them. Every rule posts on its own, holds and releases net per
   transfer or withdrawal whatever the order, and the bank leg waits for whichever of its two inputs comes last.
 - **Requests**: the only `POST` is a state transition (reverse an entry), idempotent by state: asking again returns
@@ -187,10 +198,11 @@ healthy. Configuration: `ConnectionStrings:AccountingConnection` (through PgBoun
 ## Layout
 
 ```text
-src/Core/Accounting.Domain                    Accounts/ (chart), Journal/ (JournalEntry, JournalLine, EntryKind, port),
-                                              Settlements/ (PayoutOutcome, WalletBalanceReport, port), SeedWork/
-src/Application/Accounting.Application        IntegrationEvents/ (topics, consumed events, AccountingConsumer),
-                                              UseCases/Posting (PostingRules, RecordAccountingEventCommand),
+src/Core/Accounting.Domain                    Accounts/ (chart), Journal/ (JournalEntry, JournalLine, EntryKind, PostingPolicy,
+                                              port), Settlements/ (PayoutOutcome, WalletBalanceReport, SettlementPolicy,
+                                              port), Monetary/ (Money, Currency), SeedWork/
+src/Application/Accounting.Application        IntegrationEvents/ (topics, consumed events, AccountingEventTranslator,
+                                              AccountingConsumer), UseCases/Posting (RecordAccountingEventCommand),
                                               UseCases/Journal (ReverseEntryCommand), UseCases/Reports (queries, DTOs, LedgerReports)
 src/Infrastructures/Accounting.Infrastructure Persistence/ (DbContext, configurations, repositories, unit of work,
                                               queries, LedgerGuards, migrations), Messaging/, Authentication/, Observability/

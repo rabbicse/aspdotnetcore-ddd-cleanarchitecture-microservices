@@ -1,4 +1,5 @@
 using Accounting.Domain.Journal;
+using Accounting.Domain.Monetary;
 using Accounting.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -15,7 +16,7 @@ public sealed class LedgerGuardTests(PostgresFixture database)
 
     private static async Task<JournalEntry> SeedTopUpAsync(string connectionString)
     {
-        var entry = JournalEntry.Post(EntryKind.TopUp, Guid.NewGuid(), "wallet.topped-up.v1", Guid.NewGuid(), "BDT", When, When,
+        var entry = JournalEntry.Post(EntryKind.TopUp, Guid.NewGuid(), "wallet.topped-up.v1", Guid.NewGuid(), Currency.Create("BDT"), When, When,
             "top-up", [LineDraft.Debit(CardClearing, 100), LineDraft.Credit(CustomerWallets, 100, Guid.NewGuid())]);
         await using var context = PostgresFixture.CreateDbContext(connectionString);
         context.JournalEntries.Add(entry);
@@ -56,7 +57,7 @@ public sealed class LedgerGuardTests(PostgresFixture database)
         await using (var context = PostgresFixture.CreateDbContext(connectionString))
         {
             context.PayoutOutcomes.Add(Domain.Settlements.PayoutOutcome.Record(Guid.NewGuid(), Guid.NewGuid(), true, null, Guid.NewGuid(), When, When));
-            context.WalletBalanceReports.Add(Domain.Settlements.WalletBalanceReport.Record(Guid.NewGuid(), Guid.NewGuid(), 5, "BDT", When));
+            context.WalletBalanceReports.Add(Domain.Settlements.WalletBalanceReport.Record(Guid.NewGuid(), Guid.NewGuid(), Money.Create(5, "BDT"), When));
             await context.SaveChangesAsync();
         }
 

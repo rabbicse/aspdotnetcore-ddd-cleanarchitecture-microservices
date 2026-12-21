@@ -1,4 +1,5 @@
 using Accounting.Domain.Accounts;
+using Accounting.Domain.Monetary;
 
 namespace Accounting.Domain.Journal;
 
@@ -22,10 +23,10 @@ public sealed class JournalLine
     private JournalLine()
     {
         AccountCode = string.Empty;
-        Currency = string.Empty;
+        Currency = null!;
     }
 
-    internal JournalLine(Guid entryId, int lineNumber, LineDraft draft, string currency, DateTime effectiveAt, Guid sourceId)
+    internal JournalLine(Guid entryId, int lineNumber, LineDraft draft, Currency currency, DateTime effectiveAt, Guid sourceId)
     {
         EntryId = entryId;
         LineNumber = lineNumber;
@@ -53,7 +54,7 @@ public sealed class JournalLine
     /// <summary>The wallet of a customer account's line (its sub-ledger); <see langword="null"/> on the other accounts.</summary>
     public Guid? WalletId { get; private set; }
 
-    public string Currency { get; private set; }
+    public Currency Currency { get; private set; }
 
     public DateTime EffectiveAt { get; private set; }
 

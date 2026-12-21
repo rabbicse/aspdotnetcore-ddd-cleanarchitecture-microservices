@@ -6,14 +6,14 @@ namespace Accounting.Domain.Journal;
 /// </summary>
 public interface IJournalRepository
 {
-    /// <summary>Whether the entry of <paramref name="kind"/> about <paramref name="sourceId"/> is posted (the business key).</summary>
-    Task<bool> ExistsAsync(string kind, Guid sourceId, CancellationToken cancellationToken = default);
-
     /// <summary>The entry with its lines, untracked, or <see langword="null"/>.</summary>
     Task<JournalEntry?> FindAsync(Guid entryId, CancellationToken cancellationToken = default);
 
-    /// <summary>The first entry of one of <paramref name="kinds"/> about <paramref name="sourceId"/>, untracked, or <see langword="null"/>.</summary>
-    Task<JournalEntry?> FindBySourceAsync(Guid sourceId, IReadOnlyList<string> kinds, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Every saved entry about <paramref name="sourceId"/> (its business key's source: a top-up, transfer or withdrawal),
+    /// with its lines, untracked, oldest first: what <see cref="PostingPolicy"/> and the settlement policy decide on.
+    /// </summary>
+    Task<IReadOnlyList<JournalEntry>> FindBySourceAsync(Guid sourceId, CancellationToken cancellationToken = default);
 
     void Add(JournalEntry entry);
 }

@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using Accounting.Domain.Accounts;
+using Accounting.Domain.Monetary;
 using Accounting.Domain.SeedWork;
 
 namespace Accounting.Domain.Journal;
@@ -20,8 +20,9 @@ namespace Accounting.Domain.Journal;
 /// <item>Its id is derived from its business key (kind + source id, <see cref="IdFor"/>), so the same fact always
 /// gets the same id, and the unique key (kind, source id) lets a fact be posted once.</item>
 /// </list>
+/// Which accounts a fact posts to, and whether it may be posted at all, is <see cref="PostingPolicy"/>'s decision.
 /// </remarks>
-public sealed partial class JournalEntry : AggregateRoot<Guid>
+public sealed class JournalEntry : AggregateRoot<Guid>
 {
     public const int MaxDescriptionLength = 200;
     public const int MaxNameLength = 100;
@@ -31,15 +32,15 @@ public sealed partial class JournalEntry : AggregateRoot<Guid>
     /// <summary>For EF Core.</summary>
     private JournalEntry()
     {
-        Kind = string.Empty;
-        Currency = string.Empty;
+        Kind = null!;
+        Currency = null!;
         SourceEvent = string.Empty;
         Description = string.Empty;
         PostedBy = string.Empty;
     }
 
     private JournalEntry(
-        Guid id, string kind, Guid sourceId, string sourceEvent, Guid? sourceEventId, string currency, long amount,
+        Guid id, EntryKind kind, Guid sourceId, string sourceEvent, Guid? sourceEventId, Currency currency, long amount,
         DateTime effectiveAt, DateTime recordedAt, string description, string postedBy, Guid? reversesEntryId) : base(id)
     {
         Kind = kind;
@@ -55,8 +56,8 @@ public sealed partial class JournalEntry : AggregateRoot<Guid>
         ReversesEntryId = reversesEntryId;
     }
 
-    /// <summary>What the entry records (<see cref="EntryKind"/>).</summary>
-    public string Kind { get; private set; }
+    /// <summary>What the entry records.</summary>
+    public EntryKind Kind { get; private set; }
 
     /// <summary>The business id it is about: top-up, transfer or withdrawal id; for a reversal, the reversed entry (its lines keep the original business id).</summary>
     public Guid SourceId { get; private set; }
@@ -67,11 +68,14 @@ public sealed partial class JournalEntry : AggregateRoot<Guid>
     /// <summary>The event's id (the first delivery that posted it); <see langword="null"/> for a reversal.</summary>
     public Guid? SourceEventId { get; private set; }
 
-    /// <summary>ISO 4217, upper case (BDT today).</summary>
-    public string Currency { get; private set; }
+    /// <summary>ISO 4217 (BDT today); every line repeats it.</summary>
+    public Currency Currency { get; private set; }
 
     /// <summary>The entry's size: the sum of its debits (= the sum of its credits), minor units.</summary>
     public long Amount { get; private set; }
+
+    /// <summary>The entry's size with its currency (<see cref="Amount"/> and <see cref="Currency"/>; not stored apart).</summary>
+    public Money Total => Money.Restore(Amount, Currency);
 
     /// <summary>The business time (the event's <c>occurred-on</c>); "as of" queries go by it.</summary>
     public DateTime EffectiveAt { get; private set; }
@@ -90,24 +94,34 @@ public sealed partial class JournalEntry : AggregateRoot<Guid>
     public IReadOnlyList<JournalLine> Lines => _lines.AsReadOnly();
 
     /// <summary>The stable id of the entry of <paramref name="kind"/> about <paramref name="sourceId"/>: a UUID version 8
-    /// from the first 16 bytes of SHA-256("journal-entry:" kind ":" sourceId).</summary>
-    public static Guid IdFor(string kind, Guid sourceId)
+    /// from the first 16 bytes of SHA-256("journal-entry:" kind code ":" sourceId).</summary>
+    public static Guid IdFor(EntryKind kind, Guid sourceId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
+        ArgumentNullException.ThrowIfNull(kind);
         Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
-        SHA256.HashData(Encoding.UTF8.GetBytes($"journal-entry:{kind}:{sourceId:D}"), hash);
+        SHA256.HashData(Encoding.UTF8.GetBytes($"journal-entry:{kind.Code}:{sourceId:D}"), hash);
         var bytes = hash[..16];
         bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80); // version 8
         bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80); // RFC 9562 variant
         return new Guid(bytes, bigEndian: true);
     }
 
+    /// <summary>Posts the entry <see cref="PostingPolicy"/> drafted, from an event.</summary>
+    /// <exception cref="DomainException">The entry breaks a rule (see the remarks of <see cref="JournalEntry"/>).</exception>
+    public static JournalEntry Post(PostingDraft draft, string sourceEvent, Guid? sourceEventId, DateTime effectiveAt, DateTime recordedAt)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return Post(draft.Kind, draft.SourceId, sourceEvent, sourceEventId, draft.Currency, effectiveAt, recordedAt,
+            draft.Description, draft.Lines);
+    }
+
     /// <summary>Posts a balanced entry from an event.</summary>
     /// <exception cref="DomainException">The entry breaks a rule (see the remarks of <see cref="JournalEntry"/>).</exception>
     public static JournalEntry Post(
-        string kind, Guid sourceId, string sourceEvent, Guid? sourceEventId, string currency, DateTime effectiveAt,
+        EntryKind kind, Guid sourceId, string sourceEvent, Guid? sourceEventId, Currency currency, DateTime effectiveAt,
         DateTime recordedAt, string description, IReadOnlyList<LineDraft> lines)
     {
+        ArgumentNullException.ThrowIfNull(kind);
         if (kind == EntryKind.Reversal)
         {
             throw new DomainException("A reversal is posted with Reverse, not Post.");
@@ -144,15 +158,12 @@ public sealed partial class JournalEntry : AggregateRoot<Guid>
     }
 
     private static JournalEntry Create(
-        string kind, Guid sourceId, string sourceEvent, Guid? sourceEventId, string currency, DateTime effectiveAt,
+        EntryKind kind, Guid sourceId, string sourceEvent, Guid? sourceEventId, Currency currency, DateTime effectiveAt,
         DateTime recordedAt, string description, string postedBy, Guid? reversesEntryId, Guid lineSourceId, IReadOnlyList<LineDraft> lines)
     {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(currency);
         ArgumentNullException.ThrowIfNull(lines);
-
-        if (!EntryKind.IsKnown(kind))
-        {
-            throw new DomainException($"Unknown entry kind '{kind}'.");
-        }
 
         if (sourceId == Guid.Empty)
         {
@@ -167,11 +178,6 @@ public sealed partial class JournalEntry : AggregateRoot<Guid>
         if (string.IsNullOrWhiteSpace(postedBy) || postedBy.Length > MaxNameLength)
         {
             throw new DomainException("An entry needs who posted it.");
-        }
-
-        if (currency is null || !CurrencyCode().IsMatch(currency))
-        {
-            throw new DomainException($"'{currency}' is not an ISO 4217 currency code.");
         }
 
         if (lines.Count < 2)
@@ -250,7 +256,4 @@ public sealed partial class JournalEntry : AggregateRoot<Guid>
     }
 
     protected override Guid GenerateNewId() => Guid.CreateVersion7();
-
-    [GeneratedRegex("^[A-Z]{3}$")]
-    private static partial Regex CurrencyCode();
 }

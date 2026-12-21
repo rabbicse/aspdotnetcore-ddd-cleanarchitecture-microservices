@@ -7,4 +7,9 @@
     <PackageReference Include="Mehedi.Core.SharedKernel" />
   </ItemGroup>
 
+  <!-- The EF value converters rebuild stored values through the value objects' internal Restore factories. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Accounting.Infrastructure" />
+  </ItemGroup>
+
 </Project>

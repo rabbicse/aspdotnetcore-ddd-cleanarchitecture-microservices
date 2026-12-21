@@ -1,5 +1,6 @@
 using Accounting.Application.Abstractions;
 using Accounting.Domain.Journal;
+using Accounting.Domain.Monetary;
 using Accounting.Infrastructure.Messaging;
 using Accounting.Infrastructure.Persistence;
 using Mehedi.EventBus.Kafka;
@@ -30,7 +31,7 @@ public sealed class LedgerStoreTests : IDisposable
         new(new DbContextOptionsBuilder<AccountingDbContext>().UseSqlite(_connection).Options);
 
     private static JournalEntry TopUp(Guid topUpId) => JournalEntry.Post(
-        EntryKind.TopUp, topUpId, "wallet.topped-up.v1", Guid.NewGuid(), "BDT", When, When, "top-up",
+        EntryKind.TopUp, topUpId, "wallet.topped-up.v1", Guid.NewGuid(), Currency.Create("BDT"), When, When, "top-up",
         [LineDraft.Debit(CardClearing, 100), LineDraft.Credit(CustomerWallets, 100, Guid.NewGuid())]);
 
     [Fact]
@@ -87,6 +88,43 @@ public sealed class LedgerStoreTests : IDisposable
 
         await using var second = CreateContext();
         second.JournalEntries.Add(TopUp(topUpId));
+        await Assert.ThrowsAsync<DuplicateEntryException>(() => new UnitOfWork(second, NullLogger<UnitOfWork>.Instance).SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task Kinds_and_currencies_are_stored_as_their_codes_and_read_back_as_value_objects()
+    {
+        var topUpId = Guid.NewGuid();
+        await using (var context = CreateContext())
+        {
+            context.JournalEntries.Add(TopUp(topUpId));
+            await new UnitOfWork(context, NullLogger<UnitOfWork>.Instance).SaveChangesAsync();
+        }
+
+        await using var read = CreateContext();
+        var entry = await read.JournalEntries.AsNoTracking().Include(e => e.Lines).SingleAsync(e => e.SourceId == topUpId && e.Kind == EntryKind.TopUp);
+        Assert.Same(EntryKind.TopUp, entry.Kind);
+        Assert.Equal(Money.Create(100, "BDT"), entry.Total);
+        Assert.All(entry.Lines, line => Assert.Equal(Currency.Create("BDT"), line.Currency));
+        Assert.Contains("top-up", await read.Database.SqlQueryRaw<string>("SELECT kind AS \"Value\" FROM journal_entries").ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_transfer_or_withdrawal_cannot_end_both_ways_even_when_two_consumers_race()
+    {
+        var transferId = Guid.NewGuid();
+        var wallet = Guid.NewGuid();
+        var amount = Money.Create(100, "BDT");
+        await using (var first = CreateContext())
+        {
+            first.JournalEntries.Add(JournalEntry.Post(PostingPolicy.TransferHold(transferId, wallet, amount), "e", null, When, When));
+            first.JournalEntries.Add(JournalEntry.Post(PostingPolicy.TransferCompleted(transferId, wallet, Guid.NewGuid(), amount), "e", null, When, When));
+            await new UnitOfWork(first, NullLogger<UnitOfWork>.Instance).SaveChangesAsync();
+        }
+
+        // The other consumer checked before the completion was saved, and now saves the release.
+        await using var second = CreateContext();
+        second.JournalEntries.Add(JournalEntry.Post(PostingPolicy.TransferReleased(transferId, wallet, amount, "sender-flagged"), "e", null, When, When));
         await Assert.ThrowsAsync<DuplicateEntryException>(() => new UnitOfWork(second, NullLogger<UnitOfWork>.Instance).SaveChangesAsync());
     }
 

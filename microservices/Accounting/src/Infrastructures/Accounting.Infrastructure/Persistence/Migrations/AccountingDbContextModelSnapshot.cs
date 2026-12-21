@@ -176,6 +176,16 @@ namespace Accounting.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_journal_entries_business_key");
 
+                    b.HasIndex(new[] { "SourceId" }, "ux_journal_entries_transfer_outcome")
+                        .IsUnique()
+                        .HasDatabaseName("ux_journal_entries_transfer_outcome")
+                        .HasFilter("kind IN ('transfer-completed', 'transfer-released')");
+
+                    b.HasIndex(new[] { "SourceId" }, "ux_journal_entries_withdrawal_outcome")
+                        .IsUnique()
+                        .HasDatabaseName("ux_journal_entries_withdrawal_outcome")
+                        .HasFilter("kind IN ('withdrawal-completed', 'withdrawal-released')");
+
                     b.ToTable("journal_entries", null, t =>
                         {
                             t.HasCheckConstraint("ck_journal_entries_amount", "amount > 0");
