@@ -1,0 +1,140 @@
+# promtool unit tests for ha.rules.yml. Run (from devops/observability/alerts-ha):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules ha.rules.test.yml
+rule_files:
+  - ha.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # The standby stops streaming at 10m: the primary (in_recovery 0) fires after 2 minutes; the standby's own 0 never
+  # fires (it is in recovery).
+  - interval: 1m
+    input_series:
+      - series: 'pg_ha_status_streaming_standbys{job="postgres", instance="postgres-exporter:9187", node="postgres"}'
+        values: '1x9 0x10'
+      - series: 'pg_ha_status_in_recovery{job="postgres", instance="postgres-exporter:9187", node="postgres"}'
+        values: '0x20'
+      - series: 'pg_ha_status_streaming_standbys{job="postgres", instance="postgres-standby-exporter:9187", node="postgres-standby"}'
+        values: '0x20'
+      - series: 'pg_ha_status_in_recovery{job="postgres", instance="postgres-standby-exporter:9187", node="postgres-standby"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PostgresStandbyNotStreaming
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: PostgresStandbyNotStreaming
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: postgres
+              instance: postgres-exporter:9187
+              node: postgres
+            exp_annotations:
+              summary: "PostgreSQL primary postgres has no streaming standby"
+              description: >-
+                pg_stat_replication on postgres shows no standby in state streaming. There is no up-to-date copy
+                to promote, and logical decoding (Debezium, slot screening_cdc) waits for the standby's slot
+                (synchronized_standby_slots), so Screening's index stops following. Check postgres-standby's logs; if its
+                slot was invalidated (wal_status lost), re-clone it (docs/manual/11-operations.md, "Re-clone the standby").
+
+  # Replay lag: 100 MiB from 5m on; fires 5 minutes later.
+  - interval: 1m
+    input_series:
+      - series: 'pg_ha_replication_replay_lag_bytes{job="postgres", instance="postgres-exporter:9187", node="postgres", application_name="standby_1", state="streaming", sync_state="async"}'
+        values: '1000x4 104857600x15'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: PostgresReplicationLagHigh
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PostgresReplicationLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: postgres-exporter:9187
+              node: postgres
+              application_name: standby_1
+            exp_annotations:
+              summary: "Standby standby_1 is 100MiB behind postgres"
+              description: >-
+                The standby has not replayed 100MiB of WAL for 5 minutes. Reads on <db>_ro are stale
+                by that much (Wallet's WAIT FOR LSN waits for it, then times out), and a failover now would lose the
+                unreplayed part of asynchronous commits. Look for a long query on the standby blocking replay
+                (pg_stat_activity there), I/O saturation, or a network problem.
+
+  # Failover slot: synced on the standby until 5m, then the synced copy disappears; fires 10 minutes later. A
+  # non-failover logical slot never fires.
+  - interval: 1m
+    input_series:
+      - series: 'pg_ha_slots_failover{job="postgres", instance="postgres-exporter:9187", node="postgres", slot_name="screening_cdc", slot_type="logical", wal_status="reserved"}'
+        values: '1x30'
+      - series: 'pg_ha_slots_failover{job="postgres", instance="postgres-exporter:9187", node="postgres", slot_name="other", slot_type="logical", wal_status="reserved"}'
+        values: '0x30'
+      - series: 'pg_ha_status_in_recovery{job="postgres", instance="postgres-exporter:9187", node="postgres"}'
+        values: '0x30'
+      - series: 'pg_ha_slots_synced{job="postgres", instance="postgres-standby-exporter:9187", node="postgres-standby", slot_name="screening_cdc", slot_type="logical", wal_status="reserved"}'
+        values: '1x4 _x25'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PostgresFailoverSlotNotSynced
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PostgresFailoverSlotNotSynced
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres
+              instance: postgres-exporter:9187
+              node: postgres
+              slot_name: screening_cdc
+              slot_type: logical
+              wal_status: reserved
+            exp_annotations:
+              summary: "Failover slot screening_cdc is not synced to a standby"
+              description: >-
+                screening_cdc is a failover slot on postgres but no standby shows it with synced = true.
+                Check on the standby: sync_replication_slots=on, hot_standby_feedback=on, primary_slot_name set and a
+                dbname in primary_conninfo; pg_replication_slots.slotsync_skip_reason (PostgreSQL 19) says why a sync was
+                skipped.
+
+  # Kafka: kafka-2 stops at 5m. Brokers 3 -> 2 and every partition loses one in-sync replica (3 -> 2): KafkaBrokerMissing
+  # fires, KafkaPartitionBelowMinIsr does not. At 15m a second broker goes: ISR 1, below min.insync.replicas.
+  - interval: 1m
+    input_series:
+      - series: 'kafka_brokers{job="kafka-exporter", instance="kafka-exporter:9308"}'
+        values: '3x4 2x10 1x10'
+      - series: 'kafka_topic_partition_in_sync_replica{job="kafka-exporter", instance="kafka-exporter:9308", topic="wallet.events", partition="0"}'
+        values: '3x4 2x10 1x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: KafkaBrokerMissing
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: KafkaBrokerMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kafka-exporter
+              instance: kafka-exporter:9308
+            exp_annotations:
+              summary: "Kafka cluster has 2 of 3 brokers"
+              description: >-
+                A broker left the cluster. Topics keep working on two (min.insync.replicas=2), but one more loss stops
+                every producer (acks=all) and the KRaft quorum. Bring the broker back; it catches up by itself.
+      - eval_time: 10m
+        alertname: KafkaPartitionBelowMinIsr
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: KafkaPartitionBelowMinIsr
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              topic: wallet.events
+              partition: "0"
+            exp_annotations:
+              summary: "wallet.events[0] has 1 in-sync replica(s), below 2"
+              description: >-
+                Writes to wallet.events partition 0 fail with NotEnoughReplicas; the outbox
+                relays keep the messages and retry, so nothing is lost, but nothing new is published until a second
+                replica is in sync.

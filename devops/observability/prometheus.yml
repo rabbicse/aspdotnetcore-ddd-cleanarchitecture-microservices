@@ -6,6 +6,12 @@ global:
 # (/alerts) and Grafana but are not routed anywhere.
 rule_files:
   - /etc/prometheus/alerts/*.rules.yml
+  # The ha overlay's rules (replication, Kafka ISR), mounted by compose.observability.ha.yml only; empty otherwise.
+  - /etc/prometheus/alerts-ha/*.rules.yml
+
+# The ha overlay's scrape jobs (PostgreSQL exporters), mounted by compose.observability.ha.yml only; empty otherwise.
+scrape_config_files:
+  - /etc/prometheus/scrape.d/*.yml
 
 scrape_configs:
   # Application metrics the API pushed over OTLP, re-exposed by the collector's Prometheus exporter.
