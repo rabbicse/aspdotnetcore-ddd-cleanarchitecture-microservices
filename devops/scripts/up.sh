@@ -4,7 +4,11 @@
 #   devops/scripts/up.sh [overlay ...] [-- <docker compose args>]
 #
 # Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | partners | notification | accounting | web | realtime
-#           | gateway | analytics | audit | observability | loadtest | all
+#           | gateway | analytics | audit | observability | loadtest | scale | ha | all
+#   "scale" runs every API and worker as several replicas (compose.scale.yml plus compose.<overlay>.scale.yml);
+#             only the gateway keeps a host port, so reach the services through it.
+#   "ha"    replicates the infrastructure (compose.ha.yml plus compose.<overlay>.ha.yml): Kafka, PostgreSQL, ...
+#             "all" includes neither; add them: devops/scripts/up.sh all scale ha
 #   "redis" switches the cache from DistCache (default) to Redis.
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
 #   "minio" adds MinIO object storage (bucket kyc-documents).
@@ -42,7 +46,7 @@ devops_dir="$(cd "$script_dir/.." && pwd)"
 compose_dir="$devops_dir/compose"
 env_file="${KYC_ENV_FILE:-$devops_dir/.env}"
 
-want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_partners=0 want_notification=0 want_accounting=0 want_web=0 want_realtime=0 want_gateway=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0
+want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_partners=0 want_notification=0 want_accounting=0 want_web=0 want_realtime=0 want_gateway=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0 want_scale=0 want_ha=0
 any=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -66,9 +70,11 @@ while [[ $# -gt 0 ]]; do
     audit)         want_audit=1 ;;
     observability) want_observability=1 ;;
     loadtest)      want_loadtest=1 ;;
+    scale)         want_scale=1 ;;
+    ha)            want_ha=1 ;;
     all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_partners=1 want_notification=1 want_accounting=1 want_web=1 want_realtime=1 want_gateway=1
                    want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,35p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,41p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -132,6 +138,15 @@ fi
 [[ $want_gateway -eq 1 && $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.gateway.observability.yml")
 # After compose.analytics.yml, which defines analytics-api.
 [[ $want_analytics -eq 1 && $want_identity -eq 1 ]] && files+=(-f "$compose_dir/compose.analytics.identity.yml")
+# Replicated infrastructure, then replicated services: a base file, then each chosen overlay's own file if it has one.
+for mode in ha scale; do
+  var="want_$mode"; [[ ${!var} -eq 1 ]] || continue
+  files+=(-f "$compose_dir/compose.$mode.yml")
+  for svc in postgres redis search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability identity; do
+    var="want_$svc"; f="$compose_dir/compose.$svc.$mode.yml"
+    if [[ ${!var} -eq 1 && -f "$f" ]]; then files+=(-f "$f"); fi
+  done
+done
 [[ $want_loadtest -eq 1 ]]      && files+=(-f "$compose_dir/compose.loadtest.yml")
 
 if [[ $# -eq 0 ]]; then set -- up --build --detach --wait; fi

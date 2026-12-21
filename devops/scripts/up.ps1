@@ -7,7 +7,11 @@
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
   Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | partners | notification | accounting | web | realtime
-            | gateway | analytics | audit | observability | loadtest | all
+            | gateway | analytics | audit | observability | loadtest | scale | ha | all
+    "scale" runs every API and worker as several replicas (compose.scale.yml plus compose.<overlay>.scale.yml);
+            only the gateway keeps a host port, so reach the services through it.
+    "ha"    replicates the infrastructure (compose.ha.yml plus compose.<overlay>.ha.yml): Kafka, PostgreSQL, ...
+            "all" includes neither; add them: .\devops\scripts\up.ps1 all scale ha
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
     "minio" adds MinIO object storage (bucket kyc-documents).
@@ -46,7 +50,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; partners = $false; notification = $false; accounting = $false; web = $false; realtime = $false; gateway = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; partners = $false; notification = $false; accounting = $false; web = $false; realtime = $false; gateway = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false; scale = $false; ha = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -112,6 +116,15 @@ if ($want.realtime -and $want.observability) { $overlays += 'realtime.observabil
 if ($want.gateway -and $want.observability) { $overlays += 'gateway.observability' }
 # After compose.analytics.yml, which defines analytics-api.
 if ($want.analytics -and $want.identity) { $overlays += 'analytics.identity' }
+# Replicated infrastructure, then replicated services: a base file, then each chosen overlay's own file if it has one.
+foreach ($mode in 'ha', 'scale') {
+    if (-not $want[$mode]) { continue }
+    $overlays += $mode
+    foreach ($svc in 'postgres', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'analytics', 'audit', 'observability', 'identity') {
+        $name = "$svc.$mode"
+        if ($want[$svc] -and (Test-Path (Join-Path $composeDir "compose.$name.yml"))) { $overlays += $name; $want[$name] = $true }
+    }
+}
 $overlays += 'loadtest'
 $want['clickhouse'] = $want.analytics -or $want.audit
 $want['audit.observability'] = $want.audit -and $want.observability
