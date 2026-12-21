@@ -3,10 +3,18 @@
  */
 
 /** Request headers the browser may pass to a service. Cookies and anything else stay here. */
-const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "x-correlation-id"];
+const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "x-correlation-id", "x-read-after"];
 
 /** Response headers the browser may see. */
-const forwardedResponseHeaders = ["content-type", "location", "idempotency-replayed", "retry-after", "etag", "x-correlation-id"];
+const forwardedResponseHeaders = [
+  "content-type",
+  "location",
+  "idempotency-replayed",
+  "retry-after",
+  "etag",
+  "x-correlation-id",
+  "x-read-after",
+];
 
 /**
  * Joins the upstream base, the path segments and the query string. Each segment is re-encoded, and dot segments
@@ -18,14 +26,48 @@ export function buildUpstreamUrl(base: string, segments: string[], search: strin
   return `${base}/${path}${search}`;
 }
 
-export function pickRequestHeaders(source: Headers, accessToken: string | null): Headers {
+/**
+ * The headers sent upstream: the allowed ones, the bearer token, and `X-Forwarded-For` with the browser's address, so
+ * the gateway (which trusts this app as a proxy) rate-limits each user on their own instead of every user sharing this
+ * container's address. `trustedHops` is the number of proxies in front of this app (`WEB_TRUSTED_PROXY_HOPS`).
+ */
+export function pickRequestHeaders(source: Headers, accessToken: string | null, trustedHops = trustedProxyHops()): Headers {
   const headers = new Headers();
   for (const name of forwardedRequestHeaders) {
     const value = source.get(name);
     if (value !== null) headers.set(name, value);
   }
   if (accessToken) headers.set("authorization", `Bearer ${accessToken}`);
+  const client = clientAddress(source, trustedHops);
+  if (client) headers.set("x-forwarded-for", client);
   return headers;
+}
+
+/**
+ * The browser's address. Next.js puts the socket's peer into `X-Forwarded-For` when the request has none; with
+ * `trustedHops` proxies in front of this app, each appended one more entry, so the client is the entry that many
+ * places from the right. Anything left of it was written by the client and is not trusted. Without a proxy in front
+ * (hops 0) a client that sends its own `X-Forwarded-For` keeps it (Next.js only fills a missing header): put a proxy
+ * that overwrites it in front when the web app is public, or turn on edge auth, which limits per signed-in user.
+ */
+export function clientAddress(source: Headers, trustedHops = 0): string | null {
+  const entries = (source.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  const index = entries.length - 1 - Math.max(0, trustedHops);
+  const entry = index >= 0 ? entries[index] : undefined;
+  return entry !== undefined && isAddress(entry) ? entry : null;
+}
+
+function trustedProxyHops(): number {
+  const hops = Number.parseInt(process.env.WEB_TRUSTED_PROXY_HOPS ?? "0", 10);
+  return Number.isFinite(hops) && hops > 0 ? hops : 0;
+}
+
+/** An IPv4 or IPv6 address (Node may report an IPv4 peer as `::ffff:a.b.c.d`), no ports, no names. */
+function isAddress(value: string): boolean {
+  return /^(\d{1,3}\.){3}\d{1,3}$/.test(value) || (/^[0-9a-f:.]+$/i.test(value) && value.includes(":"));
 }
 
 /**
