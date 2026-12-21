@@ -49,6 +49,17 @@ devops/scripts/up.sh postgres wallet screening payout partners notification acco
 
 Run it on a stack without the `identity` overlay: with auth on, every API answers `401`.
 
+In scale mode (`up.sh ... gateway scale`) the APIs have no host ports; point the variables at the gateway's routes
+instead (a base URL may carry a path; the tests use relative paths). The message sandbox keeps its own port:
+
+```bash
+devops/scripts/up.sh postgres wallet screening payout partners notification accounting gateway scale
+G=http://localhost:18090
+STORYLINE_KYC_URL=$G/kyc STORYLINE_WALLET_URL=$G/wallet STORYLINE_SCREENING_URL=$G/screening \
+  STORYLINE_PAYOUT_URL=$G/payout STORYLINE_ACCOUNTING_URL=$G/accounting STORYLINE_SANDBOX_URL=http://localhost:18099 \
+  dotnet test tests/Storyline.EndToEndTests
+```
+
 ## CI
 
 `.github/workflows/storyline-e2e.yml` builds the tests, starts the overlays `postgres search wallet screening payout
