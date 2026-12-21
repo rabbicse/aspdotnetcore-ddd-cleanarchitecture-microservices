@@ -27,22 +27,18 @@ public sealed class PayoutsController(IMediator mediator) : ControllerBase
         return result.ToActionResult(this);
     }
 
-    /// <summary>The payout of a withdrawal: <c>GET /api/payouts?withdrawalId=…</c>.</summary>
+    /// <summary>
+    /// The payout of a withdrawal: <c>GET /api/payouts?withdrawalId=…</c>. A missing id is refused by the query's
+    /// validator (400); one that is not a UUID by model binding (400).
+    /// </summary>
     [HttpGet]
     [ProducesResponseType<PayoutDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetByWithdrawal([FromQuery] Guid? withdrawalId, CancellationToken cancellationToken)
     {
-        if (withdrawalId is not { } id || id == Guid.Empty)
-        {
-            return Problem(
-                title: "The request is invalid.",
-                detail: "Query parameter 'withdrawalId' (a UUID) is required.",
-                statusCode: StatusCodes.Status400BadRequest);
-        }
-
-        var result = await mediator.Send(new GetPayoutByWithdrawalQuery(id), cancellationToken).ConfigureAwait(false);
+        var result = await mediator.Send(new GetPayoutByWithdrawalQuery(withdrawalId ?? Guid.Empty), cancellationToken)
+            .ConfigureAwait(false);
         return result.ToActionResult(this);
     }
 }

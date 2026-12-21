@@ -11,3 +11,12 @@ no answer within `Payout:Processor:BankTimeout` is an unknown outcome, asked aga
 failing the payout; results on `payout.results` (stable event ids from the payout id); read API `GET /api/payouts`
 (`payout:read`); payout-worker's `payout.pending.*` gauges drive the Prometheus alert `PayoutsStuckPending`
 (`devops/observability/alerts`, threshold `Payout:Monitoring:StuckAfter`).
+
+Domain shape (follow `.claude/skills/kyc-ddd-patterns`): `Payout` decides through three entry points only:
+`Request` (a request that can never be paid fails at once with `invalid-request` and publishes `payout.failed.v1`, so
+Wallet compensates; only an empty withdrawal id is refused, by `RequestPayoutCommandValidator`), `Advance` (the
+processor: attempt, timeout as unknown outcome, or `attempts-exhausted`) and `ApplyBankAnswer` (returns `Applied`,
+`Ignored`, `Contradicting` or `Stale`; a repeat is a no-op without event). Handlers and `PayoutAttemptRunner` load,
+call, save, log. Every change bumps `Version` (concurrency token next to the lease token); the unit of work throws
+`ConcurrencyConflictException` (Domain SeedWork), the API maps it to 409. A model change needs a migration
+(`dotnet ef migrations add ... --output-dir Persistence/Migrations`).

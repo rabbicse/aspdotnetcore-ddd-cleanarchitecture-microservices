@@ -1,10 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents.Consumed;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Domain.Payouts;
+using Payout.Domain.SeedWork;
 using Payout.Infrastructure.Persistence;
 using Mehedi.EventBus;
 using Mehedi.EventBus.Outbox;
@@ -75,9 +75,9 @@ public sealed class PayoutOutboxTests(PostgresFixture database) : IAsyncLifetime
             await command.ExecuteNonQueryAsync();
         }
 
-        Assert.True(payout.BeginAttempt(harness.Now, PayoutRetryPolicy.Default, TimeSpan.FromSeconds(30)));
+        Assert.Equal(PayoutAdvance.Requested, payout.Advance(harness.Now, PayoutRetryPolicy.Default, TimeSpan.FromSeconds(30), 0));
         claims.Release(payout);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() =>
             scope.ServiceProvider.GetRequiredService<Mehedi.Core.SharedKernel.IUnitOfWork>().SaveChangesAsync());
 
         var stored = await harness.LoadAsync(requested.PayoutId);

@@ -65,11 +65,43 @@ public class PayoutsApiTests(PayoutAPIFactory factory) : IClassFixture<PayoutAPI
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    [Fact]
+    public async Task A_missing_withdrawal_id_is_refused_by_the_querys_validator_as_problem_details()
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(new Uri("/api/payouts", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var problem = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("withdrawalId", out _));
+    }
+
+    [Fact]
+    public async Task A_payout_refused_for_an_invalid_request_reads_as_failed()
+    {
+        var payout = PayoutAggregate.Request(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 0, "BDT", "OK-1", Now);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<PayoutDbContext>();
+            dbContext.Payouts.Add(payout);
+            await dbContext.SaveChangesAsync();
+        }
+
+        using var client = factory.CreateClient();
+        var body = await client.GetFromJsonAsync<FailedBody>(new Uri($"/api/payouts/{payout.Id}", UriKind.Relative));
+
+        Assert.NotNull(body);
+        Assert.Equal(("Failed", "invalid-request", "invalid-amount", 0),
+            (body.Status, body.FailureReason, body.LastError, body.Attempts));
+    }
+
     private async Task<PayoutAggregate> SeedSucceededAsync(string beneficiaryRef)
     {
         var payout = PayoutAggregate.Request(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 12_345, "BDT", beneficiaryRef, Now);
-        payout.BeginAttempt(Now, PayoutRetryPolicy.Default, TimeSpan.FromSeconds(30));
-        payout.Succeed("FB-API-1", Now);
+        payout.Advance(Now, PayoutRetryPolicy.Default, TimeSpan.FromSeconds(30), 0);
+        payout.ApplyBankAnswer(1, BankOutcome.Accepted, "FB-API-1", Now, PayoutRetryPolicy.Default, 0);
 
         using var scope = factory.Services.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<PayoutDbContext>();
@@ -80,4 +112,6 @@ public class PayoutsApiTests(PayoutAPIFactory factory) : IClassFixture<PayoutAPI
 
     private sealed record PayoutBody(
         Guid PayoutId, Guid WithdrawalId, string BeneficiaryRef, string Status, int Attempts, string? BankReference);
+
+    private sealed record FailedBody(string Status, string? FailureReason, string? LastError, int Attempts);
 }

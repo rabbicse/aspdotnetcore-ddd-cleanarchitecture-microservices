@@ -1,7 +1,9 @@
 using Mehedi.Core.SharedKernel;
 using Mehedi.EventBus.Outbox;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Payout.Application.Abstractions;
+using Payout.Domain.SeedWork;
 
 namespace Payout.Infrastructure.Persistence;
 
@@ -13,7 +15,9 @@ namespace Payout.Infrastructure.Persistence;
 /// <remarks>
 /// <c>SaveChanges</c> is one transaction by itself, or joins the one already open (the inbox filter opens one around a
 /// consumer's handlers), so this class opens none. No execution strategy with retries (<c>EnableRetryOnFailure</c>):
-/// a retry would run the staging again. Domain events are cleared only after the commit.
+/// a retry would run the staging again. Domain events are cleared only after the commit. A concurrency check that
+/// fails (the payout's <c>Version</c> or its lease token is not the one read) becomes a
+/// <see cref="ConcurrencyConflictException"/>, so callers need not know EF Core.
 /// </remarks>
 public sealed partial class UnitOfWork(
     PayoutDbContext dbContext,
@@ -37,7 +41,16 @@ public sealed partial class UnitOfWork(
             outbox.Add(outgoing.Topic, outgoing.Key, outgoing.Event);
         }
 
-        var rowsAffected = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        int rowsAffected;
+        try
+        {
+            rowsAffected = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException conflict)
+        {
+            throw new ConcurrencyConflictException(ConcurrencyConflictException.DefaultMessage, conflict);
+        }
+
         LogCommitted(logger, rowsAffected);
 
         aggregates.ForEach(aggregate => aggregate.ClearDomainEvents());

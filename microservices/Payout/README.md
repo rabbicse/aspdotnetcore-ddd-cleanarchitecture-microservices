@@ -20,16 +20,19 @@ Owns: `Payout`.
 
 ```text
 payout.requests ──wallet.payout-requested.v1──► Payout.Worker consumer (inbox transaction)
-                                                  └─ INSERT payouts (Pending, due now); duplicate withdrawalId → ignored
+                                                  └─ INSERT payouts (Pending, due now); duplicate withdrawalId → ignored;
+                                                     a request that can never be paid → INSERT Failed (invalid-request)
+                                                     + payout.failed.v1, the bank is never asked
 Payout.Worker processor, every PollInterval or at once after a full batch:
   1. claim    UPDATE payouts … WHERE id = ANY(ARRAY(SELECT … FOR UPDATE SKIP LOCKED LIMIT n)) → lease (locked_until, lease_token)
+  2. Payout.Advance decides (the runner only loads, calls it, releases the lease and saves):
   2a. due, no answer awaited → attempt: attempts += 1, outcome_unknown = true, answer_due_at = now + BankTimeout
               (= next_attempt_at) and payout.bank-payment-requested.v1 {payoutId, attempt, …} in the outbox: one
-              SaveChanges, checked against the lease token
+              SaveChanges, checked against version and the lease token
   2b. due, answer awaited (answer_due_at passed, no answer) → timeout: last_error = timeout, outcome stays unknown,
               next_attempt_at = now + backoff; the next 2a asks again with the same key, even past MaxAttempts
 Payout.API outbox relay ──► partners.bank-payment-requests (keyed by payoutId) ──► Partners (fake bank)
-partners.bank-payment-results ──► Payout.Worker consumer (inbox transaction), RecordBankAnswerCommand:
+partners.bank-payment-results ──► Payout.Worker consumer (inbox transaction), RecordBankAnswerCommand → Payout.ApplyBankAnswer:
              accepted    → Succeeded + payout.succeeded.v1            ┐ one SaveChanges: status change and outbox row
              declined    → Failed (bank-declined) + payout.failed.v1  │ commit together; the row is fenced (lease ended,
              unavailable → Pending, next_attempt_at = now + backoff   │ new lease token), so a processor holding a lease
@@ -60,9 +63,20 @@ Payout.API outbox relay ──► payout.results (keyed by withdrawalId)
   key until the bank answers definitively, past `MaxAttempts` if need be (backoff capped at `MaxDelay`), because
   failing it would make Wallet release a hold for money that may have left. An accepted or declined answer that
   arrives late (after the deadline) still settles the payout.
+- **The aggregate decides**: `Payout` has three entry points, `Request`, `Advance` (the processor) and
+  `ApplyBankAnswer` (the bank's answers); handlers load, call one, save, log. `ApplyBankAnswer` returns `Applied`,
+  `Ignored` (the same outcome again on a final payout: no change, no event), `Contradicting` (another outcome on a
+  final payout: no change, logged as a warning; a published outcome is never reopened) or `Stale` (a 503 about an
+  older attempt or one already answered, or an answer before any attempt).
+- **Invalid requests**: a `wallet.payout-requested.v1` that can never be paid (no wallet, non-positive amount, a
+  currency that is not three upper-case letters, an empty or longer than 128 characters beneficiary reference) is
+  recorded as a payout that failed at once: `reasonCode` `invalid-request`, `attempts` 0, the broken rule in
+  `lastError` (`invalid-wallet-id`, `invalid-amount`, `invalid-currency`, `invalid-beneficiary-ref`), the offending
+  value not stored. `payout.failed.v1` goes out (stable event id, like every outcome), so Wallet releases the hold
+  instead of waiting forever. Only a request without a withdrawal id (nobody to tell) is refused by
+  `RequestPayoutCommandValidator` and dead-lettered.
 - **Answers for unknown payouts** are logged as a warning and ignored (not dead-lettered): Partners only answers what
-  Payout asked, so such a message is foreign or very old, and retrying it would never help. An answer for a final
-  payout changes nothing (a contradicting one is logged as a warning).
+  Payout asked, so such a message is foreign or very old, and retrying it would never help.
 
 ### Settings (`Payout:Processor`, Payout.Worker)
 
@@ -139,7 +153,7 @@ pending (watched by the alert below). Payout neither logs nor stores the benefic
 |---|---|---|
 | `payout.requests` consumer | Kafka redelivers; Wallet may publish a request again | The inbox drops a redelivered event id (same transaction as the payout row). A new event for a withdrawal that already has a payout is a no-op (`RequestPayoutCommand` finds it; unique index `ux_payouts_withdrawal_id` backs the check), never a dead letter. The topic is keyed by withdrawal id, so one withdrawal's requests are handled one at a time; if two ever raced, the loser's insert fails, the consumer retries, and the retry is the no-op |
 | Bank request | One request per attempt; the outbox relays at least once; a processor that lost its lease | Idempotency key = payout id on every attempt; the bank (Partners) keeps its first definitive answer for the key and re-sends it. Each request's event id is derived from the payout id and the attempt (`StableEventId`), so a relayed copy is the same event (Partners' inbox drops it). The attempt and its request commit together, checked against the lease token: a processor that lost its lease stages nothing |
-| `partners.bank-payment-results` consumer | Kafka redelivers; the bank re-sends its stored answer for every later attempt; an answer may arrive after the deadline, or while a processor holds the payout | The inbox drops a redelivered event id. A final payout ignores any answer (a contradicting one with a warning); a 503 counts only for the latest attempt with an unknown outcome. Recording an answer fences the row (ends the lease, new lease token), so a processor's concurrent save, or a second answer from the same read, fails instead of overwriting it; the consumer retries its own failed save and then finds the payout final |
+| `partners.bank-payment-results` consumer | Kafka redelivers; the bank re-sends its stored answer for every later attempt; an answer may arrive after the deadline, or while a processor holds the payout | The inbox drops a redelivered event id. A final payout ignores any answer (`Payout.ApplyBankAnswer`: a repeat is `Ignored`, a contradicting one is logged as a warning); a 503 counts only for the latest attempt with an unknown outcome. Every change bumps the payout's `version` (concurrency token) and recording an answer also fences the row (ends the lease, new lease token), so a processor's concurrent save, or a second answer from the same read, fails (`ConcurrencyConflictException`) instead of overwriting it; the consumer retries its own failed save and then finds the payout final |
 | `payout.results` | The relay publishes at least once | A payout reaches one final state (domain rule), committed with its outbox row. The event id is derived from the payout id and the event name (`StableEventId`, UUIDv8 over SHA-256) and is the outbox row's primary key, so a second, contradicting result can never be staged. `occurred-on` is the domain event's time |
 | HTTP | — | Read-only (`GET` only): no `Idempotency-Key` needed. A future `POST` follows Wallet's standard ([api.md](../Wallet/docs/api.md#idempotency)) |
 
@@ -149,7 +163,7 @@ Produces:
 
 | Topic | Key | Events |
 |---|---|---|
-| `payout.results` | withdrawalId | `payout.succeeded.v1` (`payoutId`, `withdrawalId`, `attempts`, `bankReference`), `payout.failed.v1` (`payoutId`, `withdrawalId`, `attempts`, `reasonCode`: `bank-declined` or `attempts-exhausted`) |
+| `payout.results` | withdrawalId | `payout.succeeded.v1` (`payoutId`, `withdrawalId`, `attempts`, `bankReference`), `payout.failed.v1` (`payoutId`, `withdrawalId`, `attempts`, `reasonCode`: `bank-declined`, `attempts-exhausted` or `invalid-request`) |
 | `partners.bank-payment-requests` | payoutId | `payout.bank-payment-requested.v1` (`payoutId`, `attempt`, `amount`, `currency`, `beneficiaryRef`) |
 
 Consumes:
@@ -162,8 +176,10 @@ Consumes:
 Every message leaves through a transactional outbox and arrives through an idempotent inbox, with KYC's headers
 (`event-name`, `event-id`, `occurred-on`, W3C trace context). Its own PostgreSQL database (`payout`); no HTTP or
 in-process calls to other services or partners. A malformed request (non-positive amount, bad currency, empty
-beneficiary) or answer (an empty or too long bank reference) fails in the handler and is dead-lettered to
-`payout.dlq` after the consumer's retries.
+beneficiary, no wallet) becomes a failed payout (`invalid-request`, see above), so the withdrawal is compensated; only
+a request without a withdrawal id, or an acceptance with an empty or too long bank reference (the bank may have paid,
+so the payout must stay pending for a human), fails in the handler and is dead-lettered to `payout.dlq` after the
+consumer's retries.
 
 ## Hosts
 
@@ -174,7 +190,7 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
   | Endpoint | Answer |
   |---|---|
   | `GET /api/payouts/{payoutId}` | the payout, `404` if unknown |
-  | `GET /api/payouts?withdrawalId={id}` | the withdrawal's payout, `404` if none, `400` without a UUID |
+  | `GET /api/payouts?withdrawalId={id}` | the withdrawal's payout, `404` if none, `400` without a UUID (the query's validator) |
 
   Body: `payoutId`, `withdrawalId`, `walletId`, `amount`, `currency`, `beneficiaryRef` (masked), `status`
   (`Pending`/`Succeeded`/`Failed`), `attempts`, `nextAttemptAt`, `bankReference`, `failureReason`, `lastError`,
@@ -190,8 +206,10 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
 - **Write store**: `PayoutDbContext` on PostgreSQL (`ConnectionStrings:PayoutConnection`, database `payout` through
   PgBouncer in transaction mode; no `EnableRetryOnFailure`). Tables: `payouts` (migration `AddPayouts`: unique
   `withdrawal_id`, partial index on `next_attempt_at` for pending payouts, lease columns `locked_by`, `locked_until`,
-  `lease_token` as shadow properties; `lease_token` is the concurrency token; `outcome_unknown` from
-  `AddIdempotentPayouts`; `answer_due_at` from `BankOverKafka`), `outbox_messages` and `inbox_messages`
+  `lease_token` as shadow properties; `outcome_unknown` from `AddIdempotentPayouts`; `answer_due_at` from
+  `BankOverKafka`; `version`, the aggregate's optimistic concurrency token, bumped by every change. Two concurrency
+  tokens: `version` and `lease_token` (claims and fencing). The unit of work turns a failed check into
+  `ConcurrencyConflictException`; the API's exception handler answers it with `409`), `outbox_messages` and `inbox_messages`
   (`InitialCreate`). `BankOverKafka` also drops the fake bank's `fake_bank.payments` (created by
   `AddIdempotentPayouts`): the fake bank and its memory moved to the Partners service. Pending payouts carry over: one
   whose last attempt's outcome is unknown is asked again with the same key.
@@ -205,7 +223,8 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
 ```text
 Payout/
 ├── src/
-│   ├── Core/Payout.Domain/                    # Payouts/: Payout aggregate, PayoutRetryPolicy, events, IPayoutRepository
+│   ├── Core/Payout.Domain/                    # Payouts/: Payout aggregate (Request, Advance, ApplyBankAnswer),
+│   │                                          # PayoutRetryPolicy, outcomes, codes, events, IPayoutRepository
 │   ├── Application/Payout.Application/        # UseCases/Payouts: RequestPayoutCommand, Answers (RecordBankAnswerCommand),
 │   │                                          # queries, Processing (PayoutAttemptRunner, IPayoutClaimStore)
 │   ├── Infrastructures/Payout.Infrastructure/ # EF (payouts, claim store with SKIP LOCKED), PayoutProcessor, Kafka

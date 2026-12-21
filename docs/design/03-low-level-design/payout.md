@@ -92,18 +92,27 @@ classDiagram
     Payout ..> PayoutRetryPolicy
 ```
 
-- **Invariants** (`DomainException`): ids not empty; amount positive; currency an ISO 4217 code; beneficiary reference
-  1 to 128 characters (`MaxBeneficiaryRefLength`); bank reference and codes at most 64 characters; only a `Pending`
-  payout changes; an outcome needs a started attempt.
-- **`BeginAttempt`** counts the attempt, sets `OutcomeUnknown = true` and `AnswerDueAt = now + BankTimeout` (also the
+- **`Request`** throws `DomainException` only for an empty payout or withdrawal id. Any other broken rule
+  (`BrokenRule`: wallet id empty, amount not positive, currency not an ISO 4217 code, beneficiary reference not 1 to 128
+  characters, `MaxBeneficiaryRefLength`) creates the payout already `Failed` with `invalid-request` and 0 attempts,
+  `LastError` naming the rule (`invalid-wallet-id`, `invalid-amount`, `invalid-currency`, `invalid-beneficiary-ref`)
+  and the bad value stored empty, raising `PayoutRequestedDomainEvent` then `PayoutFailedDomainEvent`, so Wallet's saga
+  compensates instead of waiting on a dead letter. Bank references and codes are the bank's: kept to 64 characters.
+- **`Version`** (`version`, a concurrency token) starts at 1 and goes up with every change; a stale save throws
+  `ConcurrencyConflictException`. The lease token (`Fence`) stays as the processors' fence.
+- **`Advance(now, policy, answerTimeout, sample)`** decides what a claimed payout does next and returns a
+  `PayoutAdvance` (`NotDue`, `Requested`, `RequestedToResolve`, `TimedOut`, `Failed`): past `AnswerDueAt` it records the
+  unknown outcome (`timeout`); when due it begins an attempt. Beginning an attempt counts it, sets `OutcomeUnknown = true` and `AnswerDueAt = now + BankTimeout` (also the
   next due time, to notice a missing answer) and raises `PayoutBankPaymentRequestedDomainEvent`: the request. Past
   `MaxAttempts` it starts an attempt only to resolve an unknown outcome; with every earlier answer definitive it fails
   the payout with `attempts-exhausted` instead.
-- **Outcomes**: `Succeed` → `Succeeded` with the bank reference; `Decline` → `Failed` (`bank-declined`, the bank's
-  code kept as `LastError`); `ApplyUnavailable` applies a 503 only when it is about the latest attempt and that
-  attempt's outcome is still unknown (else stale, `false`), then `FailTransiently` → `Pending` with
+- **`ApplyBankAnswer(outcome, attempt, ...)`** returns a `BankAnswerOutcome`: `Applied`, `Ignored` (final already with
+  the same outcome), `Contradicting` (final with another outcome: nothing changes, the published outcome stands) or
+  `Stale` (an older attempt, or a 503 for an attempt already answered). Accepted → `Succeeded` with the bank reference;
+  declined → `Failed` (`bank-declined`, the bank's code kept as `LastError`); a 503 applies only to the latest attempt
+  whose outcome is still unknown, then → `Pending` with
   `NextAttemptAt = now + delay`, or `Failed` (`attempts-exhausted`) after the last attempt; `RecordUnknownOutcome`
-  (no answer by `AnswerDueAt`: `timeout`) → `Pending`, still unknown, asked again with the same key, never failed.
+  (inside `Advance`, no answer by `AnswerDueAt`: `timeout`) → `Pending`, still unknown, asked again with the same key, never failed.
   Accepted and declined settle a pending payout whatever attempt they name (they are definitive for the key).
 - **`PayoutRetryPolicy.DelayAfter`**: `min(MaxDelay, BaseDelay · 2^(n-1))` scaled by a jitter factor in
   `[1 - Jitter, 1]`; default 5 attempts, 2 s, 5 min, 0.5.
@@ -114,6 +123,7 @@ classDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> Pending: Request (due now)
+    [*] --> Failed: Request with a broken rule (invalid-request)
     Pending --> Pending: attempt (request in the outbox, answer due by now + BankTimeout)
     Pending --> Pending: 503 for the latest attempt / no answer by the deadline (next_attempt_at = now + backoff)
     Pending --> Succeeded: bank accepted
@@ -130,11 +140,11 @@ registered today: input is checked by the aggregate).
 
 | Request or component | Handler | Result |
 |---|---|---|
-| `RequestPayoutCommand(WithdrawalId, WalletId, Amount, Currency, BeneficiaryRef)` | `RequestPayoutCommandHandler` | `RequestPayoutResult(PayoutId, Created)`; an existing payout for the withdrawal returns `Created: false`; invalid input throws `DomainException` (retried, then `payout.dlq`) |
+| `RequestPayoutCommand(WithdrawalId, WalletId, Amount, Currency, BeneficiaryRef)` | `RequestPayoutCommandHandler` | `RequestPayoutResult(PayoutId, Created)`; an existing payout for the withdrawal returns `Created: false`; a request breaking a rule creates a `Failed` payout (`invalid-request`, published); only empty ids throw (`RequestPayoutCommandValidator`, then `payout.dlq`) |
 | `GetPayoutQuery(PayoutId)` | `GetPayoutQueryHandler` | `Result<PayoutDto>`, `NotFound` |
 | `GetPayoutByWithdrawalQuery(WithdrawalId)` | `GetPayoutByWithdrawalQueryHandler` | `Result<PayoutDto>`, `NotFound` |
-| `RecordBankAnswerCommand(PayoutId, Attempt, Outcome, Detail)` | `RecordBankAnswerCommandHandler` | `BankAnswerResult`: `Applied`, `Ignored` (payout final, or a stale 503; a contradicting answer logged as a warning), `UnknownPayout` (logged, not dead-lettered). Applying an answer fences the row (`IPayoutClaimStore.Fence`: lease ended, new `lease_token`) |
-| `PayoutAttemptRunner.RunAsync(claim)` | not a mediator request; run by `PayoutProcessor` per claimed payout in its own scope | `PayoutAttemptOutcome`: `LeaseLost`, `NotDue`, `Requested` (attempt and request staged), `TimedOut` (deadline passed, outcome unknown), `Failed` (`attempts-exhausted`), `Error` |
+| `RecordBankAnswerCommand(PayoutId, Attempt, Outcome, Detail)` | `RecordBankAnswerCommandHandler` | `BankAnswerResult`: `Applied`, `Ignored` (a repeat), `Contradicting` (logged as a warning), `Stale`, from `Payout.ApplyBankAnswer`; `UnknownPayout` (logged, not dead-lettered). Applying an answer fences the row (`IPayoutClaimStore.Fence`: lease ended, new `lease_token`) |
+| `PayoutAttemptRunner.RunAsync(claim)` | not a mediator request; run by `PayoutProcessor` per claimed payout in its own scope | `PayoutAttemptOutcome`: `LeaseLost`, `NotDue`, `Requested` (attempt and request staged, from `Payout.Advance`), `TimedOut` (deadline passed, outcome unknown), `Failed` (`attempts-exhausted`), `Error` |
 
 Ports: `IPayoutRepository`, `IPayoutClaimStore` (`ClaimDueAsync`, `LoadClaimedAsync`, `Release`, `Fence`),
 `IPayoutQueries`, `IPendingPayoutStatisticsReader` (`UseCases/Payouts/Monitoring/PendingPayouts.cs`, statistics for
@@ -162,7 +172,7 @@ Body: `payoutId`, `withdrawalId`, `walletId`, `amount`, `currency`, `beneficiary
 | Consumed (group `payout`, inbox, dead letters `payout.dlq`) | `payout.requests` | withdrawalId | `wallet.payout-requested.v1` → `PayoutRequestedConsumer` → `RequestPayoutCommand` |
 | Consumed (same group) | `partners.bank-payment-results` | payoutId | `partners.bank-payment-accepted.v1` (`bankReference`), `-declined.v1` (`code`), `-unavailable.v1` (`code`), each with `payoutId`, `attempt` → `BankPaymentResultConsumer` → `RecordBankAnswerCommand` |
 | Published (outbox, relay in Payout.API) | `partners.bank-payment-requests` | payoutId | `payout.bank-payment-requested.v1` (`payoutId`, `attempt`, `amount`, `currency`, `beneficiaryRef`), one per attempt |
-| Published (outbox, relay in Payout.API) | `payout.results` | withdrawalId | `payout.succeeded.v1` (`payoutId`, `withdrawalId`, `attempts`, `bankReference`), `payout.failed.v1` (`payoutId`, `withdrawalId`, `attempts`, `reasonCode`: `bank-declined` or `attempts-exhausted`) |
+| Published (outbox, relay in Payout.API) | `payout.results` | withdrawalId | `payout.succeeded.v1` (`payoutId`, `withdrawalId`, `attempts`, `bankReference`), `payout.failed.v1` (`payoutId`, `withdrawalId`, `attempts`, `reasonCode`: `bank-declined`, `attempts-exhausted` or `invalid-request`) |
 
 Result event ids are stable: `StableEventId.For(eventName, payoutId)` (UUIDv8 over SHA-256), used as the outbox row's
 primary key, so a re-run can never stage a second, contradicting result. A bank request's id is

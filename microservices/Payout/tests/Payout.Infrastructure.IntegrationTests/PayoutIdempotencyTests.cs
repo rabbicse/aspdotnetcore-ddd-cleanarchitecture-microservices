@@ -1,11 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents;
 using Payout.Application.IntegrationEvents.Consumed;
 using Payout.Application.UseCases.Payouts.Answers;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Domain.Payouts;
+using Payout.Domain.SeedWork;
 using Mehedi.EventBus;
 
 namespace Payout.Infrastructure.IntegrationTests;
@@ -29,15 +29,15 @@ public sealed class PayoutIdempotencyTests(PostgresFixture database) : IAsyncLif
         var requested = await harness.RequestAsync("ben-race");
         Assert.Equal([PayoutAttemptOutcome.Requested], await harness.Processor("processor-a").ProcessDueAsync(CancellationToken.None));
 
-        // Twenty answers at once, half accepting, half declining: one wins, the others fail their save (fenced
-        // concurrency token) or, retried, find the payout final.
+        // Twenty answers at once, half accepting, half declining: one wins, the others fail their save (Version and the
+        // fenced lease token) or find the payout final (ignored or contradicting).
         var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(n => Task.Run(async () =>
         {
             try
             {
                 return await harness.AnswerAsync(requested.PayoutId, 1, n % 2 == 0 ? BankOutcome.Accepted : BankOutcome.Declined);
             }
-            catch (DbUpdateException)
+            catch (Exception exception) when (exception is ConcurrencyConflictException or DbUpdateException)
             {
                 return BankAnswerResult.Ignored; // the consumer would retry it, and then ignore it
             }
@@ -66,9 +66,9 @@ public sealed class PayoutIdempotencyTests(PostgresFixture database) : IAsyncLif
 
         Assert.Equal(BankAnswerResult.Applied, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted));
 
-        loaded.RecordUnknownOutcome(BankErrorCodes.Timeout, harness.Now, PayoutRetryPolicy.Default, 0);
+        Assert.Equal(PayoutAdvance.TimedOut, loaded.Advance(harness.Now, PayoutRetryPolicy.Default, TimeSpan.FromSeconds(5), 0));
         claims.Release(loaded);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() =>
             scope.ServiceProvider.GetRequiredService<Mehedi.Core.SharedKernel.IUnitOfWork>().SaveChangesAsync());
 
         var payout = await harness.LoadAsync(requested.PayoutId);
