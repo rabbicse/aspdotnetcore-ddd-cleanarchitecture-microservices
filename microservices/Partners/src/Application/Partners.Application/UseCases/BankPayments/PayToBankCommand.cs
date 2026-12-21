@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Partners.Application.Randomness;
 using Partners.Domain.BankPayments;
+using Partners.Domain.SeedWork;
 
 namespace Partners.Application.UseCases.BankPayments;
 
@@ -18,10 +19,11 @@ namespace Partners.Application.UseCases.BankPayments;
 public sealed record PayToBankCommand(Guid PayoutId, int Attempt, long Amount, string Currency, string BeneficiaryRef)
     : IRequest<BankPaymentResult>;
 
+/// <param name="Result">What the call came to: decided now, the stored answer repeated, or a reused key refused.</param>
 /// <param name="Behaviour">What the bank did with a call it had no answer for; <see langword="null"/> if it re-sent its
 /// earlier answer or refused a reused key.</param>
 /// <param name="Calls">Calls with this key so far.</param>
-public sealed record BankPaymentResult(BankBehaviour? Behaviour, int Calls);
+public sealed record BankPaymentResult(BankCallResult Result, BankBehaviour? Behaviour, int Calls);
 
 public sealed class PayToBankCommandValidator : AbstractValidator<PayToBankCommand>
 {
@@ -33,7 +35,8 @@ public sealed class PayToBankCommandValidator : AbstractValidator<PayToBankComma
         RuleFor(command => command.PayoutId).NotEmpty();
         RuleFor(command => command.Attempt).GreaterThan(0);
         RuleFor(command => command.Amount).GreaterThan(0);
-        RuleFor(command => command.Currency).NotEmpty().Length(3);
+        RuleFor(command => command.Currency).Must(Money.IsCurrencyCode)
+            .WithMessage("The currency must be an ISO 4217 code (three upper-case letters).");
         RuleFor(command => command.BeneficiaryRef).NotEmpty().MaximumLength(MaxBeneficiaryRefLength);
     }
 }
@@ -52,38 +55,39 @@ public sealed partial class PayToBankCommandHandler(
         var settings = options.Value;
         var now = timeProvider.GetUtcNow().UtcDateTime;
 
+        var amount = Money.Create(request.Amount, request.Currency);
+
         var payment = await payments.GetAsync(request.PayoutId, cancellationToken).ConfigureAwait(false);
         if (payment is null)
         {
-            payment = BankPayment.Open(request.PayoutId, request.Amount, request.Currency, now);
+            payment = BankPayment.Open(request.PayoutId, amount, now);
             payments.Add(payment);
         }
 
-        var behaviour = payment.Call(
+        var call = payment.Call(
             request.Attempt,
-            request.Amount,
-            request.Currency,
+            amount,
             calls => FakeBankRules.Decide(
                 request.BeneficiaryRef, calls, settings.FailureRate, settings.DeclineShare, random.NextSample(), random.NextSample()),
             now);
 
+        // A lost race with another request for the same key is a ConcurrencyConflictException: the consumer retries.
         await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        if (behaviour is { } decided)
+        switch (call.Result)
         {
-            LogAnswered(logger, payment.IdempotencyKey, request.Attempt, payment.Calls, decided);
-        }
-        else if (payment.Outcome is { } outcome && payment.Amount == request.Amount
-                 && string.Equals(payment.Currency, request.Currency, StringComparison.Ordinal))
-        {
-            LogRepeated(logger, payment.IdempotencyKey, request.Attempt, payment.Calls, outcome);
-        }
-        else
-        {
-            LogKeyReused(logger, payment.IdempotencyKey, request.Attempt);
+            case BankCallResult.Decided:
+                LogAnswered(logger, payment.IdempotencyKey, request.Attempt, payment.Calls, call.Behaviour.GetValueOrDefault());
+                break;
+            case BankCallResult.Repeated:
+                LogRepeated(logger, payment.IdempotencyKey, request.Attempt, payment.Calls, payment.Outcome.GetValueOrDefault());
+                break;
+            default:
+                LogKeyReused(logger, payment.IdempotencyKey, request.Attempt);
+                break;
         }
 
-        return new BankPaymentResult(behaviour, payment.Calls);
+        return new BankPaymentResult(call.Result, call.Behaviour, payment.Calls);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Fake bank: payout {PayoutId} attempt {Attempt} (call {Calls}): {Behaviour}")]

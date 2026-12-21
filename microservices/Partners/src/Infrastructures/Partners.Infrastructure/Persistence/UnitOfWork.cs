@@ -1,7 +1,10 @@
+using System.Data.Common;
 using Mehedi.Core.SharedKernel;
 using Mehedi.EventBus.Outbox;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Partners.Application.Abstractions;
+using Partners.Domain.SeedWork;
 
 namespace Partners.Infrastructure.Persistence;
 
@@ -18,6 +21,10 @@ namespace Partners.Infrastructure.Persistence;
 /// <c>outbox_messages</c> already (the primary key). Then the row is re-armed instead of added, as in Screening: still
 /// pending, it is left alone (it goes out anyway); published or dead-lettered, it is queued again with a fresh attempt
 /// count. Deleted by the retention cleanup, it is staged anew.</para>
+/// <para>A stale <c>version</c> (<see cref="DbUpdateConcurrencyException"/>: another request for the same key committed
+/// first) or a duplicate key (two first requests for one key at once) becomes <see cref="ConcurrencyConflictException"/>:
+/// nothing was saved, the inbox transaction rolls back and the consumer retries the request, which then answers from what
+/// the other one stored.</para>
 /// </remarks>
 public sealed partial class UnitOfWork(
     PartnersDbContext dbContext,
@@ -26,6 +33,12 @@ public sealed partial class UnitOfWork(
     TimeProvider timeProvider,
     ILogger<UnitOfWork> logger) : IUnitOfWork
 {
+    /// <summary>PostgreSQL's <c>unique_violation</c>.</summary>
+    private const string PostgresUniqueViolation = "23505";
+
+    /// <summary>How SQLite (the tests' in-memory database, no SQLSTATE) reports a unique violation.</summary>
+    private const string SqliteUniqueViolation = "UNIQUE constraint failed";
+
     public async Task<bool> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         var aggregates = dbContext.ChangeTracker.Entries<IAggregateRoot>()
@@ -54,7 +67,22 @@ public sealed partial class UnitOfWork(
             }
         }
 
-        var rowsAffected = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        int rowsAffected;
+        try
+        {
+            rowsAffected = await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException exception)
+        {
+            LogConflict(logger, "stale version");
+            throw new ConcurrencyConflictException(ConcurrencyConflictException.DefaultMessage, exception);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception))
+        {
+            LogConflict(logger, "duplicate key");
+            throw new ConcurrencyConflictException("Another request stored the same key first; nothing was saved.", exception);
+        }
+
         LogCommitted(logger, rowsAffected);
 
         aggregates.ForEach(aggregate => aggregate.ClearDomainEvents());
@@ -65,6 +93,11 @@ public sealed partial class UnitOfWork(
     public void Dispose()
     {
     }
+
+    internal static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is DbException inner
+        && (inner.SqlState == PostgresUniqueViolation
+            || (inner.SqlState is null && inner.Message.Contains(SqliteUniqueViolation, StringComparison.Ordinal)));
 
     private static void Rearm(OutboxMessage message, DateTime now)
     {
@@ -82,4 +115,7 @@ public sealed partial class UnitOfWork(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Unit of work committed, {RowsAffected} rows affected")]
     private static partial void LogCommitted(ILogger logger, int rowsAffected);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Unit of work not committed: concurrency conflict ({Cause})")]
+    private static partial void LogConflict(ILogger logger, string cause);
 }

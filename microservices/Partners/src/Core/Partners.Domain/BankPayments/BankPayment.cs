@@ -29,6 +29,24 @@ public enum BankBehaviour
     LoseAnswer,
 }
 
+/// <summary>What one call with a key came to (<see cref="BankPayment.Call"/>).</summary>
+public enum BankCallResult
+{
+    /// <summary>The key had no definitive answer yet: the fake bank decided this call (<see cref="BankCall.Behaviour"/>).</summary>
+    Decided,
+
+    /// <summary>The key had a definitive answer: raised again (same event id), nothing paid twice.</summary>
+    Repeated,
+
+    /// <summary>A known key with another amount or currency: declined as <see cref="BankCodes.IdempotencyKeyReused"/>, not stored.</summary>
+    KeyReused,
+}
+
+/// <summary>The result of one call: what it came to and, when <see cref="BankCallResult.Decided"/>, the behaviour picked.</summary>
+/// <param name="Result">What the call came to.</param>
+/// <param name="Behaviour">The fake bank's choice for this call when <see cref="BankCallResult.Decided"/>; otherwise <see langword="null"/>.</param>
+public readonly record struct BankCall(BankCallResult Result, BankBehaviour? Behaviour);
+
 /// <summary>The bank's codes: the <c>code</c> of <c>partners.bank-payment-declined/unavailable.v1</c>.</summary>
 public static class BankCodes
 {
@@ -46,7 +64,9 @@ public static class BankCodes
 /// The fake bank's memory of one idempotency key (Payout's payout id; table <c>fake_bank.payments</c>): how often it
 /// was called and the first definitive answer it gave. Once a key is paid or declined, every later call gets the same
 /// answer again (re-sent under the same event id) and nothing is paid twice. A 503 is not remembered, the call count is
-/// (so <c>FLAKY-</c> keeps counting across restarts). The beneficiary reference is never stored.
+/// (so <c>FLAKY-</c> keeps counting across restarts). The beneficiary reference is never stored. Every call changes the
+/// row (the call count), so <see cref="Version"/> goes up by one each time and is the optimistic-concurrency token: of
+/// two requests for one key handled at once, only the first commits; the other is retried and sees its answer.
 /// </summary>
 public sealed class BankPayment : AggregateRoot<Guid>
 {
@@ -56,23 +76,23 @@ public sealed class BankPayment : AggregateRoot<Guid>
     /// <summary>Required by EF Core.</summary>
     private BankPayment()
     {
-        Currency = string.Empty;
+        Amount = null!;
     }
 
-    private BankPayment(Guid payoutId, long amount, string currency, DateTime now) : base(payoutId)
+    private BankPayment(Guid payoutId, Money amount, DateTime now) : base(payoutId)
     {
         Amount = amount;
-        Currency = currency;
         FirstCallAt = now;
     }
 
     /// <summary>The idempotency key (Payout's payout id).</summary>
     public Guid IdempotencyKey => Id;
 
-    /// <summary>The amount of the first call; a later call with the same key and another amount is refused.</summary>
-    public long Amount { get; private set; }
-
-    public string Currency { get; private set; }
+    /// <summary>
+    /// The amount and currency of the first call; a later call with the same key and another amount or currency is
+    /// refused.
+    /// </summary>
+    public Money Amount { get; private set; }
 
     /// <summary>Calls received with this key, the first included.</summary>
     public int Calls { get; private set; }
@@ -94,21 +114,28 @@ public sealed class BankPayment : AggregateRoot<Guid>
     /// <summary>When the definitive answer was decided; the <c>occurred-on</c> of the answer, also when re-sent.</summary>
     public DateTime? AnsweredAt { get; private set; }
 
+    /// <summary>Goes up by one on every call; the optimistic-concurrency token of the row.</summary>
+    public int Version { get; private set; }
+
     /// <summary>The bank's reference for a paid key: stable, so a repeated call returns the same one.</summary>
     public static string ReferenceFor(Guid idempotencyKey) =>
         "FB-" + idempotencyKey.ToString("N", CultureInfo.InvariantCulture)[..16].ToUpperInvariant();
 
     /// <summary>The first call with a key: a record with no calls yet (<see cref="Call"/> counts it).</summary>
-    /// <exception cref="DomainException">An empty key, a non-positive amount or a bad currency.</exception>
-    public static BankPayment Open(Guid payoutId, long amount, string currency, DateTime now)
+    /// <exception cref="DomainException">An empty key or no amount.</exception>
+    public static BankPayment Open(Guid payoutId, Money amount, DateTime now)
     {
         if (payoutId == Guid.Empty)
         {
             throw new DomainException("A bank payment needs the payout id (its idempotency key).");
         }
 
-        MoneyRules.Validate(amount, currency);
-        return new BankPayment(payoutId, amount, currency, now);
+        if (amount is null)
+        {
+            throw new DomainException("A bank payment needs an amount.");
+        }
+
+        return new BankPayment(payoutId, amount, now);
     }
 
     /// <summary>
@@ -119,9 +146,14 @@ public sealed class BankPayment : AggregateRoot<Guid>
     /// nothing raised).
     /// </summary>
     /// <param name="decide">The fake bank's choice for a call with this call count (<see cref="FakeBankRules.Decide"/>).</param>
+    /// <returns>
+    /// <see cref="BankCallResult.Decided"/> with the behaviour, <see cref="BankCallResult.Repeated"/> (the stored answer
+    /// raised again) or <see cref="BankCallResult.KeyReused"/> (another amount or currency, refused).
+    /// </returns>
     /// <exception cref="DomainException">The attempt is not positive.</exception>
-    public BankBehaviour? Call(int attempt, long amount, string currency, Func<int, BankBehaviour> decide, DateTime now)
+    public BankCall Call(int attempt, Money amount, Func<int, BankBehaviour> decide, DateTime now)
     {
+        ArgumentNullException.ThrowIfNull(amount);
         ArgumentNullException.ThrowIfNull(decide);
         if (attempt < 1)
         {
@@ -129,17 +161,18 @@ public sealed class BankPayment : AggregateRoot<Guid>
         }
 
         Calls++;
+        Version++;
 
-        if (amount != Amount || !string.Equals(currency, Currency, StringComparison.Ordinal))
+        if (amount != Amount)
         {
             AddDomainEvent(new BankPaymentDeclinedDomainEvent(Id, attempt, BankCodes.IdempotencyKeyReused, stored: false, now));
-            return null;
+            return new BankCall(BankCallResult.KeyReused, Behaviour: null);
         }
 
         if (Outcome is not null)
         {
             RaiseAnswer();
-            return null;
+            return new BankCall(BankCallResult.Repeated, Behaviour: null);
         }
 
         var behaviour = decide(Calls);
@@ -162,7 +195,7 @@ public sealed class BankPayment : AggregateRoot<Guid>
                 break;
         }
 
-        return behaviour;
+        return new BankCall(BankCallResult.Decided, behaviour);
     }
 
     protected override Guid GenerateNewId() => Guid.CreateVersion7();
