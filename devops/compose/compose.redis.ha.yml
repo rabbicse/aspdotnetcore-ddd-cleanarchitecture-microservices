@@ -4,25 +4,29 @@
 # StackExchange.Redis connects through Sentinel when the configuration string names a serviceName (no code change).
 #   devops/scripts/up.sh all redis ha
 # Still a cache: no persistence, allkeys-lru on both nodes. Replication is asynchronous, so a failover can lose the
-# last writes, which only costs cache misses.
+# last writes, which only costs cache misses. Sentinel knows the nodes by IP address (see x-ha-sentinel): when redis or
+# redis-2 is recreated with a new address, recreate the three sentinels too (a plain stop/start keeps the address).
+# After a failover redis-2 stays the primary; restarting it with its --replicaof command line would turn it back into
+# a replica, so fail back first (SENTINEL FAILOVER kyc-cache).
 
 x-ha-sentinel: &sentinel
   image: redis:7-alpine
   networks: [kyc-net]
   # The config is written once per container (Sentinel rewrites it with what it learns, e.g. after a failover, and
-  # must find that again after a restart). resolve/announce-hostnames: the nodes are known by their compose names.
+  # must find that again after a restart). Sentinel works with IP addresses, resolved here once: with
+  # resolve-hostnames, every lookup of a stopped container's name blocks Sentinel's event loop (Docker's DNS has no
+  # answer for it), which drops all three into TILT mode and no failover ever happens (seen on the test server).
   entrypoint: ["/bin/sh", "-c"]
   command:
     - |
       set -eu
       conf=/data/sentinel.conf
       if [ ! -s "$$conf" ]; then
+        primary_ip="$$(getent hosts redis | awk '{ print $$1; exit }')"
+        [ -n "$$primary_ip" ] || { echo "sentinel: cannot resolve redis" >&2; exit 1; }
         cat > "$$conf" <<CONF
       port 26379
-      sentinel resolve-hostnames yes
-      sentinel announce-hostnames yes
-      sentinel announce-ip $$SENTINEL_HOST
-      sentinel monitor kyc-cache redis 6379 2
+      sentinel monitor kyc-cache $$primary_ip 6379 2
       sentinel down-after-milliseconds kyc-cache 5000
       sentinel failover-timeout kyc-cache 30000
       sentinel parallel-syncs kyc-cache 1
@@ -57,13 +61,13 @@ services:
         condition: service_healthy
 
   redis:
-    command: ["redis-server", "--replica-announce-ip", "redis", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
     restart: unless-stopped
 
   redis-2:
     image: redis:7-alpine
     networks: [kyc-net]
-    command: ["redis-server", "--replicaof", "redis", "6379", "--replica-announce-ip", "redis-2", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "--replicaof", "redis", "6379", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
     depends_on:
       redis:
         condition: service_healthy
@@ -76,15 +80,9 @@ services:
 
   redis-sentinel-1:
     <<: *sentinel
-    environment:
-      SENTINEL_HOST: redis-sentinel-1
 
   redis-sentinel-2:
     <<: *sentinel
-    environment:
-      SENTINEL_HOST: redis-sentinel-2
 
   redis-sentinel-3:
     <<: *sentinel
-    environment:
-      SENTINEL_HOST: redis-sentinel-3
