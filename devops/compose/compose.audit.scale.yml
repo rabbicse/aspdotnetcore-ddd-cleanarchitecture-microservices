@@ -1,0 +1,12 @@
+# Scale overlay for audit (see compose.scale.yml): consumer and API replicas. The gateway has no /audit route, so in
+# scale mode audit-api is reached inside the network only (audit-api:8080).
+
+services:
+  audit-consumer:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+
+  audit-api:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !reset []

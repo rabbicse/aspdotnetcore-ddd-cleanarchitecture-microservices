@@ -1,0 +1,6 @@
+# Scale overlay for partners (see compose.scale.yml): worker replicas (each hosts an outbox relay; claims are exclusive).
+
+services:
+  partners-worker:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
