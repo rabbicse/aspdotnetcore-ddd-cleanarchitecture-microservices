@@ -23,6 +23,12 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
   </ItemGroup>
 
+  <!-- The read side's internals (the WAIT statement, the store's chosen context) are checked by the tests. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wallet.Infrastructure.UnitTests" />
+    <InternalsVisibleTo Include="Wallet.Infrastructure.IntegrationTests" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\Application\Wallet.Application\Wallet.Application.csproj" />
   </ItemGroup>

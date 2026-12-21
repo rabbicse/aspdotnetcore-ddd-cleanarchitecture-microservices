@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Abstractions.ReadConsistency;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
 using Wallet.Application.Sagas;
@@ -27,6 +28,12 @@ public static class DependencyInjection
 {
     /// <summary>The database connection string's name (<c>ConnectionStrings:WalletConnection</c>).</summary>
     public const string ConnectionStringName = "WalletConnection";
+
+    /// <summary>
+    /// The optional read connection's name (<c>ConnectionStrings:WalletReadConnection</c>): a streaming standby the
+    /// queries read. Without it they read <see cref="ConnectionStringName"/>.
+    /// </summary>
+    public const string ReadConnectionStringName = "WalletReadConnection";
 
     /// <summary>The Kafka bootstrap servers' connection string name (<c>ConnectionStrings:Kafka</c>), as in KYC.</summary>
     public const string KafkaConnectionStringName = "Kafka";
@@ -74,6 +81,7 @@ public static class DependencyInjection
             .AddOutbox<WalletDbContext>());
 
         services.AddWalletRepositories();
+        services.AddWalletReadSide(configuration, connectionString);
 
         // Idempotency keys: lifetime (default 24 h) and their cleanup (Idempotency:*).
         services.AddOptions<IdempotencyOptions>()
@@ -99,6 +107,46 @@ public static class DependencyInjection
                 "Sagas:Monitoring:Interval, TopUpStuckAfter and WithdrawalStuckAfter must be positive.")
             .ValidateOnStart();
         return services;
+    }
+
+    /// <summary>
+    /// The query side on the read connection, and read-your-writes (docs/wallet/README.md, "Reads from the standby").
+    /// With <c>ConnectionStrings:WalletReadConnection</c> the queries read a read-only <see cref="WalletDbContext"/>
+    /// on it (keyed <see cref="ReadOnlyWalletContext.ServiceKey"/>), unless this request's wait for the standby fell
+    /// back to the primary (<see cref="ReadRoute"/>); without it they read the write context, as before.
+    /// </summary>
+    private static void AddWalletReadSide(this IServiceCollection services, IConfiguration configuration, string writeConnectionString)
+    {
+        var replica = new ReadReplica(configuration.GetConnectionString(ReadConnectionStringName));
+        services.AddSingleton(replica);
+        services.AddOptions<ReadConsistencyOptions>()
+            .Bind(configuration.GetSection(ReadConsistencyOptions.SectionName))
+            .Validate(options => options.WaitTimeout > TimeSpan.Zero && options.WaitTimeout <= ReadConsistencyOptions.MaxWaitTimeout,
+                "Wallet:ReadConsistency:WaitTimeout must be positive and at most 2147483647 ms.")
+            .ValidateOnStart();
+        services.AddMetrics();
+        services.TryAddSingleton<ReadConsistencyMetrics>();
+        services.TryAddScoped<IReadConsistency, PostgresReadConsistency>();
+        services.TryAddScoped<ReadAfterWriteRouter>();
+
+        if (!replica.IsConfigured || replica.ConnectionString == writeConnectionString)
+        {
+            return; // AddWalletRepositories' read store: the write context
+        }
+
+        // Same PgBouncer rules as the write side (transaction mode: no session state, no EnableRetryOnFailure).
+        services.AddKeyedSingleton<DbContextOptions<WalletDbContext>>(ReadOnlyWalletContext.ServiceKey, (provider, _) =>
+            new DbContextOptionsBuilder<WalletDbContext>()
+                .UseNpgsql(replica.ConnectionString)
+                .UseLoggerFactory(provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>())
+                .AsReadOnly()
+                .Options);
+        services.AddKeyedScoped<WalletDbContext>(ReadOnlyWalletContext.ServiceKey, (provider, key) =>
+            new WalletDbContext(provider.GetRequiredKeyedService<DbContextOptions<WalletDbContext>>(key)));
+        services.Replace(ServiceDescriptor.Scoped<IWalletReadStore>(provider => new WalletReadStore(() =>
+            provider.GetRequiredService<ReadRoute>().Source == ReadSource.Primary
+                ? provider.GetRequiredService<WalletDbContext>()
+                : provider.GetRequiredKeyedService<WalletDbContext>(ReadOnlyWalletContext.ServiceKey))));
     }
 
     /// <summary>
@@ -171,7 +219,8 @@ public static class DependencyInjection
         services.AddScoped<ILedger, EfLedger>();
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
 
-        // The query side, on the same context.
+        // The query side; AddWalletInfrastructureServices points it at the standby when one is configured.
+        services.TryAddScoped<ReadRoute>();
         services.TryAddScoped<IWalletReadStore>(provider =>
             new WalletReadStore(provider.GetRequiredService<WalletDbContext>));
         return services;
