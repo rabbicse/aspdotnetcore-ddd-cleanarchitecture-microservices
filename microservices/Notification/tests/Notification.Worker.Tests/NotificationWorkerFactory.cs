@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Notification.Application.Abstractions.Email;
-using Notification.Application.UseCases.Notifications.Repositories;
+using Notification.Domain.Notifications;
 using Notification.Infrastructure.Persistence;
 using Notification.Worker.Tests.Fakes;
 

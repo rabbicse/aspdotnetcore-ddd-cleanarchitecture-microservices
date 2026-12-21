@@ -7,4 +7,11 @@
     <PackageReference Include="Mehedi.Core.SharedKernel" />
   </ItemGroup>
 
+  <!-- Value objects' Restore factories (rebuilding stored values without the rules) are internal: for the EF mapping
+       and the domain's own tests only. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Notification.Infrastructure" />
+    <InternalsVisibleTo Include="Notification.Domain.UnitTests" />
+  </ItemGroup>
+
 </Project>

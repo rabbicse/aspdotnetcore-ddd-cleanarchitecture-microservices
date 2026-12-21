@@ -1,6 +1,6 @@
-using Notification.Domain.Notifications;
+using Notification.Domain.SeedWork;
 
-namespace Notification.Application.UseCases.Notifications.Repositories;
+namespace Notification.Domain.Notifications;
 
 /// <summary>
 /// The notifications log: every notification and whether it was sent.
@@ -14,11 +14,16 @@ namespace Notification.Application.UseCases.Notifications.Repositories;
 public interface INotificationRepository
 {
     /// <summary>The notification with this deduplication key (template and business fact), or null.</summary>
-    Task<CustomerNotification?> FindAsync(string deduplicationKey, CancellationToken cancellationToken);
+    Task<CustomerNotification?> FindAsync(DeduplicationKey key, CancellationToken cancellationToken);
 
     /// <summary>Stores a new notification and commits. A second one with the same key is refused (unique index).</summary>
+    /// <exception cref="ConcurrencyConflictException">Another worker stored the same key first: nothing was saved.</exception>
     Task AddAsync(CustomerNotification notification, CancellationToken cancellationToken);
 
     /// <summary>Commits the changes to a notification returned by <see cref="FindAsync"/> or added with <see cref="AddAsync"/>.</summary>
+    /// <exception cref="ConcurrencyConflictException">
+    /// Another worker changed it since it was loaded (its <see cref="CustomerNotification.Version"/> moved on): nothing
+    /// was saved, and the next <see cref="FindAsync"/> reads it fresh.
+    /// </exception>
     Task UpdateAsync(CustomerNotification notification, CancellationToken cancellationToken);
 }

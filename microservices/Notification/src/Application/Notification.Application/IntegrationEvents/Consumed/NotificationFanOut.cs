@@ -15,7 +15,7 @@ namespace Notification.Application.IntegrationEvents.Consumed;
 /// A failed send throws, so the consumer retries the event; notifications already sent are not sent again (see
 /// <see cref="SendNotificationCommandHandler"/>), and after the last attempt the event goes to <c>notification.dlq</c>.
 /// <para>
-/// Each message is keyed by the business fact, not by the event id (<see cref="CustomerNotification.KeyFor"/>): the
+/// Each message is keyed by the business fact, not by the event id (<see cref="DeduplicationKey"/>): the
 /// wallet (welcome), the top-up, the transfer (one key per side) or the withdrawal; a KYC rejection by the customer and
 /// the rejection's <c>occurred-on</c> (a customer can be rejected again after changing their details, and that is a
 /// new message). So a fact published twice under two event ids is emailed once.
@@ -97,10 +97,9 @@ public sealed class NotificationFanOut(ISender sender) :
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        // Deduplicated by the business fact; the event id is kept for tracing.
+        // Deduplicated by the business fact (the template and the reference); the event id is kept for tracing.
         return sender.Send(
-            new SendNotificationCommand(
-                CustomerNotification.KeyFor(template, reference), context.EventId, context.EventName, customerId, template, data),
+            new SendNotificationCommand(reference, context.EventId, context.EventName, customerId, template, data),
             cancellationToken);
     }
 }

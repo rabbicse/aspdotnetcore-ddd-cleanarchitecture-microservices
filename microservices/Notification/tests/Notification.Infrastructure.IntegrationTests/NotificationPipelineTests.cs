@@ -44,7 +44,7 @@ public sealed class NotificationPipelineTests(PostgresFixture postgres, MailpitF
         Assert.Equal(AddressOf(customerId), notification.Recipient);
         Assert.Equal(1, notification.Attempts);
         Assert.NotNull(notification.SentOnUtc);
-        Assert.Equal($"ToppedUp:{@event.TopUpId:D}", notification.DeduplicationKey);
+        Assert.Equal($"ToppedUp:{@event.TopUpId:D}", notification.DeduplicationKey.Value);
         Assert.Equal(notification.MessageId, email.MessageId);
         Assert.True(await context.Set<InboxMessage>().AnyAsync(m => m.EventId == @event.EventId && m.Consumer == "notification"));
     }
@@ -90,9 +90,9 @@ public sealed class NotificationPipelineTests(PostgresFixture postgres, MailpitF
 
         // The first attempt: recorded Sending, accepted by the mail server, then the process died before "Sent".
         var notification = CustomerNotification.Create(
-            CustomerNotification.KeyFor(NotificationTemplate.Welcome, @event.WalletId.ToString("D")), @event.EventId,
-            "wallet.opened.v1", customerId, NotificationTemplate.Welcome, DateTimeOffset.UtcNow);
-        notification.BeginAttempt(DateTimeOffset.UtcNow);
+            DeduplicationKey.Create(NotificationTemplate.Welcome, @event.WalletId.ToString("D")), @event.EventId,
+            "wallet.opened.v1", customerId, DateTimeOffset.UtcNow);
+        notification.TryBeginAttempt(DateTimeOffset.UtcNow);
         await using (var context = postgres.CreateContext())
         {
             context.Add(notification);
