@@ -2,10 +2,12 @@
 
   <!--
     Hosts the real gateway on Kestrel (WebApplicationFactory.UseKestrel, so WebSockets go through a real socket) in
-    front of fake services, also on Kestrel on loopback ports. No Docker needed.
+    front of fake services, also on Kestrel on loopback ports. Only the Integration tests need Docker (Valkey).
   -->
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <!-- Valkey for the shared rate-limit tests ([Trait("Category", "Integration")]: they need Docker). -->
+    <PackageReference Include="Testcontainers" />
   </ItemGroup>
 
   <ItemGroup>

@@ -6,6 +6,7 @@ using Gateway.API.Observability;
 using Gateway.API.Proxy;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Yarp.ReverseProxy.ServiceDiscovery;
 
 // Gateway.API: the single public entry point. A YARP reverse proxy whose routes and clusters come from configuration
 // (section ReverseProxy): /kyc, /wallet, /screening, /payout, /analytics, /accounting and /realtime (WebSockets), each
@@ -20,7 +21,11 @@ builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .AddTransforms<LocationRewriteTransformProvider>();
 
-// ---- Edge concerns: rate limits, body size, CORS, forwarded headers -------------------------
+// Each destination host name becomes one destination per replica address (Docker DNS), refreshed periodically.
+builder.Services.Configure<ReplicaDiscoveryOptions>(builder.Configuration.GetSection(ReplicaDiscoveryOptions.SectionName));
+builder.Services.AddSingleton<IDestinationResolver, ReplicaDestinationResolver>();
+
+// ---- Edge concerns: client identity, rate limits, body size, timeouts, retries, CORS, headers --
 builder.AddEdge();
 
 // ---- Authentication at the edge (optional; the services verify tokens in any case) -----------
@@ -37,8 +42,9 @@ var app = builder.Build();
 
 // ---- Pipeline --------------------------------------------------------------------------------
 // TLS is terminated in front of the gateway (or not at all on the local stack), so there is no HTTPS redirection.
-app.UseTrustedForwardedHeaders();
+app.UseTrustedForwardedHeaders(); // the real client address behind the web proxy / HAProxy, before anything uses it
 app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseExceptionHandler();
 app.UseStatusCodePages(); // empty 4xx/5xx answers of the gateway itself (401, 404) get a problem body
 
@@ -47,6 +53,7 @@ app.UseCors(EdgeExtensions.CorsPolicyName); // before authentication: a prefligh
 app.UseAuthentication();
 app.UseRateLimiter(); // after authentication (partition by verified sub), before authorization (401 floods count too)
 app.UseAuthorization();
+app.UseRequestTimeouts(); // the routes' TimeoutPolicy (none on /realtime)
 app.UseWebSockets();
 
 // Liveness: the process is up. Readiness: YARP's active health checks (see UpstreamHealthCheck). Never rate limited.
@@ -66,8 +73,11 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 app.MapReverseProxy(proxy =>
 {
     proxy.UseMiddleware<RequestSizeGuardMiddleware>();
-    proxy.UseMiddleware<ProxyErrorMiddleware>();
-    // YARP's default pipeline (what MapReverseProxy() without arguments adds).
+    proxy.UseMiddleware<IdempotencyKeyGuardMiddleware>();
+    proxy.UseMiddleware<ProxyErrorMiddleware>(); // outside the retries: it sees only the final outcome
+    proxy.UseMiddleware<SafeRetryMiddleware>();
+    // YARP's default pipeline (what MapReverseProxy() without arguments adds), inside the retry loop: each attempt picks
+    // a destination again (from those not tried yet) and reports its outcome to the passive health check.
     proxy.UseSessionAffinity();
     proxy.UseLoadBalancing();
     proxy.UsePassiveHealthChecks();
