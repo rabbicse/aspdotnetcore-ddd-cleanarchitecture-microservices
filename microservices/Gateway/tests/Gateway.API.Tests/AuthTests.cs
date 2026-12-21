@@ -23,6 +23,16 @@ public class EdgeAuthDisabledTests(GatewayFixture gateway) : IClassFixture<Gatew
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Operator_routes_are_open_too()
+    {
+        using var client = gateway.CreateClient();
+
+        using var response = await client.GetAsync(new Uri("/screening/api/screenings", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
 }
 
 /// <summary>
@@ -82,6 +92,39 @@ public class EdgeAuthEnabledTests(EdgeAuthEnabledTests.Fixture gateway) : IClass
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    [Fact]
+    public async Task An_operator_route_is_403_without_the_operator_role_and_never_forwarded()
+    {
+        using var client = ClientWith(gateway.Token(Audience, subject: "user-customer"));
+        var before = gateway.Screening.Requests.Count;
+
+        using var response = await client.GetAsync(new Uri("/screening/api/screenings", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(before, gateway.Screening.Requests.Count);
+    }
+
+    [Fact]
+    public async Task An_operator_token_reaches_the_back_office()
+    {
+        using var client = ClientWith(gateway.Token(Audience, subject: "user-operator", roles: ["operator"]));
+
+        using var response = await client.GetAsync(new Uri("/screening/api/screenings", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("/api/screenings", gateway.Screening.LastRequest.Path);
+    }
+
+    [Fact]
+    public async Task A_customer_route_needs_no_role()
+    {
+        using var client = ClientWith(gateway.Token(Audience, subject: "user-customer-2"));
+
+        using var response = await client.GetAsync(new Uri("/wallet/api/wallets/me", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("/health/live")]
     [InlineData("/health/ready")]
@@ -109,9 +152,20 @@ public class EdgeAuthEnabledTests(EdgeAuthEnabledTests.Fixture gateway) : IClass
         public Fixture() => _key = new RsaSecurityKey(_rsa) { KeyId = "test-key" };
 
         /// <summary>A Chabi-like access token.</summary>
-        public string Token(string audience, string tokenUse = "access", DateTime? expires = null, string subject = "user-1")
+        public string Token(string audience, string tokenUse = "access", DateTime? expires = null, string subject = "user-1", string[]? roles = null)
         {
             var expiresAt = expires ?? DateTime.UtcNow.AddMinutes(15);
+            var claims = new Dictionary<string, object>
+            {
+                ["sub"] = subject,
+                ["client_id"] = audience,
+                ["token_use"] = tokenUse,
+            };
+            if (roles is not null)
+            {
+                claims["roles"] = roles;
+            }
+
             return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
             {
                 Issuer = Issuer,
@@ -120,12 +174,7 @@ public class EdgeAuthEnabledTests(EdgeAuthEnabledTests.Fixture gateway) : IClass
                 NotBefore = expiresAt.AddMinutes(-15),
                 Expires = expiresAt,
                 SigningCredentials = new SigningCredentials(_key, SecurityAlgorithms.RsaSha512),
-                Claims = new Dictionary<string, object>
-                {
-                    ["sub"] = subject,
-                    ["client_id"] = audience,
-                    ["token_use"] = tokenUse,
-                },
+                Claims = claims,
             });
         }
 

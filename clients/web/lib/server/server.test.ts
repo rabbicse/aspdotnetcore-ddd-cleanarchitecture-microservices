@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { errorCode, readTokens } from "./chabi";
 import { authMode, gatewayUrl, upstreamUrl } from "./config";
 import { expiresSoon, readClaims } from "./jwt";
-import { buildUpstreamUrl, pickRequestHeaders, pickResponseHeaders, rewriteLocation } from "./proxy";
+import { buildUpstreamUrl, clientAddress, pickRequestHeaders, pickResponseHeaders, rewriteLocation } from "./proxy";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -25,6 +25,27 @@ describe("proxy helpers", () => {
     expect(headers.get("authorization")).toBe("Bearer token-1");
     expect(headers.get("cookie")).toBeNull();
     expect(headers.get("host")).toBeNull();
+  });
+
+  it("sends the browser's address as X-Forwarded-For, so the gateway limits each user on their own", () => {
+    // Next.js fills X-Forwarded-For with the socket's peer when the request has none.
+    const headers = pickRequestHeaders(new Headers({ "X-Forwarded-For": "198.51.100.7" }), null, 0);
+    expect(headers.get("x-forwarded-for")).toBe("198.51.100.7");
+    expect(pickRequestHeaders(new Headers(), null, 0).get("x-forwarded-for")).toBeNull();
+  });
+
+  it("takes the client address the trusted proxies appended, never one the client wrote", () => {
+    const chain = new Headers({ "X-Forwarded-For": "10.6.6.6, 203.0.113.4, 172.18.0.9" });
+    expect(clientAddress(chain, 0)).toBe("172.18.0.9");
+    expect(clientAddress(chain, 1)).toBe("203.0.113.4");
+    expect(clientAddress(new Headers({ "X-Forwarded-For": "203.0.113.4" }), 1)).toBeNull();
+    expect(clientAddress(new Headers({ "X-Forwarded-For": "::ffff:172.18.0.1" }), 0)).toBe("::ffff:172.18.0.1");
+    expect(clientAddress(new Headers({ "X-Forwarded-For": "evil.example, <script>" }), 0)).toBeNull();
+  });
+
+  it("passes the read-your-writes token both ways", () => {
+    expect(pickRequestHeaders(new Headers({ "X-Read-After": "w-9" }), null, 0).get("x-read-after")).toBe("w-9");
+    expect(pickResponseHeaders(new Headers({ "X-Read-After": "w-10" })).get("x-read-after")).toBe("w-10");
   });
 
   it("never lets the browser choose the Authorization header", () => {

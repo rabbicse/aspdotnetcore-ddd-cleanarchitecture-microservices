@@ -8,8 +8,9 @@ namespace Gateway.API.Tests;
 
 /// <summary>
 /// The gateway on Kestrel in the <c>Testing</c> environment, its routes from appsettings.json, with the destinations
-/// rewired: <c>kyc</c>, <c>wallet</c> and <c>realtime</c> go to running fake services, every other cluster to a port
-/// nothing listens on (a service that is not running). Subclasses change settings through <see cref="Settings"/>.
+/// rewired: <c>kyc</c>, <c>wallet</c>, <c>screening</c> and <c>realtime</c> go to running fake services, every other
+/// cluster to a port nothing listens on (a service that is not running). Subclasses change settings in
+/// <see cref="Configure"/> and may start more fakes before calling the base <see cref="InitializeAsync"/>.
 /// </summary>
 public class GatewayFixture : IAsyncLifetime
 {
@@ -23,6 +24,8 @@ public class GatewayFixture : IAsyncLifetime
 
     public FakeService Realtime { get; private set; } = null!;
 
+    public FakeService Screening { get; private set; } = null!;
+
     /// <summary>The gateway's own address (Kestrel on a loopback port).</summary>
     public Uri Address { get; private set; } = null!;
 
@@ -32,11 +35,12 @@ public class GatewayFixture : IAsyncLifetime
 
     public IServiceProvider Services => _factory!.Services;
 
-    public async Task InitializeAsync()
+    public virtual async Task InitializeAsync()
     {
         Kyc = await FakeService.StartAsync();
         Wallet = await FakeService.StartAsync();
         Realtime = await FakeService.StartAsync();
+        Screening = await FakeService.StartAsync();
 
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -51,6 +55,7 @@ public class GatewayFixture : IAsyncLifetime
                 "kyc" => Kyc.Address,
                 "wallet" => Wallet.Address,
                 "realtime" => Realtime.Address,
+                "screening" => Screening.Address,
                 _ => FakeService.UnusedAddress(),
             };
             settings[$"ReverseProxy:Clusters:{cluster}:Destinations:primary:Address"] = address.ToString();
@@ -72,7 +77,7 @@ public class GatewayFixture : IAsyncLifetime
 
     protected virtual Factory CreateFactory(IReadOnlyDictionary<string, string?> settings) => new(settings);
 
-    public async Task DisposeAsync()
+    public virtual async Task DisposeAsync()
     {
         if (_factory is not null)
         {
@@ -82,6 +87,7 @@ public class GatewayFixture : IAsyncLifetime
         await Kyc.DisposeAsync();
         await Wallet.DisposeAsync();
         await Realtime.DisposeAsync();
+        await Screening.DisposeAsync();
     }
 
     public class Factory(IReadOnlyDictionary<string, string?> settings) : WebApplicationFactory<Program>

@@ -6,11 +6,13 @@ on:
     paths:
       - "microservices/Gateway/**"
       - "devops/compose/compose.gateway*.yml"
+      - "devops/gateway/**"
       - ".github/workflows/gateway-ci.yml"
   pull_request:
     paths:
       - "microservices/Gateway/**"
       - "devops/compose/compose.gateway*.yml"
+      - "devops/gateway/**"
       - ".github/workflows/gateway-ci.yml"
   workflow_dispatch:
 
@@ -27,7 +29,8 @@ env:
   SERVICE_DIR: microservices/Gateway
 
 jobs:
-  # Build, run the in-process proxy tests (fake services on loopback, no Docker), then build the image.
+  # Build, run the proxy tests (fake services on loopback; the shared rate-limit tests start Valkey with
+  # Testcontainers), then build the image.
   build-and-test:
     name: Build, test and image
     runs-on: ubuntu-latest
@@ -76,7 +79,8 @@ jobs:
       - name: Build image
         run: docker build -t gateway:ci .
 
-      # The image starts and answers its health checks with no service behind it (every route would answer 502).
+      # The image starts and answers its health checks with no service behind it (every route answers 502, or 503
+      # once the readiness probe has marked the service down) and with no Valkey (limits stay local).
       - name: Smoke-test the image
         run: |
           docker run -d --name gateway -p 127.0.0.1:18090:8080 gateway:ci
@@ -85,5 +89,16 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:18090/health/ready
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/wallet/api/wallets/me)" = 502
+          code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/wallet/api/wallets/me)"
+          echo "wallet route without a wallet service: $code"
+          [[ "$code" == 502 || "$code" == 503 ]]
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18090/wallet/api/transfers)" = 400
           docker rm -f gateway
+
+      # The HAProxy in front of the replicas (compose.gateway.scale.yml) parses its configuration.
+      - name: Check the HAProxy configuration
+        working-directory: devops
+        run: |
+          image="$(sed -n 's/.*GATEWAY_LB_IMAGE:-\([^}]*\)}.*/\1/p' compose/compose.gateway.scale.yml)"
+          docker run --rm -v "$PWD/gateway/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" "$image" \
+            haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg

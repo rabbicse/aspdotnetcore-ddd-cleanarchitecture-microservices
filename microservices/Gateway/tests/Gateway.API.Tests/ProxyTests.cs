@@ -119,16 +119,18 @@ public class ProxyTests(GatewayFixture gateway) : IClassFixture<GatewayFixture>
     [Theory]
     [InlineData("/payout/api/payouts", "payout")]
     [InlineData("/accounting/api/accounts", "accounting")]
-    public async Task A_service_that_is_not_running_is_502_with_a_problem_body(string path, string service)
+    public async Task A_service_that_is_not_running_is_502_or_503_with_a_problem_body(string path, string service)
     {
         using var client = gateway.CreateClient();
 
         using var response = await client.GetAsync(new Uri(path, UriKind.Relative));
 
-        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        // 502 while its one destination is not yet probed; 503 (no available destination) once the readiness probe
+        // has marked it unhealthy.
+        Assert.Contains(response.StatusCode, new[] { HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable });
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal(502, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal((int)response.StatusCode, problem.RootElement.GetProperty("status").GetInt32());
         Assert.Equal(service, problem.RootElement.GetProperty("service").GetString());
     }
 

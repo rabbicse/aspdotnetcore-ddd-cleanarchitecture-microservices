@@ -510,7 +510,8 @@ wallet.events ───  from the end, no group)
 
 ## 3.11 Gateway (YARP)
 
-The single public entry point on `http://localhost:18090` (overlay `gateway`, part of `all`). It holds no state.
+The single public entry point on `http://localhost:18090` (overlay `gateway`, part of `all`). It has no database; its
+rate-limit buckets live in a small Valkey (`gateway-limits`) that all its replicas share.
 
 | Through the gateway | Reaches |
 |---|---|
@@ -523,25 +524,34 @@ The single public entry point on `http://localhost:18090` (overlay `gateway`, pa
 | `/realtime/**` | `realtime:8080` (WebSockets: `/realtime/ws` → `/ws`) |
 
 The prefix is stripped (`/wallet/api/wallets/me` → `GET /api/wallets/me`). A service that is not running answers
-`502` with a problem body naming it; a timeout `504`; unmatched paths `404`. `Location` headers are rewritten back
-through the gateway. Edge concerns:
+`502` with a problem body naming it (`503` once its readiness probe failed); a route timeout `504`; unmatched paths
+`404`. `Location` headers are rewritten back through the gateway. Each destination name is resolved through Docker's
+DNS every 10 s into one destination per replica (power of two choices, checks on `/health/ready`, passive health); a
+failed `GET`/`HEAD`, or a `POST` with `Idempotency-Key`, is retried once on another replica. Edge concerns:
 
 | Concern | Behaviour | Settings |
 |---|---|---|
 | Correlation id | `X-Correlation-Id` kept if valid, else the trace id; forwarded, returned, logged | — |
-| Rate limits | Token bucket per verified `sub` (edge auth on) or per client address; `429` + `Retry-After` | `RateLimiting:TokenLimit` (100), `TokensPerPeriod` (50/s) |
+| Client address | `X-Forwarded-For` believed only from trusted proxies: the web app (it sends the browser's address) and, with `scale`, the HAProxy | `ForwardedHeaders:*` |
+| Rate limits | In-memory flood guard per address; token bucket per verified `sub` (edge auth on) or client address, shared by all gateway replicas in Valkey (local `limit / ExpectedReplicas` while it is down, logged); concurrent requests per client; a `strict` bucket on top-ups, transfers and withdrawals; open WebSockets per client; `429` + `Retry-After` | `RateLimiting:TokenLimit` (100), `TokensPerPeriod` (50/s), `Strict:*` (20, 10/min), `Redis:Configuration` |
+| Idempotency-Key | Required on the three wallet money movements: `400` without one, before forwarding | `Idempotency:RequiredOn` |
+| Timeouts | `standard` 30 s, `reports` 60 s (analytics), none on `/realtime`; `504` | `RequestTimeouts:Policies` |
 | Body size | `413` over 1 MiB | `Limits:MaxRequestBodySize` |
-| CORS | Listed browser origins; exposes `Location`, `Retry-After`, `Idempotency-Replayed`, `X-Correlation-Id` | `Cors:AllowedOrigins` |
+| Headers | `nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` unless set, no `Server`, HSTS only over TLS; `X-Read-After` passed both ways | `SecurityHeaders:*` |
+| CORS | Listed browser origins; exposes `Location`, `Retry-After`, `Idempotency-Replayed`, `X-Correlation-Id`, `X-Read-After` | `Cors:AllowedOrigins` |
 | Health | `/health/ready` from YARP's active checks, per service | `Health:RequiredClusters` |
-| Auth | Optional edge check of Chabi tokens (same `Auth:*`); `/realtime` and `/health/*` anonymous | `Auth:Enabled` |
+| Auth | Optional edge check of Chabi tokens (same `Auth:*`), the `operator` role on `/screening`, `/payout`, `/analytics`, `/accounting`; `/realtime` and `/health/*` anonymous | `Auth:Enabled` |
+
+With `scale`, `compose.gateway.scale.yml` runs two gateway replicas behind HAProxy (`gateway-lb`, which keeps
+`:18090`; `devops/gateway/haproxy.cfg`).
 
 **Clients:** all client traffic goes through the gateway. The web client's server-side proxy sends `/backend/kyc` and
 `/backend/wallet` to `http://gateway:8080/kyc` and `/wallet` (`GATEWAY_URL`) and turns a rewritten `Location` into its
 own `/backend/...` path; its browser opens live updates at `ws://localhost:18090/realtime/ws`. The mobile app derives
 `/kyc`, `/wallet` and `/realtime/ws` from one `GATEWAY_URL`. The message sandbox (a dev tool) and Chabi stay direct.
 `WEB_KYC_API_URL` / `WEB_WALLET_API_URL` (or the app's `KYC_API_URL` / `WALLET_API_URL`) bypass the gateway for one
-service. With the web client the gateway sees one client address, so without edge auth all its users share one
-rate-limit bucket; with `identity` each signed-in user has their own.
+service. The web proxy sends the browser's address as `X-Forwarded-For`, so without edge auth each browser has its
+own address bucket; with `identity` each signed-in user has their own.
 
 ## 3.12 Identity: Chabi
 

@@ -189,7 +189,10 @@ analytics-consumer is not behind (the alert is computed by analytics-api from it
 | `POST` works but `GET` returns `404` right after | Eventual consistency; or the projection failed (KYC.Worker logs, `kyc.customers.dlq`) |
 | `GET /api/wallets/me` always `404` | Auth is off (there is no user), or the customer is not verified yet |
 | Every API answers `401` | The `identity` overlay is on: send a Chabi token, or run without it |
-| Gateway answers `502` with `"service": "…"` | That service's overlay is not running |
+| Gateway answers `502` (or `503`) with `"service": "…"` | That service's overlay is not running, or none of its replicas passes `/health/ready` (`503`) |
+| Gateway answers `400` *Idempotency-Key required* | A top-up, transfer or withdrawal `POST` without the header; send a new key per operation |
+| Gateway answers `429` | Rate limited: wait `Retry-After`. Without edge auth all host clients share one address bucket; money movements have a small `strict` bucket (`GATEWAY_RATE_LIMIT_STRICT_*`) |
+| Gateway logs *The shared rate-limit store (Redis) is unreachable or failing* | `gateway-limits` is down: each replica limits at `limit / ExpectedReplicas` until it answers again (*answers again* in the log) |
 | Realtime pushes do not arrive for an old customer | The owner index was bootstrapped from 7 days of `kyc.customers`; owners verified earlier get pushes after their next verification and fall back to polling meanwhile |
 | Kafka connection errors from the host | Use `localhost:29092` from the host and `kafka:9092` from containers |
 | Windows: `up.ps1 cannot be loaded because running scripts is disabled` | `powershell -ExecutionPolicy Bypass -File devops\scripts\up.ps1 …` |
@@ -232,6 +235,9 @@ devops/scripts/up.sh all scale -- ps --all --format '{{.Service}} {{.Status}}' |
 - **Payout** processors scale freely: `FOR UPDATE SKIP LOCKED` claims disjoint payouts.
 - **KYC job workers** scale across instances (`SKIP LOCKED`, leases, fenced updates).
 - **Realtime** replicas each read every event (no consumer group for dispatch), so no sticky sessions are needed.
+- **Gateway**: `gateway scale` runs two replicas behind HAProxy (`gateway-lb` on `:18090`); their rate-limit buckets
+  are shared in `gateway-limits` (Valkey). The gateway itself spreads each route over the service's replicas (Docker
+  DNS, refreshed every 10 s) and retries a safe request once on another replica.
 - **Cleanup services** (idempotency keys, Screening's name purge) are safe on several replicas.
 - Kafka in Compose is a single node with replication factor 1 by default; the `ha` overlay (11.10) runs three
   brokers with replication factor 3 and `min.insync.replicas=2`.
