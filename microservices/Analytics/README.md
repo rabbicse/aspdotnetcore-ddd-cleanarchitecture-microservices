@@ -88,7 +88,7 @@ Facts (`analytics`, `ReplacingMergeTree`, `ORDER BY (event_name, occurred_on, ev
 | Table | From | Columns besides `event_id`, `event_name`, `occurred_on`, `recorded_on` |
 |---|---|---|
 | `customer_events` | `kyc.customer-*.v1` | `customer_id`, `status` (created/updated), `document_kind` (document uploaded) |
-| `wallet_operations` | `wallet.events` | `operation` (`wallet-opened`, `top-up`, `transfer-completed`, `transfer-rejected`, `withdrawal-completed`, `withdrawal-failed`), `wallet_id`, `customer_id`, `operation_id` (the wallet, top-up, transfer or withdrawal id), `counterparty_wallet_id`, `counterparty_customer_id`, `amount`, `currency`, `reason_code` |
+| `wallet_operations` | `wallet.events` | `operation` (`wallet-opened`, `top-up`, `top-up-declined`, `transfer-completed`, `transfer-rejected`, `withdrawal-completed`, `withdrawal-failed`), `wallet_id`, `customer_id`, `operation_id` (the wallet, top-up, transfer or withdrawal id), `counterparty_wallet_id`, `counterparty_customer_id`, `amount`, `currency`, `reason_code` |
 | `transfer_requests` | `wallet.transfer-screening-requested.v1` | `transfer_id`, sender and recipient wallet and customer ids, `amount`, `currency` |
 | `payout_requests` | `wallet.payout-requested.v1` | `withdrawal_id`, `wallet_id`, `amount`, `currency` |
 | `payout_results` | `payout.succeeded/failed.v1` | `payout_id`, `withdrawal_id`, `outcome`, `attempts`, `reason_code` |

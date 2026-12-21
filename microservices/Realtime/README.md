@@ -81,6 +81,12 @@ Limits of the bootstrap: on its very first start the indexer sees only what `kyc
 Customers verified before that have no owner in the index until their next `kyc.customer-verified.v1`; their owners
 miss pushes (and fall back to polling) until then.
 
+A first rejection is not pushed. The owner is learnt only from `kyc.customer-verified.v1`, so a customer who was
+rejected before ever being verified (the usual rejection) has no owner in the index, and the `Rejected` push for them
+is dropped. The client sees the status on its next read of `GET /api/customers/me`. A fix would put the nullable
+`ownerId` on `kyc.customer-rejected.v1` as well, which is a change to the personal-data rule in docs/events.md, so it
+is left as a decision for the contract owner.
+
 **Scaling out.** The dispatcher and loader read without a consumer group, so every replica sees every event and
 reaches the connections it holds; the indexer's group shares the writing. Run as many replicas as needed behind the
 gateway (sticky sessions are not required).

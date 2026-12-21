@@ -22,6 +22,7 @@ const (
 
 	EventWalletOpened        = "wallet.opened.v1"
 	EventWalletToppedUp      = "wallet.topped-up.v1"
+	EventTopUpDeclined       = "wallet.top-up-declined.v1"
 	EventTransferCompleted   = "wallet.transfer-completed.v1"
 	EventTransferRejected    = "wallet.transfer-rejected.v1"
 	EventWithdrawalCompleted = "wallet.withdrawal-completed.v1"
@@ -93,6 +94,7 @@ var decoders = map[string]decoder{
 
 	EventWalletOpened:        decodeWallet,
 	EventWalletToppedUp:      decodeWallet,
+	EventTopUpDeclined:       decodeWallet,
 	EventTransferCompleted:   decodeWallet,
 	EventTransferRejected:    decodeWallet,
 	EventWithdrawalCompleted: decodeWallet,
@@ -173,8 +175,11 @@ func decodeWallet(env facts.Envelope, payload []byte, b *facts.Batch) error {
 		b.WalletOperations = append(b.WalletOperations, op)
 		return nil
 
-	case EventWalletToppedUp:
+	case EventWalletToppedUp, EventTopUpDeclined:
 		op.Operation = facts.OperationTopUp
+		if env.EventName == EventTopUpDeclined {
+			op.Operation = facts.OperationTopUpDeclined
+		}
 		err = ids(&op.WalletID, "walletId", p.WalletID, &op.CustomerID, "customerId", p.CustomerID,
 			&op.OperationID, "topUpId", p.TopUpID)
 
@@ -205,7 +210,8 @@ func decodeWallet(env facts.Envelope, payload []byte, b *facts.Batch) error {
 	if op.Amount, op.Currency, err = facts.Money(p.Amount, p.Currency); err != nil {
 		return err
 	}
-	required := env.EventName == EventTransferRejected || env.EventName == EventWithdrawalFailed
+	required := env.EventName == EventTransferRejected || env.EventName == EventWithdrawalFailed ||
+		env.EventName == EventTopUpDeclined
 	if op.ReasonCode, err = facts.Reason(p.ReasonCode, required); err != nil {
 		return err
 	}

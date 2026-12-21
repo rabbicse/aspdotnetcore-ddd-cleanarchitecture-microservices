@@ -256,3 +256,18 @@ func TestIngestDoesNotCallTheStoreWhenNothingIsKept(t *testing.T) {
 		t.Errorf("appends = %d, want 0", len(store.batches))
 	}
 }
+
+func TestADeclinedTopUpIsAWalletOperationWithItsReason(t *testing.T) {
+	store, result := ingest(t,
+		message(application.EventTopUpDeclined, `{"walletId":"`+wallet+`","customerId":"`+customer+`","topUpId":"`+topUp+`","amount":150000,"currency":"BDT","reasonCode":"card-declined"}`),
+		message(application.EventTopUpDeclined, `{"walletId":"`+wallet+`","customerId":"`+customer+`","topUpId":"`+topUp+`","amount":150000,"currency":"BDT"}`),
+	)
+	if result.Stored != 1 || len(result.Rejected) != 1 {
+		t.Fatalf("result = %+v (a decline without its reason code must be rejected)", result)
+	}
+	ops := store.all().WalletOperations
+	if len(ops) != 1 || ops[0].Operation != facts.OperationTopUpDeclined || ops[0].OperationID != topUp ||
+		ops[0].ReasonCode != "card-declined" || ops[0].Amount != 150000 {
+		t.Errorf("declined top-up = %+v", ops)
+	}
+}
