@@ -28,7 +28,9 @@ Host ports are bound to `127.0.0.1` and configurable in `devops/.env`. All .NET 
 | `audit-api`, `audit-consumer` | audit | 8090 (API); consumer health on `:8081` in network | `/health/live`, `/health/ready` (ClickHouse, tables) | `healthcheck` subcommand |
 | `analytics-api`, `analytics-consumer` | analytics | 18085 (API); consumer health on `:8081` in network | same | `healthcheck` subcommand |
 | `realtime` | realtime | 18086 (`/ws`) | `/health/live`, `/health/ready` (owner index loaded, broker answers) | `healthcheck` subcommand |
-| `gateway` | gateway | 18090 | `/health/live`, `/health/ready` (YARP active checks) | `/health/live` |
+| `gateway` | gateway | 18090 (with `scale`: none, 2 replicas) | `/health/live`, `/health/ready` (YARP active checks) | `/health/live` |
+| `gateway-limits` | gateway | none | Valkey `PING` | `valkey-cli ping` |
+| `gateway-lb` (HAProxy) | gateway + scale | 18090 | `/lb/health` (200 while a gateway replica passes `/health/ready`) | `/lb/health` |
 | `web` | web | 13080 | `/api/health` | `/api/health` |
 | `chabi` | identity | 18080 | Chabi's own | `chabi healthcheck` |
 
