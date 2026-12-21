@@ -1,11 +1,10 @@
 using FluentValidation;
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
+using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.UseCases.Transfers.DTOs;
 using Wallet.Application.UseCases.Wallets.Queries;
-using Wallet.Domain.Transfers;
-using Wallet.Domain.Wallets;
 
 namespace Wallet.Application.UseCases.Transfers.Queries;
 
@@ -26,15 +25,14 @@ public sealed class GetWalletTransfersQueryValidator : AbstractValidator<GetWall
     }
 }
 
-public sealed class GetWalletTransfersQueryHandler(
-    IWalletRepository wallets, ITransferRepository transfers, ICurrentCaller caller)
+public sealed class GetWalletTransfersQueryHandler(IWalletReadStore reads, ICurrentCaller caller)
     : IRequestHandler<GetWalletTransfersQuery, Result<IReadOnlyList<TransferResponse>>>
 {
     public async Task<Result<IReadOnlyList<TransferResponse>>> Handle(
         GetWalletTransfersQuery request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var wallet = await wallets.GetAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
+        var wallet = await reads.GetWalletAsync(request.WalletId, cancellationToken).ConfigureAwait(false);
         if (wallet is null)
         {
             return Result<IReadOnlyList<TransferResponse>>.NotFound($"No wallet found by Id: {request.WalletId}");
@@ -45,7 +43,7 @@ public sealed class GetWalletTransfersQueryHandler(
             return Result<IReadOnlyList<TransferResponse>>.Forbidden();
         }
 
-        var page = await transfers.ListByWalletAsync(request.WalletId, request.Offset, request.Limit, cancellationToken)
+        var page = await reads.GetTransfersAsync(request.WalletId, request.Offset, request.Limit, cancellationToken)
             .ConfigureAwait(false);
         return Result<IReadOnlyList<TransferResponse>>.Success([.. page.Select(TransferResponse.From)]);
     }

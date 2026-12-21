@@ -61,6 +61,9 @@ if (!app.Environment.IsProduction())
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Read-your-writes: X-Read-After on every successful write; a GET that sends it back waits for the standby first.
+app.UseReadAfterWrites();
+
 app.MapControllers();
 app.MapMe();
 

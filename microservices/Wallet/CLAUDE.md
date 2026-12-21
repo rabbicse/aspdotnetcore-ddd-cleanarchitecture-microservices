@@ -23,6 +23,10 @@ unique). HTTP contract `microservices/Wallet/docs/api.md`.
 Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
 it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`;
 history `GET /api/wallets/{id}/transfers` (sent and received) and `.../withdrawals` (newest first, `limit`/`offset`).
+Queries read only through `IWalletReadStore` (a read-only context on `ConnectionStrings:WalletReadConnection`, a
+PostgreSQL 19 standby, when set); writes answer `X-Read-After: <lsn>` and a `GET` sending it back waits with `WAIT FOR
+LSN` or reads the primary (`Persistence/Reads`, `Http/ReadAfterMiddleware.cs`; docs/wallet/README.md "Reads from the
+standby"). Never put list or DTO reads back on the domain repositories.
 
 Domain rules (`.claude/skills/kyc-ddd-patterns`): the aggregate decides, handlers orchestrate. A saga answer for a
 finished top-up, transfer or withdrawal is absorbed by the aggregate (`TransitionOutcome.AlreadyDone` / `Contradicted`,

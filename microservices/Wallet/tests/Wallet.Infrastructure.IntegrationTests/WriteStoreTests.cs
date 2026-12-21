@@ -264,11 +264,10 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         await db.ScalarAsync<int>("UPDATE transfers SET created_on = now() - interval '1 hour' WHERE id = @t RETURNING 1", ("t", sent));
 
         await using var scope = db.CreateScope();
-        var transfers = scope.ServiceProvider.GetRequiredService<ITransferRepository>();
-        var page1 = await transfers.ListByWalletAsync(mine, 0, 1, CancellationToken.None);
-        var page2 = await transfers.ListByWalletAsync(mine, 1, 1, CancellationToken.None);
-        var withdrawals = await scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>()
-            .ListByWalletAsync(mine, 0, 10, CancellationToken.None);
+        var reads = scope.ServiceProvider.GetRequiredService<IWalletReadStore>();
+        var page1 = await reads.GetTransfersAsync(mine, 0, 1, CancellationToken.None);
+        var page2 = await reads.GetTransfersAsync(mine, 1, 1, CancellationToken.None);
+        var withdrawals = await reads.GetWithdrawalsAsync(mine, 0, 10, CancellationToken.None);
 
         Assert.Equal([received], page1.Select(transfer => transfer.Id));
         Assert.Equal([sent], page2.Select(transfer => transfer.Id));

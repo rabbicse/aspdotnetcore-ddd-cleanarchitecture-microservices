@@ -222,6 +222,40 @@ so one trace follows a transfer through every service in Jaeger.
 - `LedgerEntry`: append only. Every posting writes entries that sum to zero, so the ledger always balances.
 - `Money`: a value object in minor units (whole poisha) with one currency, `BDT`.
 
+## Reads from the standby
+
+Wallet.API runs as several instances; with the `ha` overlay its `GET`s read a PostgreSQL 19 streaming standby
+(`ConnectionStrings:WalletReadConnection`, PgBouncer database `wallet_ro`) and only the commands touch the primary.
+There is still one model: the query handlers read the same tables through `IWalletReadStore` (Application port), on a
+read-only `WalletDbContext` (untracked, `SaveChanges` throws) registered under a key next to the write one.
+
+Read-your-writes, without sticky sessions:
+
+1. A successful write answers `X-Read-After: <lsn>`: `pg_current_wal_insert_lsn()` read on the write connection after
+   the commit, so it is at or past the commit record (port `IReadConsistency`, `PostgresReadConsistency`; the API's
+   `ReadAfterMiddleware` adds it, the gateway and the web proxy pass it on).
+2. A `GET` that sends it back runs `WAIT FOR LSN '<lsn>' WITH (MODE 'standby_replay', TIMEOUT '<ms>ms', NO_THROW)` on
+   the read connection first, as its own autocommit statement (WAIT must be top level, outside a transaction that
+   holds a snapshot, and a standby wait while holding locks could deadlock recovery). `success` or `not in recovery`
+   (the read connection is a primary, or was promoted) → read the standby; `timeout` (`Wallet:ReadConsistency:WaitTimeout`,
+   2 s) or a failed wait → read the primary for this request, logged and counted (`wallet.read_consistency.fallbacks`,
+   `reason` = `timeout` or `error`; `wallet.read_consistency.wait.duration` by outcome).
+3. A `GET` without the header reads the standby as it is: possibly a few milliseconds behind.
+
+Why it is safe through PgBouncer in transaction mode: the WAIT and the query may land on different server connections,
+but both are connections to the same standby, and replay is per server, so once one connection has seen the position
+every later query on that server sees it too. `WAIT` takes no bind parameters (`WAIT FOR LSN $1` is a syntax error, an
+integration test pins it), so the position goes into the statement as a literal; that is safe because `ReadPosition`
+accepts only `hex/hex` (1 to 8 hex digits each side, `\A...\z`), never a quote, space or newline, and anything else
+is a `400` before any SQL runs. The timeout is whole milliseconds, at least 1 (0 would wait forever).
+
+What it does not cover: results written by Wallet.Worker (saga outcomes from Kafka) carry no position to the client,
+so a read right after a Realtime push may, rarely, still miss them on the standby; clients poll anyway. A standby
+that is down fails the `GET`s that read it without the header (only a waiting `GET` falls back); point `wallet_ro` at
+the primary while it is rebuilt. `WAIT` compares positions, not timelines: after a failover a token from the old
+primary is compared on the new timeline, and at worst the read waits and falls back to the (new) primary, which is
+the truth after the failover.
+
 ## Decisions
 
 - **Orchestration for money, choreography for onboarding.** Onboarding is a chain where each step only reacts, so
@@ -232,6 +266,9 @@ so one trace follows a transfer through every service in Jaeger.
   need another saga for no benefit. The ledger is what proves money is never created or lost.
 - **Holds instead of debits up front.** A hold is easy to compensate (release it) and keeps the balance honest while
   the saga waits for screening or the bank.
+- **One model, two connections, instead of a separate read model.** Reads go to a standby of the same database
+  (and wait for a write's `X-Read-After` when the client sends it), so there is no projection to rebuild and no
+  eventual consistency to explain beyond replication lag, which `WAIT FOR LSN` closes on demand.
 - **Kafka only, no HTTP between services.** Every flow keeps working when one service is down for a while; it catches up
   from its topic.
 

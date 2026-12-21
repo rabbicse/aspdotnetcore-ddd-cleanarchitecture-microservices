@@ -378,13 +378,6 @@ public interface IWalletRepository
     /// <summary>The customer's wallet, whatever its status (one per customer).</summary>
     Task<WalletAccount?> GetByCustomerIdAsync(Guid customerId, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// The live (not <see cref="WalletStatus.Closed"/>) wallet owned by <paramref name="ownerId"/>, or null. Should a
-    /// user own more than one (they registered again in KYC), an active one comes first, then the oldest
-    /// (as before the lifecycle: the wallet a user already funded stays theirs).
-    /// </summary>
-    Task<WalletAccount?> GetByOwnerAsync(string ownerId, CancellationToken cancellationToken);
-
     void Add(WalletAccount wallet);
 
     /// <summary>
