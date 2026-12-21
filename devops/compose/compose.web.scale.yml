@@ -1,0 +1,11 @@
+# Scale overlay for web (see compose.scale.yml): two Next.js replicas. The browser needs a host port, and two replicas
+# cannot share one, so the single port becomes a range: one port per replica, ${WEB_PORT:-13080} and
+# ${WEB_SCALE_LAST_PORT:-13081} (Compose hands them out in order). The app is stateless (its proxy goes to the gateway),
+# so either works. With SCALE_REPLICAS above 2, widen the range with WEB_SCALE_LAST_PORT.
+
+services:
+  web:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !override
+      - "127.0.0.1:${WEB_PORT:-13080}-${WEB_SCALE_LAST_PORT:-13081}:3000"

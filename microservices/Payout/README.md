@@ -196,8 +196,8 @@ Two hosts, two images (`--target api`, the default, and `--target worker`):
   (`Pending`/`Succeeded`/`Failed`), `attempts`, `nextAttemptAt`, `bankReference`, `failureReason`, `lastError`,
   `createdAt`, `updatedAt`, `completedAt`. Both need the operator permission `payout:read` (policy of the same name)
   when `Auth:Enabled`; auth is off in `Development`, `Testing` and `Docker`. `GET /api/me` echoes the caller. See
-  [docs/identity.md](../../docs/identity.md). It also applies the migrations (`Database:MigrateOnStartup`, on in
-  `Docker`) and runs the outbox relay.
+  [docs/identity.md](../../docs/identity.md). It runs the outbox relay; with `--migrate` (compose's one-shot
+  `payout-migrate`) it applies the migrations and exits.
 - **Payout.Worker**: the Kafka consumers (payout requests, the bank's answers) and the payout processor. A web host only so it can answer `/health/live` and
   `/health/ready`.
 

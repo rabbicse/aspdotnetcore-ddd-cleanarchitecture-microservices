@@ -20,6 +20,19 @@
 
 name: kyc
 
+# The KYC API's settings, shared with kyc-migrate (same image, run once with --migrate).
+x-kyc-api-environment: &kyc-api-environment
+  ASPNETCORE_ENVIRONMENT: Docker
+  # The write store (Database__Provider and its connection strings) and the background-job connection
+  # (ConnectionStrings__JobsConnection) come from compose.postgres.yml / compose.mssql.yml.
+  ConnectionStrings__NoSqlConnection: "mongodb://mongo:27017"
+  # DistCache speaks the Redis protocol; the API uses the StackExchange.Redis client against it.
+  ConnectionStrings__CacheConnection: "distcache:6379,password=${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env},abortConnect=false"
+  ConnectionStrings__EventStoreDbConnection: "esdb://eventstore:2113?tls=false"
+  ConnectionStrings__Kafka: "kafka:9092"
+  # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
+  Observability__Enabled: "false"
+
 networks:
   kyc-net:
     name: kyc-net
@@ -34,17 +47,12 @@ services:
     ports:
       - "127.0.0.1:${KYC_API_PORT:-8080}:8080"
     environment:
-      ASPNETCORE_ENVIRONMENT: Docker
-      # The write store (Database__Provider and its connection strings) and the background-job connection
-      # (ConnectionStrings__JobsConnection) come from compose.postgres.yml / compose.mssql.yml.
-      ConnectionStrings__NoSqlConnection: "mongodb://mongo:27017"
-      # DistCache speaks the Redis protocol; the API uses the StackExchange.Redis client against it.
-      ConnectionStrings__CacheConnection: "distcache:6379,password=${DISTCACHE_PASSWORD:?Set DISTCACHE_PASSWORD in devops/.env},abortConnect=false"
-      ConnectionStrings__EventStoreDbConnection: "esdb://eventstore:2113?tls=false"
-      ConnectionStrings__Kafka: "kafka:9092"
-      # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
-      Observability__Enabled: "false"
+      <<: *kyc-api-environment
+      # kyc-migrate applied the migrations; a replica never migrates (compose.scale.yml runs several).
+      Database__MigrateOnStartup: "false"
     depends_on:
+      kyc-migrate:
+        condition: service_completed_successfully
       mongo:
         condition: service_healthy
       distcache:
@@ -66,9 +74,23 @@ services:
       retries: 30
       start_period: 20s
 
+  # One-shot: the API image with --migrate applies the write database's migrations (the provider's own set: the outbox,
+  # inbox, idempotency index and checkpoint tables) and the job store's (schema jobs), then exits 0. The API and the
+  # worker start after it, so however many replicas run, the migrations run once. The write store's settings come
+  # from compose.postgres.yml / compose.mssql.yml.
+  kyc-migrate:
+    image: kyc-api:local
+    networks: [kyc-net]
+    command: ["--migrate"]
+    environment:
+      <<: *kyc-api-environment
+    healthcheck:
+      disable: true
+    restart: "no"
+
   # KYC.Worker: consumes kyc.customers through the inbox and keeps the read side (MongoDB, search, analytics, cache)
-  # in step with the write model (it rebuilds each customer from its EventStoreDB stream). Same image build as the API, other target. Starts once the API is up, because the
-  # API applies the migrations (the inbox table among them).
+  # in step with the write model (it rebuilds each customer from its EventStoreDB stream). Same image build as the API,
+  # other target. Starts once kyc-migrate has applied the migrations (the inbox table among them).
   worker:
     build:
       context: ../../microservices/KYC
@@ -89,8 +111,8 @@ services:
       # Switched on by compose.observability.yml, which also sets the OTLP endpoint.
       Observability__Enabled: "false"
     depends_on:
-      api:
-        condition: service_healthy
+      kyc-migrate:
+        condition: service_completed_successfully
       eventstore:
         condition: service_healthy
       mongo:

@@ -384,8 +384,9 @@ Points that follow from the design:
   (`KYC.Write.Postgres.Infrastructure`) and SQL Server (`Database__Provider=SqlServer`, `KYC.Write.MsSql.Infrastructure`),
   and the job store has its own (`KYC.BackgroundJobs.Infrastructure`, PostgreSQL only). The commands are in
   [CLAUDE.md](../../CLAUDE.md).
-- **Applying:** `Database:MigrateOnStartup=true` only in `Docker` (KYC, Wallet, Screening, Payout, Partners, Accounting via
-  `appsettings.Docker.json`; Notification via its compose overlay); elsewhere migrations are applied explicitly.
+- **Applying:** in compose, once per service by the one-shot `<svc>-migrate` (the service's image with `--migrate`)
+  before its API and worker start, which run with `Database:MigrateOnStartup=false`; elsewhere migrations are applied
+  explicitly (`Database:MigrateOnStartup=true` remains for a single instance run by hand).
 - **Data-preserving migrations:** renames instead of drops (`EventSourcedCustomers`), backfills in SQL
   (`IdempotencyExpiry` sets `expires_on`, `DeduplicateNotificationsByBusinessKey` fills keys,
   `AddIdempotentPayouts` marks `outcome_unknown`), and guards that refuse to run on bad data (`OneCustomerPerOwner`

@@ -190,7 +190,7 @@ A `FLAKY-` payout gets `partners.bank-payment-unavailable.v1` for attempts 1 and
 |---|---|---|
 | Kafka consumers (Mehedi.EventBus) | group `partners` on the two request topics | 5 attempts, then `partners.dlq` |
 | Outbox relay (Mehedi.EventBus.Outbox) | publishes the answers; here in the worker (`Messaging:Outbox:RelayEnabled`), as there is no API | leases, batch 50, ordered per key |
-| Migrations | applied at start when `Database:MigrateOnStartup` (on in `Docker`) | |
+| Migrations | applied once by `partners-migrate` (`--migrate`) in compose; on start when `Database:MigrateOnStartup` | |
 
 ## 10. Configuration
 

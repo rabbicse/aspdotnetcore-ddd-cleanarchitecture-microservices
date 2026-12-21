@@ -1,0 +1,12 @@
+# Scale overlay for payout (see compose.scale.yml): API and worker replicas; payout-api only through the gateway (/payout).
+# The processors claim disjoint payouts (FOR UPDATE SKIP LOCKED + lease token), so both work.
+
+services:
+  payout-api:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !reset []
+
+  payout-worker:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}

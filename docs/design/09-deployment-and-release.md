@@ -11,7 +11,7 @@ release-level design around them.
 | Environment | Where | How it is selected | Behaviour |
 |---|---|---|---|
 | `Development` | A developer machine, a service run from the IDE or `dotnet run` against the infrastructure containers | `ASPNETCORE_ENVIRONMENT=Development` (launch profiles) | Auth off; KYC migrates its write database and job store on start (`Database:MigrateOnStartup=true` in KYC's `appsettings.Development.json` only) |
-| `Docker` | The Compose stack, on a developer machine, in CI, or on a single Linux host running Docker | Set by every compose file (`ASPNETCORE_ENVIRONMENT` / `DOTNET_ENVIRONMENT: Docker`) | Auth off unless the `identity` overlay is added; every .NET service migrates on start; KYC runs the legacy import (`EventSourcing:ImportLegacyCustomers=true`) |
+| `Docker` | The Compose stack, on a developer machine, in CI, or on a single Linux host running Docker | Set by every compose file (`ASPNETCORE_ENVIRONMENT` / `DOTNET_ENVIRONMENT: Docker`) | Auth off unless the `identity` overlay is added; each service's migrations run once in its `<svc>-migrate` one-shot before the service starts (the apps have `Database__MigrateOnStartup=false`); KYC runs the legacy import (`EventSourcing:ImportLegacyCustomers=true`) |
 | `Testing` | In-process API tests (`WebApplicationFactory`) | The test factories | Relay and consumers off (`Messaging:Consumer:Enabled=false`), KYC's background jobs off; SQLite or in-memory fakes; observability off |
 | Base (`appsettings.json`, any other name such as `Production`) | Not deployed by this repository | No environment-specific file | Auth on (`Auth:Enabled=true`), no migrations on start, no legacy import: migrations and secrets must come from the deployment platform |
 
@@ -41,6 +41,12 @@ Two deployment targets are in use:
 - **One-shot init containers** (`kafka-init`, `postgres-init`, `minio-init`, `audit-init`, `analytics-init`,
   `identity-init`, `debezium-init`) run on every start, are idempotent and never delete anything; dependants wait for
   `service_completed_successfully`. Details: [manual 11.1.1](../manual/11-operations.md#1111-one-shot-init-containers).
+  **Migration one-shots** (`<svc>-migrate`: the service's own image with `--migrate`, Go consumers `migrate`) apply
+  each service's schema the same way, once, before its API and worker start (9.6).
+- **Scale mode** (`up.sh <overlays> scale`): `compose.scale.yml` and `compose.<overlay>.scale.yml` set
+  `deploy.replicas` (`SCALE_REPLICAS`, default 2) on every API and worker and reset the APIs' host ports
+  (`ports: !reset []`), so clients go through the gateway; the web client gets a port range, one per replica, and
+  Kafka Connect and the message sandbox stay single. Limits: [manual 11.9](../manual/11-operations.md#119-scaling).
 - **Host ports** bind to `127.0.0.1` and are deliberately non-default (KYC API 8080, Wallet 18081, Screening 18082,
   Payout 18083, Kafka Connect 18084, Analytics 18085, Realtime 18086, Accounting 18087, Audit 8090, Gateway 18090, web
   13080, PostgreSQL 15432, PgBouncer 16432, Grafana 13000, ...). Each is a variable in `devops/.env`; the full table
@@ -131,18 +137,21 @@ in 9.7.
 
 | Store | Mechanism | When it runs |
 |---|---|---|
-| KYC write database | EF Core migrations, **one set per provider**: `KYC.Write.Postgres.Infrastructure` and `KYC.Write.MsSql.Infrastructure` (a model change needs both; a unit test per provider checks the snapshot) | On start when `Database:MigrateOnStartup=true` (`Docker`, `Development`) |
-| KYC job store (schema `jobs`, PostgreSQL only) | EF migrations in `KYC.BackgroundJobs.Infrastructure/Persistence/Migrations` | Right after the write database, same switch |
-| Wallet, Screening, Payout, Accounting | EF migrations in `<S>.Infrastructure/Persistence/Migrations` | The API on start (`Docker`); the worker starts after the API is healthy |
-| Notification | Same | Notification.Worker on start (`Database__MigrateOnStartup` in `compose.notification.yml`) |
+| KYC write database | EF Core migrations, **one set per provider**: `KYC.Write.Postgres.Infrastructure` and `KYC.Write.MsSql.Infrastructure` (a model change needs both; a unit test per provider checks the snapshot) | Compose: once, in `kyc-migrate` (`kyc-api:local --migrate`), before `api` and `worker`; by hand: on start when `Database:MigrateOnStartup=true` (`Development`) |
+| KYC job store (schema `jobs`, PostgreSQL only) | EF migrations in `KYC.BackgroundJobs.Infrastructure/Persistence/Migrations` | Right after the write database, in the same run |
+| Wallet, Screening, Payout, Accounting | EF migrations in `<S>.Infrastructure/Persistence/Migrations` | Compose: once, in `<svc>-migrate` (the API image with `--migrate`); the API and the worker start after it |
+| Notification, Partners | Same | `<svc>-migrate` (the worker image with `--migrate`) before the worker |
 | Accounting ledger guards | Append-only triggers and the deferred debits = credits constraint trigger are SQL inside the `InitialCreate` migration (`LedgerGuards`, PostgreSQL only) | With the migration; a change to a guard is a new migration |
-| Screening CDC | The publication `screening_cdc` is created by an EF migration; the replication slot by Debezium | Migration on start; `debezium-init` registers the connector after `screening-api` is healthy |
-| ClickHouse (`audit`, `analytics`) | Databases and users by `devops/clickhouse/audit-init.sh` / `analytics-init.sh`; tables by the Go services on start (Audit creates `audit_events_v2` and copies version 1 once; Analytics recreates its refreshable views every start) | Every start |
+| Screening CDC | The publication `screening_cdc` is created by an EF migration; the replication slot by Debezium | In `screening-migrate`; `debezium-init` registers the connector after it |
+| ClickHouse (`audit`, `analytics`) | Databases and users by `devops/clickhouse/audit-init.sh` / `analytics-init.sh`; tables by the Go consumers (Audit creates `audit_events_v2` and copies version 1 once; Analytics recreates its refreshable views every run) | Every start, once, in `audit-migrate` / `analytics-migrate` (`<svc>-consumer migrate`); the consumers run with `*_MIGRATE_ON_START=false` |
 | PostgreSQL roles and databases | `devops/postgres/init/01-kyc.sh` (empty volume only), `02-services.sh` (every start via `postgres-init`) | Every start |
 | Elasticsearch indexes | Created at startup by the services (KYC's index initializer, Screening's `SearchIndexInitializer`) | Every start; a mapping change is a new index version plus a manual reindex |
 
-Outside `Docker` and `Development`, `MigrateOnStartup` is `false`: apply migrations as an explicit step
-(`dotnet ef database update` or a migration bundle), preferably against the direct PostgreSQL port rather than
+Why one-shots: with several replicas (scale mode) every replica migrating on start would race (EF Core takes a
+migration lock, but a replica could still start serving against a half-migrated schema, and a failing migration
+would crash-loop every replica). The one-shot runs once, and nothing of the service starts unless it exits 0.
+Outside compose, `MigrateOnStartup` is `false`: apply migrations as an explicit step (the image with `--migrate`,
+`dotnet ef database update` or a migration bundle), preferably against the direct PostgreSQL port rather than
 PgBouncer. KYC's `OneCustomerPerOwner` migration refuses to run while an owner has two live customers.
 
 ### Event-sourcing cut-over (ADR 0006)
@@ -182,7 +191,7 @@ On a single Linux Docker host, from source:
    project name, volumes and network are fixed, Compose rebuilds the images and recreates only the containers whose
    image or configuration changed; migrations, init containers and the KYC import run on the way. Do not run `down`
    first: it removes the Kafka container and with it every topic and unconsumed message.
-6. **Verify health**: `up.sh all -- ps` shows every service healthy and every init container exited 0; `curl` the
+6. **Verify health**: `up.sh all -- ps` shows every service healthy and every init and `*-migrate` container exited 0; `curl` the
    `/health/ready` endpoints (table in [10.1](10-operations-and-maintenance.md#101-service-catalogue)); Grafana shows
    traffic and no firing alert.
 7. **Run the tests against the deployed stack** (on a stack without `identity`):

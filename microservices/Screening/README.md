@@ -295,8 +295,8 @@ the indexer (group `screening-indexer`); Kafka Connect keeps its state in `scree
 Two hosts, two images (`--target api`, the default, and `--target worker`):
 
 - **Screening.API**: the HTTP API above, `/health/*`, the **outbox relay** (`Messaging:Outbox:RelayEnabled`) that
-  publishes the results, the idempotency-key cleanup and the [name purge](#the-name-purge). Applies the migrations at startup when
-  `Database:MigrateOnStartup` is true (`Docker`).
+  publishes the results, the idempotency-key cleanup and the [name purge](#the-name-purge). With `--migrate` (compose's one-shot
+  `screening-migrate`) it applies the migrations and exits; `Database:MigrateOnStartup` does it on start (off in compose).
 - **Screening.Worker**: runs the Kafka consumers (`CustomerScreeningConsumer`, `CustomerErasureConsumer`, `TransferScreeningConsumer`) and the CDC
   indexer; the handlers stage results into the same outbox table. A web host only so it can answer `/health/live` and
   `/health/ready` (database and `sanctions-index`).

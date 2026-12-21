@@ -1,0 +1,26 @@
+# Scale overlay, base file: every API and worker runs as several replicas (devops/scripts/up.sh <overlays> scale).
+# The scripts add this file, then compose.<overlay>.scale.yml for each chosen overlay that has one.
+#
+#   deploy.replicas  SCALE_REPLICAS (default 2) per API and worker; the one-shots (<svc>-migrate, *-init) stay single,
+#                    so the migrations run once, before any replica starts
+#   ports: !reset [] the APIs lose their host ports (two replicas cannot bind one): reach them through the gateway,
+#                    the only service with a host port for the APIs (http://localhost:${GATEWAY_PORT:-18090}/kyc/...,
+#                    /wallet/..., /screening/..., /payout/..., /accounting/..., /analytics/..., /realtime/ws)
+#
+# Kept single, with their host ports: the infrastructure (replicated by the "ha" overlay instead), Kafka Connect
+# (one connector task; debezium-init reaches it inside the network), the message sandbox (an in-memory inbox: two
+# would split the messages) and the web client's ports become a range (compose.web.scale.yml).
+#
+# Limits (docs/manual/11-operations.md, 11.9): a consumer group uses at most one replica per partition (3 per domain
+# topic, devops/kafka/topics.txt), so more than 3 worker replicas only adds idle standbys; Realtime's connection limit
+# (REALTIME_MAX_CONNECTIONS_PER_USER) counts per replica.
+
+services:
+  api:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !reset []
+
+  worker:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}

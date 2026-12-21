@@ -47,7 +47,11 @@ type Auth struct {
 type Consumer struct {
 	ClickHouse ClickHouse
 	Kafka      Kafka
-	HealthAddr string
+	// MigrateOnStart creates the ClickHouse schema before consuming (ANALYTICS_MIGRATE_ON_START, default true). Compose
+	// turns it off and creates it once, in the one-shot analytics-migrate ("analytics-consumer migrate"), so replicas
+	// never race.
+	MigrateOnStart bool
+	HealthAddr     string
 }
 
 // API is the analytics-api's configuration.
@@ -70,7 +74,8 @@ type Onboarding struct {
 const DefaultTopics = "kyc.customers,screening.requests,screening.results,wallet.events,payout.requests,payout.results," +
 	"partners.card-charge-requests,partners.card-charge-results,partners.bank-payment-requests,partners.bank-payment-results"
 
-// LoadConsumer reads ANALYTICS_CLICKHOUSE_*, ANALYTICS_KAFKA_* and ANALYTICS_HEALTH_ADDR.
+// LoadConsumer reads ANALYTICS_CLICKHOUSE_*, ANALYTICS_KAFKA_*, ANALYTICS_MIGRATE_ON_START and
+// ANALYTICS_HEALTH_ADDR.
 func LoadConsumer() (Consumer, error) {
 	ch, err := loadClickHouse("ANALYTICS_CLICKHOUSE_WRITER_USER", "analytics_writer", "ANALYTICS_CLICKHOUSE_WRITER_PASSWORD")
 	if err != nil {
@@ -85,8 +90,14 @@ func LoadConsumer() (Consumer, error) {
 		return Consumer{}, err
 	}
 
+	migrate, err := boolVar("ANALYTICS_MIGRATE_ON_START", true)
+	if err != nil {
+		return Consumer{}, err
+	}
+
 	return Consumer{
-		ClickHouse: ch,
+		ClickHouse:     ch,
+		MigrateOnStart: migrate,
 		Kafka: Kafka{
 			Brokers:         list(env("ANALYTICS_KAFKA_BROKERS", "localhost:29092")),
 			ClientID:        env("ANALYTICS_KAFKA_CLIENT_ID", "analytics-consumer"),

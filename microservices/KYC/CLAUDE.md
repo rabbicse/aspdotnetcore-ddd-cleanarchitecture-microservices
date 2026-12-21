@@ -111,7 +111,10 @@ KYC.Worker is a web host only for that (port 8080 in the image).
 - Auth: `KYC.API` verifies Chabi tokens (`KYC.Identity.Infrastructure`, `Auth:*`; policies `kyc:read`, `kyc:review`; table in
   `docs/api.md`). Off in `Development`, `Docker` and `Testing`; the `identity` overlay (opt-in, not in `all`) turns it on, so run
   E2E and k6 on a stack without it. `AuthTests` turns it on in-process with a test RSA key.
-- `Database:MigrateOnStartup=true` only in `Docker`; otherwise apply migrations explicitly.
+- Migrations: compose applies them once in the one-shot `kyc-migrate` (`kyc-api:local --migrate`: write database, then
+  job store; `DatabaseMigrations` in KYC.API) before `api` and `worker`, which run with `Database__MigrateOnStartup=false`
+  so replicas (`scale` overlay) never migrate. `Database:MigrateOnStartup=true` only in `Development`; otherwise apply
+  migrations explicitly.
 - `KYC.Infrastructure.UnitTests` contains a test that fails if the EF model changes without a new migration.
 - Code takes `TimeProvider`; use `FixedTimeProvider` in tests. Tests use xUnit + NSubstitute.
 - Secrets come from `.env` / user-secrets / env vars, never `appsettings*.json`. Don't log personal data.

@@ -1,0 +1,13 @@
+# Scale overlay for realtime (see compose.scale.yml): replicas behind the gateway's /realtime/ws, no host port. Every
+# replica reads every event (no consumer group for dispatch) and rebuilds the owner index from realtime.owners, so a
+# client may land on any replica and needs no sticky session. REALTIME_MAX_CONNECTIONS_PER_USER counts per replica: with
+# N replicas a user may hold up to N times that many sockets. The allowed origins add the second web replica's port
+# (compose.web.scale.yml).
+
+services:
+  realtime:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !reset []
+    environment:
+      REALTIME_ALLOWED_ORIGINS: "${REALTIME_ALLOWED_ORIGINS:-localhost:13080,127.0.0.1:13080,localhost:13081,127.0.0.1:13081,localhost:3000}"

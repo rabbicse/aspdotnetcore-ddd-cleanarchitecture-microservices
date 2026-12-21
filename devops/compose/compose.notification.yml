@@ -1,4 +1,6 @@
 # Notification (microservices/Notification) and the message sandbox (tools/message-sandbox).
+#   notification-migrate one-shot: the worker image with --migrate applies the migrations once and exits; the worker
+#                        waits for it
 #   notification-worker  consumes wallet.events and kyc.customers (group "notification", behind the inbox) and emails
 #                        customers through the sandbox; retries with backoff, then dead-letters to notification.dlq
 #   message-sandbox      a fake email + SMS provider: SMTP on message-sandbox:1025 inside the network,
@@ -16,6 +18,28 @@
 # Watch the retries: MESSAGE_SANDBOX_SMTP_FAILURE_RATE=0.5 makes the sandbox refuse half the emails (451, transient).
 
 services:
+  notification-migrate:
+    image: notification-worker:local
+    networks: [kyc-net]
+    command: ["--migrate"]
+    environment:
+      DOTNET_ENVIRONMENT: Docker
+      ASPNETCORE_ENVIRONMENT: Docker
+      ConnectionStrings__NotificationConnection: "Host=pgbouncer;Port=6432;Database=notification;Username=notification;Password=${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Smtp__Host: message-sandbox
+      Smtp__Port: "1025"
+      Smtp__Security: None
+      Observability__Enabled: "false"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: "no"
+
   notification-worker:
     build:
       context: ../../microservices/Notification
@@ -28,14 +52,15 @@ services:
       # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode (see compose.postgres.yml).
       ConnectionStrings__NotificationConnection: "Host=pgbouncer;Port=6432;Database=notification;Username=notification;Password=${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
       ConnectionStrings__Kafka: "kafka:9092"
-      Database__MigrateOnStartup: "true"
+      # notification-migrate applied the migrations; a replica never migrates.
+      Database__MigrateOnStartup: "false"
       Smtp__Host: message-sandbox
       Smtp__Port: "1025"
       Smtp__Security: None
       # Switched on by compose.notification.observability.yml (with the observability overlay).
       Observability__Enabled: "false"
     depends_on:
-      postgres-init:
+      notification-migrate:
         condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy

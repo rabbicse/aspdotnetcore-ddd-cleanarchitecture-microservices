@@ -190,8 +190,8 @@ curl -s localhost:18087/api/trial-balance
 curl -s localhost:18087/api/reconciliation
 ```
 
-Accounting.API applies the migrations in Docker (`Database:MigrateOnStartup`); Accounting.Worker starts after it is
-healthy. Configuration: `ConnectionStrings:AccountingConnection` (through PgBouncer, transaction mode),
+In compose the one-shot `accounting-migrate` (the API image with `--migrate`) applies the migrations once; API and
+worker start after it (`Database:MigrateOnStartup` stays for a single instance run by hand). Configuration: `ConnectionStrings:AccountingConnection` (through PgBouncer, transaction mode),
 `ConnectionStrings:Kafka`, `Messaging:Consumer:*` (group `accounting`, dead letters `accounting.dlq`, `MaxAttempts`),
 `Auth:*`, `Observability:*`.
 

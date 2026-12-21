@@ -7,7 +7,9 @@ using Payout.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Payout.API: the HTTP composition root. Read-only payouts (GET /api/payouts/*); it also runs the outbox relay.
-var builder = WebApplication.CreateBuilder(args);
+// --migrate: apply the migrations and exit (compose's one-shot payout-migrate); the switch never reaches the host.
+var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(args, out var hostArgs);
+var builder = WebApplication.CreateBuilder(hostArgs);
 
 // ---- HTTP ------------------------------------------------------------------------------------
 builder.Services.AddControllers();
@@ -31,7 +33,15 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in: Database:MigrateOnStartup) ----------------------------------
+// ---- Database migrations --------------------------------------------------------------------
+// Compose applies them once, in payout-migrate (--migrate), before any replica starts, and turns MigrateOnStartup off;
+// MigrateOnStartup stays for local runs with a single instance.
+if (migrateOnly)
+{
+    await app.Services.MigratePayoutDatabaseAsync().ConfigureAwait(false);
+    return;
+}
+
 await app.Services.MigratePayoutDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // ---- Pipeline --------------------------------------------------------------------------------

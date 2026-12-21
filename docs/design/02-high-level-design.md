@@ -226,7 +226,8 @@ Details are in [09-deployment-and-release.md](09-deployment-and-release.md) and 
 - One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `analytics-init`,
   `identity-init`, `debezium-init`) prepare roles, databases, topics, buckets and the CDC connector on every start and
   are idempotent.
-- The APIs apply EF migrations at startup only in the `Docker` environment; elsewhere migrations are a deployment step.
+- In compose each service's migrations run once, in its `<svc>-migrate` one-shot (the image with `--migrate`), before
+  its replicas start; elsewhere migrations are a deployment step.
 - The stack has been run on a single Linux Docker host (a lab server) as well as on developer machines; there is no
   deployment pipeline in the repository and no orchestrator (Kubernetes) configuration.
 - CI: one GitHub Actions workflow per deployable plus `storyline-e2e.yml`, which runs the six cases against the stack.

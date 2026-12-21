@@ -29,7 +29,8 @@ the values in `devops/.env`, never deletes anything) and exits; dependants wait 
 | `audit-init` | audit | Database `audit`, users `audit_writer` / `audit_reader` |
 | `analytics-init` | analytics | Databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` |
 | `identity-init` | identity | Chabi tenant `wallet`, permissions, role `operator`, application `wallet-app` |
-| `debezium-init` | screening | `PUT`s the `screening-cdc` connector config once `screening-api` has migrated, waits until it runs |
+| `debezium-init` | screening | `PUT`s the `screening-cdc` connector config once `screening-migrate` has migrated, waits until it runs |
+| `<svc>-migrate` | each service with a database | Applies the service's migrations once with its own image (`--migrate`; Go consumers `migrate`) and exits; the service's API and worker start after it (11.3) |
 
 If `up --wait` fails with `container …-init exited (1)`, read its log (`up.sh … -- logs kafka-init`); usually a wrong
 admin password in `devops/.env` for an existing volume.
@@ -66,17 +67,24 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 
 ## 11.3 Migrations
 
-- Every .NET service manages its schema with EF Core migrations. In the `Docker` environment the API applies them at
-  startup (`Database:MigrateOnStartup=true`; Notification, which has no API, migrates from its worker); the worker
-  starts after the API is healthy. KYC also migrates in `Development`. Everywhere else it is `false`: apply
-  migrations as a deployment step (`dotnet ef database update` or a migration bundle).
+- Every .NET service manages its schema with EF Core migrations. In compose they run **once, in a one-shot**:
+  `<svc>-migrate` starts the service's own image with `--migrate` (KYC: `kyc-api:local --migrate`, write database and
+  job store; Notification and Partners: their worker image), applies the pending migrations and exits 0. The API and
+  the worker wait for it (`service_completed_successfully`) and run with `Database__MigrateOnStartup=false`, so the
+  replicas of scale mode (11.9) never migrate, let alone at the same moment. A failed migration leaves the one-shot
+  exited 1 and the service not started: `up.sh … -- logs <svc>-migrate`, fix, `up` again.
+- `Database:MigrateOnStartup` still works for a single instance run by hand (KYC has it on in `Development`); off
+  everywhere else. Outside compose, apply migrations as a deployment step (the image with `--migrate`,
+  `dotnet ef database update` or a migration bundle).
 - A unit test in each service fails when the model changes without a migration.
 - **KYC needs a migration for both write providers** (PostgreSQL and SQL Server), plus its job store has its own
   migrations (chapter 12).
 - KYC's `OneCustomerPerOwner` migration refuses to run, changing nothing, if an owner already has two live customers:
   soft delete all but one of each, then migrate again.
-- The Go services migrate their ClickHouse schema on start: Audit creates `audit_events_v2` and copies the version-1
-  table once; Analytics recreates its refreshable views on every deploy (a changed fact table needs a new name).
+- The Go consumers' ClickHouse schema runs the same way: `audit-migrate` / `analytics-migrate` run
+  `<svc>-consumer migrate` (Audit creates `audit_events_v2` and copies the version-1 table once; Analytics recreates
+  its refreshable views on every deploy, and a changed fact table needs a new name); the consumers run with
+  `AUDIT_MIGRATE_ON_START` / `ANALYTICS_MIGRATE_ON_START=false` (default `true` outside compose).
 - Screening's migration creates the publication `screening_cdc`; the replication slot is created by Debezium.
 
 ## 11.4 Dead letters and replay
@@ -198,8 +206,28 @@ analytics-consumer is not behind (the alert is computed by analytics-api from it
 
 ## 11.9 Scaling
 
+`devops/scripts/up.sh all scale` runs every API and worker as `SCALE_REPLICAS` (default 2) replicas
+(`compose.scale.yml` and `compose.<overlay>.scale.yml`; [devops/README.md](../../devops/README.md#scale-mode-several-replicas-of-every-service)).
+The APIs then have no host ports: use the gateway (`http://localhost:18090/<service>/...`). Check it:
+
+```bash
+devops/scripts/up.sh all scale -- ps --format '{{.Service}} {{.Status}}' | sort | uniq -c   # 2 of each, healthy
+devops/scripts/up.sh all scale -- ps --all --format '{{.Service}} {{.Status}}' | grep migrate  # each exited (0), once
+```
+
 - **Workers** scale by replicas up to the partition count (3 per domain topic); all of one aggregate's events share a
-  partition, so they stay in order.
+  partition, so they stay in order. A fourth replica only stands by; `screening.cdc.sanctions_entries` has one
+  partition, so one screening-worker indexes it.
+- **Outbox relays** run in every API replica (and in each Partners worker). A claim is one serializable `UPDATE` that
+  leases a batch of rows for 30 s; a row is not due while an older row with the same topic and key is leased or
+  backing off. So two relays never publish one key at the same time, and a lost race returns an empty batch. A relay
+  slower than the lease can publish a row twice (the consumers' inbox drops the second); two rows of one key with the
+  *same* `OccurredOnUtc` that a batch boundary splits can be published by two relays out of order (rare: same key,
+  same microsecond, backlog above the batch size of 50).
+- **Migrations** never run in a replica: `<svc>-migrate` applies them once before the replicas start (11.3).
+- **Notification** is at least once: a replica stopped between the SMTP accept and the `Sent` commit, or a partition
+  moved mid-message, sends that email again (same `Message-ID`).
+- **Realtime** limits connections per user *per replica* (`REALTIME_MAX_CONNECTIONS_PER_USER`).
 - **Payout** processors scale freely: `FOR UPDATE SKIP LOCKED` claims disjoint payouts.
 - **KYC job workers** scale across instances (`SKIP LOCKED`, leases, fenced updates).
 - **Realtime** replicas each read every event (no consumer group for dispatch), so no sticky sessions are needed.

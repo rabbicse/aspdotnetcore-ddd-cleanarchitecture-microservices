@@ -259,8 +259,8 @@ sequenceDiagram
 
 ## 9. Background processing
 
-`Accounting.Worker` runs the Kafka consumer behind the inbox. Accounting.API applies migrations at start in Docker
-(`Database:MigrateOnStartup`); the worker starts after the API is healthy. No scheduled jobs; reconciliation is
+`Accounting.Worker` runs the Kafka consumer behind the inbox. The one-shot `accounting-migrate` (Accounting.API
+with `--migrate`) applies the migrations; API and worker start after it. No scheduled jobs; reconciliation is
 computed on request.
 
 ## 10. Configuration
@@ -271,7 +271,7 @@ computed on request.
 | `ConnectionStrings:Kafka` | the broker |
 | `Messaging:Consumer:Enabled` / `GroupId` / `DeadLetterTopic` / `MaxAttempts` | `true` / `accounting` / `accounting.dlq` / `5` (`Enabled=false` in Testing) |
 | `Auth:*` | Chabi token verification (`Enabled`, `Authority`, `Issuer`, `Audiences`, ...); off in Development, Docker, Testing |
-| `Database:MigrateOnStartup` | `true` in Docker |
+| `Database:MigrateOnStartup` | `false` (compose: `accounting-migrate`, `--migrate`) |
 | `Observability:*`, `OTEL_EXPORTER_OTLP_*` | OTLP export |
 
 ## 11. Error handling and resilience
