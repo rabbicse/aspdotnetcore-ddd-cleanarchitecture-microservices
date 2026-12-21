@@ -1,0 +1,11 @@
+# The ha overlay's Partners (after compose.partners.yml, compose.ha.yml and compose.postgres.ha.yml): the same connection strings
+# as compose.partners.yml, but through both PgBouncers (Npgsql multi-host, load balanced, a bouncer that is down is skipped)
+# and all three Kafka brokers (any one of them is enough to bootstrap; listing all survives the first one being down).
+
+x-partners-ha-connection: &partners-ha-connection "Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;Database=partners;Username=partners;Password=${PARTNERS_DB_PASSWORD:?Set PARTNERS_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+
+services:
+  partners-worker:
+    environment:
+      ConnectionStrings__PartnersConnection: *partners-ha-connection
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"

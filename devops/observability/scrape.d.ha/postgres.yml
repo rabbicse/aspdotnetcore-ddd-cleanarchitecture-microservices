@@ -1,0 +1,12 @@
+# Scrape jobs of the ha overlay (prometheus.yml: scrape_config_files; mounted by compose.observability.ha.yml only).
+# One postgres_exporter per PostgreSQL node; "node" names the container, the node's role comes from
+# pg_ha_status_in_recovery (it changes on a promotion, the container name does not).
+scrape_configs:
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+        labels:
+          node: postgres
+      - targets: ["postgres-standby-exporter:9187"]
+        labels:
+          node: postgres-standby

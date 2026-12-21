@@ -1,0 +1,137 @@
+# Alerts of the ha overlay (replicated infrastructure). Loaded only with it: compose.observability.ha.yml mounts this
+# folder at /etc/prometheus/alerts-ha (prometheus.yml's second rule_files glob); without it, a single-node stack would
+# fire them all. Series: postgres_exporter custom queries (devops/observability/postgres-exporter/queries.yaml) and
+# kafka-exporter. Unit tests: ha.rules.test.yml. Runbooks: docs/manual/11-operations.md, "High availability".
+groups:
+  - name: postgres-replication
+    rules:
+      - alert: PostgresStandbyNotStreaming
+        # A primary with no streaming standby: no copy to fail over to, and, because synchronized_standby_slots names
+        # the standby's slot, Debezium (Screening's CDC) is paused until the standby is back.
+        expr: pg_ha_status_streaming_standbys == 0 and on (instance) pg_ha_status_in_recovery == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL primary {{ $labels.node }} has no streaming standby"
+          description: >-
+            pg_stat_replication on {{ $labels.node }} shows no standby in state streaming. There is no up-to-date copy
+            to promote, and logical decoding (Debezium, slot screening_cdc) waits for the standby's slot
+            (synchronized_standby_slots), so Screening's index stops following. Check postgres-standby's logs; if its
+            slot was invalidated (wal_status lost), re-clone it (docs/manual/11-operations.md, "Re-clone the standby").
+
+      - alert: PostgresReplicationLagHigh
+        expr: max by (instance, node, application_name) (pg_ha_replication_replay_lag_bytes) > 64 * 1024 * 1024
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Standby {{ $labels.application_name }} is {{ $value | humanize1024 }}B behind {{ $labels.node }}"
+          description: >-
+            The standby has not replayed {{ $value | humanize1024 }}B of WAL for 5 minutes. Reads on <db>_ro are stale
+            by that much (Wallet's WAIT FOR LSN waits for it, then times out), and a failover now would lose the
+            unreplayed part of asynchronous commits. Look for a long query on the standby blocking replay
+            (pg_stat_activity there), I/O saturation, or a network problem.
+
+      - alert: PostgresStandbyReplayBacklog
+        # Standby side (PostgreSQL 19 pg_stat_recovery): WAL received from the primary but not replayed yet.
+        expr: max by (instance, node) (pg_ha_recovery_replay_backlog_bytes) > 64 * 1024 * 1024
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Standby {{ $labels.node }} has {{ $value | humanize1024 }}B of WAL waiting for replay"
+          description: >-
+            pg_stat_recovery on {{ $labels.node }}: WAL arrives but replay falls behind. A query on the standby holding
+            a conflicting lock, or I/O saturation, is the usual cause (pg_stat_activity and pg_stat_database_conflicts
+            there).
+
+      - alert: PostgresRecoveryPaused
+        expr: count by (instance, node, pause_state) (pg_ha_recovery_timeline{pause_state!="not paused"}) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Replay on standby {{ $labels.node }} is {{ $labels.pause_state }}"
+          description: >-
+            Someone paused recovery (pg_wal_replay_pause()) and the standby falls further behind every second. Resume
+            with SELECT pg_wal_replay_resume(); on {{ $labels.node }}.
+
+      - alert: PostgresFailoverSlotNotSynced
+        # A failover slot on the primary that no standby holds as synced: after a promotion that consumer
+        # (Debezium) would have to re-snapshot.
+        expr: >-
+          (pg_ha_slots_failover{slot_type="logical"} == 1 and on (instance) pg_ha_status_in_recovery == 0)
+          unless on (slot_name) (pg_ha_slots_synced == 1)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Failover slot {{ $labels.slot_name }} is not synced to a standby"
+          description: >-
+            {{ $labels.slot_name }} is a failover slot on {{ $labels.node }} but no standby shows it with synced = true.
+            Check on the standby: sync_replication_slots=on, hot_standby_feedback=on, primary_slot_name set and a
+            dbname in primary_conninfo; pg_replication_slots.slotsync_skip_reason (PostgreSQL 19) says why a sync was
+            skipped.
+
+      - alert: PostgresSlotRetainingWal
+        # Half of max_slot_wal_keep_size (4GB): past it the slot is invalidated.
+        expr: max by (instance, node, slot_name, slot_type) (pg_ha_slots_retained_bytes) > 2 * 1024 * 1024 * 1024
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Slot {{ $labels.slot_name }} on {{ $labels.node }} retains {{ $value | humanize1024 }}B of WAL"
+          description: >-
+            The {{ $labels.slot_type }} slot {{ $labels.slot_name }} holds back {{ $value | humanize1024 }}B of WAL.
+            At 4 GiB (max_slot_wal_keep_size) PostgreSQL invalidates it: the standby must then be re-cloned, or
+            Debezium re-snapshots. Its consumer is down or too slow: postgres-standby for standby_1, kafka-connect for
+            screening_cdc.
+
+      - alert: PostgresExporterDown
+        expr: up{job="postgres"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL exporter for {{ $labels.node }} is down"
+          description: >-
+            Prometheus cannot scrape {{ $labels.instance }}: either the exporter or PostgreSQL node {{ $labels.node }}
+            is down, and the replication alerts above are blind for it.
+
+  - name: kafka-replication
+    rules:
+      - alert: KafkaBrokerMissing
+        expr: kafka_brokers < 3
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kafka cluster has {{ $value }} of 3 brokers"
+          description: >-
+            A broker left the cluster. Topics keep working on two (min.insync.replicas=2), but one more loss stops
+            every producer (acks=all) and the KRaft quorum. Bring the broker back; it catches up by itself.
+
+      - alert: KafkaUnderReplicatedPartitions
+        expr: sum by (topic) (kafka_topic_partition_under_replicated_partition) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} partition(s) of {{ $labels.topic }} under-replicated"
+          description: >-
+            Fewer in-sync replicas than the replication factor for 5 minutes on {{ $labels.topic }}: a broker is down or
+            cannot keep up.
+
+      - alert: KafkaPartitionBelowMinIsr
+        # Producers use acks=all: below min.insync.replicas (2) the partition refuses writes (NotEnoughReplicas).
+        expr: min by (topic, partition) (kafka_topic_partition_in_sync_replica) < 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.topic }}[{{ $labels.partition }}] has {{ $value }} in-sync replica(s), below 2"
+          description: >-
+            Writes to {{ $labels.topic }} partition {{ $labels.partition }} fail with NotEnoughReplicas; the outbox
+            relays keep the messages and retry, so nothing is lost, but nothing new is published until a second
+            replica is in sync.

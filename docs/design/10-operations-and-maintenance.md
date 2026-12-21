@@ -169,6 +169,9 @@ a timer.
   but adds waiting clients.
 - **Act**: find and fix the slow query or the long transaction; raise `PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS` /
   `PGBOUNCER_MAX_DB_CONNECTIONS` only together with `max_connections`.
+- **With the `ha` overlay** there are two bouncers, so each gets half: `kyc` 24 and 9 per service database
+  (`PGBOUNCER_HA_*`), 2 x (24 + 7 x 9) = 174 of 200 on the primary; the `<db>_ro` routes use the standby's own 200.
+  Check both bouncers' `SHOW POOLS;` (`pgbouncer`, `pgbouncer-2`).
 
 ### 10.4.7 Kafka down
 
@@ -182,6 +185,30 @@ a timer.
   starts empty and `kafka-init` recreates the topics; a Debezium connector without offsets then behaves as new
   (`snapshot.mode: initial`), and Realtime rebuilds its owner index from the retained `kyc.customers`.
 - Watch for outbox rows reaching `MaxAttempts` (10) during a long outage: they become dead-lettered rows (10.4.2).
+- **With the `ha` overlay** one broker down is not an outage: partitions keep two in-sync replicas, which meets
+  `min.insync.replicas=2`, so `acks=all` producers and the consumers carry on (`KafkaBrokerMissing`,
+  `KafkaUnderReplicatedPartitions` warn). Two brokers down is this runbook again (`KafkaPartitionBelowMinIsr`).
+
+### 10.4.10 PostgreSQL standby or primary lost (ha overlay)
+
+- **Standby lost** (`PostgresStandbyNotStreaming`): the primary keeps serving; reads on `<db>_ro` fail; Debezium
+  pauses because `synchronized_standby_slots` waits for the standby, so Screening's index stops following. The primary
+  keeps WAL for the standby up to `max_slot_wal_keep_size` (4 GB, `PostgresSlotRetainingWal` at 2 GB). Restart it;
+  past 4 GB re-clone it ([manual 11.10.3](../manual/11-operations.md#11103-re-clone-the-standby)).
+- **Primary lost**: writes fail (the outboxes are in the same database, so nothing is half-published); reads on
+  `<db>_ro` continue. Promote the standby by hand with `pg_promote()` and repoint PgBouncer, KYC's job store and
+  Debezium ([manual 11.10.2](../manual/11-operations.md#11102-promote-the-standby-manual-failover)). Debezium resumes
+  from its synced failover slot. Replication is asynchronous: the last commits before the crash can be missing
+  (`PostgresReplicationLagHigh` bounds them); producers re-send from their outbox, consumers deduplicate.
+- **Next step**: Patroni + etcd for automatic promotion and HAProxy for a stable primary address.
+
+### 10.4.11 MongoDB member or Redis primary lost (ha overlay)
+
+- **MongoDB**: a secondary down changes nothing; the primary down triggers an election (seconds) and the driver
+  retries writes once (`retryWrites`), so KYC.Worker's projections continue and the API reads from a secondary meanwhile.
+  Restart the member; it resyncs from the oplog.
+- **Redis** (`redis` overlay): Sentinel promotes `redis-2` once `redis` has been unreachable for 5 s; KYC follows
+  through the Sentinels. The old primary rejoins as a replica when started.
 
 ### 10.4.8 ClickHouse down
 
@@ -286,9 +313,13 @@ Scaling rules are in [manual 11.9](../manual/11-operations.md#119-scaling). Cons
 - **Outbox relays** run in every API replica with leases, so a second replica adds failover, not parallel publish of
   one key.
 - **SKIP LOCKED workers**: payout processors (lease 30 s) and KYC job workers scale freely across replicas.
-- **Single-node infrastructure**: Kafka (replication factor 1), EventStoreDB (`EVENTSTORE_CLUSTER_SIZE: 1`),
+- **Single-node infrastructure** by default: Kafka (replication factor 1), EventStoreDB (`EVENTSTORE_CLUSTER_SIZE: 1`),
   Elasticsearch, ClickHouse and PostgreSQL are single nodes; they are the real limit and the single points of
-  failure.
+  failure. The `ha` overlay replicates Kafka (3 brokers, RF 3, min ISR 2), PostgreSQL (hot standby, manual
+  promotion), PgBouncer (2), MongoDB (replica set of 3) and Redis (replica + Sentinel); EventStoreDB, Elasticsearch,
+  ClickHouse and MinIO are the next phase.
+- **Read scaling**: the standby serves read-only routes (`<db>_ro` on both bouncers). Wallet's queries use
+  `wallet_ro` and wait for their own last write with PostgreSQL 19's `WAIT FOR LSN` (read-your-writes).
 - **Connection budget**: 10.4.6.
 - **Host resources**: Elasticsearch needs `vm.max_map_count=262144` on Linux; Kafka Connect's heap is
   `SCREENING_CONNECT_HEAP_OPTS` (512 MB max by default); PostgreSQL is tuned for a developer machine

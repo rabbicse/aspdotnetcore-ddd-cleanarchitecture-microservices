@@ -1,0 +1,117 @@
+# Custom queries of the ha overlay's PostgreSQL exporters (compose.observability.ha.yml, --extend.query-path), on top
+# of postgres_exporter's own collectors. Each top-level key becomes a metric prefix: pg_ha_<key>_<column>.
+# Every query is cheap (catalog views, no table scans) and safe on both a primary and a hot standby.
+
+# Role of the node and, on a primary, how many standbys stream from it (alert PostgresStandbyNotStreaming).
+pg_ha_status:
+  query: |
+    SELECT pg_is_in_recovery()::int AS in_recovery,
+           (SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming') AS streaming_standbys
+  metrics:
+    - in_recovery:
+        usage: GAUGE
+        description: "1 on a standby (in recovery), 0 on a primary"
+    - streaming_standbys:
+        usage: GAUGE
+        description: "Standbys streaming from this node (pg_stat_replication state = streaming)"
+
+# Primary side: one row per standby. No rows on a standby (nothing cascades from it).
+pg_ha_replication:
+  query: |
+    SELECT application_name, state, sync_state,
+           pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS replay_lag_bytes,
+           coalesce(extract(epoch FROM replay_lag), 0) AS replay_lag_seconds
+    FROM pg_stat_replication
+  metrics:
+    - application_name:
+        usage: LABEL
+        description: "Standby name (application_name in its primary_conninfo)"
+    - state:
+        usage: LABEL
+        description: "WAL sender state"
+    - sync_state:
+        usage: LABEL
+        description: "async, potential, sync or quorum"
+    - replay_lag_bytes:
+        usage: GAUGE
+        description: "WAL bytes the standby has not replayed yet"
+    - replay_lag_seconds:
+        usage: GAUGE
+        description: "Time between a commit here and its replay on the standby (0 when idle)"
+
+# PostgreSQL 19 pg_stat_recovery: at most one row, on a standby only.
+pg_ha_recovery:
+  query: |
+    SELECT pause_state,
+           promote_triggered::int AS promote_triggered,
+           pg_wal_lsn_diff(coalesce(pg_last_wal_receive_lsn(), last_replayed_end_lsn), last_replayed_end_lsn) AS replay_backlog_bytes,
+           coalesce(extract(epoch FROM recovery_last_xact_time), 0) AS last_replayed_xact_timestamp_seconds,
+           last_replayed_tli AS timeline
+    FROM pg_stat_recovery
+  metrics:
+    - pause_state:
+        usage: LABEL
+        description: "not paused, pause requested or paused"
+    - promote_triggered:
+        usage: GAUGE
+        description: "1 once a promotion has been triggered"
+    - replay_backlog_bytes:
+        usage: GAUGE
+        description: "WAL received from the primary but not replayed yet"
+    - last_replayed_xact_timestamp_seconds:
+        usage: GAUGE
+        description: "Primary-side time of the last replayed commit/abort (Unix seconds)"
+    - timeline:
+        usage: GAUGE
+        description: "Timeline of the last replayed WAL record"
+
+# PostgreSQL 19 pg_stat_lock: per lock type, waits longer than deadlock_timeout (log_lock_waits logs each one).
+pg_ha_lock:
+  query: |
+    SELECT locktype, waits, wait_time / 1000.0 AS wait_seconds, fastpath_exceeded FROM pg_stat_lock
+  metrics:
+    - locktype:
+        usage: LABEL
+        description: "Lock type (relation, transactionid, tuple, advisory, ...)"
+    - waits:
+        usage: COUNTER
+        description: "Lock acquisitions that waited longer than deadlock_timeout"
+    - wait_seconds:
+        usage: COUNTER
+        description: "Total time spent in those waits"
+    - fastpath_exceeded:
+        usage: COUNTER
+        description: "Locks that could not use the fast path (slot limit reached)"
+
+# Replication slots on this node: Debezium's logical failover slot, the standby's physical slot, and on the standby the
+# synced copy (synced = 1). retained_bytes is the WAL each slot holds back.
+pg_ha_slots:
+  query: |
+    SELECT slot_name, slot_type, coalesce(wal_status, 'unknown') AS wal_status,
+           active::int AS active, failover::int AS failover, synced::int AS synced,
+           coalesce(pg_wal_lsn_diff(
+             CASE WHEN pg_is_in_recovery() THEN pg_last_wal_replay_lsn() ELSE pg_current_wal_lsn() END,
+             restart_lsn), 0) AS retained_bytes
+    FROM pg_replication_slots
+  metrics:
+    - slot_name:
+        usage: LABEL
+        description: "Slot name"
+    - slot_type:
+        usage: LABEL
+        description: "physical or logical"
+    - wal_status:
+        usage: LABEL
+        description: "reserved, extended, unreserved or lost"
+    - active:
+        usage: GAUGE
+        description: "1 while a consumer is connected"
+    - failover:
+        usage: GAUGE
+        description: "1 for a failover slot (copied to standbys with sync_replication_slots)"
+    - synced:
+        usage: GAUGE
+        description: "1 on a standby for a slot copied from the primary"
+    - retained_bytes:
+        usage: GAUGE
+        description: "WAL held back by the slot"

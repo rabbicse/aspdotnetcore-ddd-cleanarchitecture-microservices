@@ -38,6 +38,10 @@ devops/
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
 │   ├── compose.<svc>.observability.yml  wallet, screening, payout, partners, notification, accounting: OTLP export on (added with <svc> + observability)
+│   ├── compose.ha.yml           ha overlay: 3 Kafka brokers (RF 3, min ISR 2), MongoDB replica set rs0 (+ mongo-keyfile, mongo-init)
+│   ├── compose.<overlay>.ha.yml postgres (hot standby, failover slots, pgbouncer-2, <db>_ro), redis (replica + 3 Sentinels),
+│   │                            screening (Connect RF 3, slot.failover), observability (PostgreSQL exporters, ha alerts),
+│   │                            and every service's connection strings (both bouncers, all brokers); added with ha
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
@@ -47,13 +51,17 @@ devops/
 │   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
 │   └── kafka-init.sh            creates the missing ones (every start)
 ├── minio/minio-init.sh          bucket kyc-documents and its least-privilege user (every start)
+├── mongo/rs-init.js             ha: replica set rs0 (initiate / add members) and user kyc (mongo-init, every start)
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC, Wallet services and Wallet business
-│                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests
+│                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests;
+│                                ha: alerts-ha/ (replication rules + tests), scrape.d.ha/, postgres-exporter/queries.yaml
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
 │   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, partners, identity, and the
 │   │                            replication role screening_cdc (first and every start)
-│   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
+│   ├── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
+│   └── ha/                      ha: pg_hba.conf, replication.sh (postgres-init), standby-entrypoint.sh (pg_basebackup -R),
+│                                maintenance.sh (pg-maintenance: per-table autovacuum, REPACK (CONCURRENTLY))
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
 ```
 
@@ -98,6 +106,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka kafka-init eventstore postgres postgres-init pgbouncer elasticsearch minio minio-init clickhouse otel-collector jaeger loki prometheus grafana` |
 | k6 smoke against a running stack | `up.sh all loadtest -- --profile loadtest run --rm k6` |
 | k6 other scenario | `K6_SCENARIO=load up.sh all loadtest -- --profile loadtest run --rm k6` (`smoke`, `load`, `stress`, `spike`) |
+| Replicated infrastructure | `up.sh all ha` (add `redis` for Redis + Sentinel, `scale` for API/worker replicas: `up.sh all redis scale ha`); see [High availability](#high-availability-the-ha-overlay) |
 | Show the merged configuration | `up.sh all -- config` |
 | Logs / status | `up.sh all -- logs -f api` · `up.sh all -- ps` |
 | Stop and delete data | `up.sh all -- down --volumes` |
@@ -188,6 +197,10 @@ to databases already installed on the machine. Every one can be changed in `devo
 | DistCache (Redis protocol) | 16379 | `KYC_DISTCACHE_PORT` | `distcache:6379` |
 | Redis (redis overlay) | 16380 | `KYC_REDIS_PORT` | `redis:6379` |
 | Kafka (host listener) | 29092 | `KYC_KAFKA_PORT` | `kafka:9092` |
+| Kafka brokers 2 and 3 (ha overlay) | 29093 / 29094 | `KYC_KAFKA_2_PORT` / `KYC_KAFKA_3_PORT` | `kafka-2:9092` / `kafka-3:9092` |
+| PostgreSQL hot standby (ha overlay) | 15433 | `KYC_POSTGRES_STANDBY_PORT` | `postgres-standby:5432` |
+| Second PgBouncer (ha overlay) | 16433 | `KYC_PGBOUNCER_2_PORT` | `pgbouncer-2:6432` |
+| MongoDB members 2 and 3 (ha overlay) | 27118 / 27119 | `KYC_MONGO_2_PORT` / `KYC_MONGO_3_PORT` | `mongo-2:27017` / `mongo-3:27017` |
 | EventStoreDB UI / gRPC | 12113 | `KYC_EVENTSTORE_PORT` | `eventstore:2113` |
 | Elasticsearch | 19200 | `KYC_ELASTICSEARCH_PORT` | `elasticsearch:9200` |
 | ClickHouse HTTP / native | 18123 / 19000 | `KYC_CLICKHOUSE_HTTP_PORT` / `KYC_CLICKHOUSE_NATIVE_PORT` | `clickhouse:8123` / `:9000` |
@@ -656,6 +669,64 @@ docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/promethe
 
 The messaging alerts (`messaging.rules.yml`) carry a `service` label taken from the topic (`wallet.dlq` -> `wallet`),
 the consumer group (`kyc-screening` -> `kyc`) or the job (`wallet/wallet-api` -> `wallet`); the others set it in the rule.
+
+### High availability (the ha overlay)
+
+`devops/scripts/up.sh all ha` replicates the infrastructure (`compose.ha.yml`, then `compose.<overlay>.ha.yml` for
+every chosen overlay that has one); `up.sh all redis scale ha` also runs Redis with Sentinel and several replicas of
+every API and worker. Start it on **fresh volumes** (`down --volumes` first): a single-node Kafka volume has one
+KRaft voter and RF 1 topics, and a MongoDB volume without users cannot take a keyfile. Operations, failover and the
+runbooks: [manual 11.10](../docs/manual/11-operations.md#1110-high-availability-the-ha-overlay).
+
+```text
+Kafka       kafka, kafka-2, kafka-3            KRaft, each broker + controller; every topic RF 3, min.insync.replicas=2
+PostgreSQL  postgres ──WAL──▶ postgres-standby  streaming hot standby (slot standby_1, async, hot_standby_feedback)
+            pgbouncer, pgbouncer-2             <db> -> primary, <db>_ro -> standby; clients: Host=pgbouncer,pgbouncer-2
+            Debezium slot screening_cdc        failover slot, synced to the standby (sync_replication_slots)
+MongoDB     mongo, mongo-2, mongo-3            replica set rs0, keyfile + users; KYC writes w=majority
+Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis overlay only); KYC connects through the Sentinels
+```
+
+- **Kafka**: `kafka-init` waits for all three brokers (`KAFKA_EXPECTED_BROKERS=3`), creates every topic with RF 3 and
+  `min.insync.replicas=2` (`KAFKA_REPLICATION_FACTOR`, `KAFKA_MIN_INSYNC_REPLICAS`) and re-applies the min ISR to
+  existing topics whose RF allows it; consumer offsets and transaction state are RF 3 too, Kafka Connect's topics
+  likewise, unclean leader election is off. Producers: `acks=all` with idempotence (Mehedi.EventBus.Kafka hard-codes
+  both; franz-go defaults to both). Every client lists the three brokers.
+- **PostgreSQL 19**: the standby clones itself with `pg_basebackup -R` on an empty volume
+  (`postgres/ha/standby-entrypoint.sh`); `postgres-init` also creates the `replicator` role, the physical slot
+  `standby_1` and the exporter role (`postgres/ha/replication.sh`); both nodes use `postgres/ha/pg_hba.conf`. The
+  primary sets `synchronized_standby_slots=standby_1` (logical decoding never runs ahead of the standby),
+  `max_slot_wal_keep_size=4GB`, `autovacuum_max_parallel_workers=2`, `max_repack_replication_slots=2`; the standby
+  `hot_standby_feedback=on` and `sync_replication_slots=on`. Debezium registers with `slot.failover=true`
+  (`CONNECTOR_EXTRA_CONFIG` of `debezium/register.sh`). No automatic failover yet: promote by hand
+  (`pg_promote()`); Patroni + etcd + HAProxy is the next step.
+- **PgBouncer**: two identical bouncers. Per bouncer `kyc` may open 24 server connections and each service database
+  9 (`PGBOUNCER_HA_MAX_DB_CONNECTIONS`, `PGBOUNCER_HA_SERVICE_MAX_DB_CONNECTIONS`): 2 x (24 + 7 x 9) = 174 of the
+  primary's 200, leaving room for KYC's job store, Debezium, the exporters and the superuser reserve. Read-only routes
+  `<db>_ro` (kyc, wallet, screening, payout, notification, accounting, partners) go to the standby, 9 each
+  (`PGBOUNCER_HA_READONLY_MAX_DB_CONNECTIONS`). Services connect with
+  `Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;...`; Wallet's API also gets
+  `ConnectionStrings__WalletReadConnection` on `wallet_ro`. KYC's job store stays on `postgres:5432` (LISTEN/NOTIFY).
+- **MongoDB**: `mongo-keyfile` writes a random keyfile to a volume once; the image creates `root` on the first
+  member's first start; `mongo-init` (`mongo/rs-init.js`) initiates `rs0` (or adds missing members), waits for a
+  primary and creates or updates user `kyc` (readWrite on `KYC`). KYC: `w=majority`; the API reads
+  `secondaryPreferred` (the worker's projections are blind whole-document upserts, so a stale read never feeds a write).
+- **Redis** (with `redis`): `redis-2` replicates `redis`; `redis-sentinel-1..3` watch them as `kyc-cache` (quorum 2,
+  down after 5 s). KYC's cache string names the Sentinels and `serviceName=kyc-cache`; StackExchange.Redis follows the
+  primary through them (no code change). The Sentinels track the nodes by IP address (resolved once at their first
+  start): resolving a stopped container's name through Docker's DNS stalls Sentinel into TILT mode and blocks the
+  failover. Recreate the Sentinels when `redis` or `redis-2` is recreated.
+- **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
+  (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
+  `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
+  PostgreSQL 19's `pg_stat_recovery` and `pg_stat_lock`. Rules in `observability/alerts-ha/ha.rules.yml` (tests:
+  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`.
+- **Maintenance**: `up.sh all ha -- --profile maintenance run --rm pg-maintenance` tunes autovacuum on every
+  `outbox_messages` / `inbox_messages` (`autovacuum_parallel_workers`) and `REPACK (CONCURRENTLY)`s the bloated ones.
+- **Not replicated yet**: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker),
+  Chabi's database URL (still `pgbouncer` only).
+- New secrets in `.env`: `POSTGRES_REPLICATION_PASSWORD`, `POSTGRES_EXPORTER_PASSWORD`, `MONGO_ROOT_PASSWORD`,
+  `KYC_MONGO_PASSWORD` (the last two URL-safe).
 
 ## Troubleshooting
 

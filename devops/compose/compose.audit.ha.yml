@@ -1,0 +1,6 @@
+# The ha overlay's Audit (after compose.audit.yml and compose.ha.yml): all three Kafka brokers. ClickHouse stays a
+# single node (next phase).
+services:
+  audit-consumer:
+    environment:
+      AUDIT_KAFKA_BROKERS: "kafka:9092,kafka-2:9092,kafka-3:9092"

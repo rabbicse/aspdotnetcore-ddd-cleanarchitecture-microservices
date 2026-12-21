@@ -54,6 +54,12 @@ Two deployment targets are in use:
 - **PgBouncer** (`edoburu/pgbouncer:v1.26.1-p1`, transaction pooling, SCRAM) fronts PostgreSQL 19 for every service.
   Session features go straight to `postgres:5432`: KYC's job store (`ConnectionStrings:JobsConnection`,
   `LISTEN/NOTIFY`) and Debezium's replication connection.
+- **`ha` and `scale`.** `up.sh all ha` adds `compose.ha.yml` and each chosen overlay's `compose.<overlay>.ha.yml`:
+  three Kafka brokers (RF 3, `min.insync.replicas=2`), a PostgreSQL 19 hot standby with failover slots, two PgBouncers
+  with `<db>_ro` routes, a MongoDB replica set and, with `redis`, a Redis replica with three Sentinels; the service files
+  only rewrite connection strings (both bouncers, all brokers). `scale` does the same for API and worker replicas. Both
+  need fresh volumes when switched on (KRaft voters and replication factors do not change in place). Details:
+  [`devops/README.md`](../../devops/README.md#high-availability-the-ha-overlay).
 - **Named resources.** Volumes are named `kyc-*-data` and the network `kyc-net`, independent of the checkout
   directory. A new checkout of the repository therefore drives the same project and the same data; this is what makes
   the staged-copy deployment below work. The Kafka broker keeps its data directory in `kyc-kafka-data` (fixed: it

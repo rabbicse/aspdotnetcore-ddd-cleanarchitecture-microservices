@@ -350,6 +350,40 @@ purge did). Still open: the KYC event stream keeps the personal data after a sof
   newer row; customer screening throws (and retries) while the index is behind, never returning a false "cleared".
 - **Analytics:** facts deduplicate by event id (`FINAL`); aggregates count business ids, so redeliveries never double count.
 
+## High availability (the `ha` overlay)
+
+The default stack has one node per store. The `ha` overlay (`devops/scripts/up.sh all ha`) replicates the stores the
+services write to; what it guarantees per store:
+
+| Store | Replication | Acknowledged write survives | Reads |
+|---|---|---|---|
+| Kafka | 3 brokers, RF 3, `min.insync.replicas=2`, `acks=all` + idempotent producers, unclean election off | the loss of any one broker | consumers follow partition leaders |
+| PostgreSQL 19 | primary + hot standby, asynchronous streaming (slot `standby_1`) | the standby's loss; the primary's loss only up to the replication lag | `<db>_ro` on the standby (`hot_standby_feedback=on`) |
+| MongoDB (KYC read model) | replica set `rs0` of 3 | the loss of any one member (`w=majority`) | `secondaryPreferred` (API) |
+| Redis (KYC cache, `redis` overlay) | primary + replica, Sentinel | not needed: a cache; a failover may drop the last writes (misses) | primary |
+
+PostgreSQL 19 features this relies on:
+
+- **Failover slots** (17+): Debezium's logical slot `screening_cdc` is created with `failover = true`; the standby
+  copies it (`sync_replication_slots=on`), and the primary does not let logical decoding pass what the standby has
+  (`synchronized_standby_slots`). After a promotion the CDC stream continues from the same position, so Screening's
+  index needs no new snapshot.
+- **`WAIT FOR LSN`** (19): read-your-writes on the standby. Wallet notes the LSN of a command's commit and its query on
+  `wallet_ro` first runs `WAIT FOR LSN '<lsn>' WITH (TIMEOUT ...)`; with PgBouncer in transaction mode it must be the
+  first statement of the transaction that reads. Without a known LSN (another caller's write) a standby read is
+  eventually consistent, as the KYC read model is.
+- **Parallel autovacuum** (19, `autovacuum_max_parallel_workers`, per-table `autovacuum_parallel_workers`) and
+  **`REPACK (CONCURRENTLY)`** (19, replaces `VACUUM FULL` / `CLUSTER` / pg_repack) for the high-churn
+  `outbox_messages` and `inbox_messages` tables (every row inserted, updated and deleted):
+  `devops/postgres/ha/maintenance.sh`. REPACK needs the tables' primary keys and a slot from
+  `max_repack_replication_slots`.
+- **`pg_stat_recovery`** and **`pg_stat_lock`** (19) feed the replication and lock-wait metrics; `log_lock_waits` is on
+  by default in 19. JIT is off by default in 19 (and was already off here): these are short OLTP queries.
+
+What it does not change: each service still owns one database, the outbox/inbox contract is the same, and a lost
+asynchronous commit on a failover is covered by the outbox (re-send) and the inbox (deduplicate), never by manual
+repair. Not replicated yet: EventStoreDB (KYC's source of truth), Elasticsearch, ClickHouse, MinIO.
+
 ## Backup and restore considerations
 
 The repository contains no backup tooling; these are the facts a backup plan must respect.
@@ -362,7 +396,8 @@ The repository contains no backup tooling; these are the facts a backup plan mus
 | MinIO | `kyc-minio-data` | Document files (bucket versioning is on) |
 | MongoDB, Elasticsearch | `kyc-mongo-data`, `kyc-elasticsearch-data` | Derived. KYC has no automated reindex yet (a mapping change bumps `Search:IndexVersion` and is rebuilt by hand) |
 | ClickHouse | `kyc-clickhouse-data` | `audit` and `analytics` are rebuilt only by replaying topics still within retention; `analytics_daily` is recomputed from the facts |
-| Kafka | `kyc-kafka-data` | Kept across `down`; 7 days of history at most (30 for DLQs) |
+| Kafka | `kyc-kafka-data` (+ `kyc-kafka-2-data`, `kyc-kafka-3-data` with `ha`) | Kept across `down`; 7 days of history at most (30 for DLQs) |
+| PostgreSQL standby (`ha`) | `kyc-postgres-standby-data` | A replica, not a backup: a `DELETE` replicates too. Re-cloned from the primary, never restored |
 
 Points that follow from the design:
 

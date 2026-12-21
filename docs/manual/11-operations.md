@@ -23,14 +23,15 @@ the values in `devops/.env`, never deletes anything) and exits; dependants wait 
 
 | Container | Overlay | Prepares |
 |---|---|---|
-| `kafka-init` | base | Every topic in `kafka/topics.txt` (warns, never repartitions, if an existing topic has fewer partitions) |
-| `postgres-init` | postgres | Service roles and databases, `CONNECT` revoked from `PUBLIC`, the `screening_cdc` replication role |
+| `kafka-init` | base | Every topic in `kafka/topics.txt` (warns, never repartitions, if an existing topic has fewer partitions); with `ha` RF 3 and `min.insync.replicas=2`, after waiting for all three brokers |
+| `postgres-init` | postgres | Service roles and databases, `CONNECT` revoked from `PUBLIC`, the `screening_cdc` replication role; with `ha` also role `replicator`, slot `standby_1` and role `postgres_exporter` |
 | `minio-init` | minio | Bucket `kyc-documents`, user `kyc-documents` and its policy |
 | `audit-init` | audit | Database `audit`, users `audit_writer` / `audit_reader` |
 | `analytics-init` | analytics | Databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` |
 | `identity-init` | identity | Chabi tenant `wallet`, permissions, role `operator`, application `wallet-app` |
-| `debezium-init` | screening | `PUT`s the `screening-cdc` connector config once `screening-migrate` has migrated, waits until it runs |
+| `debezium-init` | screening | `PUT`s the `screening-cdc` connector config once `screening-migrate` has migrated, waits until it runs (with `ha`: `slot.failover=true`) |
 | `<svc>-migrate` | each service with a database | Applies the service's migrations once with its own image (`--migrate`; Go consumers `migrate`) and exits; the service's API and worker start after it (11.3) |
+| `mongo-keyfile`, `mongo-init` | ha | The replica set's keyfile (random, on a volume); replica set `rs0` (initiate or add missing members) and user `kyc` |
 
 If `up --wait` fails with `container …-init exited (1)`, read its log (`up.sh … -- logs kafka-init`); usually a wrong
 admin password in `devops/.env` for an existing volume.
@@ -232,5 +233,129 @@ devops/scripts/up.sh all scale -- ps --all --format '{{.Service}} {{.Status}}' |
 - **KYC job workers** scale across instances (`SKIP LOCKED`, leases, fenced updates).
 - **Realtime** replicas each read every event (no consumer group for dispatch), so no sticky sessions are needed.
 - **Cleanup services** (idempotency keys, Screening's name purge) are safe on several replicas.
-- Kafka in Compose is a single node with replication factor 1; a real cluster would use 3 with
-  `min.insync.replicas=2`.
+- Kafka in Compose is a single node with replication factor 1 by default; the `ha` overlay (11.10) runs three
+  brokers with replication factor 3 and `min.insync.replicas=2`.
+- `devops/scripts/up.sh all scale ha` combines several replicas of every API and worker with the replicated
+  infrastructure.
+
+## 11.10 High availability (the `ha` overlay)
+
+`devops/scripts/up.sh all ha` (add `redis` for the Sentinel-managed cache) replicates the infrastructure the services
+write to. Start it on fresh volumes (`down --volumes` first): a single-node volume does not convert in place.
+
+| Component | Replicas | Survives | Failover |
+|---|---|---|---|
+| Kafka | `kafka`, `kafka-2`, `kafka-3` (KRaft, each broker + controller) | one broker | automatic (partition leaders move; clients list all three brokers) |
+| PostgreSQL | `postgres` primary, `postgres-standby` hot standby (streaming, async) | the standby; the primary only by manual promotion | **manual** (`pg_promote()`, below) |
+| PgBouncer | `pgbouncer`, `pgbouncer-2` | one bouncer | automatic (Npgsql multi-host `Host=pgbouncer,pgbouncer-2`) |
+| MongoDB | replica set `rs0`: `mongo`, `mongo-2`, `mongo-3` | one member | automatic (election; the driver follows) |
+| Redis (`redis` overlay) | `redis` primary, `redis-2` replica, 3 Sentinels | the primary | automatic (Sentinel, 5 s); KYC asks the Sentinels |
+
+Not replicated yet: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker).
+
+Settings that make a lost node cost nothing:
+
+- **Kafka**: every topic RF 3, `min.insync.replicas=2` (kafka-init, also re-applied to existing topics), offsets and
+  transaction state RF 3, `unclean.leader.election.enable=false`. The .NET services produce with `acks=all` and
+  `enable.idempotence=true` (hard-coded by Mehedi.EventBus.Kafka 3.2.0, `Kafka:Settings` cannot weaken them); the Go
+  services use franz-go's defaults, which are the same. Consumers commit offsets only after the handler and the inbox
+  are done (`enable.auto.offset.store=false`), so a broker failover redelivers at most, and the inbox drops the repeat.
+- **PostgreSQL**: `hot_standby_feedback=on`; Debezium's slot is a **failover slot** (`slot.failover=true`), copied to
+  the standby (`sync_replication_slots=on`); the primary holds logical decoding back until the standby has the WAL
+  (`synchronized_standby_slots=standby_1`), so the copy is never behind Debezium. `max_slot_wal_keep_size=4GB` keeps a
+  dead standby from filling the disk.
+- **MongoDB**: KYC writes with `w=majority`; the API reads `secondaryPreferred`.
+
+### 11.10.1 Check the replicas
+
+```bash
+H="devops/scripts/up.sh all ha --"
+# PostgreSQL: the standby streams, and Debezium's slot is synced to it
+$H exec postgres psql -U postgres -c "SELECT application_name, state, sync_state, replay_lag FROM pg_stat_replication"
+$H exec postgres-standby psql -U postgres -c "SELECT slot_name, slot_type, failover, synced FROM pg_replication_slots"
+$H exec postgres-standby psql -U postgres -c "SELECT * FROM pg_stat_recovery"          # PostgreSQL 19
+# Kafka: replicas and in-sync replicas of a topic
+$H exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic wallet.events
+# MongoDB: member states
+$H exec mongo mongosh -u root -p <MONGO_ROOT_PASSWORD> --quiet --eval 'rs.status().members.map(m => m.name + " " + m.stateStr)'
+# Redis: the current primary, as the Sentinels see it
+$H exec redis-sentinel-1 redis-cli -p 26379 sentinel get-master-addr-by-name kyc-cache
+```
+
+Grafana's *HA replication* dashboard and the alerts in `devops/observability/alerts-ha/ha.rules.yml`
+(`PostgresStandbyNotStreaming`, `PostgresReplicationLagHigh`, `PostgresStandbyReplayBacklog`,
+`PostgresRecoveryPaused`, `PostgresFailoverSlotNotSynced`, `PostgresSlotRetainingWal`, `PostgresExporterDown`,
+`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers.
+
+### 11.10.2 Promote the standby (manual failover)
+
+There is no automatic PostgreSQL failover yet. When the primary is lost for good:
+
+1. Make sure the old primary is really down (or stop it: `$H stop postgres`); two primaries would split the data.
+2. Promote: `$H exec postgres-standby psql -U postgres -c "SELECT pg_promote(wait => true)"`. It leaves recovery,
+   keeps its synced logical slots (they become normal slots there) and accepts writes.
+3. Point the clients at it. Until a Patroni/HAProxy setup gives the primary a stable name, that means overriding
+   `PGBOUNCER_DB_HOST=postgres-standby` on both bouncers, `ConnectionStrings__JobsConnection` (KYC API) and
+   `database.hostname` of the Debezium connector (`devops/debezium/screening-cdc.json`), then `up` again. Debezium
+   resumes from the synced slot `screening_cdc`; no new snapshot.
+4. The old primary rejoins as a standby only after `pg_rewind` (checksums are on, `wal_log_hints=on`) or a fresh
+   clone (11.10.3).
+
+Asynchronous replication: a commit acknowledged on the old primary in the last moment before the crash may be missing
+on the standby (`PostgresReplicationLagHigh` shows how much was at risk). The outbox/inbox design makes that a lost
+or repeated message at worst, never a half-applied one.
+
+Next step (not in this repository yet): Patroni with etcd manages both nodes and promotes automatically, HAProxy
+(or PgBouncer pointed at Patroni's REST health checks) routes to whichever node is primary, and
+`synchronous_standby_names` can make the commit wait for the standby when no acknowledged write may be lost.
+
+### 11.10.3 Re-clone the standby
+
+If the standby fell behind past `max_slot_wal_keep_size` (its slot shows `wal_status = lost`) or was promoted and
+diverged:
+
+```bash
+$H stop postgres-standby && $H rm -f postgres-standby
+docker volume rm kyc-postgres-standby-data
+$H up -d postgres-standby        # postgres-init recreates slot standby_1 if needed; the entrypoint runs pg_basebackup
+```
+
+### 11.10.4 Maintenance of the outbox and inbox tables (PostgreSQL 19)
+
+```bash
+devops/scripts/up.sh all ha -- --profile maintenance run --rm pg-maintenance
+PG_REPACK_FORCE=1 ...                                   # repack whatever the dead-row ratio (set it on the service)
+```
+
+`devops/postgres/ha/maintenance.sh` sets per-table autovacuum on every `outbox_messages` / `inbox_messages` (2 % dead
+rows instead of 20 %, `autovacuum_parallel_workers = 2`) and runs `REPACK (CONCURRENTLY, ANALYZE)` on a table whose
+dead rows exceed 20 %: the table is rebuilt while the relay and the consumers keep writing (only the final swap takes
+an `ACCESS EXCLUSIVE` lock), and PostgreSQL 19 replaces `pg_repack` / `VACUUM FULL` for this. It cannot run inside a
+transaction, and a transaction whose snapshot predates the repack sees the table empty afterwards (nothing here
+holds one that long).
+
+### 11.10.5 Losing a node
+
+| Lost | What happens | Action |
+|---|---|---|
+| One Kafka broker | Leaders move within seconds; producers and consumers continue (ISR 2 of 3 still meets `min.insync.replicas`); `KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions` | Start it again; it catches up by itself |
+| Two Kafka brokers | No KRaft quorum, and every partition is below `min.insync.replicas`: producers fail (the outbox relays keep the messages and retry) | Bring one back |
+| `postgres-standby` | Primary unaffected, except Debezium pauses (`synchronized_standby_slots`); `<db>_ro` reads fail (Wallet falls back as it is coded to); `PostgresStandbyNotStreaming` | Start it; if `wal_status` is `lost`, re-clone (11.10.3) |
+| `postgres` (primary) | Writes fail; reads on `<db>_ro` continue | Promote (11.10.2) |
+| One PgBouncer | Npgsql skips it for new connections; a request that picks an idle pooled connection to it fails once (measured: one `500`, then `201`s) | Start it again |
+| One MongoDB member | A secondary: nothing. The primary: an election (measured 12 s), then writes resume | Start it again; it resyncs |
+| Redis primary | Sentinel promotes `redis-2` after 5 s (measured: KYC reads again after 6-7 s; a cache error fails KYC reads until then, 10.4.9 of the design) | Start it; Sentinel makes it a replica |
+
+### 11.10.6 Measured (test server, `up.sh all redis ha`)
+
+| Check | Result |
+|---|---|
+| Start, images cached | 202 s to all healthy; 49 containers, about 5.9 GiB RAM in all, of which the ha additions take about 1 GiB (kafka-2/3 about 690 MiB, mongo-2/3 180 MiB, standby 63 MiB, bouncer, Sentinels, exporters) |
+| Storyline E2E (9 tests) | passed with every node up, again with `kafka-2` stopped, and again after the failover drills |
+| `kafka-2` stopped | ISR 2 of 3 on every partition, KRaft leader unchanged; 500 of 500 messages produced with `acks=all` and consumed back |
+| Standby | `pg_stat_replication`: `standby_1 streaming async`, replay lag under 1 ms; `screening_cdc` on the standby with `failover = true, synced = true` |
+| `wallet_ro` | through either bouncer: `pg_is_in_recovery() = t`; `WAIT FOR LSN '<primary LSN>' WITH (TIMEOUT '2s')` returns `success` |
+| `pg-maintenance` | `REPACK (CONCURRENTLY, ANALYZE)` on the wallet and kyc outbox/inbox tables while the stack ran (wallet outbox 144 KiB to 96 KiB) |
+| `mongo-2` stopped, then the primary | KYC list and get answer `200`; new primary elected in 12 s |
+| Redis primary stopped | `redis-2` promoted, KYC reads `200` again after 6-7 s; the old primary rejoins as a replica |
+| `pgbouncer` stopped | one KYC `POST` failed (`500`), the next ones `201`; Wallet `/health/ready` stayed `200` |
