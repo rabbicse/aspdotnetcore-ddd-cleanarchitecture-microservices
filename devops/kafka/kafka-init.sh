@@ -34,6 +34,18 @@ EOF
 
 topics() { "$bin/kafka-topics.sh" --bootstrap-server "$bootstrap" --command-config "$work/admin.properties" "$@"; }
 
+# Runs "$@" up to 5 times. The creates and config changes below run in parallel (one JVM each), and on a busy machine
+# one can time out ("Timed out waiting for a node assignment") while the cluster is healthy; both are idempotent
+# (--if-not-exists, --add-config), so a retry is safe.
+retry() {
+  n=1
+  until "$@"; do
+    [ "$n" -ge 5 ] && return 1
+    n=$((n + 1))
+    sleep 3
+  done
+}
+
 attempt=1
 until topics --describe > "$work/existing.txt" 2> "$work/error.txt"; do
   if [ "$attempt" -ge 60 ]; then
@@ -93,7 +105,7 @@ while read -r topic partitions retention policy; do
     # the creates below).
     if [ -n "$min_isr" ] && [ -n "$current_rf" ] && [ "$current_rf" -ge "$min_isr" ]; then
       (
-        "$bin/kafka-configs.sh" --bootstrap-server "$bootstrap" --command-config "$work/admin.properties" \
+        retry "$bin/kafka-configs.sh" --bootstrap-server "$bootstrap" --command-config "$work/admin.properties" \
           --alter --entity-type topics --entity-name "$topic" --add-config "min.insync.replicas=$min_isr" \
           > "$work/$topic.log" 2>&1 \
           || { echo "kafka-init: could not set min.insync.replicas on $topic" >&2; cat "$work/$topic.log" >&2; exit 1; }
@@ -109,7 +121,7 @@ while read -r topic partitions retention policy; do
   (
     # $extra is unquoted on purpose: empty, or "--config k=v" pairs.
     # shellcheck disable=SC2086
-    topics --create --if-not-exists --topic "$topic" --partitions "$partitions" \
+    retry topics --create --if-not-exists --topic "$topic" --partitions "$partitions" \
       --replication-factor "$replication" --config "retention.ms=$retention" $extra > "$work/$topic.log" 2>&1 \
       && echo "kafka-init: created $topic ($partitions partitions, RF $replication${min_isr:+, min.insync.replicas=$min_isr}, retention.ms=$retention${policy:+, cleanup.policy=$policy})" \
       || { echo "kafka-init: could not create $topic" >&2; cat "$work/$topic.log" >&2; exit 1; }
