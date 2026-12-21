@@ -1,6 +1,6 @@
 module github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices/microservices/Realtime
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/testcontainers/testcontainers-go v0.45.0
