@@ -78,7 +78,7 @@ does not require one there.
 | Correlation id | `X-Correlation-Id`: the caller's when it is 1–128 chars of `[A-Za-z0-9._:-]`, else a new one (the request's trace id). Forwarded, returned on the response, tagged on the span, in the log scope. | — |
 | Trace context | W3C `traceparent`/`tracestate` propagated by the forwarder: the service's span is a child of the gateway's (or of the caller's when the gateway does not trace). | `Observability:*` |
 | Rate limits | See [Rate limits](#rate-limits). `429` with `Retry-After` and a problem body; `/health/*` is never limited. | `RateLimiting:*` |
-| Retries | One more attempt on **another** destination when forwarding failed before any response (connection refused or reset): only `GET`/`HEAD` or a `POST` with `Idempotency-Key` (its body buffered, at most `Limits:MaxRequestBodySize`). Never a keyless `POST`, other methods, a timeout or a WebSocket. | `Retries:Enabled`, `MaxRetries` (1) |
+| Retries | One more attempt on **another** destination when forwarding failed before any response (connection refused or reset, or no connection within `Retries:ConnectTimeout`, 2 s: a stopped container's address does not refuse, it stays silent): only `GET`/`HEAD` or a `POST` with `Idempotency-Key` (its body buffered, at most `Limits:MaxRequestBodySize`). Never a keyless `POST`, other methods, a response timeout or a WebSocket. | `Retries:Enabled`, `MaxRetries` (1), `ConnectTimeout` (2 s) |
 | Timeouts | Named ASP.NET Core request timeouts the routes pick (`TimeoutPolicy`): `standard` 30 s, `reports` 60 s (analytics); `/realtime` none. A timeout cancels the forwarded call and answers `504` with a problem body. | `RequestTimeouts:Policies:{name}` |
 | Idempotency-Key | Required on the routes and methods listed (the three wallet money movements): a missing or blank key is `400` with a problem body, before forwarding. The service still validates and stores it. | `Idempotency:RequiredOn` (`Route`, `Method`) |
 | Body size | `413` with a problem body when `Content-Length` is over the limit, before anything is forwarded; Kestrel cuts off a chunked body at the same limit. 1 MiB: the APIs take small JSON, documents go to object storage by presigned URL. | `Limits:MaxRequestBodySize` |
@@ -140,7 +140,7 @@ and a cluster with none left answers `503`.
 | Setting | Default |
 |---|---|
 | `ServiceDiscovery:Dns:Enabled`, `RefreshPeriod`, `AddressFamily` | `true`, `00:00:10`, `InterNetwork` |
-| `Retries:Enabled`, `MaxRetries` | `true`, `1` |
+| `Retries:Enabled`, `MaxRetries`, `ConnectTimeout` | `true`, `1`, `00:00:02` |
 | `RequestTimeouts:Policies:standard`, `reports` | `00:00:30`, `00:01:00` |
 
 ### Several gateway replicas

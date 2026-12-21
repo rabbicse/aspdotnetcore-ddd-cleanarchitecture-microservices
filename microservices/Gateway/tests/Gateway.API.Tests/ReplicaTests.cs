@@ -4,6 +4,7 @@ using Gateway.API.Proxy;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Yarp.ReverseProxy.Configuration;
+using Yarp.ReverseProxy.Forwarder;
 
 namespace Gateway.API.Tests;
 
@@ -132,6 +133,24 @@ public class RetryTests(RetryTests.Fixture gateway) : IClassFixture<RetryTests.F
             settings["ReverseProxy:Clusters:wallet:HealthCheck:Passive:Enabled"] = "false";
         }
     }
+}
+
+/// <summary>Which forwarding failures left no response behind, so a safe request may go to another replica.</summary>
+public class RetryClassificationTests
+{
+    [Fact]
+    public void A_refused_connection_and_a_connect_timeout_are_retryable_a_slow_response_is_not()
+    {
+        var connectTimeout = new TaskCanceledException("A connection could not be established within the configured ConnectTimeout.",
+            new TimeoutException("ConnectTimeout"));
+
+        Assert.True(SafeRetryMiddleware.IsFailureBeforeSending(new Failure(ForwarderError.Request, new HttpRequestException("refused"))));
+        Assert.True(SafeRetryMiddleware.IsFailureBeforeSending(new Failure(ForwarderError.RequestTimedOut, connectTimeout)));
+        Assert.False(SafeRetryMiddleware.IsFailureBeforeSending(new Failure(ForwarderError.RequestTimedOut, new OperationCanceledException())));
+        Assert.False(SafeRetryMiddleware.IsFailureBeforeSending(new Failure(ForwarderError.ResponseHeaders, new HttpRequestException("reset"))));
+    }
+
+    private sealed record Failure(ForwarderError Error, Exception? Exception) : IForwarderErrorFeature;
 }
 
 /// <summary>Destination host names expand to one destination per address; IP literals and unknown names stay as they are.</summary>

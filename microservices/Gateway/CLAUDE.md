@@ -13,8 +13,9 @@ back-office routes use `AuthorizationPolicy: operator` (role `operator`, enforce
 Replicas: `ReplicaDestinationResolver` (an `IDestinationResolver`; YARP's own DNS resolver fails the whole config on
 one unresolvable name) expands each host name to one destination per address every 10 s (`ServiceDiscovery:Dns:*`);
 clusters use `PowerOfTwoChoices`, active checks on `/health/ready`, passive `TransportFailureRate`,
-`HealthyAndUnknown`. `SafeRetryMiddleware` retries once on another destination for `ForwarderError.Request` only, and
-only for GET/HEAD or a POST with `Idempotency-Key` (body buffered). `RequestTimeouts:Policies` are the routes'
+`HealthyAndUnknown`. `SafeRetryMiddleware` retries once on another destination for `ForwarderError.Request` or a connect
+timeout (`RequestTimedOut` wrapping a `TimeoutException`; `Retries:ConnectTimeout` 2 s, set on the forwarder's
+handler) only, and only for GET/HEAD or a POST with `Idempotency-Key` (body buffered). `RequestTimeouts:Policies` are the routes'
 `TimeoutPolicy` (504 problem; `/realtime` `Disable`).
 
 Edge: trusted forwarded headers (`ForwardedHeaders:*`, own middleware `TrustedForwardedHeadersMiddleware`:

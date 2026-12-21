@@ -196,7 +196,7 @@ StackExchange.Redis multiplexer reconnects to Valkey in the background.
 | `RateLimiting:ExpectedReplicas` | `1` (scale overlay `2`) | local fallback holds `limit / ExpectedReplicas` |
 | `RateLimiting:Redis:Configuration`, `KeyPrefix`, `Timeout`, `RetryAfterFailure` | none (compose `gateway-limits:6379,abortConnect=false`), `gw:rl:`, 250 ms, 2 s | |
 | `ServiceDiscovery:Dns:Enabled`, `RefreshPeriod`, `AddressFamily` | `true`, `00:00:10`, `InterNetwork` | |
-| `Retries:Enabled`, `MaxRetries` | `true`, `1` | |
+| `Retries:Enabled`, `MaxRetries`, `ConnectTimeout` | `true`, `1`, 2 s | the forwarder's connect timeout; a connect timeout (YARP `RequestTimedOut` with a `TimeoutException`) is retried like a refused connection, a slow response is not |
 | `RequestTimeouts:Policies:*` | `standard` 30 s, `reports` 60 s | the routes' `TimeoutPolicy` |
 | `Idempotency:RequiredOn` | the three wallet money routes, `POST` | `Route`, `Method` pairs |
 | `Limits:MaxRequestBodySize` | `1048576` (1 MiB) | `413` on `Content-Length`; Kestrel cuts a chunked body at the same limit; bounds the retry buffer |

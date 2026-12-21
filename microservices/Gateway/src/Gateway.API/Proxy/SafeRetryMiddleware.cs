@@ -14,14 +14,23 @@ public sealed class RetryOptions
 
     /// <summary>Further attempts after the first, each on a destination not tried yet.</summary>
     public int MaxRetries { get; set; } = 1;
+
+    /// <summary>
+    /// How long the forwarder waits to open a connection to a destination. A replica that is gone (its container
+    /// stopped, its address no longer answering) costs this much before the retry moves on; inside one network a
+    /// connection opens in well under a millisecond.
+    /// </summary>
+    public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(2);
 }
 
 /// <summary>
 /// Runs in YARP's proxy pipeline, before load balancing. When forwarding failed before any response came back
-/// (<see cref="ForwarderError.Request"/>: connection refused or reset, the replica gone) it forwards the request once more
+/// (<see cref="ForwarderError.Request"/>: connection refused or reset; or the connection could not be opened within
+/// <see cref="RetryOptions.ConnectTimeout"/>, the replica gone) it forwards the request once more
 /// to another destination of the cluster, and only when that is safe: <c>GET</c> and <c>HEAD</c>, or a <c>POST</c> that
 /// carries an <c>Idempotency-Key</c> (the service answers a repeat with the first result, docs/idempotency.md). A keyless
-/// <c>POST</c>, any other method, a timeout, a WebSocket and anything after the response started are never retried.
+/// <c>POST</c>, any other method, a response timeout, a WebSocket and anything after the response started are never
+/// retried.
 /// The body of a retryable request is buffered (bounded by <c>Limits:MaxRequestBodySize</c>) so it can be sent again.
 /// </summary>
 public sealed partial class SafeRetryMiddleware(
@@ -54,7 +63,7 @@ public sealed partial class SafeRetryMiddleware(
             await next(context).ConfigureAwait(false);
 
             var error = context.GetForwarderErrorFeature();
-            if (error is null || error.Error != ForwarderError.Request || context.Response.HasStarted
+            if (error is null || !IsFailureBeforeSending(error) || context.Response.HasStarted
                 || context.RequestAborted.IsCancellationRequested || attempt >= settings.MaxRetries)
             {
                 return;
@@ -83,6 +92,22 @@ public sealed partial class SafeRetryMiddleware(
                 context.Request.Body.Position = 0;
             }
         }
+    }
+
+    /// <summary>
+    /// A failure that left no response: <see cref="ForwarderError.Request"/>, or a connect timeout (YARP reports it as
+    /// <see cref="ForwarderError.RequestTimedOut"/>, like a response that took too long; only the connect timeout carries
+    /// a <see cref="TimeoutException"/>, the activity timeout is a plain cancellation, and is not retried).
+    /// </summary>
+    public static bool IsFailureBeforeSending(IForwarderErrorFeature error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Error switch
+        {
+            ForwarderError.Request => true,
+            ForwarderError.RequestTimedOut => error.Exception is OperationCanceledException { InnerException: TimeoutException },
+            _ => false,
+        };
     }
 
     /// <summary><c>GET</c>, <c>HEAD</c>, or a <c>POST</c> with an <c>Idempotency-Key</c>; never a WebSocket upgrade.</summary>

@@ -19,7 +19,10 @@ builder.Services.AddProblemDetails(); // RFC 9457 bodies for the gateway's own e
 // ---- Reverse proxy ---------------------------------------------------------------------------
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
-    .AddTransforms<LocationRewriteTransformProvider>();
+    .AddTransforms<LocationRewriteTransformProvider>()
+    // A replica that is gone must not hold a request for long: the retry moves on after this (Retries:ConnectTimeout).
+    .ConfigureHttpClient((_, handler) => handler.ConnectTimeout =
+        builder.Configuration.GetSection(RetryOptions.SectionName).Get<RetryOptions>()?.ConnectTimeout ?? TimeSpan.FromSeconds(2));
 
 // Each destination host name becomes one destination per replica address (Docker DNS), refreshed periodically.
 builder.Services.Configure<ReplicaDiscoveryOptions>(builder.Configuration.GetSection(ReplicaDiscoveryOptions.SectionName));
