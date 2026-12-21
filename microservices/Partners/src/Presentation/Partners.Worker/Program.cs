@@ -7,7 +7,9 @@ using Partners.Infrastructure.Persistence;
 // Partners.Worker: the fake card gateway and the fake bank, reachable only through Kafka. It consumes the requests
 // (partners.card-charge-requests, partners.bank-payment-requests), keeps each fake's memory in PostgreSQL and publishes
 // the answers (partners.card-charge-results, partners.bank-payment-results) through the outbox relay it hosts itself.
-var builder = WebApplication.CreateBuilder(args);
+// --migrate: apply the migrations and exit (compose's one-shot partners-migrate); the switch never reaches the host.
+var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(args, out var hostArgs);
+var builder = WebApplication.CreateBuilder(hostArgs);
 
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
@@ -26,7 +28,15 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in: Database:MigrateOnStartup; on in Docker) --------------------
+// ---- Database migrations --------------------------------------------------------------------
+// Compose applies them once, in partners-migrate (--migrate), before any replica starts, and turns MigrateOnStartup off;
+// MigrateOnStartup stays for local runs with a single instance.
+if (migrateOnly)
+{
+    await app.Services.MigratePartnersDatabaseAsync().ConfigureAwait(false);
+    return;
+}
+
 await app.Services.MigratePartnersDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // Liveness: the process is up. Readiness: its dependencies answer. No other endpoints.

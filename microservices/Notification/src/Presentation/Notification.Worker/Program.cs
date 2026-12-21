@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Notification.Worker: the host of Notification's Kafka consumers. Each consumed event becomes one or two emails,
 // sent over SMTP (the message sandbox in compose) and recorded in the notifications log.
-var builder = WebApplication.CreateBuilder(args);
+// --migrate: apply the migrations and exit (compose's one-shot notification-migrate); the switch never reaches the host.
+var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(args, out var hostArgs);
+var builder = WebApplication.CreateBuilder(hostArgs);
 
 // ---- Application and infrastructure ----------------------------------------------------------
 builder.Services.AddApplications();
@@ -26,7 +28,15 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in: Database:MigrateOnStartup) ----------------------------------
+// ---- Database migrations --------------------------------------------------------------------
+// Compose applies them once, in notification-migrate (--migrate), before any replica starts, and turns MigrateOnStartup off;
+// MigrateOnStartup stays for local runs with a single instance.
+if (migrateOnly)
+{
+    await app.Services.MigrateNotificationDatabaseAsync().ConfigureAwait(false);
+    return;
+}
+
 await app.Services.MigrateNotificationDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // Liveness: the process is up. Readiness: its dependencies answer. No other endpoints.

@@ -9,7 +9,9 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Screening.API: the HTTP composition root. The checks read and search API, the sanctions list's admin API, and the
 // outbox relay.
-var builder = WebApplication.CreateBuilder(args);
+// --migrate: apply the migrations and exit (compose's one-shot screening-migrate); the switch never reaches the host.
+var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(args, out var hostArgs);
+var builder = WebApplication.CreateBuilder(hostArgs);
 
 // ---- HTTP ------------------------------------------------------------------------------------
 builder.Services.AddControllers();
@@ -36,7 +38,15 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in: Database:MigrateOnStartup) ----------------------------------
+// ---- Database migrations --------------------------------------------------------------------
+// Compose applies them once, in screening-migrate (--migrate), before any replica starts, and turns MigrateOnStartup off;
+// MigrateOnStartup stays for local runs with a single instance.
+if (migrateOnly)
+{
+    await app.Services.MigrateScreeningDatabaseAsync().ConfigureAwait(false);
+    return;
+}
+
 await app.Services.MigrateScreeningDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // ---- Pipeline --------------------------------------------------------------------------------
