@@ -36,6 +36,10 @@ x-ha-minio-node: &minio-node
     MINIO_API_STALE_UPLOADS_EXPIRY: "24h"
     MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: "6h"
     MINIO_PROMETHEUS_AUTH_TYPE: "public"
+    # MinIO caches the peers' addresses (10 minutes by default). Docker gives a restarted container whatever address is
+    # free, often one a stopped peer had: with the stale cache a node took minio-3 for minio-2 ("drive ID mismatch")
+    # and the cluster stayed below write quorum after both were back. Resolve again every few seconds.
+    MINIO_DNS_CACHE_TTL: "5s"
   healthcheck:
     test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
     interval: 5s
