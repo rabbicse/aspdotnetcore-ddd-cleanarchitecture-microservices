@@ -44,7 +44,16 @@ func open(t *testing.T, o clickhouse.Options) *clickhouse.Store {
 
 // One server for every scenario; the scenarios run in order and build on each other's data.
 func TestClickHouseStore(t *testing.T) {
-	server := testsupport.StartClickHouse(t)
+	testStore(t, testsupport.StartClickHouse(t), false)
+}
+
+// The ha overlay: the same scenarios on Replicated databases (one replica, embedded Keeper). Every table is a
+// Replicated*MergeTree, the refreshable views run there too, and a retried insert is dropped by its token.
+func TestClickHouseStoreOnReplicatedDatabases(t *testing.T) {
+	testStore(t, testsupport.StartReplicatedClickHouse(t), true)
+}
+
+func testStore(t *testing.T, server testsupport.ClickHouse, replicated bool) {
 	writer := open(t, server.Writer())
 	reader := open(t, server.Reader())
 	ctx := context.Background()
@@ -65,6 +74,64 @@ func TestClickHouseStore(t *testing.T) {
 	t.Run("a redelivery or a republished fact never double counts", func(t *testing.T) { testIdempotency(t, server, writer, reader) })
 	t.Run("the facts are append only for the services", func(t *testing.T) { testGrants(t, server) })
 	t.Run("a verified customer without a wallet is found from the facts", func(t *testing.T) { testOnboarding(t, writer, reader) })
+	t.Run("the tables match the database engine", func(t *testing.T) { testEngines(t, server, replicated) })
+	if replicated {
+		t.Run("a retried insert is deduplicated", func(t *testing.T) { testRetriedInsert(t, server, writer) })
+	}
+}
+
+func testEngines(t *testing.T, server testsupport.ClickHouse, replicated bool) {
+	rows, err := server.Conn(t, "admin").Query(context.Background(),
+		"SELECT database, name, engine FROM system.tables WHERE database IN ('analytics', 'analytics_daily')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var tables int
+	for rows.Next() {
+		var database, name, engine string
+		if err := rows.Scan(&database, &name, &engine); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(engine, "MergeTree") {
+			continue // views and refreshable materialized views
+		}
+		tables++
+		if strings.HasPrefix(engine, "Replicated") != replicated {
+			t.Errorf("%s.%s is %s (replicated database: %v)", database, name, engine, replicated)
+		}
+	}
+	if tables != 6+len(clickhouse.Aggregates) {
+		t.Errorf("tables = %d", tables)
+	}
+}
+
+// testRetriedInsert: the consumer retries a failed batch with a new recorded_on; on a replicated table the retry
+// adds no rows at all (its deduplication token matches), so even a read without FINAL sees each event once.
+func testRetriedInsert(t *testing.T, server testsupport.ClickHouse, writer *clickhouse.Store) {
+	ctx := context.Background()
+	const cust = "aaaaaaaa-0000-4000-8000-000000000009"
+	for _, recorded := range []time.Duration{time.Second, time.Minute} {
+		var b facts.Batch
+		for i := range 3 {
+			e, err := facts.NewEnvelope(id(900+i), "kyc.customer-updated.v1", day1, day1.Add(recorded))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.CustomerEvents = append(b.CustomerEvents, facts.CustomerEvent{Envelope: e, CustomerID: cust})
+		}
+		if err := writer.Append(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var raw uint64
+	if err := server.Conn(t, "admin").QueryRow(ctx,
+		"SELECT count() FROM analytics.customer_events WHERE customer_id = toUUID(?)", cust).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw != 3 {
+		t.Errorf("rows without FINAL = %d, want 3 (the retry dropped by its token)", raw)
+	}
 }
 
 // testOnboarding runs after the storyline: cust1 was verified and has wal1. A customer verified later with no

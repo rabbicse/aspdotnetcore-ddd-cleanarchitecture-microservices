@@ -9,6 +9,8 @@ import (
 	"io"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,16 +107,51 @@ func (c ClickHouse) refresh(t *testing.T, suffix string) {
 	time.Sleep(5 * time.Millisecond)
 }
 
-// StartClickHouse starts ClickHouse and runs the init script inside the container.
+// replicaConfig turns one server into a replica of a one-replica shard: an embedded single-node Keeper, the macros
+// the Replicated engines need, and the ha overlay's profile (devops/clickhouse/ha/profile.xml).
+const replicaConfig = `<clickhouse>
+    <keeper_server>
+        <tcp_port>9181</tcp_port>
+        <server_id>1</server_id>
+        <log_storage_path>/var/lib/clickhouse/coordination/log</log_storage_path>
+        <snapshot_storage_path>/var/lib/clickhouse/coordination/snapshots</snapshot_storage_path>
+        <raft_configuration><server><id>1</id><hostname>localhost</hostname><port>9234</port></server></raft_configuration>
+    </keeper_server>
+    <zookeeper><node><host>localhost</host><port>9181</port></node></zookeeper>
+    <macros><shard>01</shard><replica>test</replica></macros>
+</clickhouse>`
+
+// StartClickHouse starts ClickHouse and runs the init script inside the container, as without the ha overlay.
 func StartClickHouse(t *testing.T) ClickHouse {
+	t.Helper()
+	return startClickHouse(t, false)
+}
+
+// StartReplicatedClickHouse starts ClickHouse as a replica (embedded Keeper) and runs the init script with
+// CLICKHOUSE_REPLICATED=true, as the ha overlay does: the databases are Replicated.
+func StartReplicatedClickHouse(t *testing.T) ClickHouse {
+	t.Helper()
+	return startClickHouse(t, true)
+}
+
+func startClickHouse(t *testing.T, replicated bool) ClickHouse {
 	t.Helper()
 	ctx := context.Background()
 
-	container, err := tcclickhouse.Run(ctx, ClickHouseImage,
+	opts := []testcontainers.ContainerCustomizer{
 		tcclickhouse.WithUsername(adminUser),
 		tcclickhouse.WithPassword(adminPassword),
 		testcontainers.WithEnv(map[string]string{"CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "1"}),
-	)
+	}
+	if replicated {
+		opts = append(opts, testcontainers.WithFiles(
+			testcontainers.ContainerFile{Reader: strings.NewReader(replicaConfig),
+				ContainerFilePath: "/etc/clickhouse-server/config.d/replica.xml", FileMode: 0o644},
+			testcontainers.ContainerFile{HostFilePath: haProfile(t),
+				ContainerFilePath: "/etc/clickhouse-server/users.d/replication.xml", FileMode: 0o644},
+		))
+	}
+	container, err := tcclickhouse.Run(ctx, ClickHouseImage, opts...)
 	testcontainers.CleanupContainer(t, container)
 	if err != nil {
 		t.Fatalf("start clickhouse: %v", err)
@@ -128,6 +165,7 @@ func StartClickHouse(t *testing.T) ClickHouse {
 		"CLICKHOUSE_HOST=127.0.0.1",
 		"CLICKHOUSE_ADMIN_USER=" + adminUser,
 		"CLICKHOUSE_ADMIN_PASSWORD=" + adminPassword,
+		"CLICKHOUSE_REPLICATED=" + strconv.FormatBool(replicated),
 		"ANALYTICS_CLICKHOUSE_WRITER_PASSWORD=" + WriterPassword,
 		"ANALYTICS_CLICKHOUSE_READER_PASSWORD=" + ReaderPassword,
 	}))
@@ -168,4 +206,10 @@ func initScript(t *testing.T) string {
 	// file: <repo>/microservices/Analytics/internal/testsupport/clickhouse.go
 	repo := filepath.Join(filepath.Dir(file), "..", "..", "..", "..")
 	return filepath.Join(repo, "devops", "clickhouse", "analytics-init.sh")
+}
+
+// haProfile is the path of devops/clickhouse/ha/profile.xml.
+func haProfile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(filepath.Dir(initScript(t)), "ha", "profile.xml")
 }

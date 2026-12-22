@@ -12,3 +12,7 @@ per business id in `analytics_daily` (so nothing double counts); read API `/api/
 `analytics:read`), Grafana dashboard *Wallet business*; dead letters `analytics.dlq`; users from
 `devops/clickhouse/analytics-init.sh`; analytics-api also computes case 1's gap (verified, no `wallet.opened.v1`:
 alert `VerifiedCustomersWithoutWallet`; kyc-worker's Pending gauges drive `CustomersStuckPending`). KYC's own `/api/analytics/*` (database `kyc`) is a separate, internal projection.
+With the `ha` overlay ClickHouse is two replicas with Keeper: the init script makes the databases `Replicated`, the
+store picks `Replicated*MergeTree` from the database engine (keep new tables on `ENGINE = ...MergeTree` so the
+rewrite applies), `*_CLICKHOUSE_ADDR` lists both replicas, and inserts carry a deduplication token; integration tests
+run on a plain and a `Replicated` server (README, "Replicated").
