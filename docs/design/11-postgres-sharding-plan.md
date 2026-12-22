@@ -1,0 +1,153 @@
+# 11 PostgreSQL sharding plan (not built)
+
+Status: plan, December 2026. Nothing in this document is implemented yet. It builds on the `scale` and `ha` overlays
+(several replicas of every service, a PostgreSQL 19 standby per database, the PgBouncer pair, `WAIT FOR LSN` reads).
+
+## 1. What to shard, and what not
+
+PostgreSQL 19 has no built-in sharding. Replication, standbys and partitioning scale reads and table size; only
+sharding scales **writes** past one primary. So the question per database is: can one primary carry its writes?
+
+| Database | Write load | Plan |
+|---|---|---|
+| `wallet` | Every money movement: holds, ledger entries (2 per posting), sagas, idempotency keys, outbox, inbox. Grows with users × activity. | **Shard** (this document). |
+| `accounting` | Journal lines per wallet event; append-only, read by period. | **Partition by month** (declarative partitioning) on one primary; detach old partitions instead of `DELETE`. Shard only if one primary is ever too small. |
+| `screening`, `payout` | One row per transfer or withdrawal, small. | Partition by month when retention matters; no sharding. |
+| `notification`, `partners`, `identity` | Small. | Nothing. |
+| KYC | Not PostgreSQL: EventStoreDB (cluster, phase 3) and MongoDB (replica set). | Out of scope; MongoDB has native sharding when needed. |
+
+Only Wallet is a sharding candidate. Wallet is also where the money invariant lives, so the design has to keep the
+ledger provably balanced across shards.
+
+## 2. Options for PostgreSQL 19
+
+| Option | How it works | For | Against |
+|---|---|---|---|
+| **A. Application-level sharding in Wallet** (recommended) | Wallet routes each aggregate to a shard database by a shard key; every shard is an ordinary PostgreSQL 19 database with its own standby, PgBouncer entry, outbox and inbox. | No extension, no new SPOF; the aggregate stays the transaction boundary; works with EF Core, PgBouncer transaction mode, the outbox library and `WAIT FOR LSN` as they are; resharding with core PG 19 logical replication. Makes the cross-shard step explicit, which is what DDD asks for anyway. | Most code: a router, a two-leg transfer saga, per-shard relays and sweeps, scatter-gather for the few cross-wallet reads, a resharding tool. |
+| **B. Citus 15** | Extension: a coordinator distributes tables by a column (`customer_id`), co-locates them, runs multi-shard transactions with 2PC. Citus 15 supports PostgreSQL 17–19 and was released mid-December 2026. | Least application change: the existing one-transaction transfer keeps working (2PC across workers); shard rebalancer built in. | A week-old major release on a brand-new PostgreSQL major; the coordinator and every worker need their own HA; `max_prepared_transactions` and 2PC recovery to operate; distributed-table limits (foreign keys, unique constraints must include the distribution column); hides the shard boundary inside the database. |
+| **C. PgDog** | A pooler that replaces PgBouncer, parses SQL and routes by sharding key; 2PC for multi-shard writes; scatter-gather for keyless queries. | Transparent to the code if every query carries the key; one component instead of PgBouncer + router. | Every EF Core query must carry the key in a form it can parse; cross-shard joins/CTEs still open on its roadmap; automated resharding is in development and multi-node cutover is in its enterprise edition; replaces a component that works today. |
+| D. `postgres_fdw` + partitioning | Partitions of one table live on other servers as foreign tables. | Core PostgreSQL. | No distributed transactions or failover story; the foreign-server hop is in every query. Not a real option for a ledger. |
+
+**Decision:** A. It keeps the money rules in the domain where they can be tested, uses only core PostgreSQL 19
+features, and leaves B as a spike to revisit once Citus 15 has a few minor releases. C is worth tracking as a PgBouncer
+replacement, not as the sharding layer.
+
+## 3. Shard key and routing
+
+- **Shard key: the customer id.** A wallet belongs to one verified customer; the customer copy (`verified_customers`),
+  the wallet, its holds, ledger entries, top-ups, withdrawals, the transfers it sends, and the idempotency keys of
+  its owner all live on the customer's shard. Every `kyc.customers` message is keyed by `customerId`, so it routes
+  without a lookup.
+- **64 virtual shards** (`vshard = xxHash64(customerId bytes) mod 64`, a fixed function with golden-value tests),
+  mapped to a few physical databases (`wallet_00`, `wallet_01`, …) by a **shard map**: a versioned config document
+  (file or Consul/etcd later), read at start and on change. 64 is fixed forever; only the map changes. Two physical
+  shards to start with.
+- **Ids carry their shard.** New ids of every Wallet aggregate (wallet, top-up, transfer, withdrawal, hold) are
+  UUIDv8 with the 6-bit vshard in fixed bits and random bits elsewhere. So a message keyed by `transferId`
+  (`screening.results`), `topUpId` (`partners.card-charge-results`) or `withdrawalId` (`payout.results`) routes
+  without a lookup, and so does `GET /api/transfers/{id}`. Ids created before the change (UUIDv4) are found by
+  scatter-gather once and are all on the first shard until the first move (S0 below).
+- **Every table gets a `vshard smallint` column** (part of the indexes that need it). It is what logical replication
+  row filters and post-move cleanup select on.
+- **Router (Infrastructure):** `IShardRouter` resolves vshard → physical shard → connection string (PgBouncer
+  database `wallet_NN`, and `wallet_NN_ro` for its standby). One `WalletDbContext` per request scope, created for the
+  shard of the aggregate the command loads; a command never opens two shard contexts in one unit of work.
+
+## 4. The transfer across shards
+
+Today step 3 of the transfer posts both wallets in one transaction (`docs/wallet/README.md`, decision "One
+transaction for both wallets of a transfer"). With two shards the sender and recipient can be on different
+databases, so the posting becomes two local transactions linked by an event, with a **clearing account per shard**
+(an internal ledger account, like a bank's settlement account) so that every local posting still sums to zero:
+
+1. Cleared by screening, on the **sender's shard**, one transaction: capture the hold, debit the sender, credit
+   `clearing` on that shard, transfer → `Settling`, outbox `wallet.transfer-credit-requested.v1` (keyed by the
+   **recipient** customer id, so it routes to the recipient's shard).
+2. On the **recipient's shard**, Wallet.Worker, one transaction behind the inbox: debit `clearing` on that shard,
+   credit the recipient (`ReceiveTransfer`), outbox `wallet.transfer-credited.v1` (keyed by the sender's customer id).
+3. Back on the sender's shard: transfer → `Completed`, `wallet.transfer-completed.v1` as today (consumers unchanged).
+4. **Credit refused** (recipient suspended or closed since the transfer was accepted): the recipient's shard answers
+   `wallet.transfer-credit-refused.v1`; the sender's shard reverses (debit `clearing`, credit the sender),
+   transfer → `Rejected` with reason `recipient-unavailable`, `wallet.transfer-rejected.v1`.
+5. **Stuck in `Settling`** past a timeout raises an alert, never an automatic reversal: the credit may have happened
+   and only the answer be late. The answer is idempotent (inbox + the transfer's state), so a resend is safe.
+
+Same-shard transfers keep the single transaction (fast path). A config switch forces the two-leg path even on one
+shard, so tests and the storyline exercise it without two databases.
+
+**Invariants, checked continuously:** each shard's ledger sums to zero (as today); the sum of all shards' `clearing`
+balances equals the amount of transfers in `Settling`; a reconciliation job (Wallet.Worker, per shard, then
+summed) exports both as metrics and alerts on any difference.
+
+The domain model changes accordingly: `Transfer` gains `Settling` and the two answers as transitions; the posting
+service splits into a debit leg (sender's `Wallet` + `Transfer`) and a credit leg (recipient's `Wallet`), each a
+single-aggregate-plus-ledger transaction. That removes the one exception to "one aggregate per transaction" the
+current design documents.
+
+## 5. Everything else that a shard touches
+
+| Concern | With shards |
+|---|---|
+| Outbox | One outbox table per shard; the relay runs per shard (each API replica relays every shard; the library's claim lease already handles several relays per table). Kafka keys are unchanged and a customer lives on one shard, so per-key ordering holds. |
+| Inbox and consumers | A consumer resolves the shard from the message key (customer id, or the vshard inside an id) and writes the inbox row and the change in that shard's transaction. |
+| Idempotency keys | Per shard; every creating POST names the wallet (or the caller's own wallet), so the shard is known before the key is checked. |
+| Reads from the standby | `X-Read-After` becomes `<shard>:<lsn>` (the old `<lsn>` form still accepted while one shard exists); `WAIT FOR LSN` runs on that shard's standby. |
+| Transfers of a wallet (`GET /api/wallets/{id}/transfers`, sent **and** received) | Sent transfers are on the wallet's shard; received ones are on the sender's. The credit leg (section 4) writes a `transfer_receipts` row on the recipient's shard in the same transaction, so the list is a local query again (sent `transfers` + `transfer_receipts`, merged by time). Same-shard transfers write the receipt too, so there is one read path. |
+| Wallet of the caller (`GET /api/wallets/me`) | Owner id (`sub`) → customer: scatter-gather over the physical shards (an indexed lookup each, at most a handful), cached briefly in Redis. |
+| Operator and statistics reads | Scatter-gather with merge-sort and limit (`PendingSagaStatisticsReader` and the operator lists). Cross-wallet history and reporting come from the read models: the ScyllaDB activity feed, ClickHouse analytics, Accounting. |
+| Timeout sweeps | Per shard, each with the same row claims as today. |
+| Migrations | `wallet-migrate` loops over every physical shard of the map; a new shard is migrated before the map points at it. |
+| PgBouncer | One database entry per shard and per standby (`wallet_00`, `wallet_00_ro`, …); pool sizes per shard, inside each server's `max_connections`. |
+| HA | Each shard is a primary + standby pair with failover slots, exactly like today's single `wallet` database. |
+| Observability | Every Wallet metric and log carries `shard`; alerts for clearing mismatch, transfers in `Settling` too long, shard skew (rows and writes per shard). |
+
+## 6. Resharding (moving virtual shards)
+
+Moving vshards between physical databases uses core PostgreSQL 19 only:
+
+1. Create the target shard (migrated, empty) and a publication on the source with a row filter
+   `WHERE vshard IN (…)` for every Wallet table (row filters exist since PostgreSQL 15; PostgreSQL 19 also
+   replicates sequences, so nothing sequence-based is left behind); subscribe on the target and wait for the initial
+   copy and catch-up.
+2. Mark the moving vshards `frozen` in the shard map: commands for them answer `503` with `Retry-After`, their
+   consumers back off and retry (the offset is not committed), relays drain their outbox rows.
+3. Wait until the subscription's lag is zero, verify per vshard (row counts, ledger sums, clearing balance), then
+   flip the map to the target and unfreeze. The freeze lasts seconds for one vshard.
+4. Drop the subscription; delete the moved rows on the source in batches (`vshard IN (…)`), then `REPACK
+   (CONCURRENTLY)` the source tables.
+
+A command-line tool (`wallet-reshard plan|copy|freeze|verify|flip|cleanup`) drives the steps, so each one can be run,
+checked and repeated; every step is idempotent.
+
+## 7. Phases
+
+| Phase | Delivers | Behaviour change |
+|---|---|---|
+| **S0 Shard-ready** | `vshard` column and backfill; UUIDv8 ids with the vshard; `IShardRouter` with one physical shard (all 64 vshards → `wallet`); routing in commands, consumers, relays, sweeps; `<shard>:<lsn>` tokens accepted. | None: one database, same results. Fast tests, integration tests and the storyline must stay green. |
+| **S1 Two-leg transfer** | `Settling`, the credit leg and its refusal, clearing accounts, reconciliation metrics and alerts; config switch to force the two-leg path. | Transfers can take one more hop when forced; on one shard the fast path stays the default. |
+| **S2 Two shards** | Overlay `shard` (`postgres-shard-2`, its standby under `ha`, PgBouncer entries, shard map with 32+32 vshards); scatter-gather reads; `wallet-migrate` over all shards; storyline case "transfer between wallets on different shards". | Wallets are spread over two primaries. |
+| **S3 Resharding** | `wallet-reshard` and a drill that moves vshards under load (storyline running) with zero lost or doubled money. | None for users beyond seconds of `503` on the moving vshards. |
+| **S4 Partitioning** | Monthly partitions for Accounting's journal and Wallet's `ledger_entries`; outbox/inbox retention by detaching partitions. | None. |
+
+S0 and S1 are worth doing even if a second shard is never added: they remove the cross-aggregate transaction and
+make every id routable.
+
+## 8. Tests and drills
+
+- Unit: the vshard function (golden values), UUIDv8 encoding, the shard map, the `Transfer` transitions including
+  `Settling` and both answers.
+- Integration (Testcontainers, two PostgreSQL 19 databases): a cross-shard transfer, a refused credit, a duplicate
+  credit request, a relay per shard, scatter-gather reads, a vshard move with row-filtered logical replication.
+- Storyline: the six cases with wallets forced onto different shards, and the ledger check summed over shards plus
+  clearing.
+- Drills: one shard's primary down (wallets on the other shard keep working; cross-shard transfers to it wait in
+  `Settling` and complete after failover); a vshard move while the storyline runs; reconciliation mismatch alert
+  fires when a clearing entry is deleted by hand.
+
+## 9. Open questions
+
+- One wallet per customer stays true? If a customer may hold several wallets, they still share the customer's shard;
+  nothing changes. If wallets ever belong to organisations, the shard key needs revisiting.
+- Where the shard map lives in production (config file per deployment is enough for the POC).
+- Whether Citus 15 (option B) becomes attractive after a few minor releases; a spike can run the current Wallet
+  schema distributed by `customer_id` and compare the transfer path.
