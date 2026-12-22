@@ -1,0 +1,130 @@
+# promtool unit tests for minio.rules.yml. Run (from devops/observability/alerts-ha):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules minio.rules.test.yml
+rule_files:
+  - minio.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # minio-2 stops at 5m (one node, its one drive): MinioNodeOffline and MinioDrivesOffline fire after a minute; 3 of 4
+  # drives still meet the write quorum of 3. At 15m minio-3 stops too: 2 online, below write quorum, at read quorum.
+  - interval: 1m
+    input_series:
+      - series: 'minio_cluster_nodes_offline_total{job="minio", instance="minio"}'
+        values: '0x4 1x10 2x10'
+      - series: 'minio_cluster_drive_offline_total{job="minio", instance="minio"}'
+        values: '0x4 1x10 2x10'
+      - series: 'minio_cluster_health_erasure_set_online_drives{job="minio", instance="minio", pool="0", set="0"}'
+        values: '4x4 3x10 2x10'
+      - series: 'minio_cluster_health_erasure_set_write_quorum{job="minio", instance="minio", pool="0", set="0"}'
+        values: '3x24'
+      - series: 'minio_cluster_health_erasure_set_read_quorum{job="minio", instance="minio", pool="0", set="0"}'
+        values: '2x24'
+      - series: 'up{job="minio", instance="minio"}'
+        values: '1x24'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MinioNodeOffline
+        exp_alerts: []
+      - eval_time: 5m30s
+        alertname: MinioNodeOffline
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: MinioNodeOffline
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: minio
+              instance: minio
+            exp_annotations:
+              summary: "1 MinIO node(s) offline"
+              description: >-
+                The cluster sees 1 of its nodes offline. With one of four down, documents and photos are still
+                read and written (2 shards to read, 3 to write); one more and uploads fail. Start the node again; the
+                objects written meanwhile heal onto it by themselves (mc admin heal shows the progress).
+      - eval_time: 7m
+        alertname: MinioDrivesOffline
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: minio
+              instance: minio
+            exp_annotations:
+              summary: "1 MinIO drive(s) offline"
+              description: >-
+                1 drive(s) of the erasure set do not answer: a stopped node, or a drive that failed under a
+                running one (then MinioNodeOffline stays quiet). Each drive holds one shard of every object; the set has
+                no spare beyond one lost drive for writes.
+      - eval_time: 10m
+        alertname: MinioWriteQuorumLost
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: MinioWriteQuorumLost
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: minio
+              instance: minio
+              pool: "0"
+              set: "0"
+            exp_annotations:
+              summary: "MinIO erasure set 0/0 lost write quorum"
+              description: >-
+                Fewer drives are online than a write needs: every upload of a document or photo fails
+                (XMinioStorageQuorum; KYC's complete answers 409 for a file that never arrived). Reads work while the
+                read quorum holds. Bring a node back.
+      - eval_time: 17m
+        alertname: MinioReadQuorumLost
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: MinioClusterUnreachable
+        exp_alerts: []
+
+  # A third node stops: 1 drive online, below the read quorum of 2.
+  - interval: 1m
+    input_series:
+      - series: 'minio_cluster_health_erasure_set_online_drives{job="minio", instance="minio", pool="0", set="0"}'
+        values: '4x4 1x10'
+      - series: 'minio_cluster_health_erasure_set_read_quorum{job="minio", instance="minio", pool="0", set="0"}'
+        values: '2x14'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: MinioReadQuorumLost
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: MinioReadQuorumLost
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: minio
+              instance: minio
+              pool: "0"
+              set: "0"
+            exp_annotations:
+              summary: "MinIO erasure set 0/0 lost read quorum"
+              description: >-
+                Too few drives are online to rebuild an object: downloads fail too. Bring nodes back; nothing is lost
+                while their drives survive.
+
+  # HAProxy stopped (measured: the DNS-discovered target stays and fails), or every node down (HAProxy answers 503).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="minio", instance="minio"}'
+        values: '1x4 0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MinioClusterUnreachable
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: MinioClusterUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: minio
+              instance: minio
+            exp_annotations:
+              summary: "MinIO unreachable through minio"
+              description: >-
+                Prometheus cannot read the cluster metrics through the load balancer: HAProxy is down (no upload or
+                download works, KYC's complete times out), or every node is, or the cluster cannot form. The alerts above
+                are blind until it is back.

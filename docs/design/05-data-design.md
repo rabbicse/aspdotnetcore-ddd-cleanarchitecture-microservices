@@ -383,7 +383,7 @@ PostgreSQL 19 features this relies on:
 What it does not change: each service still owns one database, the outbox/inbox contract is the same, and a lost
 asynchronous commit on a failover is covered by the outbox (re-send) and the inbox (deduplicate), never by manual
 repair. The ha overlay also replicates EventStoreDB (three nodes), Elasticsearch (three nodes), Kafka Connect (two
-workers) and ClickHouse (two replicas, three Keepers); not replicated yet: MinIO, DistCache.
+workers), ClickHouse (two replicas, three Keepers) and MinIO (four nodes, erasure coded); not replicated yet: DistCache.
 
 ## Backup and restore considerations
 

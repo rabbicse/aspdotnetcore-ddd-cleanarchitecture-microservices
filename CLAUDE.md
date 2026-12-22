@@ -115,7 +115,7 @@ dotnet ef migrations add <Name> \
   `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
   `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability` (with it the scripts add
   `compose.<svc>.observability.yml` for wallet/screening/payout/partners/notification/accounting/audit/analytics),
-  `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
+  `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user; with `ha` four erasure-coded nodes behind HAProxy, still `minio:9000`),
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app` and PATCHes its WebAuthn/`track_devices` settings and the tenant's `mfa_remember_days` every run; MFA (`CHABI_MFA_KEY`, required), passkeys, reset/verification links to the web app; with `notification` Chabi mails the sandbox: `compose.identity.notification.yml`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `partners` (partners-worker, no port; `wallet` and `payout` imply it), `notification`
   (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `accounting` (:18087 + accounting-worker), `web` (Next.js on :13080, implies `gateway`; Grafana keeps :13000),
