@@ -388,9 +388,9 @@ ClickHouse (test server, `up.sh all ha` and `up.sh all scale ha`, the drills of 
 
 | Check | Result |
 |---|---|
-| Start | `all ha` 146 s to all healthy, `all scale ha` 128 s (images cached); `clickhouse` 309-318 MiB, `clickhouse-2` 331-337 MiB, each keeper 39-147 MiB |
+| Start | `all ha` 112-146 s to all healthy (49 containers, 6.4 GiB in all), `all scale ha` 128 s (69 containers; images cached); `clickhouse` 307-318 MiB, `clickhouse-2` 320-337 MiB, each keeper 39-147 MiB |
 | Schema | `kyc`, `audit`, `analytics`, `analytics_daily` Replicated on both replicas; 12 `ReplicatedReplacingMergeTree` + 1 `ReplicatedMergeTree`, every one with 2 of 2 active replicas; no plain MergeTree |
 | Storyline E2E (9 tests, through the gateway) | 9/9 with every node up, with `clickhouse-2` stopped during the run, with the Keeper leader stopped, and after both came back (`all ha` and `all scale ha`) |
-| `clickhouse-2` stopped while the storyline ran (`all scale ha`) | ingestion went on on `clickhouse` (audit rows 77 to 120, `wallet_operations` 19 to 30 while it was down); each of the four consumer replicas retried one batch once (connection reset, next attempt 0.5 s later on `clickhouse`), KYC's worker retried none, nothing dropped; `ClickHouseReplicaDown` pending after 49 s |
+| `clickhouse-2` stopped while the storyline ran (`all ha`, `all scale ha`) | ingestion went on on `clickhouse` (audit rows 77-78 to 120, `wallet_operations` 19 to 30 while it was down); a consumer with a connection to `clickhouse-2` retried that batch once (connection reset, next attempt 0.5 s later on `clickhouse`: 4 retries with scale, 1 without), KYC's worker retried none, nothing dropped; the Analytics API answered `200` on :18085 and through the gateway, KYC's `/api/analytics/funnel` and the audit API `200`; `ClickHouseReplicaDown` pending after 49-51 s |
 | `clickhouse-2` started again | healthy and replication queue empty 9-10 s after the start; row counts equal on both replicas in every table (audit 120 = 120, KYC facts 12 = 12) |
 | Keeper leader stopped | a follower took over within 10 s; replicas kept their Keeper sessions, no read-only table; storyline 9/9; rows equal on both (audit 180 = 180); `ClickHouseKeeperDown` firing |
