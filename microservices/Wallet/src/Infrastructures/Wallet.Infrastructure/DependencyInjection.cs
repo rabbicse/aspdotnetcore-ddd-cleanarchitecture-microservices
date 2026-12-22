@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Abstractions.Activity;
 using Wallet.Application.Abstractions.ReadConsistency;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
@@ -16,6 +20,7 @@ using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
+using Wallet.Infrastructure.Activity;
 using Wallet.Infrastructure.Messaging;
 using Wallet.Infrastructure.Monitoring;
 using Wallet.Infrastructure.Persistence;
@@ -82,6 +87,7 @@ public static class DependencyInjection
 
         services.AddWalletRepositories();
         services.AddWalletReadSide(configuration, connectionString);
+        services.AddWalletActivity(configuration);
 
         // Idempotency keys: lifetime (default 24 h) and their cleanup (Idempotency:*).
         services.AddOptions<IdempotencyOptions>()
@@ -148,6 +154,44 @@ public static class DependencyInjection
                 ? provider.GetRequiredService<WalletDbContext>()
                 : provider.GetRequiredKeyedService<WalletDbContext>(ReadOnlyWalletContext.ServiceKey))));
     }
+
+    /// <summary>
+    /// The activity feed (docs/wallet/README.md, "Activity feed"): with <c>WalletActivity:Enabled=true</c> the store on
+    /// ScyllaDB (one driver session per process, connected on first use), otherwise a store that is turned off, so the
+    /// endpoint answers 503 and nothing else changes.
+    /// </summary>
+    private static void AddWalletActivity(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<WalletActivityOptions>()
+            .Bind(configuration.GetSection(WalletActivityOptions.SectionName))
+            .Validate(options => !options.Enabled || (!string.IsNullOrWhiteSpace(options.Keyspace)
+                                                      && !string.IsNullOrWhiteSpace(options.LocalDatacenter)
+                                                      && options.Port is > 0 and < 65536),
+                "WalletActivity:Keyspace and LocalDatacenter must be set and Port valid.")
+            .Validate(options => options.ConnectTimeout > TimeSpan.Zero && options.ReadTimeout > TimeSpan.Zero
+                                 && options.SpeculativeDelay >= TimeSpan.Zero && options.SpeculativeExecutions >= 0,
+                "WalletActivity:ConnectTimeout and ReadTimeout must be positive, the speculative settings not negative.")
+            .Validate(options => options.Consumer.MaxAttempts >= 1 && options.Consumer.UnavailableBackoff > TimeSpan.Zero
+                                 && options.Consumer.MaxUnavailableBackoff >= options.Consumer.UnavailableBackoff
+                                 && !string.IsNullOrWhiteSpace(options.Consumer.GroupId),
+                "WalletActivity:Consumer needs a GroupId, MaxAttempts >= 1 and positive backoffs (max >= first).")
+            .ValidateOnStart();
+        services.AddMetrics();
+        services.TryAddSingleton<WalletActivityMetrics>();
+
+        if (IsActivityEnabled(configuration))
+        {
+            services.TryAddSingleton<ScyllaSession>();
+            services.TryAddSingleton<IWalletActivityStore, ScyllaWalletActivityStore>();
+        }
+        else
+        {
+            services.TryAddSingleton<IWalletActivityStore, DisabledWalletActivityStore>();
+        }
+    }
+
+    private static bool IsActivityEnabled(IConfiguration configuration) =>
+        configuration.GetValue($"{WalletActivityOptions.SectionName}:Enabled", defaultValue: false);
 
     /// <summary>
     /// Registers the periodic deletion of expired idempotency keys (<see cref="IdempotencyKeyCleanupService"/>) unless
@@ -244,8 +288,41 @@ public static class DependencyInjection
         if (configuration.GetValue(ConsumerSettings.EnabledKey, defaultValue: true))
         {
             bus.AddKafkaConsumer(consumer => ConsumerSettings.Apply(configuration, consumer));
+            if (IsActivityEnabled(configuration))
+            {
+                services.AddWalletActivityProjection(configuration);
+            }
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// The activity feed's projection: a second Kafka consumer group (<c>WalletActivity:Consumer:GroupId</c>, default
+    /// <c>wallet-activity</c>) on <c>wallet.events</c>, dispatching to <see cref="WalletActivityConsumer"/> instead of the
+    /// service's dispatcher, so it runs without the inbox (its upserts are idempotent). Dead letters go to
+    /// <c>wallet.dlq</c> like the other group's (the <c>dlq-consumer</c> header tells them apart).
+    /// </summary>
+    private static void AddWalletActivityProjection(this IServiceCollection services, IConfiguration configuration)
+    {
+        var settings = new WalletActivityOptions();
+        configuration.GetSection(WalletActivityOptions.SectionName).Bind(settings);
+        var consumer = new KafkaConsumerOptions
+        {
+            GroupId = settings.Consumer.GroupId,
+            Topics = [WalletTopics.WalletEvents],
+            DeadLetterTopic = WalletTopics.DeadLetter,
+            MaxAttempts = settings.Consumer.MaxAttempts,
+        };
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<WalletActivityConsumer>();
+        services.AddSingleton<IHostedService>(provider => new KafkaConsumerService(
+            provider.GetRequiredService<IOptions<KafkaOptions>>().Value,
+            consumer,
+            provider.GetRequiredService<WalletActivityConsumer>(),
+            provider.GetRequiredService<IEventProducer>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<KafkaConsumerService>>()));
     }
 }

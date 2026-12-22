@@ -1,8 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mime;
+using Mehedi.Application.SharedKernel.Enums;
 using Mehedi.Mediator;
 using Microsoft.AspNetCore.Mvc;
 using Wallet.API.Http;
+using Wallet.Application.UseCases.Activity;
+using Wallet.Application.UseCases.Activity.Queries;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.TopUps.DTOs;
 using Wallet.Application.UseCases.Transfers.DTOs;
@@ -147,6 +150,47 @@ public sealed class WalletsController(IMediator mediator) : ControllerBase
         CancellationToken cancellationToken = default)
     {
         var result = await mediator.Send(new GetWalletWithdrawalsQuery(walletId, limit, offset), cancellationToken);
+        return result.ToActionResult(this);
+    }
+
+    /// <summary>
+    /// The wallet's activity feed, newest first: opened, top-ups (credited or declined), transfers sent, received or
+    /// rejected, withdrawals paid out or failed. A read model on ScyllaDB, projected from <c>wallet.events</c> by
+    /// Wallet.Worker: it trails the ledger by the projection's lag (seconds) and does not honour <c>X-Read-After</c>.
+    /// Paged by an opaque token: send <c>nextPageState</c> back as <c>pageState</c>; a null <c>nextPageState</c> ends
+    /// the feed (a page may hold fewer than <c>limit</c> entries, even none, before the end).
+    /// </summary>
+    /// <param name="walletId">The wallet.</param>
+    /// <param name="limit">How many entries, 1 to 500 (default 50).</param>
+    /// <param name="pageState">The previous page's <c>nextPageState</c>; omit for the newest entries.</param>
+    /// <param name="cancellationToken">Aborted when the client disconnects.</param>
+    /// <response code="200">A page of entries (possibly none) and the next page's token.</response>
+    /// <response code="400">limit is out of range, or pageState is not a token of this wallet's feed.</response>
+    /// <response code="403">The wallet is not the caller's, and the caller is not an operator.</response>
+    /// <response code="404">No wallet has this id.</response>
+    /// <response code="503">The feed is turned off on this deployment, or its store cannot be reached.</response>
+    [HttpGet("{walletId:guid}/activity")]
+    [ProducesResponseType<WalletActivityPageResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> GetActivity(
+        Guid walletId,
+        [FromQuery] int limit = GetLedgerQuery.DefaultLimit,
+        [FromQuery] string? pageState = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await mediator.Send(new GetWalletActivityQuery(walletId, limit, pageState), cancellationToken);
+        if (result.Status == ResultStatus.Unavailable && result.Errors.Contains(WalletActivityMessages.TurnedOff))
+        {
+            // Not a passing outage: this deployment runs without the feed (no Retry-After).
+            return Problem(
+                detail: WalletActivityMessages.TurnedOff,
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "The activity feed is turned off.");
+        }
+
         return result.ToActionResult(this);
     }
 

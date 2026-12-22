@@ -35,7 +35,9 @@ internal static class ResultExtensions
             _ => (StatusCodes.Status500InternalServerError, "The request could not be completed.")
         };
 
-        var detail = string.Join(" ", result.Errors);
+        // An Invalid result from a handler (not FluentValidation, which answers before it) carries its messages as
+        // ValidationErrors.
+        var detail = string.Join(" ", result.Errors.Concat(result.ValidationErrors.Select(error => error.ErrorMessage)));
 
         return controller.Problem(
             detail: detail.Length == 0 ? null : detail,

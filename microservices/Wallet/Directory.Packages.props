@@ -60,6 +60,9 @@
   <!-- Write store: PostgreSQL through PgBouncer (transaction mode). Versions as in KYC. -->
   <ItemGroup Label="Persistence">
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
+    <!-- The activity feed's store (a read model): ScyllaDB's fork of the DataStax C# driver (shard-aware connection
+         pool: a request goes to the connection of the shard that owns its token). netstandard2.0, runs on .NET 10; maintained (3.22.0.5, October 2026). -->
+    <PackageVersion Include="ScyllaDBCSharpDriver" Version="3.22.0.5" />
   </ItemGroup>
 
   <!--
@@ -80,6 +83,8 @@
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <!-- Integration tests start PostgreSQL in Docker (same version as KYC). -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.17.0" />
+    <!-- The activity store's tests start ScyllaDB with a generic container (there is no ScyllaDB module). -->
+    <PackageVersion Include="Testcontainers" Version="4.17.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
