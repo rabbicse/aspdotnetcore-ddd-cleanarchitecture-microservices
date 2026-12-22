@@ -76,7 +76,7 @@ when `toWalletId` is.
 `topped-up`, `top-up-declined`, `transfer-sent`, `transfer-received`, `transfer-rejected`, `withdrawal-completed`,
 `withdrawal-failed`. It is a read model on ScyllaDB (compose overlay `scylla`; docs/wallet/README.md, "Activity
 feed"), projected by Wallet.Worker from Wallet's own events on `wallet.events`, so it trails the ledger by the
-projection's lag (typically under a second) and ignores `X-Read-After`. Paged by an opaque token: send
+projection's lag (seconds: measured below 5 s at p99 on the test server) and ignores `X-Read-After`. Paged by an opaque token: send
 `nextPageState` back as `pageState`; `null` ends the feed. A page may hold fewer than `limit` items (even none)
 before the end, and a token is valid only for the wallet that issued it (`400` otherwise). The owner check is the
 ledger's (owner or `wallet:read`, `403` otherwise), read from PostgreSQL. Without the feed (`WalletActivity:Enabled`

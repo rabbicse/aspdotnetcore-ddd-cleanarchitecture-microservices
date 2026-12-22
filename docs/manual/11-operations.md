@@ -391,6 +391,11 @@ $S exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9
 - **From one node to three**: `up.sh all scylla ha` on the single node's volume works: the new nodes join one after
   the other and `scylla-init` raises the keyspace from RF 1 to 3 one step at a time. Run `nodetool repair
   wallet_activity` afterwards if the cluster did not stream the data itself.
+- **Measured** (test server, `up.sh all scylla ha`, 66 containers, 238 s to healthy): three nodes at about 85 MiB
+  each; storyline 9/9 before and after the drills; every wallet's feed equal to its ledger (money lines, signed
+  amounts, sum = balance; 41 rows over 4 wallets at the end). With `scylla` stopped: 40 of 40 feed reads `200`, 3
+  top-ups and a transfer accepted and in the feed 2 s later; the node back `UN` 12 s after its start. Replay of
+  `wallet-activity` from offset 0 (19 events, 23 rows rewritten): 23 rows before and after, caught up in 39 s.
 - **Turn the feed off**: drop the `scylla` overlay; `/activity` answers `503` "The activity feed is turned off." and
   Wallet is otherwise unchanged. The `wallet-activity` group keeps its offsets in Kafka for when it comes back.
 
