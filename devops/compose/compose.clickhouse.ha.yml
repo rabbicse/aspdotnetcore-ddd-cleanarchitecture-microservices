@@ -1,7 +1,7 @@
 # The ha overlay's ClickHouse (after compose.clickhouse.yml and compose.ha.yml; the helper scripts add it whenever
 # analytics or audit is selected with ha): one shard, two replicas, coordinated by three ClickHouse Keepers.
 #
-#   clickhouse-keeper-1..3  standalone Keeper (Raft, quorum 2 of 3), ~30 MiB each; config devops/clickhouse/ha/keeper.xml
+#   clickhouse-keeper-1..3  standalone Keeper (Raft, quorum 2 of 3), 40-150 MiB each; config devops/clickhouse/ha/keeper.xml
 #   clickhouse              replica "clickhouse"   (host ports 18123/19000 as without ha)
 #   clickhouse-2            replica "clickhouse-2" (kyc-net only)
 #

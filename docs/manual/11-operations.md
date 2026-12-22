@@ -256,8 +256,9 @@ write to. Start it on fresh volumes (`down --volumes` first): a single-node volu
 | PgBouncer | `pgbouncer`, `pgbouncer-2` | one bouncer | automatic (Npgsql multi-host `Host=pgbouncer,pgbouncer-2`) |
 | MongoDB | replica set `rs0`: `mongo`, `mongo-2`, `mongo-3` | one member | automatic (election; the driver follows) |
 | Redis (`redis` overlay) | `redis` primary, `redis-2` replica, 3 Sentinels | the primary | automatic (Sentinel, 5 s); KYC asks the Sentinels |
+| ClickHouse (`analytics` / `audit`) | `clickhouse`, `clickhouse-2` (one shard, multi-leader), `clickhouse-keeper-1..3` | one replica; one keeper | none needed: both replicas take inserts and queries (the Go services list both, KYC uses the alias `clickhouse-replicas`) |
 
-Not replicated yet: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker).
+Not replicated yet: EventStoreDB, Elasticsearch, MinIO, DistCache, Kafka Connect (one worker).
 
 Settings that make a lost node cost nothing:
 
@@ -271,6 +272,13 @@ Settings that make a lost node cost nothing:
   (`synchronized_standby_slots=standby_1`), so the copy is never behind Debezium. `max_slot_wal_keep_size=4GB` keeps a
   dead standby from filling the disk.
 - **MongoDB**: KYC writes with `w=majority`; the API reads `secondaryPreferred`.
+- **ClickHouse**: the databases are `Replicated` (DDL through Keeper) and every table a `Replicated*MergeTree`, so an
+  insert on either replica reaches the other. Replication is asynchronous (no `insert_quorum`: with it, one stopped
+  replica would stop every insert); an insert acknowledged by a replica that then loses its disk before the other
+  fetched it is gone, but the consumers' events stay on Kafka. Retries are safe: each Go batch carries an
+  `insert_deduplication_token` (hash of its event ids) and KYC's retried block is identical, so the replicated table
+  drops the repeat; the `ReplacingMergeTree` key and `FINAL` collapse anything else (a batch redelivered in another
+  shape). DDL waits only for live replicas (`distributed_ddl_output_mode=throw_only_active`).
 
 ### 11.10.1 Check the replicas
 
@@ -286,12 +294,19 @@ $H exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --des
 $H exec mongo mongosh -u root -p <MONGO_ROOT_PASSWORD> --quiet --eval 'rs.status().members.map(m => m.name + " " + m.stateStr)'
 # Redis: the current primary, as the Sentinels see it
 $H exec redis-sentinel-1 redis-cli -p 26379 sentinel get-master-addr-by-name kyc-cache
+# ClickHouse: replicas per table, queue and delay; Keeper roles; rows on each replica
+$H exec clickhouse clickhouse-client --user kyc --password <CLICKHOUSE_PASSWORD> -q "SELECT database, table, is_readonly, active_replicas, total_replicas, queue_size, absolute_delay FROM system.replicas"
+for k in 1 2 3; do $H exec clickhouse-keeper-$k sh -c 'echo mntr | nc 127.0.0.1 9181 | grep zk_server_state'; done
+for h in clickhouse clickhouse-2; do $H exec $h clickhouse-client --user kyc --password <CLICKHOUSE_PASSWORD> -q "SELECT count() FROM audit.audit_events_v2"; done
 ```
 
 Grafana's *HA replication* dashboard and the alerts in `devops/observability/alerts-ha/ha.rules.yml`
 (`PostgresStandbyNotStreaming`, `PostgresReplicationLagHigh`, `PostgresStandbyReplayBacklog`,
 `PostgresRecoveryPaused`, `PostgresFailoverSlotNotSynced`, `PostgresSlotRetainingWal`, `PostgresExporterDown`,
-`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers.
+`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers;
+`alerts-ha/clickhouse.rules.yml` watches ClickHouse (`ClickHouseReplicaReadOnly`, `ClickHouseKeeperSessionLost`,
+`ClickHouseReplicationQueueHigh`, `ClickHouseReplicationDelayHigh`, `ClickHouseReplicaDown`, `ClickHouseKeeperDown`,
+`ClickHouseKeeperNoLeader`).
 
 ### 11.10.2 Promote the standby (manual failover)
 
@@ -351,6 +366,9 @@ holds one that long).
 | One PgBouncer | Npgsql skips it for new connections; a request that picks an idle pooled connection to it fails once (measured: one `500`, then `201`s) | Start it again |
 | One MongoDB member | A secondary: nothing. The primary: an election (measured 12 s), then writes resume | Start it again; it resyncs |
 | Redis primary | Sentinel promotes `redis-2` after 5 s (measured: KYC reads again after 6-7 s; a cache error fails KYC reads until then, 10.4.9 of the design) | Start it; Sentinel makes it a replica |
+| One ClickHouse replica | The other takes every insert and query; a batch that was in flight on the stopped one fails and is retried there; `ClickHouseReplicaDown` | Start it again; it fetches the missed parts and DDL from Keeper (`queue_size` back to 0) |
+| One ClickHouse Keeper | Nothing visible: two of three keep the quorum (a new leader within seconds if it led); `ClickHouseKeeperDown` | Start it again; it catches up from the leader |
+| Two ClickHouse Keepers | No quorum: the replicated tables turn read only, inserts fail and the consumers retry (events wait on Kafka); queries still answer; `ClickHouseKeeperNoLeader`, `ClickHouseReplicaReadOnly` | Bring one keeper back |
 
 ### 11.10.6 Measured (test server, `up.sh all redis ha`)
 
@@ -365,3 +383,14 @@ holds one that long).
 | `mongo-2` stopped, then the primary | KYC list and get answer `200`; new primary elected in 12 s |
 | Redis primary stopped | `redis-2` promoted, KYC reads `200` again after 6-7 s; the old primary rejoins as a replica |
 | `pgbouncer` stopped | one KYC `POST` failed (`500`), the next ones `201`; Wallet `/health/ready` stayed `200` |
+
+ClickHouse (test server, `up.sh all ha` and `up.sh all scale ha`, the drills of `compose.clickhouse.ha.yml`):
+
+| Check | Result |
+|---|---|
+| Start | `all ha` 146 s to all healthy, `all scale ha` 128 s (images cached); `clickhouse` 309-318 MiB, `clickhouse-2` 331-337 MiB, each keeper 39-147 MiB |
+| Schema | `kyc`, `audit`, `analytics`, `analytics_daily` Replicated on both replicas; 12 `ReplicatedReplacingMergeTree` + 1 `ReplicatedMergeTree`, every one with 2 of 2 active replicas; no plain MergeTree |
+| Storyline E2E (9 tests, through the gateway) | 9/9 with every node up, with `clickhouse-2` stopped during the run, with the Keeper leader stopped, and after both came back (`all ha` and `all scale ha`) |
+| `clickhouse-2` stopped while the storyline ran (`all scale ha`) | ingestion went on on `clickhouse` (audit rows 77 to 120, `wallet_operations` 19 to 30 while it was down); each of the four consumer replicas retried one batch once (connection reset, next attempt 0.5 s later on `clickhouse`), KYC's worker retried none, nothing dropped; `ClickHouseReplicaDown` pending after 49 s |
+| `clickhouse-2` started again | healthy and replication queue empty 9-10 s after the start; row counts equal on both replicas in every table (audit 120 = 120, KYC facts 12 = 12) |
+| Keeper leader stopped | a follower took over within 10 s; replicas kept their Keeper sessions, no read-only table; storyline 9/9; rows equal on both (audit 180 = 180); `ClickHouseKeeperDown` firing |
