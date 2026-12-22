@@ -1,4 +1,5 @@
 using Elastic.Clients.Elasticsearch;
+using Elastic.Clients.Elasticsearch.IndexManagement;
 using Elastic.Transport.Products.Elasticsearch;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -73,9 +74,9 @@ public sealed partial class SearchIndexManager(
             }
 
             var settings = options.Value;
-            await EnsureAsync(settings.SanctionsAlias, IndexDefinitions.Sanctions(settings.SanctionsIndexName, settings.SanctionsAlias), cancellationToken)
+            await EnsureAsync(settings.SanctionsAlias, IndexDefinitions.Sanctions(settings.SanctionsIndexName, settings.SanctionsAlias, settings.NumberOfReplicas), cancellationToken)
                 .ConfigureAwait(false);
-            await EnsureAsync(settings.ChecksAlias, IndexDefinitions.Checks(settings.ChecksIndexName, settings.ChecksAlias), cancellationToken)
+            await EnsureAsync(settings.ChecksAlias, IndexDefinitions.Checks(settings.ChecksIndexName, settings.ChecksAlias, settings.NumberOfReplicas), cancellationToken)
                 .ConfigureAwait(false);
             _ready = true;
         }
@@ -85,13 +86,14 @@ public sealed partial class SearchIndexManager(
         }
     }
 
-    private async Task EnsureAsync(string alias, Elastic.Clients.Elasticsearch.IndexManagement.CreateIndexRequest request, CancellationToken cancellationToken)
+    private async Task EnsureAsync(string alias, CreateIndexRequest request, CancellationToken cancellationToken)
     {
         try
         {
             var exists = await client.Indices.ExistsAsync(alias, cancellationToken).ConfigureAwait(false);
             if (exists.Exists)
             {
+                await ApplyReplicasAsync(alias, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -109,6 +111,26 @@ public sealed partial class SearchIndexManager(
             throw new SearchWriteException($"Elasticsearch could not be reached to create the index for '{alias}'.", exception);
         }
     }
+
+    /// <summary>
+    /// Sets <see cref="SearchOptions.NumberOfReplicas"/> on an existing index (a dynamic setting; the same value changes
+    /// nothing), so a single-node index gets its replica once it moves to a cluster. A failure only logs: the index works
+    /// with the replicas it has.
+    /// </summary>
+    private async Task ApplyReplicasAsync(string alias, CancellationToken cancellationToken)
+    {
+        var replicas = options.Value.NumberOfReplicas;
+        var response = await client.Indices.PutSettingsAsync(
+            new PutIndicesSettingsRequest(alias, new IndexSettings { NumberOfReplicas = replicas }),
+            cancellationToken).ConfigureAwait(false);
+        if (!response.IsValidResponse)
+        {
+            LogReplicasNotApplied(logger, replicas, alias, response.ElasticsearchServerError?.Error?.Reason ?? response.DebugInformation);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not set {NumberOfReplicas} replica(s) on search index {Alias}: {Reason}")]
+    private static partial void LogReplicasNotApplied(ILogger logger, int numberOfReplicas, string alias, string reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Search index behind alias {Alias} is ready")]
     private static partial void LogCreated(ILogger logger, string alias);

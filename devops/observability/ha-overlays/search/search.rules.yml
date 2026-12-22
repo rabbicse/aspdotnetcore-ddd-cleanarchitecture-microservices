@@ -1,0 +1,63 @@
+# Alerts of the search tier under ha (the three-node Elasticsearch cluster of compose.search.ha.yml). Loaded only with
+# search + observability + ha: compose.search.observability.ha.yml mounts this file as /etc/prometheus/ha-overlays/search.rules.yml
+# (prometheus.yml's ha-overlays glob); on a single node they would be wrong (one node, by design). Series:
+# elasticsearch-exporter probing each node (job "elasticsearch", label node). Unit tests: search.rules.test.yml.
+# Runbooks: docs/manual/11-operations.md, "High availability".
+groups:
+  - name: elasticsearch-cluster
+    rules:
+      - alert: ElasticsearchClusterRed
+        # Some primary shard is unassigned: its documents can be neither searched nor written.
+        expr: max by (cluster) (elasticsearch_cluster_health_status{job="elasticsearch", color="red"}) == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Elasticsearch cluster {{ $labels.cluster }} is red"
+          description: >-
+            A primary shard of some index has no copy on any node. KYC's customer search and Screening's sanctions
+            matching fail for that index (Screening.Worker turns not ready and customer screening waits). Find it with
+            GET _cluster/allocation/explain; a lost node must come back, or the index be rebuilt (Screening: bump
+            Search:IndexVersion and re-snapshot; KYC: rebuild the projection).
+
+      - alert: ElasticsearchClusterNotGreen
+        # Yellow is expected for about a minute after a node leaves (index.unassigned.node_left.delayed_timeout), then
+        # the missing replicas are rebuilt on the two nodes left and the cluster is green again.
+        expr: min by (cluster) (elasticsearch_cluster_health_status{job="elasticsearch", color="green"}) == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elasticsearch cluster {{ $labels.cluster }} has not been green for 5 minutes"
+          description: >-
+            Some replica shard is unassigned for 5 minutes: one more lost node would lose data. With two nodes left a
+            replica fits, so look at GET _cluster/allocation/explain (disk, shard limits) or
+            _cat/shards?h=index,shard,prirep,state,unassigned.reason; an index created with more replicas than
+            nodes - 1 never gets green (Search:NumberOfReplicas).
+
+      - alert: ElasticsearchNodesMissing
+        expr: max by (cluster) (elasticsearch_cluster_health_number_of_nodes{job="elasticsearch"}) < 3
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elasticsearch cluster {{ $labels.cluster }} has {{ $value }} of 3 nodes"
+          description: >-
+            A node left the cluster. Search keeps working (the clients fail over, every shard has a replica) and a
+            master is still elected with 2 of 3, but losing one more node stops the cluster. Start the missing node
+            (ElasticsearchNodeUnreachable names it); it rejoins and the shards rebalance.
+
+      - alert: ElasticsearchNodeUnreachable
+        # A probe of one node that brings no cluster health back: the node is stopped or not answering on :9200 (the
+        # exporter then returns only its own series; its cluster-info result is cached for minutes, so it is no
+        # signal), or the exporter itself is down (up 0).
+        expr: up{job="elasticsearch"} unless on (instance) elasticsearch_cluster_health_number_of_nodes{job="elasticsearch"}
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Elasticsearch node {{ $labels.node }} does not answer"
+          description: >-
+            elasticsearch-exporter cannot read {{ $labels.node }}:9200. The .NET clients have marked it dead and use the
+            other nodes. Check it: docker compose ps {{ $labels.node }}, its logs; start it and it rejoins. If every node
+            shows this, look at elasticsearch-exporter.

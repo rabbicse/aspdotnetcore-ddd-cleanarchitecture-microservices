@@ -84,6 +84,32 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
     }
 
     [Fact]
+    public async Task An_existing_index_is_given_the_configured_number_of_replicas_at_startup()
+    {
+        // Created on a single node with the default: no replica, so the cluster stays green.
+        await Search.EnsureIndexAsync(CancellationToken.None);
+        Assert.Equal("0", await ReplicasAsync());
+
+        // The same index after a move to a cluster (Search:NumberOfReplicas=1, the ha overlay).
+        var clustered = new SearchOptions { IndexAlias = _options.IndexAlias, NumberOfReplicas = 1 };
+        using var restarted = new ElasticsearchCustomerSearch(Client, Options.Create(clustered), NullLogger<ElasticsearchCustomerSearch>.Instance);
+        await restarted.EnsureIndexAsync(CancellationToken.None);
+
+        Assert.Equal("1", await ReplicasAsync());
+    }
+
+    private async Task<string?> ReplicasAsync()
+    {
+        var response = await Client.Indices.GetSettingsAsync(
+            new Elastic.Clients.Elasticsearch.IndexManagement.GetIndicesSettingsRequest((Indices)_options.IndexName));
+        Assert.True(response.IsValidResponse, response.DebugInformation);
+        // Elasticsearch answers {"index": {"number_of_replicas": "1", ...}}: the client reads it into Settings.Index.
+        var settings = response.Settings[_options.IndexName].Settings;
+        var replicas = settings?.NumberOfReplicas ?? settings?.Index?.NumberOfReplicas;
+        return replicas?.Match(number => number.ToString(System.Globalization.CultureInfo.InvariantCulture), text => text);
+    }
+
+    [Fact]
     public async Task A_projected_customer_is_found_by_name_and_replaying_does_not_duplicate_it()
     {
         var customer = NewCustomer("Ada", "Lovelace");

@@ -257,8 +257,10 @@ write to. Start it on fresh volumes (`down --volumes` first): a single-node volu
 | MongoDB | replica set `rs0`: `mongo`, `mongo-2`, `mongo-3` | one member | automatic (election; the driver follows) |
 | Redis (`redis` overlay) | `redis` primary, `redis-2` replica, 3 Sentinels | the primary | automatic (Sentinel, 5 s); KYC asks the Sentinels |
 | EventStoreDB | `eventstore`, `eventstore-2`, `eventstore-3` (cluster size 3, gossip, insecure) | one node, the leader included | automatic (election; the client follows the leader) |
+| Elasticsearch (`search`) | `elasticsearch`, `elasticsearch-2`, `elasticsearch-3`, every index 1 replica | one node | automatic (master election with 2 of 3; the clients list all three nodes and fail over) |
+| Kafka Connect (`screening`) | `kafka-connect`, `kafka-connect-2` in group `screening-connect` | one worker | automatic (the task moves at once on a clean stop, within 30 s, `scheduled.rebalance.max.delay.ms`, after a crash) |
 
-Not replicated yet: Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker).
+Not replicated yet: ClickHouse, MinIO, DistCache.
 
 Settings that make a lost node cost nothing:
 
@@ -280,6 +282,10 @@ Settings that make a lost node cost nothing:
   `$all` subscription resubscribes from its checkpoint, which moves in the same transaction as the outbox rows it
   stages (outbox id = event id): no event lost, none staged twice. A volume from a single-node stack is refused
   (`eventstore-ha-guard`): start on fresh volumes.
+- **Elasticsearch**: `Search__NumberOfReplicas=1` on KYC and Screening (applied to existing indices at startup too), so
+  each shard lives on two nodes; a lost node's replicas are rebuilt on the two left after a minute
+  (`index.unassigned.node_left.delayed_timeout`). Without `ha` the services keep 0 replicas: a single node with
+  replicas would stay yellow forever.
 
 ### 11.10.1 Check the replicas
 
@@ -297,15 +303,25 @@ $H exec mongo mongosh -u root -p <MONGO_ROOT_PASSWORD> --quiet --eval 'rs.status
 $H exec redis-sentinel-1 redis-cli -p 26379 sentinel get-master-addr-by-name kyc-cache
 # EventStoreDB: every member's state (Leader / Follower / ...) as one node's gossip sees it
 $H exec eventstore curl -s http://localhost:2113/gossip | python3 -c 'import json,sys; [print(m["httpEndPointIp"], m["state"], m["isAlive"]) for m in json.load(sys.stdin)["members"]]'
+# Elasticsearch: nodes, health, replicas per index, where each shard is
+$H exec elasticsearch-2 curl -s 'localhost:9200/_cat/nodes?v&h=name,master,heap.max'
+$H exec elasticsearch-2 curl -s 'localhost:9200/_cluster/health?pretty'
+$H exec elasticsearch-2 curl -s 'localhost:9200/_cat/shards/kyc-*,screening-*?v&h=index,shard,prirep,state,node'
+# Kafka Connect: which worker runs the connector and its task (either worker answers)
+$H exec kafka-connect-2 curl -s localhost:8083/connectors/screening-cdc/status
 ```
 
 Grafana's *HA replication* dashboard and the alerts in `devops/observability/alerts-ha/ha.rules.yml`
 (`PostgresStandbyNotStreaming`, `PostgresReplicationLagHigh`, `PostgresStandbyReplayBacklog`,
 `PostgresRecoveryPaused`, `PostgresFailoverSlotNotSynced`, `PostgresSlotRetainingWal`, `PostgresExporterDown`,
-`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers, and
+`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers,
 `devops/observability/alerts-ha/eventstore.rules.yml` the event store (`EventStoreNodeDown`, `EventStoreNoLeader`,
 `EventStoreMultipleLeaders`, `EventStoreNodeNotInCluster`, `EventStoreFollowerBehind`; job `eventstore`, each node's
-`/metrics`).
+`/metrics`); with
+`search` and `screening`, `devops/observability/ha-overlays/search/search.rules.yml` (`ElasticsearchClusterRed`,
+`ElasticsearchClusterNotGreen` after 5 min, `ElasticsearchNodesMissing` below 3 nodes, `ElasticsearchNodeUnreachable`)
+and `ha-overlays/screening/connect.rules.yml` (`KafkaConnectWorkerDown`, `KafkaConnectNoWorker`,
+`KafkaConnectConnectorNotRunning`, `KafkaConnectTaskNotRunning`, `KafkaConnectConnectorWithoutTask`).
 
 ### 11.10.2 Promote the standby (manual failover)
 
@@ -368,6 +384,9 @@ holds one that long).
 | One EventStoreDB node (a follower) | Nothing: two of three still commit; `EventStoreNodeDown` | Start it; it rejoins as a follower and copies what it missed |
 | The EventStoreDB leader | An election (measured: 0.8-1.9 s after a kill, 6-10 s after a graceful stop), KYC's in-flight calls are retried and wait for the new leader (slowest `POST` 1.7-5.7 s), the publisher resubscribes from its checkpoint; `EventStoreNodeDown` | Start it; it rejoins as a follower (7-13 s) |
 | Two EventStoreDB nodes | No quorum, no leader: KYC writes fail once the client's rediscovery and the retries run out (`500`; not drilled), reads of the read model continue; `EventStoreNoLeader` | Bring one back |
+| One Elasticsearch node | Search and indexing continue on the other two (the clients mark the node dead and retry on the next); yellow for about a minute, then green once the replicas are rebuilt; `ElasticsearchNodesMissing`, `ElasticsearchNodeUnreachable` | Start it; it rejoins and shards rebalance onto it |
+| Two Elasticsearch nodes | No master (quorum 2 of 3): searches fail with `503`, Screening.Worker is not ready and customer screening waits | Bring one back |
+| The Kafka Connect worker running the CDC task | The other worker starts the connector and task: within seconds after a clean stop (measured 4 s), within 30 s plus the session timeout after a crash (measured 15 s); changes made meanwhile wait in the slot and arrive then; `KafkaConnectWorkerDown` | Start it; it rejoins the group (the task stays where it is) |
 
 ### 11.10.6 Measured (test server, `up.sh all redis ha`)
 
@@ -394,3 +413,15 @@ gateway every 0.2 s for 40 s, the leader stopped or killed after about 10 s):
 | Rejoin | the stopped node is a follower 7.1-13 s after its start; writer checkpoints equal on the three nodes |
 | Alerts | while the node is down: `EventStoreNodeDown` firing, one current leader; after the rejoin: none |
 | Storyline E2E (9 tests) | passed before and after the drills, with `all ha` and with `all scale ha` |
+
+Search tier (test server, `up.sh all scale ha`: 87 containers, 70 of them running, 9.4 GiB RAM for the whole stack):
+
+| Check | Result |
+|---|---|
+| Memory | each Elasticsearch node (256 MB heap) 770-800 MiB, so the cluster adds about 1.6 GiB over one 512 MB node; `kafka-connect-2` 616 MiB; the two exporters 7-10 MiB each |
+| All up | cluster green, 3 nodes, `kyc-customers-v1`, `screening-sanctions-v1`, `screening-checks-v1` each 1 primary + 1 replica; storyline 9/9; a new KYC customer is found by search in 1.6 s, a new sanctions entry is in Elasticsearch (through CDC) in 0.9 s |
+| `elasticsearch` stopped (the node with the service name and host port) | KYC search, sanctions and checks search `200`, Screening.Worker ready; new customer found in 1.7 s, CDC change in 1.5 s; yellow (2 replicas unassigned) for about a minute, green on two nodes after 72 s; `ElasticsearchNodesMissing` pending, then firing |
+| `elasticsearch` started again | rejoined, 3 nodes and green after 31 s |
+| Kafka Connect worker running the task stopped (`docker stop`) | task `RUNNING` on the other worker 4 s after the stop completed (a clean leave reassigns at once; the 30 s delay is for a worker that vanishes); a sanctions change in Elasticsearch in 1.1 s; storyline 9/9; `KafkaConnectWorkerDown` pending; started again, it rejoins the group and the task stays put |
+| `up.sh all ha` (no scale) | 67 containers healthy in 152 s; storyline 9/9 |
+| `elasticsearch-3` and the task's Connect worker killed (`docker kill`, a crash) | task `RUNNING` on the other worker after 15 s (the dead worker's status lingers until its session times out); searches `200`, a new customer found in 1.2 s, a CDC change in 0.6 s; after 141 s `KafkaConnectWorkerDown` and `ElasticsearchNodeUnreachable` (elasticsearch-3) firing, `ElasticsearchNodesMissing` pending; both started again: 3 nodes and green, every alert resolved, CDC 1.3 s |

@@ -13,7 +13,10 @@ namespace Screening.Search.Elasticsearch.Infrastructure;
 
 public static class DependencyInjection
 {
-    /// <summary>The Elasticsearch node URL (<c>ConnectionStrings:Elasticsearch</c>), e.g. <c>http://localhost:9200</c>.</summary>
+    /// <summary>
+    /// The Elasticsearch node URL (<c>ConnectionStrings:Elasticsearch</c>), e.g. <c>http://localhost:9200</c>, or several
+    /// separated by commas for a cluster (<see cref="ElasticsearchNodes"/>; the ha overlay names all three nodes).
+    /// </summary>
     public const string ConnectionStringName = "Elasticsearch";
 
     /// <summary>
@@ -27,19 +30,14 @@ public static class DependencyInjection
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var connectionString = configuration.GetConnectionString(ConnectionStringName);
-        if (!Uri.TryCreate(connectionString, UriKind.Absolute, out var nodeUri))
-        {
-            throw new InvalidOperationException(
-                $"Connection string 'ConnectionStrings:{ConnectionStringName}' must be an absolute URL such as http://localhost:9200.");
-        }
+        var nodes = ElasticsearchNodes.Parse(configuration.GetConnectionString(ConnectionStringName), ConnectionStringName);
 
         services.AddOptions<SearchOptions>()
             .Bind(configuration.GetSection(SearchOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddSingleton(provider => CreateClient(nodeUri, provider.GetRequiredService<IOptions<SearchOptions>>().Value));
+        services.AddSingleton(provider => CreateClient(nodes, provider.GetRequiredService<IOptions<SearchOptions>>().Value));
         services.AddSingleton<SearchIndexManager>();
         services.AddSingleton<ISearchDocumentStore, ElasticsearchDocumentStore>();
         services.AddSingleton<ISanctionsMatcher, ElasticsearchSanctionsMatcher>();
@@ -77,22 +75,30 @@ public static class DependencyInjection
         return services;
     }
 
-    /// <summary>A client for <paramref name="nodeUri"/>; user-info in the URL becomes basic authentication.</summary>
+    /// <summary>A client for one node; user-info in the URL becomes basic authentication.</summary>
     public static ElasticsearchClient CreateClient(Uri nodeUri, SearchOptions options)
     {
         ArgumentNullException.ThrowIfNull(nodeUri);
+        return CreateClient(ElasticsearchNodes.Parse(nodeUri.OriginalString, ConnectionStringName), options);
+    }
+
+    /// <summary>
+    /// A client for <paramref name="nodes"/>. One node: a single-node pool, as before. Several: a static pool that
+    /// round-robins over them (starting at a random one), marks a node that fails as dead for a while (pinging it before
+    /// it is used again) and retries the request on the next one. No sniffing: the nodes' publish addresses are
+    /// container addresses that a client outside the network cannot reach.
+    /// </summary>
+    public static ElasticsearchClient CreateClient(ElasticsearchNodes nodes, SearchOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(nodes);
         ArgumentNullException.ThrowIfNull(options);
 
-        var credentials = nodeUri.UserInfo;
-        var node = credentials.Length == 0 ? nodeUri : new UriBuilder(nodeUri) { UserName = "", Password = "" }.Uri;
-        var settings = new ElasticsearchClientSettings(node).RequestTimeout(options.RequestTimeout);
+        NodePool pool = nodes.Uris.Count == 1 ? new SingleNodePool(nodes.Uris[0]) : new StaticNodePool(nodes.Uris, randomize: true);
+        var settings = new ElasticsearchClientSettings(pool).RequestTimeout(options.RequestTimeout);
 
-        if (credentials.Length > 0)
+        if (nodes.UserName is not null)
         {
-            var separator = credentials.IndexOf(':', StringComparison.Ordinal);
-            var user = Uri.UnescapeDataString(separator < 0 ? credentials : credentials[..separator]);
-            var password = separator < 0 ? string.Empty : Uri.UnescapeDataString(credentials[(separator + 1)..]);
-            settings = settings.Authentication(new BasicAuthentication(user, password));
+            settings = settings.Authentication(new BasicAuthentication(nodes.UserName, nodes.Password ?? string.Empty));
         }
 
         return new ElasticsearchClient(settings);

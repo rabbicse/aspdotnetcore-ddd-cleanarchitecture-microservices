@@ -129,6 +129,9 @@ foreach ($mode in 'ha', 'scale') {
     foreach ($svc in 'postgres', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'analytics', 'audit', 'observability', 'identity') {
         $name = "$svc.$mode"
         if ($want[$svc] -and (Test-Path (Join-Path $composeDir "compose.$name.yml"))) { $overlays += $name; $want[$name] = $true }
+        # The overlay's exporters and alerts for this mode (e.g. compose.search.observability.ha.yml), with observability.
+        $name = "$svc.observability.$mode"
+        if ($want[$svc] -and $want.observability -and (Test-Path (Join-Path $composeDir "compose.$name.yml"))) { $overlays += $name; $want[$name] = $true }
     }
 }
 $overlays += 'loadtest'

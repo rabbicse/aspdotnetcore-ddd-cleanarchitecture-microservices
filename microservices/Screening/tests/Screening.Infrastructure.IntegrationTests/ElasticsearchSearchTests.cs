@@ -112,6 +112,33 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
     }
 
     [Fact]
+    public async Task Existing_indices_are_given_the_configured_number_of_replicas_at_startup()
+    {
+        // Created on a single node with the default: no replica, so the cluster stays green.
+        await Indices.EnsureIndicesAsync(CancellationToken.None);
+        Assert.Equal("0", await ReplicasAsync(_options.SanctionsIndexName));
+        Assert.Equal("0", await ReplicasAsync(_options.ChecksIndexName));
+
+        // The same indices after a move to a cluster (Search:NumberOfReplicas=1, the ha overlay).
+        var clustered = new SearchOptions { SanctionsAlias = _options.SanctionsAlias, ChecksAlias = _options.ChecksAlias, NumberOfReplicas = 1 };
+        using var restarted = new SearchIndexManager(Client, Options.Create(clustered), NullLogger<SearchIndexManager>.Instance);
+        await restarted.EnsureIndicesAsync(CancellationToken.None);
+
+        Assert.Equal("1", await ReplicasAsync(_options.SanctionsIndexName));
+        Assert.Equal("1", await ReplicasAsync(_options.ChecksIndexName));
+    }
+
+    private async Task<string?> ReplicasAsync(string indexName)
+    {
+        var response = await Client.Indices.GetSettingsAsync(new Elastic.Clients.Elasticsearch.IndexManagement.GetIndicesSettingsRequest((Indices)indexName));
+        Assert.True(response.IsValidResponse, response.DebugInformation);
+        // Elasticsearch answers {"index": {"number_of_replicas": "1", ...}}: the client reads it into Settings.Index.
+        var settings = response.Settings[indexName].Settings;
+        var replicas = settings?.NumberOfReplicas ?? settings?.Index?.NumberOfReplicas;
+        return replicas?.Match(number => number.ToString(System.Globalization.CultureInfo.InvariantCulture), text => text);
+    }
+
+    [Fact]
     public async Task A_removed_entry_is_no_longer_a_candidate_but_still_counts_in_the_fingerprint()
     {
         await IndexDemoListAsync();

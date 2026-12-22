@@ -14,6 +14,9 @@ domain's `SanctionsMatchRule` (decision: one typo in words of 6+ letters, score 
 internal topics `screening.cdc.*` (not events; never consumed by other services); Screening.Worker indexes them with
 the LSN as external version. Customer screening throws (consumer retries) while the index is behind or ES is down:
 never a false "cleared". Search: `GET /api/screenings/search`, `GET /api/sanctions/search`.
+`ConnectionStrings:Elasticsearch` takes one URL or several, comma separated (a node pool that fails over; the ha
+overlay lists three nodes); `Search:NumberOfReplicas` (default 0, 1 under ha) is set on both indices at creation and
+re-applied to existing ones at startup. Under ha two Kafka Connect workers share the connector (`compose.screening.ha.yml`).
 
 Domain shape (rules: `.claude/skills/kyc-ddd-patterns`): aggregate write ports live next to their aggregates
 (`Domain/ScreeningChecks/IScreeningCheckRepository`, `Domain/Sanctions/ISanctionsEntryRepository`) and return aggregates

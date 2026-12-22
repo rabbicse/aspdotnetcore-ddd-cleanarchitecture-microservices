@@ -1,0 +1,30 @@
+# kafka-connect-exporter's config (prometheus-community json_exporter; compose.screening.observability.ha.yml). Module
+# connect_status turns GET /connectors/<name>/status of Kafka Connect into one series per state, valued 1:
+#   {"name":"screening-cdc","connector":{"state":"RUNNING","worker_id":"kafka-connect:8083"},
+#    "tasks":[{"id":0,"state":"RUNNING","worker_id":"kafka-connect-2:8083"}],"type":"source"}
+# ->
+#   kafka_connect_connector_state{state="RUNNING", worker_id="kafka-connect:8083"} 1
+#   kafka_connect_task_state{task="0", state="RUNNING", worker_id="kafka-connect-2:8083"} 1
+# The connector label comes from the scrape target (observability/ha-overlays/screening/scrape.yml).
+modules:
+  connect_status:
+    metrics:
+      - name: kafka_connect_connector
+        type: object
+        help: The connector's state (label state; RUNNING, PAUSED, STOPPED, FAILED, UNASSIGNED, RESTARTING) and the worker it runs on.
+        path: "{.connector}"
+        labels:
+          state: "{.state}"
+          worker_id: "{.worker_id}"
+        values:
+          state: 1
+      - name: kafka_connect_task
+        type: object
+        help: Each task's state (label state) and the worker it runs on.
+        path: "{.tasks[*]}"
+        labels:
+          task: "{.id}"
+          state: "{.state}"
+          worker_id: "{.worker_id}"
+        values:
+          state: 1

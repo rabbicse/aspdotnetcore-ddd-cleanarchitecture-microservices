@@ -1,0 +1,27 @@
+# The search tier's monitoring under ha (search + observability + ha; up.sh adds compose.<overlay>.observability.<mode>.yml):
+#   - elasticsearch-exporter (prometheus-community elasticsearch_exporter) in multi-target mode: Prometheus job
+#     "elasticsearch" probes each of the three nodes through it (observability/ha-overlays/search/scrape.yml);
+#   - the alerts in observability/ha-overlays/search/search.rules.yml (tests: search.rules.test.yml): cluster red, not
+#     green for 10 minutes, fewer than three nodes, a node that does not answer.
+# No host port: Prometheus scrapes on kyc-net (docker compose exec prometheus wget -qO- \
+#   'http://elasticsearch-exporter:9114/probe?target=http://elasticsearch-2:9200').
+
+services:
+  elasticsearch-exporter:
+    image: prometheuscommunity/elasticsearch-exporter:v1.11.0
+    networks: [kyc-net]
+    # No --es.uri: every target comes with the probe. Cluster health and the probed node's stats only (the defaults).
+    command: ["--es.timeout=5s"]
+    healthcheck:
+      # Busybox wget; the landing page answers without touching Elasticsearch.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9114/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    # File by file into one folder (prometheus.yml globs /etc/prometheus/ha-overlays/*.rules.yml and *.scrape.yml).
+    volumes:
+      - ../observability/ha-overlays/search/search.rules.yml:/etc/prometheus/ha-overlays/search.rules.yml:ro
+      - ../observability/ha-overlays/search/scrape.yml:/etc/prometheus/ha-overlays/search.scrape.yml:ro

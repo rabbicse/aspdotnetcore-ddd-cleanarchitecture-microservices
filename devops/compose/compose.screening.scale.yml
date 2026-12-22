@@ -1,6 +1,6 @@
 # Scale overlay for screening (see compose.scale.yml): API and worker replicas; screening-api only through the gateway
-# (/screening). Kafka Connect stays single with its host port; screening.cdc.sanctions_entries has one partition, so one
-# worker replica indexes it and the other stands by.
+# (/screening). Kafka Connect stays single with its host port (two workers with ha: compose.screening.ha.yml);
+# screening.cdc.sanctions_entries has one partition, so one worker replica indexes it and the other stands by.
 
 services:
   screening-api:

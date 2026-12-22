@@ -1,0 +1,75 @@
+# Alerts of Screening's change data capture under ha (two Kafka Connect workers, compose.screening.ha.yml). Loaded only
+# with screening + observability + ha: compose.screening.observability.ha.yml mounts this file as
+# /etc/prometheus/ha-overlays/screening.rules.yml. Series: kafka-connect-exporter (json_exporter) reading
+# /connectors/screening-cdc/status on each worker (job "kafka-connect", labels worker, connector). Unit tests:
+# connect.rules.test.yml. Runbooks: docs/manual/11-operations.md, "High availability".
+groups:
+  - name: kafka-connect
+    rules:
+      - alert: KafkaConnectWorkerDown
+        expr: up{job="kafka-connect"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kafka Connect worker {{ $labels.worker }} does not answer"
+          description: >-
+            {{ $labels.worker }} does not answer GET /connectors/{{ $labels.connector }}/status (stopped, or the
+            connector was deleted: 404). The other worker takes over its connectors and tasks 30 s after it left the
+            group (scheduled.rebalance.max.delay.ms), so CDC continues; with one worker left there is no spare. Start it
+            again; it rejoins the group "screening-connect".
+
+      - alert: KafkaConnectNoWorker
+        expr: sum by (connector) (up{job="kafka-connect"}) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No Kafka Connect worker answers for {{ $labels.connector }}"
+          description: >-
+            Neither worker answers: change data capture has stopped. Screening's Elasticsearch indices fall behind the
+            tables (Screening.Worker turns not ready, customer screening waits) and the replication slot
+            screening_cdc retains WAL on PostgreSQL. Start kafka-connect / kafka-connect-2; the task resumes from its
+            offsets.
+
+      - alert: KafkaConnectConnectorNotRunning
+        # The two workers report the same state (the status topic): aggregate them.
+        expr: max by (connector, state) (kafka_connect_connector_state{job="kafka-connect", state!="RUNNING"}) == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Kafka Connect connector {{ $labels.connector }} is {{ $labels.state }}"
+          description: >-
+            The connector has been {{ $labels.state }} for 2 minutes (UNASSIGNED for 30 s is a worker handover).
+            FAILED: GET /connectors/{{ $labels.connector }}/status shows the trace; fix the cause, then POST
+            /connectors/{{ $labels.connector }}/restart?includeTasks=true. PAUSED or STOPPED: someone paused it; PUT
+            /connectors/{{ $labels.connector }}/resume.
+
+      - alert: KafkaConnectTaskNotRunning
+        expr: max by (connector, task, state) (kafka_connect_task_state{job="kafka-connect", state!="RUNNING"}) == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Task {{ $labels.task }} of {{ $labels.connector }} is {{ $labels.state }}"
+          description: >-
+            The task that reads the replication slot has been {{ $labels.state }} for 2 minutes: no change reaches
+            Screening's indices. FAILED: the trace is in GET /connectors/{{ $labels.connector }}/status (a slot held
+            by another connection, PostgreSQL unreachable, the standby not streaming: synchronized_standby_slots); then
+            POST /connectors/{{ $labels.connector }}/tasks/{{ $labels.task }}/restart.
+
+      - alert: KafkaConnectConnectorWithoutTask
+        # A connector with no task at all (tasks: []), e.g. it failed before starting one.
+        expr: >-
+          count by (connector) (kafka_connect_connector_state{job="kafka-connect"})
+          unless on (connector) count by (connector) (kafka_connect_task_state{job="kafka-connect"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Kafka Connect connector {{ $labels.connector }} has no task"
+          description: >-
+            The connector exists but runs no task for 2 minutes, so nothing is captured. Check its state and trace
+            (GET /connectors/{{ $labels.connector }}/status) and the worker logs; POST
+            /connectors/{{ $labels.connector }}/restart?includeTasks=true.
