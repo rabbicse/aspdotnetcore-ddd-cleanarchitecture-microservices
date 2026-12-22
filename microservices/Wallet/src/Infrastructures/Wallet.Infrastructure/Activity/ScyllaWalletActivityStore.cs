@@ -110,6 +110,11 @@ public sealed class ScyllaWalletActivityStore(ScyllaSession scylla, WalletActivi
         {
             return await operation().ConfigureAwait(false);
         }
+        catch (WalletActivityStoreUnavailableException)
+        {
+            metrics.Unavailable();
+            throw;
+        }
         catch (Exception exception) when (IsTransient(exception))
         {
             metrics.Unavailable();

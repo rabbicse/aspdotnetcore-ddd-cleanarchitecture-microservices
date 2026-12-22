@@ -1,6 +1,7 @@
 using Cassandra;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Wallet.Application.Abstractions.Activity;
 
 namespace Wallet.Infrastructure.Activity;
 
@@ -24,7 +25,7 @@ public sealed partial class ScyllaSession(IOptions<WalletActivityOptions> option
     private ScyllaStatements? _statements;
 
     /// <summary>The session and the prepared statements, connecting first if needed.</summary>
-    /// <exception cref="NoHostAvailableException">No node could be reached.</exception>
+    /// <exception cref="WalletActivityStoreUnavailableException">No node could be reached, or the schema is missing.</exception>
     public async Task<ScyllaStatements> GetAsync(CancellationToken cancellationToken)
     {
         if (Volatile.Read(ref _statements) is { } ready)
@@ -51,10 +52,13 @@ public sealed partial class ScyllaSession(IOptions<WalletActivityOptions> option
                 LogConnected(logger, _options.Keyspace, hosts, _options.LocalDatacenter);
                 return statements;
             }
-            catch
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 await cluster.ShutdownAsync().ConfigureAwait(false);
-                throw;
+                // No node, but also a keyspace or table that scylla-init has not created yet: the feed is unavailable
+                // until it has, and the projection waits instead of dead-lettering.
+                throw new WalletActivityStoreUnavailableException(
+                    $"Could not open the ScyllaDB session on keyspace {_options.Keyspace}: {exception.GetType().Name}.", exception);
             }
         }
         finally
