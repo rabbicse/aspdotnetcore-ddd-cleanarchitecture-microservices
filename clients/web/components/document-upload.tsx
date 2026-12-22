@@ -65,8 +65,8 @@ export function DocumentUpload({ customer, onUploaded }: { customer: Customer; o
   const busy = step !== "idle" && step !== "done";
 
   return (
-    <Card title="Documents (optional)">
-      <p className="mb-4 text-sm text-porcelain-3">
+    <Card title="Documents (optional)" tint="id" icon={UploadIcon}>
+      <p className="mb-4 text-sm text-fg-3">
         Identity document, selfie or proof of address: JPEG, PNG or PDF up to 10 MB. Uploading does not change your status.
       </p>
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[minmax(0,14rem)_1fr_auto] sm:items-end">

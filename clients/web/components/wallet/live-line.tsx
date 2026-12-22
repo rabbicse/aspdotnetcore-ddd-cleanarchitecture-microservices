@@ -3,7 +3,7 @@
 import { isSentBy, type Transfer, type Withdrawal } from "@/lib/api/wallet";
 import { outcomeWord, topUpSaga, transferSaga, withdrawalSaga, type Saga } from "@/lib/saga";
 import { SagaLine } from "../saga-line";
-import { Badge, LineChip, Money, formatClock } from "../ui";
+import { Badge, Money, MoneyChip, formatClock, tintOf } from "../ui";
 import type { TopUpTrack } from "./money-forms";
 
 interface Train {
@@ -15,8 +15,8 @@ interface Train {
 }
 
 /**
- * The live line: the newest operation still in flight (or, when none is, the newest one at its terminus), drawn
- * with its stations. It moves as the history lists re-read the operation and as the top-up form reports its steps.
+ * The live line: the newest operation still in flight (or, when none is, the newest one that ended), drawn
+ * with its steps. It moves as the history lists re-read the operation and as the top-up form reports its steps.
  * The operation the Move money board already shows (`hide`) is left out, so the same line is never drawn twice.
  */
 export function LiveLine({
@@ -55,54 +55,35 @@ export function LiveLine({
   const train = running[0] ?? [...trains].sort(newestFirst)[0];
 
   return (
-    <section data-card aria-label="Live line" className="flex flex-col rounded-xl border border-rule bg-panel p-6 sm:p-7">
+    <section data-card aria-label="Live line" className="card-shadow rounded-card bg-card p-5 sm:p-6">
       {train ? (
-        <div className="flex flex-1 flex-col gap-6">
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-            <div>
-              <h2 className="flex items-center gap-3 text-xl font-bold leading-tight">
-                <LineChip line={train.saga.line} className="w-6" />
-                {train.saga.name}
-              </h2>
-              <p className="mt-2 text-[0.95rem] text-porcelain-2">
-                <Money minor={train.amount} className="text-2xl font-bold text-porcelain" />
-                <span className="ml-3 tabular-nums">{formatClock(train.at)}</span>
-              </p>
+        <>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+            <MoneyChip tint={tintOf(train.saga.line)} />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[1.1875rem] font-bold leading-tight tracking-tight">{train.saga.name}</h2>
+              <p className="text-[0.9375rem] text-fg-3">{formatClock(train.at)}</p>
             </div>
+            <Money minor={train.amount} className="text-2xl font-bold tracking-tight" />
             <Badge tone={train.saga.outcome === "failed" ? "bad" : train.saga.outcome === "arrived" ? "ok" : "warn"}>{outcomeWord(train.saga.outcome)}</Badge>
           </div>
-          <div className="flex flex-1 items-center">
-            <SagaLine key={train.key} saga={train.saga} />
-          </div>
+          <SagaLine key={train.key} saga={train.saga} className="mt-4" />
           {train.reason && (
-            <p className="text-sm text-porcelain-2">
+            <p className="mt-4 text-[0.9375rem] text-fg-2">
               Stopped by <code className="font-mono text-alert-text">{train.reason}</code>
             </p>
           )}
-        </div>
+        </>
       ) : (
-        <div className="flex flex-1 flex-col justify-center gap-4">
-          <h2 className="text-xl font-bold leading-tight">{hide ? "On the board below" : "Nothing on the line yet"}</h2>
-          <EmptyLine />
-          <p className="max-w-[52ch] text-sm leading-relaxed text-porcelain-2">
+        <>
+          <h2 className="text-[1.1875rem] font-bold leading-tight tracking-tight">{hide ? "Running under Move money" : "Nothing in progress"}</h2>
+          <p className="mt-1.5 max-w-[60ch] leading-relaxed text-fg-2">
             {hide
-              ? "The operation you just sent runs on the Move money board. Earlier ones come back here."
-              : "Top up, send or withdraw below: each operation runs here station by station, as the backend reports it."}
+              ? "Follow the operation you just sent there. Earlier ones come back here."
+              : "Top up, send or withdraw: each operation shows its steps here, as the backend reports them."}
           </p>
-        </div>
+        </>
       )}
     </section>
-  );
-}
-
-/** A quiet line with no train: three dim stations. */
-function EmptyLine() {
-  return (
-    <svg aria-hidden viewBox="0 0 300 24" className="h-6 w-full max-w-sm">
-      <path d="M10 12h280" stroke="var(--porcelain-4)" strokeWidth="2" />
-      {[10, 150, 290].map((cx) => (
-        <circle key={cx} cx={cx} cy="12" r="6" fill="var(--panel)" stroke="var(--porcelain-4)" strokeWidth="3" />
-      ))}
-    </svg>
   );
 }

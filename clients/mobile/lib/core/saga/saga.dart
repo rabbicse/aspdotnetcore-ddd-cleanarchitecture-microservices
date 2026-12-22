@@ -2,7 +2,7 @@
 /// states), a current station and an outcome. Pure Dart, so the state mapping is unit tested without widgets.
 library;
 
-/// The four lines of the network; each has one ink (see `TransitColors.ink`).
+/// The four lines of the network; each has one colour (see `WalletColors.line`).
 enum TransitLine {
   /// Money in: top-ups and transfers received (green).
   moneyIn('Money in'),
@@ -10,10 +10,10 @@ enum TransitLine {
   /// Transfers sent (amber).
   transfer('Transfer'),
 
-  /// Withdrawals to a bank (cobalt).
+  /// Withdrawals to a bank (blue).
   withdrawal('Withdrawal'),
 
-  /// Identity: KYC registration and screening (porcelain).
+  /// Identity: KYC registration and screening (plum, pink on dark).
   identity('Identity');
 
   const TransitLine(this.label);

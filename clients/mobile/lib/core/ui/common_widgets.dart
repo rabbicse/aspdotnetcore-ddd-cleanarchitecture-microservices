@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../http/api_exception.dart';
+import '../saga/saga.dart';
+import 'money_widgets.dart';
 import 'theme.dart';
 
 /// An error message with an optional retry button.
@@ -19,7 +21,7 @@ class ErrorView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.cloud_off_outlined, size: 36, color: TransitColors.scarletText),
+            Icon(Icons.cloud_off_outlined, size: 40, color: context.colors.alertText),
             const SizedBox(height: 12),
             Text(describeError(error), textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
             if (onRetry != null) ...[
@@ -40,12 +42,14 @@ class WaitingView extends StatelessWidget {
     required this.title,
     required this.message,
     this.icon = Icons.hourglass_top,
+    this.line = TransitLine.identity,
     this.child,
   });
 
   final String title;
   final String message;
   final IconData icon;
+  final TransitLine line;
 
   /// Shown under the message instead of the progress bar (e.g. a saga line).
   final Widget? child;
@@ -53,49 +57,56 @@ class WaitingView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Panel(
-      child: Column(
+    return MoneyCard(
+      line: line,
+      icon: icon,
+      top: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(icon, color: TransitColors.porcelain, size: 22),
-              const SizedBox(width: 12),
-              Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(message, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 20),
-          child ?? const LinearProgressIndicator(),
+          Text(title, style: theme.textTheme.titleLarge?.copyWith(color: DefaultTextStyle.of(context).style.color)),
+          const SizedBox(height: 4),
+          Text(message),
         ],
       ),
+      child: child ?? const LinearProgressIndicator(),
     );
   }
 }
 
-/// A flat enamel panel: the surface colour with a hairline outline. Never nested.
+/// A card on the page. Never nested.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(20), this.outline});
 
   final Widget child;
   final EdgeInsetsGeometry padding;
 
-  /// Defaults to the hairline.
+  /// An edge, only for what stopped (the alert colour).
   final Color? outline;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: TransitColors.surface,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: outline ?? TransitColors.hairline),
-    ),
-    child: Padding(padding: padding, child: child),
-  );
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: WalletRadii.cardBorder, boxShadow: cardShadow(colors)),
+      child: Material(
+        color: colors.card,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: WalletRadii.cardBorder,
+          side: outline == null ? BorderSide.none : BorderSide(color: outline!, width: 1.5),
+        ),
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+  }
 }
 
-/// A service alert: why something was rejected, declined or failed. Scarlet outline, the reason in words.
+/// The soft shadow under a card.
+List<BoxShadow> cardShadow(WalletColors colors) => [
+  BoxShadow(color: colors.shadow, blurRadius: 20, offset: const Offset(0, 8)),
+];
+
+/// Why something was rejected, declined or failed: the alert colours, and the reason in words.
 class ServiceAlert extends StatelessWidget {
   const ServiceAlert({super.key, required this.title, required this.children});
 
@@ -105,30 +116,31 @@ class ServiceAlert extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = context.colors;
     return Semantics(
       container: true,
       liveRegion: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: TransitColors.page,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: TransitColors.scarlet, width: 1.5),
+          color: colors.alertGround,
+          borderRadius: WalletRadii.controlBorder,
+          border: Border.all(color: colors.alert),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 1),
-                child: Icon(Icons.report_outlined, color: TransitColors.scarletText, size: 20),
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(Icons.error_outline, color: colors.alertText, size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: theme.textTheme.titleSmall?.copyWith(color: TransitColors.scarletText)),
+                    Text(title, style: theme.textTheme.titleSmall?.copyWith(color: colors.alertText)),
                     const SizedBox(height: 4),
                     ...children,
                   ],
@@ -142,29 +154,9 @@ class ServiceAlert extends StatelessWidget {
   }
 }
 
-/// A screen's own heading inside its body (the top bar carries the product name).
-class ScreenHeading extends StatelessWidget {
-  const ScreenHeading(this.title, {super.key, this.subtitle});
-
-  final String title;
-  final String? subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(header: true, child: Text(title, style: theme.textTheme.headlineSmall)),
-        if (subtitle != null) ...[const SizedBox(height: 6), Text(subtitle!, style: theme.textTheme.bodyMedium)],
-      ],
-    );
-  }
-}
-
-/// A section title inside a list (Security, history): uppercase tracked, porcelain.
+/// A section title on the page, above a card or a list.
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key, this.padding = const EdgeInsets.fromLTRB(16, 24, 16, 8)});
+  const SectionTitle(this.text, {super.key, this.padding = const EdgeInsets.fromLTRB(4, 26, 4, 10)});
 
   final String text;
   final EdgeInsetsGeometry padding;
@@ -172,13 +164,7 @@ class SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: padding,
-    child: Semantics(
-      header: true,
-      label: text,
-      child: ExcludeSemantics(
-        child: Text(stationCase(text), style: TransitText.station.copyWith(color: TransitColors.porcelain)),
-      ),
-    ),
+    child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleLarge)),
   );
 }
 
@@ -191,7 +177,22 @@ class FormError extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
-    child: Text(message, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: TransitColors.scarletText)),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.error_outline, size: 18, color: context.colors.alertText),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            message,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: context.colors.alertText,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    ),
   );
 }
 
@@ -200,9 +201,9 @@ class ButtonSpinner extends StatelessWidget {
   const ButtonSpinner({super.key});
 
   @override
-  Widget build(BuildContext context) => const SizedBox.square(
+  Widget build(BuildContext context) => SizedBox.square(
     dimension: 20,
-    child: CircularProgressIndicator(strokeWidth: 2, color: TransitColors.porcelain),
+    child: CircularProgressIndicator(strokeWidth: 2.5, color: context.colors.fg),
   );
 }
 
@@ -228,20 +229,3 @@ void showMessage(BuildContext context, String message) =>
 
 /// The widest a screen's content grows: on a tablet the content stays a readable column, centred.
 const maxContentWidth = 720.0;
-
-/// Limits [child] to [maxContentWidth], centred, with the full height; on a phone it changes nothing.
-class ContentWidth extends StatelessWidget {
-  const ContentWidth({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => constraints.maxWidth <= maxContentWidth
-        ? child
-        : Align(
-            alignment: Alignment.topCenter,
-            child: SizedBox(width: maxContentWidth, height: constraints.maxHeight, child: child),
-          ),
-  );
-}

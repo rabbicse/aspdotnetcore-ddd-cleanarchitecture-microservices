@@ -6,7 +6,7 @@ import type { Line } from "@/lib/devbus";
 import { lineInk } from "./ui";
 
 /**
- * The network: the six core cases as metro lines meeting at the wallet. Drawn by hand, wide on a 1080 x 420 grid and,
+ * The network: the six core cases as lines meeting at the wallet, each in its money's colour. Drawn by hand, wide on a 1080 x 420 grid and,
  * for phones, tall on a 360 x 760 one; lines bend only at 45 and 90 degrees. Identity comes in from the left (Onboarding, with KYC rejected branching off at
  * Screening), Top up comes down from the card, Transfer and Withdrawal leave to the right, and Failure &
  * compensation loops the held money back from both into the wallet. Each case's plate links to its screen; hovering
@@ -31,8 +31,6 @@ export const cases: Case[] = [
   { id: "withdrawal", name: "Withdrawal", href: "/wallet", line: "bank" },
   { id: "failure", name: "Failure & compensation", href: "/wallet", line: "alert" },
 ];
-
-export const caseInk = (line: Case["line"]) => (line === "alert" ? "var(--alert)" : lineInk[line]);
 
 interface Point {
   x: number;
@@ -84,7 +82,7 @@ function useKit(plateSize: number, labelSize: number) {
         aria-label={`${item.name}: open ${item.href === "/wallet" ? "the wallet" : "onboarding"}`}
         className="map-plate"
       >
-        <text x={x} y={y} textAnchor={anchor} className="fill-porcelain font-extrabold uppercase tracking-[0.08em]" style={{ opacity: dim(id), fontSize: plateSize }}>
+        <text x={x} y={y} textAnchor={anchor} className="fill-fg font-extrabold tracking-tight" style={{ opacity: dim(id), fontSize: plateSize }}>
           {lines.map((text, index) => (
             <tspan key={text} x={x} dy={index === 0 ? 0 : plateSize + 3}>
               {text}
@@ -96,34 +94,34 @@ function useKit(plateSize: number, labelSize: number) {
   };
 
   const label = (text: string, x: number, y: number, anchor: Anchor = "middle", opacity = 1) => (
-    <text x={x} y={y} textAnchor={anchor} className="fill-porcelain-2 font-bold uppercase tracking-[0.1em]" style={{ opacity, fontSize: labelSize }}>
+    <text x={x} y={y} textAnchor={anchor} className="fill-fg-2 font-semibold" style={{ opacity, fontSize: labelSize }}>
       {text}
     </text>
   );
 
-  const station = (x: number, y: number, opacity = 1, ink = "var(--midnight)") => (
-    <circle cx={x} cy={y} r={7} fill="var(--porcelain)" stroke={ink} strokeWidth={3.5} style={{ opacity }} />
+  const station = (x: number, y: number, opacity = 1, ink = "var(--fg)") => (
+    <circle cx={x} cy={y} r={8} fill="var(--card)" stroke={ink} strokeWidth={3.5} style={{ opacity }} />
   );
 
-  const terminus = (x: number, y: number, opacity = 1, stroke = "var(--porcelain)") => (
-    <circle cx={x} cy={y} r={10} fill="var(--midnight)" stroke={stroke} strokeWidth={4.5} style={{ opacity }} />
+  const terminus = (x: number, y: number, opacity = 1, stroke = "var(--fg)") => (
+    <circle cx={x} cy={y} r={11} fill="var(--card)" stroke={stroke} strokeWidth={4.5} style={{ opacity }} />
   );
 
   const released = (x: number, y: number, opacity = 1) => (
-    <circle cx={x} cy={y} r={9} fill="var(--midnight)" stroke="var(--alert)" strokeWidth={3.5} strokeDasharray="4 3" style={{ opacity }} />
+    <circle cx={x} cy={y} r={9} fill="var(--card)" stroke="var(--alert)" strokeWidth={3.5} strokeDasharray="4 3" style={{ opacity }} />
   );
 
-  const interchange = (at: Point) => <circle cx={at.x} cy={at.y} r={20} fill="var(--midnight)" stroke="var(--porcelain)" strokeWidth={6} />;
+  const interchange = (at: Point) => <circle cx={at.x} cy={at.y} r={21} fill="var(--card)" stroke="var(--fg)" strokeWidth={7} />;
 
   const here = (at: Point | null, big: boolean) =>
     at && (
       <g aria-hidden>
-        <circle cx={at.x} cy={at.y} r={big ? 30 : 18} fill="none" stroke="var(--porcelain)" strokeWidth={2} className="map-here" />
-        <circle cx={at.x} cy={at.y} r={big ? 30 : 18} fill="none" stroke="var(--porcelain)" strokeWidth={1.5} />
+        <circle cx={at.x} cy={at.y} r={big ? 30 : 18} fill="none" stroke="var(--fg)" strokeWidth={2} className="map-here" />
+        <circle cx={at.x} cy={at.y} r={big ? 30 : 18} fill="none" stroke="var(--fg)" strokeWidth={1.5} />
       </g>
     );
 
-  const line = { fill: "none", strokeWidth: 8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  const line = { fill: "none", strokeWidth: 10, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   const dashed = { ...line, stroke: "var(--alert)", strokeWidth: 5, strokeDasharray: "2 12" };
   return { dim, plate, label, station, terminus, released, interchange, here, line, dashed };
 }
@@ -132,22 +130,12 @@ const plateStyle = `.map-plate { cursor: pointer; outline: none; } .map-plate:fo
 
 /** The wide map, from the sm breakpoint up: identity from the left, the money lines to the right. */
 export function NetworkMap({ here }: { here: Position | null }) {
-  const { dim, plate, label, station, terminus, released, interchange, here: ring, line, dashed } = useKit(17, 11.5);
+  const { dim, plate, label, station, terminus, released, interchange, here: ring, line, dashed } = useKit(20, 14);
   const W = wideAt.wallet;
 
   return (
-    <svg viewBox="0 0 1080 420" className="block h-auto w-full" role="group" aria-label="Network map of the six wallet cases">
+    <svg viewBox="28 52 1040 356" className="block h-auto w-full" role="group" aria-label="Network map of the six wallet cases">
       <style>{plateStyle}</style>
-
-      {/* A faint street grid under the network: enamel texture, nothing to read. */}
-      <g aria-hidden stroke="var(--rule)" strokeWidth={1}>
-        {Array.from({ length: 12 }, (_, i) => (
-          <path key={`v${i}`} d={`M${60 + i * 90} 20V400`} />
-        ))}
-        {Array.from({ length: 5 }, (_, i) => (
-          <path key={`h${i}`} d={`M20 ${50 + i * 80}H1060`} />
-        ))}
-      </g>
 
       <g aria-hidden>
         {/* Failure & compensation: from Screening and Paying out, the hold comes back to the wallet. */}
@@ -157,7 +145,7 @@ export function NetworkMap({ here }: { here: Position | null }) {
         </g>
         {/* KYC rejected: off the identity line at Screening. */}
         <path d="M240 250L320 330H420" {...dashed} style={{ opacity: dim("rejected") }} />
-        {/* Onboarding: the identity line, porcelain. */}
+        {/* Onboarding: the identity line. */}
         <path d={`M80 250H${W.x}`} stroke={lineInk.identity} {...line} style={{ opacity: dim("onboarding") }} />
         {/* Top up: down from the card into the wallet. */}
         <path d={`M${W.x} 80V${W.y}`} stroke={lineInk.in} {...line} style={{ opacity: dim("top-up") }} />
@@ -199,7 +187,7 @@ export function NetworkMap({ here }: { here: Position | null }) {
 
         {/* The wallet: the interchange every line meets at. */}
         {interchange(W)}
-        <text x={W.x} y={W.y + 48} textAnchor="middle" className="fill-porcelain text-[13px] font-extrabold uppercase tracking-[0.12em]">
+        <text x={W.x} y={W.y + 48} textAnchor="middle" className="fill-fg text-[19px] font-extrabold tracking-tight">
           Wallet
         </text>
       </g>
@@ -222,21 +210,12 @@ export function NetworkMap({ here }: { here: Position | null }) {
  * and Withdrawal leave below at 45 degrees, and Failure & compensation climbs straight back up between them.
  */
 export function NetworkMapTall({ here }: { here: Position | null }) {
-  const { dim, plate, label, station, terminus, released, interchange, here: ring, line, dashed } = useKit(15, 10.5);
+  const { dim, plate, label, station, terminus, released, interchange, here: ring, line, dashed } = useKit(17, 13);
   const W = tallAt.wallet;
 
   return (
     <svg viewBox="0 0 360 760" className="mx-auto block h-auto w-full max-w-[26rem]" role="group" aria-label="Network map of the six wallet cases">
       <style>{plateStyle}</style>
-
-      <g aria-hidden stroke="var(--rule)" strokeWidth={1}>
-        {Array.from({ length: 5 }, (_, i) => (
-          <path key={`v${i}`} d={`M${20 + i * 80} 10V750`} />
-        ))}
-        {Array.from({ length: 10 }, (_, i) => (
-          <path key={`h${i}`} d={`M10 ${30 + i * 80}H350`} />
-        ))}
-      </g>
 
       <g aria-hidden>
         {/* Failure & compensation: from Screening and Paying out down to Released, then straight back up into the wallet. */}
@@ -246,7 +225,7 @@ export function NetworkMapTall({ here }: { here: Position | null }) {
         </g>
         {/* KYC rejected: off the identity line at Screening. */}
         <path d="M180 150L230 200H270" {...dashed} style={{ opacity: dim("rejected") }} />
-        {/* Onboarding: the identity line, porcelain, down into the wallet. */}
+        {/* Onboarding: the identity line, down into the wallet. */}
         <path d={`M180 70V${W.y}`} stroke={lineInk.identity} {...line} style={{ opacity: dim("onboarding") }} />
         {/* Top up: in from the card on the right. */}
         <path d={`M330 ${W.y}H${W.x}`} stroke={lineInk.in} {...line} style={{ opacity: dim("top-up") }} />
@@ -286,7 +265,7 @@ export function NetworkMapTall({ here }: { here: Position | null }) {
         {label("Released", 180, 632, "middle", dim("failure"))}
 
         {interchange(W)}
-        <text x={W.x - 34} y={W.y + 5} textAnchor="end" className="fill-porcelain text-[12px] font-extrabold uppercase tracking-[0.12em]">
+        <text x={W.x - 34} y={W.y + 5} textAnchor="end" className="fill-fg text-[16px] font-extrabold tracking-tight">
           Wallet
         </text>
       </g>

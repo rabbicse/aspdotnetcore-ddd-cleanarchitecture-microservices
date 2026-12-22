@@ -5,14 +5,16 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ComponentType, ReactNode, SVGProps } from "react";
 import { useBacktickToggle, useDevBus, useDevPanel, useLocalTime } from "@/lib/client/dev-panel-state";
 import { isOperator, useIdentity } from "@/lib/client/identity";
-import { InterchangeMark, Wordmark } from "./brand";
+import type { Theme } from "@/lib/theme";
+import { Wordmark } from "./brand";
 import { DevPanel } from "./dev-panel";
 import { IdentityIcon, InboxIcon, MapIcon, OperatorIcon, ShieldIcon, SignOutIcon, TerminalIcon, WalletIcon } from "./icons";
+import { ThemeSwitch } from "./theme-switch";
 import { Button, Select, cx } from "./ui";
 
 /**
- * The frame of every page: the station rail on the left (wide screens) or a top bar and a bottom tab bar (narrow
- * ones), the banner with who you are acting as, and the developer panel docked on the right.
+ * The frame of every page: the coloured rail on the left (wide screens) or a coloured top bar and a bottom tab bar
+ * (narrow ones), who you are acting as, the theme switch, and the developer panel docked on the right.
  */
 
 type Visibility = "always" | "operator" | "signed-in";
@@ -41,19 +43,19 @@ function useLinks() {
   return { visible, isActive };
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({ theme, children }: { theme: Theme; children: ReactNode }) {
   const panel = useDevPanel();
   useBacktickToggle(panel.toggle);
 
   return (
     <div className="flex min-h-screen">
-      <StationRail />
+      <SideRail />
       <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-        <TopBar devOpen={panel.open} onToggleDev={panel.toggle} />
-        <main id="main" className="@container mx-auto w-full max-w-[84rem] flex-1 px-4 py-8 sm:px-8 lg:py-10">
+        <TopBar theme={theme} devOpen={panel.open} onToggleDev={panel.toggle} />
+        <main id="main" className="@container mx-auto w-full max-w-[84rem] flex-1 px-4 py-6 sm:px-8 lg:pt-7">
           {children}
         </main>
-        <footer className="mx-auto w-full max-w-[84rem] px-4 pb-8 text-[0.8125rem] text-porcelain-3 sm:px-8">
+        <footer className="mx-auto w-full max-w-[84rem] px-4 pb-8 pt-2 text-[0.875rem] text-fg-3 sm:px-8">
           A showcase client: amounts are demo money in BDT; nothing here moves real funds.
         </footer>
       </div>
@@ -63,129 +65,112 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-/** The rail: the wordmark, the stations (pages) on one vertical line, and the service status at the bottom. */
-function StationRail() {
+/** The rail: the wordmark, the pages, and the service status at the bottom, on the shell's own colour. */
+function SideRail() {
   const { visible, isActive } = useLinks();
   return (
-    <div className="hidden w-[15.5rem] shrink-0 border-r border-rule bg-panel lg:block">
-    <div className="sticky top-0 flex h-screen flex-col">
-      <div className="px-6 pb-6 pt-7">
-        <Wordmark />
-      </div>
-      <nav aria-label="Main" className="relative flex-1 border-t border-rule px-4 pt-6">
-        <div className="relative">
-        {/* The rail's own line, through every station. */}
-        <span aria-hidden className="pointer-events-none absolute bottom-5 left-[calc(1.25rem-1px)] top-5 w-0.5 bg-porcelain-4" />
-        <ul className="relative grid gap-1">
-          {visible.map((link) => {
-            const active = isActive(link.href);
-            const Icon = link.icon;
-            return (
-              <li key={link.href}>
-                <Link
-                  href={link.href}
-                  aria-current={active ? "page" : undefined}
-                  className={cx(
-                    "group relative flex min-h-11 items-center gap-3.5 rounded-md pl-2 pr-3 transition-colors duration-150",
-                    active ? "bg-panel-raised text-porcelain" : "text-porcelain-2 hover:bg-panel-raised hover:text-porcelain",
-                  )}
-                >
-                  <span className="relative z-10 grid w-6 place-items-center">
-                    <span
-                      aria-hidden
-                      className={cx(
-                        "rounded-full transition-all duration-200",
-                        active ? "size-4 border-[3px] border-porcelain bg-midnight" : "size-2.5 border-2 border-porcelain-3 bg-panel group-hover:border-porcelain",
-                      )}
-                    />
-                  </span>
-                  <Icon className="size-[1.15rem] shrink-0 opacity-80" />
-                  <span className="signage text-[0.8125rem] font-bold">{link.label}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+    <div className="shell hidden w-60 shrink-0 lg:block">
+      <div className="shell sticky top-0 flex h-screen flex-col px-4 py-6">
+        <div className="px-2.5 pb-7">
+          <Wordmark />
         </div>
-      </nav>
-      <ServiceStatus />
-    </div>
+        <nav aria-label="Main" className="flex-1">
+          <ul className="grid gap-1">
+            {visible.map((link) => {
+              const active = isActive(link.href);
+              const Icon = link.icon;
+              return (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    aria-current={active ? "page" : undefined}
+                    className={cx(
+                      "flex min-h-11 items-center gap-3 rounded-ctl px-3.5 text-base font-semibold transition-colors duration-150",
+                      active ? "shell-active" : "hover:bg-white/10 hover:text-white",
+                    )}
+                  >
+                    <Icon className="size-5 shrink-0" />
+                    {link.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+        <ServiceStatus />
+      </div>
     </div>
   );
 }
 
-/** Realtime Live (the wallet's socket is open) or Polling, and the local time. */
+/** Realtime Live (the wallet's socket is open) or Polling, and the local time. Always on the shell's colour. */
 function ServiceStatus({ compact = false }: { compact?: boolean }) {
   const { realtime } = useDevBus();
   const time = useLocalTime();
   const live = realtime === "live";
+  const dot = <span aria-hidden className={cx("size-2.5 shrink-0 rounded-full", live ? "bg-[#5ff0b4]" : "border-2 border-current")} />;
   if (compact) {
     return (
-      <span className="inline-flex items-center gap-2 text-[0.75rem] font-semibold text-porcelain-2">
-        <span aria-hidden className={cx("size-2 rounded-full", live ? "bg-ink-in" : "border border-porcelain-3")} />
+      <span className="inline-flex items-center gap-2 text-[0.875rem] font-semibold text-white">
+        {dot}
         {live ? "Live" : "Polling"}
       </span>
     );
   }
   return (
-    <div className="border-t border-rule px-6 py-5">
-      <h2 className="signage text-[0.6875rem] font-bold text-porcelain-3">Service status</h2>
-      <p className="mt-2 flex items-center gap-2 text-sm font-semibold" aria-live="polite">
-        <span aria-hidden className={cx("size-2.5 rounded-full", live ? "bg-ink-in" : "border-2 border-porcelain-3")} />
-        {live ? "Live" : "Polling"}
-      </p>
-      <p className="mt-0.5 text-[0.8125rem] leading-snug text-porcelain-3">
-        {live ? "Realtime pushes over the gateway" : "Pages re-read on a timer"}
-      </p>
-      <p className="mt-4 text-[1.75rem] font-bold leading-none tabular-nums">{time}</p>
-      <p className="signage mt-1.5 text-[0.6875rem] font-bold text-porcelain-3">Local time</p>
+    <div className="rounded-ctl bg-white/10 px-4 py-3.5">
+      <h2 className="sr-only">Service status</h2>
+      <div className="flex items-baseline justify-between gap-3 text-white">
+        <p className="flex items-center gap-2 font-bold" aria-live="polite">
+          {dot}
+          {live ? "Live" : "Polling"}
+        </p>
+        <p className="text-[0.9375rem] font-semibold">
+          <span className="sr-only">Local time </span>
+          {time}
+        </p>
+      </div>
+      <p className="mt-1 text-[0.8125rem] leading-snug">{live ? "Updates arrive as they happen" : "Pages re-read on a timer"}</p>
     </div>
   );
 }
 
-function TopBar({ devOpen, onToggleDev }: { devOpen: boolean; onToggleDev: () => void }) {
+function TopBar({ theme, devOpen, onToggleDev }: { theme: Theme; devOpen: boolean; onToggleDev: () => void }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-rule bg-midnight">
-      <div className="mx-auto flex w-full max-w-[84rem] flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3 sm:px-8">
-        <div className="flex items-center gap-4 lg:hidden">
-          <Wordmark compact />
+    <header className="relative">
+      <div className="shell flex items-center justify-between gap-4 px-4 py-3.5 lg:hidden">
+        <Wordmark compact />
+        <ServiceStatus compact />
+      </div>
+      <div className="mx-auto flex w-full max-w-[84rem] items-center justify-end gap-2.5 px-4 pt-4 sm:gap-3 sm:px-8">
+        <div className="mr-auto min-w-0 flex-1 sm:flex-none">
+          <IdentityControls />
         </div>
-        <div className="hidden lg:block" />
-        <div className="contents lg:flex lg:flex-wrap lg:items-center lg:gap-3">
-          <span className="order-2 ml-auto lg:hidden">
-            <ServiceStatus compact />
-          </span>
-          <div className="order-4 w-full lg:order-none lg:w-auto">
-            <IdentityControls />
-          </div>
-          <button
-            type="button"
-            onClick={onToggleDev}
-            aria-pressed={devOpen}
-            aria-controls="dev-panel"
-            title="Developer panel (`)"
-            className={cx(
-              "signage order-3 inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-[0.75rem] font-bold transition-colors duration-150 lg:order-none",
-              devOpen ? "border-porcelain bg-panel-raised text-porcelain" : "border-rule-strong text-porcelain-2 hover:border-porcelain-3 hover:text-porcelain",
-            )}
-          >
-            <TerminalIcon className="size-4" />
-            <span className="max-sm:sr-only">Developer</span>
-            <kbd aria-hidden className="hidden rounded border border-rule-strong px-1.5 font-mono text-[0.6875rem] normal-case text-porcelain-3 sm:inline">
-              `
-            </kbd>
-          </button>
-        </div>
+        <ThemeSwitch initial={theme} />
+        <button
+          type="button"
+          onClick={onToggleDev}
+          aria-pressed={devOpen}
+          aria-controls="dev-panel"
+          title="Developer panel (`)"
+          className={cx(
+            "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-[0.9375rem] font-semibold transition-colors duration-150 sm:px-4",
+            devOpen ? "action-fill border-transparent" : "border-rule bg-card text-fg hover:bg-raised",
+          )}
+        >
+          <TerminalIcon className="size-[1.15rem]" />
+          <span className="max-sm:sr-only">Developer</span>
+        </button>
       </div>
     </header>
   );
 }
 
-/** Narrow screens: the pages as a bottom tab bar, each tab a station tick. */
+/** Narrow screens: the pages as a bottom tab bar. */
 function BottomTabs() {
   const { visible, isActive } = useLinks();
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-panel lg:hidden">
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-card lg:hidden">
       <ul className="flex">
         {visible.map((link) => {
           const active = isActive(link.href);
@@ -195,11 +180,12 @@ function BottomTabs() {
               <Link
                 href={link.href}
                 aria-current={active ? "page" : undefined}
-                className={cx("relative flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-1.5", active ? "text-porcelain" : "text-porcelain-3 hover:text-porcelain")}
+                className={cx("flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-1.5", active ? "text-fg" : "text-fg-3 hover:text-fg")}
               >
-                <span aria-hidden className={cx("absolute top-0 h-[3px] w-8 rounded-b-full", active ? "bg-porcelain" : "bg-transparent")} />
-                <Icon className="size-5" />
-                <span className="w-full text-balance text-center text-[0.6875rem] font-semibold leading-tight">{link.label}</span>
+                <span className={cx("grid h-7 w-12 place-items-center rounded-full", active && "shell-active bg-raised")}>
+                  <Icon className="size-5" />
+                </span>
+                <span className="w-full truncate text-center text-[0.75rem] font-semibold leading-tight">{link.label}</span>
               </Link>
             </li>
           );
@@ -216,15 +202,15 @@ function IdentityControls() {
   if (identity.mode === "chabi") {
     if (!identity.user) {
       return (
-        <Link href="/sign-in" className="signage inline-flex min-h-10 items-center rounded-md border border-porcelain px-4 text-[0.75rem] font-bold hover:bg-panel-raised">
+        <Link href="/sign-in" className="action-fill inline-flex min-h-11 items-center rounded-ctl px-5 text-[0.9375rem] font-bold">
           Sign in
         </Link>
       );
     }
     return (
       <div className="flex items-center gap-3 text-sm">
-        <span className="inline-flex items-center gap-2 text-porcelain-2">
-          <InterchangeMark className="size-5" />
+        <span className="inline-flex items-center gap-2 text-fg-2">
+          <ShieldIcon className="size-5" />
           {identity.user.roles.includes("operator") ? "Operator" : "Signed in"}
         </span>
         <Button
@@ -246,12 +232,12 @@ function IdentityControls() {
   // Auth off: pick which demo customer this browser is acting as.
   return (
     <div className="flex w-full items-center gap-2.5 text-sm lg:w-auto">
-      <label htmlFor="demo-customer" className="signage whitespace-nowrap text-[0.6875rem] font-bold text-porcelain-3">
+      <label htmlFor="demo-customer" className="whitespace-nowrap text-[0.875rem] font-semibold text-fg-2 max-sm:sr-only">
         Acting as
       </label>
       <Select
         id="demo-customer"
-        className="min-w-0 flex-1 sm:w-52 sm:flex-none"
+        className="min-w-0 flex-1 sm:w-56 sm:flex-none"
         value={identity.customerId ?? ""}
         onChange={(event) => {
           const value = event.target.value;

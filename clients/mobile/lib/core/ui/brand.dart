@@ -3,66 +3,64 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../saga/saga.dart';
+import 'money_widgets.dart';
 import 'theme.dart';
 
 /// The product's name, everywhere it is shown.
 const productName = 'Digital Wallet';
 
-/// The interchange mark: a porcelain ring where four short line stubs meet, at 45 and 90 degrees (identity north,
-/// money in west, transfer north-east, withdrawal south).
-class InterchangeMark extends StatelessWidget {
-  const InterchangeMark({super.key, this.size = 28});
+/// The mark: a ring where three short lines meet, one in each money colour. Always on the coloured header, so it has
+/// one set of colours for both themes.
+class WalletMark extends StatelessWidget {
+  const WalletMark({super.key, this.size = 28});
 
   final double size;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-    child: CustomPaint(size: Size.square(size), painter: const _InterchangePainter()),
+    child: CustomPaint(size: Size.square(size), painter: _MarkPainter(context.colors.onHeader)),
   );
 }
 
-class _InterchangePainter extends CustomPainter {
-  const _InterchangePainter();
+class _MarkPainter extends CustomPainter {
+  const _MarkPainter(this.ring);
+
+  final Color ring;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final u = size.shortestSide / 32;
     final c = size.center(Offset.zero);
-    final r = size.shortestSide / 2;
-    final stroke = math.max(2.0, r * 0.2);
-    final ring = r * 0.42;
     void stub(TransitLine line, double angle) {
       final dir = Offset(math.cos(angle), math.sin(angle));
       canvas.drawLine(
-        c + dir * (ring + stroke * 0.2),
-        c + dir * (r - stroke / 2),
+        c + dir * (8.5 * u),
+        c + dir * (14 * u),
         Paint()
-          ..color = TransitColors.ink(line)
-          ..strokeWidth = stroke
-          ..strokeCap = StrokeCap.butt,
+          ..color = WalletColors.dark.line(line)
+          ..strokeWidth = 4 * u
+          ..strokeCap = StrokeCap.round,
       );
     }
 
-    stub(TransitLine.identity, -math.pi / 2);
     stub(TransitLine.moneyIn, math.pi);
     stub(TransitLine.transfer, -math.pi / 4);
-    stub(TransitLine.withdrawal, math.pi / 2);
-    canvas
-      ..drawCircle(c, ring, Paint()..color = TransitColors.page)
-      ..drawCircle(
-        c,
-        ring,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke * 0.9
-          ..color = TransitColors.porcelain,
-      );
+    stub(TransitLine.withdrawal, math.pi / 4);
+    canvas.drawCircle(
+      c,
+      6 * u,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4 * u
+        ..color = ring,
+    );
   }
 
   @override
-  bool shouldRepaint(_InterchangePainter oldDelegate) => false;
+  bool shouldRepaint(_MarkPainter oldDelegate) => oldDelegate.ring != ring;
 }
 
-/// The mark and the name, for the top bar and the sign-in screen.
+/// The mark and the name, for the top bar and the sign-in screen. On a narrow bar it shrinks rather than being cut.
 class Wordmark extends StatelessWidget {
   const Wordmark({super.key, this.large = false});
 
@@ -75,121 +73,42 @@ class Wordmark extends StatelessWidget {
       header: true,
       label: productName,
       child: ExcludeSemantics(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InterchangeMark(size: large ? 40 : 26),
-            SizedBox(width: large ? 12 : 10),
-            Text(
-              productName,
-              style: (large ? theme.textTheme.headlineMedium : theme.textTheme.titleLarge)?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: large ? -0.3 : 0,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              WalletMark(size: large ? 44 : 30),
+              SizedBox(width: large ? 12 : 9),
+              Text(
+                productName,
+                style: (large ? theme.textTheme.headlineLarge : theme.textTheme.titleLarge)?.copyWith(
+                  color: context.colors.onHeader,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// The network, drawn once on the sign-in screen: the four lines meeting at the interchange, bending only at 45 and
-/// 90 degrees. Decoration: hidden from screen readers.
-class NetworkMap extends StatelessWidget {
-  const NetworkMap({super.key, this.height = 140});
+/// The three kinds of money as tiles, on the sign-in screen. Decoration: the line under it says the same.
+class MoneyTrio extends StatelessWidget {
+  const MoneyTrio({super.key});
 
-  final double height;
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: SizedBox(
-      height: height,
-      width: double.infinity,
-      child: CustomPaint(painter: _NetworkPainter(MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2))),
-    ),
-  );
-}
-
-class _NetworkPainter extends CustomPainter {
-  const _NetworkPainter(this.textScaler);
-
-  final TextScaler textScaler;
+  static const _lines = [TransitLine.moneyIn, TransitLine.transfer, TransitLine.withdrawal];
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final c = Offset(w / 2, h / 2);
-    final d = h * 0.3;
-    Paint ink(TransitLine line) => Paint()
-      ..color = TransitColors.ink(line)
-      ..strokeWidth = 5
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    Path path(List<Offset> points) {
-      final p = Path()..moveTo(points.first.dx, points.first.dy);
-      for (final point in points.skip(1)) {
-        p.lineTo(point.dx, point.dy);
-      }
-      return p;
-    }
-
-    final lines = <TransitLine, List<Offset>>{
-      TransitLine.identity: [
-        Offset(c.dx - d * 1.6, 6),
-        Offset(c.dx - d * 1.6, c.dy - d),
-        Offset(c.dx - d, c.dy - d),
-        c,
-      ],
-      TransitLine.moneyIn: [Offset(8, c.dy), c],
-      TransitLine.transfer: [c, Offset(c.dx + d, c.dy - d), Offset(w - 8, c.dy - d)],
-      TransitLine.withdrawal: [c, Offset(c.dx + d, c.dy + d), Offset(w - 8, c.dy + d)],
-    };
-    for (final MapEntry(key: line, value: points) in lines.entries) {
-      canvas.drawPath(path(points), ink(line));
-    }
-
-    void station(Offset at) => canvas
-      ..drawCircle(at, 6, Paint()..color = TransitColors.page)
-      ..drawCircle(at, 4, Paint()..color = TransitColors.porcelain);
-    station(Offset(c.dx - d * 1.6, 6));
-    station(Offset(8, c.dy));
-    station(Offset(c.dx - d * 2.2, c.dy));
-    station(Offset(w - 8, c.dy - d));
-    station(Offset(w - 8, c.dy + d));
-    station(Offset(c.dx + d * 2.2, c.dy - d));
-
-    canvas
-      ..drawCircle(c, 13, Paint()..color = TransitColors.page)
-      ..drawCircle(
-        c,
-        13,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 4
-          ..color = TransitColors.porcelain,
-      );
-
-    void label(String text, Offset at, {bool alignRight = false}) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TransitText.station.copyWith(color: TransitColors.porcelain),
+  Widget build(BuildContext context) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      for (final line in _lines)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: IconChip(line: line, size: 52),
         ),
-        textDirection: TextDirection.ltr,
-        textScaler: textScaler,
-      )..layout();
-      painter.paint(canvas, Offset(alignRight ? at.dx - painter.width : at.dx, at.dy - painter.height / 2));
-    }
-
-    label('IDENTITY', Offset(c.dx - d * 1.6 + 12, 8));
-    label('TOP UP', Offset(8, c.dy - 16));
-    label('SEND', Offset(w - 8, c.dy - d - 16), alignRight: true);
-    label('WITHDRAW', Offset(w - 8, c.dy + d + 16), alignRight: true);
-  }
-
-  @override
-  bool shouldRepaint(_NetworkPainter oldDelegate) => oldDelegate.textScaler != textScaler;
+    ],
+  );
 }

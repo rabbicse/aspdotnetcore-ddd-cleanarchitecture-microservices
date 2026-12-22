@@ -1,12 +1,13 @@
 "use client";
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { useIdentity } from "@/lib/client/identity";
 import { get, post, remove } from "@/lib/client/session-api";
 import { usePoll } from "@/lib/client/use-poll";
 import { useWebAuthnSupported } from "@/lib/client/use-webauthn";
 import { createCredential, describeWebAuthnError } from "@/lib/webauthn";
-import { Badge, Button, ErrorNotice, Field, Input, Notice, PageHeader, Spinner, formatTime } from "./ui";
+import { IdentityIcon, KeyIcon, ShieldIcon, SystemIcon, TerminalIcon } from "./icons";
+import { Badge, Button, ErrorNotice, Field, Input, MoneyChip, Notice, PageHeader, Spinner, formatTime, type Tint } from "./ui";
 
 /**
  * The account's security settings, all kept by Chabi (/api/account/… → /api/v1/users/me/…, lib/server/account.ts):
@@ -87,15 +88,20 @@ export function SecurityScreen() {
 }
 
 /** A card that is a landmark region named by its title (the page has several password fields). */
-function Section({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+function Section({ title, description, icon, tint, children }: { title: string; description?: ReactNode; icon: ComponentProps<typeof MoneyChip>["icon"]; tint: Tint; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} data-card className="rounded-xl border border-rule bg-panel p-5 sm:p-6">
-      <h2 id={id} className="signage text-sm font-bold">
-        {title}
-      </h2>
-      {description && <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-porcelain-3">{description}</p>}
-      <div className="mt-5 border-t border-rule pt-5">{children}</div>
+    <section aria-labelledby={id} data-card className="card-shadow rounded-card bg-card p-5 sm:p-6">
+      <div className="flex items-start gap-3.5">
+        <MoneyChip tint={tint} icon={icon} />
+        <div className="min-w-0 self-center">
+          <h2 id={id} className="text-[1.1875rem] font-bold leading-tight tracking-tight">
+            {title}
+          </h2>
+          {description && <p className="mt-1 max-w-[68ch] text-[0.9375rem] leading-relaxed text-fg-3">{description}</p>}
+        </div>
+      </div>
+      <div className="mt-5">{children}</div>
     </section>
   );
 }
@@ -125,19 +131,19 @@ function ProfileSection({ profile, error }: { profile: Profile | undefined; erro
   const action = useAction();
   const [sent, setSent] = useState(false);
   return (
-    <Section title="Account">
+    <Section icon={IdentityIcon} tint="id" title="Account">
       {error && <ErrorNotice error={error} />}
       {!profile && !error && <Spinner label="Loading…" />}
       {profile && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <span className="text-porcelain-3">Email</span>
+            <span className="text-fg-3">Email</span>
             <span className="font-medium">{profile.email}</span>
             {profile.email_verified ? <Badge tone="ok">Verified</Badge> : <Badge tone="warn">Not verified</Badge>}
           </p>
           {!profile.email_verified &&
             (sent ? (
-              <span className="text-porcelain-3">A new link is on its way.</span>
+              <span className="text-fg-3">A new link is on its way.</span>
             ) : (
               <Button
                 variant="secondary"
@@ -169,7 +175,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
       </Notice>
       <ul aria-label="Recovery codes" className="grid grid-cols-2 gap-2 font-mono text-sm sm:grid-cols-3">
         {codes.map((code) => (
-          <li key={code} className="rounded-md border border-rule bg-midnight px-3 py-2">
+          <li key={code} className="rounded-ctl bg-raised px-3 py-2">
             {code}
           </li>
         ))}
@@ -228,6 +234,8 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
 
   return (
     <Section
+      icon={ShieldIcon}
+      tint="in"
       title="Two-step sign-in"
       description="After your password, a 6-digit code from an authenticator app (Google Authenticator, 1Password, Aegis, …), or a recovery code."
     >
@@ -247,15 +255,15 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
                   alt="QR code for your authenticator app"
                   width={176}
                   height={176}
-                  className="rounded-md bg-porcelain p-2"
+                  className="rounded-ctl bg-white p-2"
                 />
               )}
               <div className="flex min-w-0 flex-col gap-1 text-sm">
-                <span className="text-porcelain-3">Or type this setup key:</span>
+                <span className="text-fg-3">Or type this setup key:</span>
                 <code aria-label="Setup key" className="break-all font-mono">
                   {setup.secret}
                 </code>
-                <span className="text-xs text-porcelain-3">Valid for {Math.round(setup.expires_in / 60)} minutes.</span>
+                <span className="text-xs text-fg-3">Valid for {Math.round(setup.expires_in / 60)} minutes.</span>
               </div>
             </div>
             <form onSubmit={confirm} className="flex flex-wrap items-end gap-3">
@@ -287,8 +295,8 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
         <div className="flex flex-col gap-4">
           <p className="flex flex-wrap items-center gap-2 text-sm">
             <Badge tone="ok">On</Badge>
-            {status.enabled_at && <span className="text-porcelain-3">since {formatTime(status.enabled_at)}</span>}
-            <span aria-hidden="true" className="text-porcelain-4">
+            {status.enabled_at && <span className="text-fg-3">since {formatTime(status.enabled_at)}</span>}
+            <span aria-hidden="true" className="text-track">
               ·
             </span>
             <span>{status.recovery_codes_left} recovery codes left</span>
@@ -377,7 +385,7 @@ function CredentialList({
     <div className="flex flex-col gap-4">
       {list.loading && <Spinner label="Loading…" />}
       {list.error && <ErrorNotice error={list.error} />}
-      {list.data && keys.length === 0 && <p className="text-sm text-porcelain-3">None yet.</p>}
+      {list.data && keys.length === 0 && <p className="text-sm text-fg-3">None yet.</p>}
       {keys.length > 0 && (
         <ul aria-label={kind === "passkey" ? "Your passkeys" : "Your security keys"} className="divide-y divide-rule">
           {keys.map((key) => (
@@ -385,7 +393,7 @@ function CredentialList({
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>
                   <span className="font-medium">{key.name}</span>{" "}
-                  <span className="text-porcelain-3">
+                  <span className="text-fg-3">
                     added {formatTime(key.created_at)}
                     {key.last_used_at ? `, last used ${formatTime(key.last_used_at)}` : ", never used"}
                     {key.backed_up ? ", synced" : ""}
@@ -443,7 +451,7 @@ function CredentialList({
 
 function KeysSection({ mfaOn, onChanged }: { mfaOn: boolean; onChanged: () => void }) {
   return (
-    <Section title="Security keys" description="A second step after your password, instead of a code: a USB or NFC key, or this device.">
+    <Section icon={KeyIcon} tint="out" title="Security keys" description="A second step after your password, instead of a code: a USB or NFC key, or this device.">
       <CredentialList
         kind="security key"
         listPath="/api/account/mfa/webauthn"
@@ -462,6 +470,8 @@ function KeysSection({ mfaOn, onChanged }: { mfaOn: boolean; onChanged: () => vo
 function PasskeysSection({ mfaOn }: { mfaOn: boolean }) {
   return (
     <Section
+      icon={IdentityIcon}
+      tint="id"
       title="Passkeys"
       description="Sign in without a password: your device unlocks the passkey with a PIN, fingerprint or face. A password reset removes them."
     >
@@ -494,7 +504,7 @@ function PasswordSection() {
   }
 
   return (
-    <Section title="Password" description="Changing it signs out every other device; this one stays signed in.">
+    <Section icon={TerminalIcon} tint="bank" title="Password" description="Changing it signs out every other device; this one stays signed in.">
       <form onSubmit={change} className="flex flex-wrap items-end gap-3" onChange={() => setDone(false)}>
         <div className="w-56">
           <Field label="Current password">{(props) => <Input {...props} name="current" type="password" autoComplete="current-password" required />}</Field>
@@ -535,7 +545,7 @@ function SessionsSection() {
   }
 
   return (
-    <Section title="Signed-in devices" description="Every session open on your account. Signing one out ends it at its next refresh (within 15 minutes).">
+    <Section icon={SystemIcon} tint="none" title="Signed-in devices" description="Every session open on your account. Signing one out ends it at its next refresh (within 15 minutes).">
       {sessions.loading && <Spinner label="Loading…" />}
       {sessions.error && <ErrorNotice error={sessions.error} />}
       {active.length > 0 && (
@@ -545,7 +555,7 @@ function SessionsSection() {
               <span className="min-w-0">
                 <span className="font-medium">{describeAgent(session.user_agent)}</span>{" "}
                 {session.id === identity.user?.sessionId && <Badge tone="accent">This browser</Badge>}
-                <span className="block text-porcelain-3">
+                <span className="block text-fg-3">
                   Signed in {formatTime(session.created_at)}
                   {session.last_used_at ? `, last active ${formatTime(session.last_used_at)}` : ""}
                 </span>

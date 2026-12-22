@@ -18,7 +18,7 @@ export function CustomerGate({ children }: { children: (customerId: string) => R
     return (
       <Card>
         <p className="text-sm">
-          <Link href="/sign-in" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
+          <Link href="/sign-in" className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg">
             Sign in
           </Link>{" "}
           to continue.
@@ -32,7 +32,7 @@ export function CustomerGate({ children }: { children: (customerId: string) => R
       <Card>
         <p className="text-sm">
           No customer yet.{" "}
-          <Link href="/onboarding" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
+          <Link href="/onboarding" className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg">
             Register for KYC
           </Link>{" "}
           first{identity.mode === "none" ? ", or pick a demo customer in the header" : ""}.

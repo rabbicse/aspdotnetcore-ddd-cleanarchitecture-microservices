@@ -17,7 +17,7 @@ function Frame({ title, description, children }: { title: string; description: s
     <AuthFrame title={title} description={description}>
       <Card>{children}</Card>
       <p className="mt-5 text-center text-sm">
-        <Link href="/sign-in" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
+        <Link href="/sign-in" className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg">
           Back to sign-in
         </Link>
       </p>
@@ -151,7 +151,7 @@ export function VerifyEmail({ token }: { token: string }) {
           ))}
         {(!token || confirm.error !== null) && (
           <form onSubmit={onResend} className="flex flex-col gap-4">
-            <p className="text-sm text-porcelain-3">Link expired or lost? We send a new one (it works for 24 hours).</p>
+            <p className="text-sm text-fg-3">Link expired or lost? We send a new one (it works for 24 hours).</p>
             <Field label="Email">{(props) => <Input {...props} name="email" type="email" autoComplete="email" required />}</Field>
             <ErrorNotice error={resend.error} />
             {resend.done && <Notice tone="ok">If the address has an unverified account, a new link is on its way.</Notice>}

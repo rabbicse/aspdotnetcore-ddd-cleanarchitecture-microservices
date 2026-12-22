@@ -6,7 +6,7 @@ import type { Customer } from "@/lib/api/kyc";
 import { isOperator, useIdentity } from "@/lib/client/identity";
 import { usePoll } from "@/lib/client/use-poll";
 import { kycSaga } from "@/lib/saga";
-import { RefreshIcon } from "./icons";
+import { OperatorIcon, RefreshIcon } from "./icons";
 import { SagaLine } from "./saga-line";
 import { Button, Card, ErrorNotice, Input, Notice, PageHeader, ShortId, Spinner, StatusBadge } from "./ui";
 
@@ -58,6 +58,8 @@ function OperatorConsole() {
       )}
       <Card
         title={customers.data ? `${customers.data.total} customers` : "Customers"}
+        tint="none"
+        icon={OperatorIcon}
         actions={
           <Button variant="secondary" onClick={customers.refresh}>
             <RefreshIcon className="size-4" />
@@ -67,7 +69,7 @@ function OperatorConsole() {
       >
         {customers.loading && <Spinner label="Loading customers…" />}
         {customers.error && <ErrorNotice error={customers.error} />}
-        {customers.data && customers.data.items.length === 0 && <p className="text-sm text-porcelain-3">No customers on this page.</p>}
+        {customers.data && customers.data.items.length === 0 && <p className="text-sm text-fg-3">No customers on this page.</p>}
         {customers.data && customers.data.items.length > 0 && (
           <ul className="divide-y divide-rule">
             {customers.data.items.map((customer) => (
@@ -79,7 +81,7 @@ function OperatorConsole() {
           <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>
             Previous
           </Button>
-          <span className="text-porcelain-3">
+          <span className="text-fg-3">
             Page {page} of {pages}
           </span>
           <Button variant="secondary" disabled={page >= pages} onClick={() => setPage(page + 1)}>

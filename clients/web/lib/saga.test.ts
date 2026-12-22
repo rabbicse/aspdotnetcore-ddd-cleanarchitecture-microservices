@@ -23,6 +23,6 @@ describe("saga lines", () => {
   it("describes the train's position in words", () => {
     expect(describeSaga(transferSaga("Screening"))).toBe("Transfer sent: at Screening, next Posted.");
     expect(describeSaga(withdrawalSaga("Failed"))).toBe("Withdrawal: Requested, Held, Paying out, then Failed; hold released.");
-    expect(outcomeWord("failed")).toBe("Suspended");
+    expect(outcomeWord("failed")).toBe("Stopped");
   });
 });

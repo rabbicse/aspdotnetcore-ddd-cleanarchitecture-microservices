@@ -86,9 +86,9 @@ export function withdrawalSaga(status: WithdrawalStatus): Saga {
   }
 }
 
-/** The departures-board word for an outcome. */
+/** The badge word for an outcome. */
 export function outcomeWord(outcome: SagaOutcome): string {
-  return outcome === "arrived" ? "Arrived" : outcome === "failed" ? "Suspended" : "In transit";
+  return outcome === "arrived" ? "Done" : outcome === "failed" ? "Stopped" : "In progress";
 }
 
 /** One sentence for assistive tech: where the train is. */

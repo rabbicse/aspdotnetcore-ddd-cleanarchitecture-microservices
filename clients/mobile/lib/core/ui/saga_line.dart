@@ -6,13 +6,12 @@ import 'package:flutter/material.dart';
 import '../saga/saga.dart';
 import 'theme.dart';
 
-/// The signature: an operation drawn as a transit line with its stations.
+/// The signature: an operation drawn as a line of steps, in its money's colour.
 ///
-/// The current station is a porcelain ring with a gentle pulse (a few beats after each change, then still). When the
-/// state moves on, a train dot travels the segment to the next station (220 ms, exponential ease-out) and the station
-/// fills. A suspension draws the terminus in scarlet and, when the saga compensates (a hold given back), a dashed
-/// scarlet branch to the `Released` station. With animations off (`MediaQuery.disableAnimations`) nothing travels or
-/// pulses: the stations fill at once.
+/// Done steps are filled with a check; the current one is a ring with a gentle pulse (a few beats after each change,
+/// then still). When the state moves on, a dot travels to the next step (220 ms, exponential ease-out) and the step
+/// fills. A failure ends in the alert colour with a cross and, when the saga gives a hold back, a dashed line goes on
+/// to `Released`. With animations off (`MediaQuery.disableAnimations`) nothing travels or pulses.
 ///
 /// [compact] is the small form for history rows: no labels, no motion.
 class SagaLine extends StatefulWidget {
@@ -113,6 +112,7 @@ class _SagaLineState extends State<SagaLine> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final saga = widget.saga;
     final textScaler = MediaQuery.textScalerOf(context);
+    final colors = context.colors;
     return Semantics(
       container: true,
       label: saga.describe(),
@@ -124,6 +124,7 @@ class _SagaLineState extends State<SagaLine> with TickerProviderStateMixin {
               final width = constraints.maxWidth.isFinite ? constraints.maxWidth : 320.0;
               final painter = _SagaPainter(
                 saga: saga,
+                colors: colors,
                 progress: _progress,
                 travelling: _travel.value < 1,
                 pulse: _shouldPulse ? _pulse.value : 1,
@@ -142,6 +143,7 @@ class _SagaLineState extends State<SagaLine> with TickerProviderStateMixin {
 class _SagaPainter extends CustomPainter {
   _SagaPainter({
     required this.saga,
+    required this.colors,
     required this.progress,
     required this.travelling,
     required this.pulse,
@@ -150,154 +152,97 @@ class _SagaPainter extends CustomPainter {
   });
 
   final SagaState saga;
+  final WalletColors colors;
   final double progress;
   final bool travelling;
   final double pulse;
   final bool compact;
   final TextScaler textScaler;
 
-  Color get _ink => TransitColors.ink(saga.line);
+  Color get _ink => colors.line(saga.line);
   bool get _suspended => saga.outcome == SagaOutcome.suspended;
-  bool get _hasBranch => _suspended && saga.branch != null;
 
-  double get _pad => compact ? 5 : 10;
-  double get _branchSpan => compact ? 24 : 68;
-  double get _branchDrop => compact ? 7 : 22;
+  int get _last => saga.stations.length - 1;
 
-  /// Labels above the line, one or two lines each.
-  late final List<TextPainter> _labels = compact
-      ? const []
-      : [for (var i = 0; i < saga.stations.length; i++) _label(saga.stations[i], _labelColor(i), i == saga.current)];
+  /// The steps drawn: the stations, then `Released` when a failure gives the hold back.
+  late final List<String> _names = [...saga.stations, if (_suspended && saga.branch != null) saga.branch!];
 
-  late final TextPainter? _branchLabel = compact || !_hasBranch
-      ? null
-      : _label(saga.branch!, TransitColors.porcelain, false);
+  double get _radius => compact ? 5 : 10;
+  double get _lineY => compact ? 7 : 16;
+  static const _labelTop = 34.0;
+  static const _labelSize = 13.0;
 
-  TextPainter _label(String text, Color color, bool strong) => TextPainter(
-    text: TextSpan(
-      text: stationCase(text),
-      style: TransitText.station.copyWith(
-        color: color,
-        fontSize: 10.5,
-        letterSpacing: 1.0,
-        fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-    textAlign: TextAlign.center,
-    textScaler: textScaler.clamp(maxScaleFactor: 1.3),
-    maxLines: 2,
-  );
+  /// Names longer than their column step down to this size at most, then wrap between words.
+  static const _smallestLabel = 9.5;
 
-  Color _labelColor(int i) {
-    if (_suspended && i == saga.stations.length - 1) return TransitColors.scarletText;
-    if (i == saga.current) return TransitColors.porcelain;
-    if (i < saga.current) return TransitColors.muted;
-    return TransitColors.faint;
-  }
-
+  /// Every step sits in the middle of an equal column, so names never meet their neighbours; a compact line runs from
+  /// edge to edge.
   List<double> _xs(double width) {
-    final n = saga.stations.length;
-    final left = _pad;
-    final right = width - _pad - (_hasBranch ? _branchSpan : 0);
-    return [for (var i = 0; i < n; i++) n == 1 ? left : left + (right - left) * i / (n - 1)];
-  }
-
-  double _labelWidth(double width) {
-    final xs = _xs(width);
-    final gap = xs.length > 1 ? xs[1] - xs[0] : width;
-    return math.max(40.0, gap - 6);
-  }
-
-  /// Lays [label] out in [maxWidth], but never narrower than its longest word: a name wraps between words only.
-  static TextPainter _fit(TextPainter label, double maxWidth) {
-    label.layout();
-    return label..layout(maxWidth: math.max(maxWidth, label.minIntrinsicWidth.ceilToDouble()));
+    final n = _names.length;
+    if (compact) {
+      final span = width - 2 * _radius;
+      return [for (var i = 0; i < n; i++) n == 1 ? _radius : _radius + span * i / (n - 1)];
+    }
+    return [for (var i = 0; i < n; i++) width * (i + 0.5) / n];
   }
 
   double _laidOutFor = -1;
-  List<double> _lefts = const [];
+  List<TextPainter> _labels = const [];
 
-  /// The clear space kept between two neighbouring station names.
-  static const _labelGap = 12.0;
-
-  /// Lays the labels out for [width]; when long names would crowd their neighbours, all of them step down a size
-  /// (to 80% at most) rather than break inside a word, and then any that still crowd are nudged apart.
   void _layoutLabels(double width) {
     if (_laidOutFor == width) return;
     _laidOutFor = width;
-    final xs = _xs(width);
-    final w = _labelWidth(width);
-    final base = textScaler.clamp(maxScaleFactor: 1.3).scale(10.5) / 10.5;
-    for (var factor = 1.0; ; factor -= 0.05) {
-      for (final label in _labels) {
-        label.textScaler = TextScaler.linear(base * factor);
-        _fit(label, w);
-      }
-      _lefts = _placeLabels(xs, width);
-      if (factor <= 0.8 || !_labelsCrowd(xs, width)) return;
+    final column = math.max(1.0, width / _names.length - 4);
+    final scale = textScaler.clamp(maxScaleFactor: 1.3).scale(_labelSize) / _labelSize;
+    var size = _labelSize * scale;
+    List<TextPainter> at(double size) => [
+      for (var i = 0; i < _names.length; i++)
+        TextPainter(
+          text: TextSpan(
+            text: _names[i],
+            style: WalletText.label.copyWith(
+              color: _labelColor(i),
+              fontSize: size,
+              fontWeight: i == saga.current ? FontWeight.w700 : FontWeight.w600,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+        ),
+    ];
+    _labels = at(size);
+    double longestWord() => _labels.fold(0, (w, label) {
+      label.layout();
+      return math.max(w, label.minIntrinsicWidth);
+    });
+    while (size > _smallestLabel && longestWord() > column) {
+      size = math.max(_smallestLabel, size - 0.5);
+      _labels = at(size);
     }
-  }
-
-  bool _labelsCrowd(List<double> xs, double width) {
-    for (var i = 1; i < _labels.length; i++) {
-      if (_labelLeft(i - 1, xs, width) + _labels[i - 1].width + _labelGap > _labelLeft(i, xs, width)) return true;
-    }
-    return false;
-  }
-
-  /// Where each label goes: its natural place, then pushed right past its left neighbour, then pulled back inside
-  /// the width (and left of its right neighbour), so neighbours keep [_labelGap] whenever the names fit at all.
-  List<double> _placeLabels(List<double> xs, double width) {
-    final n = _labels.length;
-    final lefts = [for (var i = 0; i < n; i++) _labelLeft(i, xs, width)];
-    for (var i = 1; i < n; i++) {
-      lefts[i] = math.max(lefts[i], lefts[i - 1] + _labels[i - 1].width + _labelGap);
-    }
-    for (var i = n - 1; i >= 0; i--) {
-      final limit = i == n - 1 ? width : lefts[i + 1] - _labelGap;
-      lefts[i] = math.max(0.0, math.min(lefts[i], limit - _labels[i].width));
-    }
-    return lefts;
-  }
-
-  /// The first label starts at its station, the last ends at it (unless a branch follows), the others are centred.
-  double _labelLeft(int i, List<double> xs, double width) {
-    final label = _labels[i];
-    final last = _labels.length - 1;
-    final dx = switch (i) {
-      0 => math.max(0.0, xs[i] - 10),
-      _ when i == last && !_hasBranch => math.min(width, xs[i] + 10) - label.width,
-      _ => xs[i] - label.width / 2,
-    };
-    return dx.clamp(0.0, math.max(0.0, width - label.width));
-  }
-
-  double _lineY(double width) {
-    if (compact) return 7;
-    _layoutLabels(width);
-    var tallest = 0.0;
     for (final label in _labels) {
-      tallest = math.max(tallest, label.height);
+      label.layout(minWidth: column, maxWidth: math.max(column, label.minIntrinsicWidth.ceilToDouble()));
     }
-    return tallest + 16;
+  }
+
+  Color _labelColor(int i) {
+    if (_suspended && i >= _last) return colors.alertText;
+    return i <= saga.current ? colors.fg : colors.muted;
   }
 
   double heightFor(double width) {
-    if (compact) return _hasBranch ? 19 : 14;
-    final lineY = _lineY(width);
-    if (!_hasBranch) return lineY + 14;
-    _branchLabel!.layout(maxWidth: _branchSpan + _pad);
-    return lineY + _branchDrop + 12 + _branchLabel.height + 4;
+    if (compact) return 14;
+    _layoutLabels(width);
+    return _labelTop + _labels.fold(0.0, (h, label) => math.max(h, label.height));
   }
 
   @override
   void paint(Canvas canvas, Size size) {
     final xs = _xs(size.width);
-    final y = _lineY(size.width);
-    final last = saga.stations.length - 1;
-    final scale = compact ? 0.62 : 1.0;
+    final y = _lineY;
+    final last = _last;
     final done = progress.clamp(-1.0, last.toDouble());
+    final stroke = compact ? 2.5 : 4.0;
 
     double xAt(double p) {
       if (p <= 0) return xs.first;
@@ -306,125 +251,94 @@ class _SagaPainter extends CustomPainter {
       return ui.lerpDouble(xs[i], xs[j], p - i)!;
     }
 
-    // The track ahead, then the part already travelled.
-    canvas.drawLine(
-      Offset(xs.first, y),
-      Offset(xs.last, y),
-      Paint()
-        ..color = Color.lerp(_ink, TransitColors.page, 0.66)!
-        ..strokeWidth = compact ? 2 : 3
-        ..strokeCap = StrokeCap.round,
-    );
-    if (done > 0) {
-      canvas.drawLine(
-        Offset(xs.first, y),
-        Offset(xAt(done), y),
-        Paint()
-          ..color = _ink
-          ..strokeWidth = compact ? 3 : 5
-          ..strokeCap = StrokeCap.round,
-      );
+    Paint pen(Color color, [double? width]) => Paint()
+      ..color = color
+      ..strokeWidth = width ?? stroke
+      ..strokeCap = StrokeCap.round;
+
+    // The way ahead, then the part already done.
+    canvas.drawLine(Offset(xs.first, y), Offset(xs[last], y), pen(colors.rule));
+    if (done > 0) canvas.drawLine(Offset(xs.first, y), Offset(xAt(done), y), pen(_ink));
+
+    // The hold given back: a dashed line on to Released.
+    final ended = !travelling && saga.current == last;
+    if (_names.length > saga.stations.length && ended) {
+      _dashed(canvas, Offset(xs[last], y), Offset(xs.last, y), pen(colors.alert)..strokeCap = StrokeCap.butt);
+      _step(canvas, Offset(xs.last, y), colors.card, edge: colors.alert, mark: colors.alert);
     }
 
-    // The compensation branch: dashed scarlet, 45 degrees down, then on to the Released station.
-    final arrivedAtEnd = !travelling && saga.current == last;
-    if (_hasBranch && arrivedAtEnd) {
-      final start = Offset(xs.last, y);
-      final knee = Offset(xs.last + _branchDrop, y + _branchDrop);
-      final end = Offset(size.width - _pad, y + _branchDrop);
-      final dash = Paint()
-        ..color = TransitColors.scarlet
-        ..strokeWidth = compact ? 2 : 3
-        ..strokeCap = StrokeCap.butt;
-      _dashed(canvas, start, knee, dash, compact ? 3 : 6, compact ? 2 : 4);
-      _dashed(canvas, knee, end, dash, compact ? 3 : 6, compact ? 2 : 4);
-      _ring(canvas, end, 6 * scale, TransitColors.scarlet, stroke: 2 * scale);
-      if (_branchLabel case final label?) {
-        label.layout(maxWidth: _branchSpan + _pad);
-        label.paint(canvas, Offset(size.width - label.width, end.dy + 10));
-      }
-    }
-
-    // Stations.
     for (var i = 0; i <= last; i++) {
       final c = Offset(xs[i], y);
       final reached = i <= done && !(travelling && i == saga.current);
-      final isTerminus = i == last;
-      if (isTerminus && saga.isFinal && reached) {
-        if (_suspended) {
-          _ring(canvas, c, 9 * scale, TransitColors.scarlet, stroke: 3 * scale, core: TransitColors.scarlet);
-        } else {
-          _ring(canvas, c, 9 * scale, TransitColors.porcelain, stroke: 3 * scale, core: _ink);
-        }
-      } else if (i == saga.current && reached && !saga.isFinal) {
+      if (!reached) {
+        canvas
+          ..drawCircle(c, _radius * 0.8, Paint()..color = colors.card)
+          ..drawCircle(c, _radius * 0.8, _ring(colors.control, compact ? 1.5 : 2));
+      } else if (i == last && saga.isFinal && _suspended) {
+        _step(canvas, c, colors.alert, mark: colors.card, cross: true);
+      } else if (i == saga.current && !saga.isFinal) {
         if (pulse < 1) {
           final t = Curves.easeOut.transform(pulse);
-          canvas.drawCircle(
-            c,
-            ui.lerpDouble(8, 17, t)! * scale,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 1.5
-              ..color = TransitColors.porcelain.withValues(alpha: 0.55 * (1 - t)),
-          );
+          canvas.drawCircle(c, ui.lerpDouble(_radius, 16, t)!, _ring(_ink.withValues(alpha: 0.6 * (1 - t)), 2));
         }
-        _ring(canvas, c, 7.5 * scale, TransitColors.porcelain, stroke: 2.5 * scale, core: _coreFor(_ink));
-      } else if (reached) {
         canvas
-          ..drawCircle(c, 6.5 * scale, Paint()..color = TransitColors.page)
-          ..drawCircle(c, 4.5 * scale, Paint()..color = TransitColors.porcelain);
+          ..drawCircle(c, _radius, Paint()..color = colors.card)
+          ..drawCircle(c, _radius - (compact ? 0.5 : 1), _ring(_ink, compact ? 3 : 6));
       } else {
-        _ring(canvas, c, 4.5 * scale, TransitColors.faint, stroke: 1.5);
+        _step(canvas, c, _ink, mark: colors.onLine);
       }
     }
 
-    // The train, while it travels.
-    if (travelling) {
-      final c = Offset(xAt(done), y);
-      canvas
-        ..drawCircle(c, 7 * scale, Paint()..color = TransitColors.page)
-        ..drawCircle(c, 5 * scale, Paint()..color = TransitColors.porcelain);
-    }
+    // The dot, while it travels.
+    if (travelling) canvas.drawCircle(Offset(xAt(done), y), _radius * 0.8, Paint()..color = _ink);
 
-    // Labels above their stations: the first left-aligned, the last right-aligned, the others centred.
     if (!compact) {
       _layoutLabels(size.width);
-      for (var i = 0; i <= last; i++) {
-        final label = _labels[i];
-        label.paint(canvas, Offset(_lefts[i], y - 14 - label.height));
+      for (var i = 0; i < _labels.length; i++) {
+        _labels[i].paint(canvas, Offset(xs[i] - _labels[i].width / 2, _labelTop));
       }
     }
   }
 
-  /// The core of a ring on a porcelain line stays visible: midnight instead of porcelain.
-  static Color _coreFor(Color ink) => ink == TransitColors.porcelain ? TransitColors.page : ink;
+  static Paint _ring(Color color, double width) => Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = width
+    ..color = color;
 
-  static void _ring(Canvas canvas, Offset c, double r, Color color, {required double stroke, Color? core}) {
-    canvas
-      ..drawCircle(c, r, Paint()..color = TransitColors.page)
-      ..drawCircle(
-        c,
-        r,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke
-          ..color = color,
+  /// A filled step with a check (or a cross); the small form has no room for the mark.
+  void _step(Canvas canvas, Offset c, Color fill, {required Color mark, Color? edge, bool cross = false}) {
+    canvas.drawCircle(c, _radius, Paint()..color = fill);
+    if (edge != null) canvas.drawCircle(c, _radius - 1, _ring(edge, compact ? 1.5 : 2));
+    if (compact) return;
+    final pen = _ring(mark, 2.2)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    if (cross) {
+      canvas
+        ..drawLine(c + const Offset(-3.2, -3.2), c + const Offset(3.2, 3.2), pen)
+        ..drawLine(c + const Offset(3.2, -3.2), c + const Offset(-3.2, 3.2), pen);
+    } else {
+      canvas.drawPath(
+        Path()
+          ..moveTo(c.dx - 4.2, c.dy + 0.3)
+          ..lineTo(c.dx - 1.2, c.dy + 3.2)
+          ..lineTo(c.dx + 4.4, c.dy - 3),
+        pen,
       );
-    if (core != null) canvas.drawCircle(c, r * 0.42, Paint()..color = core);
+    }
   }
 
-  static void _dashed(Canvas canvas, Offset a, Offset b, Paint paint, double dash, double gap) {
-    final length = (b - a).distance;
-    if (length == 0) return;
-    final dir = (b - a) / length;
-    for (var d = 0.0; d < length; d += dash + gap) {
-      canvas.drawLine(a + dir * d, a + dir * math.min(d + dash, length), paint);
+  void _dashed(Canvas canvas, Offset a, Offset b, Paint paint) {
+    final (dash, gap) = compact ? (3.0, 2.0) : (6.0, 4.0);
+    for (var x = a.dx; x < b.dx; x += dash + gap) {
+      canvas.drawLine(Offset(x, a.dy), Offset(math.min(x + dash, b.dx), a.dy), paint);
     }
   }
 
   @override
   bool shouldRepaint(_SagaPainter old) =>
       old.saga != saga ||
+      old.colors != colors ||
       old.progress != progress ||
       old.travelling != travelling ||
       old.pulse != pulse ||
@@ -432,33 +346,28 @@ class _SagaPainter extends CustomPainter {
       old.textScaler != textScaler;
 }
 
-/// A short line-ink chip with the line's name, as on a departures board.
+/// A money's name after a dot in its colour (a legend, a tag).
 class LineChip extends StatelessWidget {
-  const LineChip({super.key, required this.line, this.label, this.showLabel = true});
+  const LineChip({super.key, required this.line});
 
   final TransitLine line;
 
-  /// Defaults to the line's name.
-  final String? label;
-
-  /// `false` draws the ink bar alone where the screen already names the line; screen readers still hear it.
-  final bool showLabel;
-
   @override
   Widget build(BuildContext context) {
-    final text = label ?? line.label;
+    final colors = context.colors;
     return Semantics(
-      label: '$text line',
+      label: '${line.label} line',
       child: ExcludeSemantics(
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 18,
-              height: 5,
-              decoration: BoxDecoration(color: TransitColors.ink(line), borderRadius: BorderRadius.circular(3)),
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: colors.line(line), shape: BoxShape.circle),
             ),
-            if (showLabel) ...[const SizedBox(width: 8), Text(stationCase(text), style: TransitText.station)],
+            const SizedBox(width: 7),
+            Text(line.label, style: WalletText.label.copyWith(color: colors.text(line))),
           ],
         ),
       ),

@@ -4,9 +4,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useCustomer, useWallet } from "@/lib/client/hooks";
 import { useIdentity } from "@/lib/client/identity";
-import { ArrowRightIcon } from "./icons";
-import { NetworkMap, NetworkMapTall, caseInk, cases, type CaseId, type Position } from "./network-map";
-import { Card, Money, PageHeader, Spinner, cx } from "./ui";
+import { AlertIcon, ArrowRightIcon, BankIcon, CloseIcon, IdentityIcon, SendIcon, TopUpIcon } from "./icons";
+import { NetworkMap, NetworkMapTall, cases, type CaseId, type Position } from "./network-map";
+import { Card, Money, MoneyChip, PageHeader, Spinner, cx, tintOf } from "./ui";
 
 type StepState = "done" | "current" | "waiting" | "failed";
 
@@ -18,6 +18,15 @@ const caseNotes: Record<CaseId, string> = {
   withdrawal: "Held while Payout pays the bank, retried with backoff.",
   failure: "Screening or the bank says no: the hold is released.",
 };
+
+const caseIcons = {
+  onboarding: IdentityIcon,
+  rejected: CloseIcon,
+  "top-up": TopUpIcon,
+  transfer: SendIcon,
+  withdrawal: BankIcon,
+  failure: AlertIcon,
+} satisfies Record<CaseId, unknown>;
 
 /** The network of the six cases, and where this customer is on it. */
 export function Overview() {
@@ -93,9 +102,9 @@ export function Overview() {
     <>
       <PageHeader
         title="Your wallet, end to end"
-        description="Six cases, one network. Each line is a saga across microservices that talk only through Kafka: KYC and Screening, the Wallet and its card gateway, Payout and the bank. Pick a case to ride it."
+        description="Six cases, one wallet. Each line is a saga across microservices that talk only through Kafka. Pick a case to try it."
       />
-      <section aria-label="Network map" data-card className="-mx-4 rounded-none border-y border-rule bg-panel px-2 py-4 sm:mx-0 sm:rounded-xl sm:border sm:px-4 sm:py-6">
+      <section aria-label="Network map" data-card className="card-shadow rounded-card bg-card px-2 py-4 sm:px-5 sm:py-5">
         <div className="hidden sm:block">
           <NetworkMap here={here} />
         </div>
@@ -104,8 +113,8 @@ export function Overview() {
         </div>
       </section>
 
-      <div className="mt-6 grid gap-6 @[60rem]:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] [&>*]:min-w-0">
-        <Card title="Your journey">
+      <div className="mt-5 grid items-start gap-5 @[60rem]:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] [&>*]:min-w-0">
+        <Card title="Your journey" tint="id">
           {!identity.ready ? (
             <Spinner label="Loading…" />
           ) : (
@@ -115,50 +124,55 @@ export function Overview() {
                   {index < steps.length - 1 && (
                     <span
                       aria-hidden
-                      className={cx("absolute left-[11px] top-6 h-[calc(100%-1.5rem)] w-1 rounded-full", step.state === "done" ? "bg-porcelain" : "bg-porcelain-4")}
+                      className={cx("absolute left-[11px] top-6 h-[calc(100%-1.5rem)] w-1 rounded-full", step.state === "done" ? "bg-in-line" : "bg-track")}
                     />
                   )}
                   <StepMarker index={index + 1} state={step.state} />
                   <div className="min-w-0">
-                    <p className={cx("font-bold leading-6", step.state === "waiting" && "text-porcelain-3", step.state === "failed" && "text-alert-text")}>
+                    <p className={cx("font-bold leading-6", step.state === "waiting" && "text-fg-3", step.state === "failed" && "text-alert-text")}>
                       {step.title}
                     </p>
-                    <div className="mt-0.5 text-sm leading-relaxed text-porcelain-2">{step.body}</div>
+                    <div className="mt-0.5 text-[0.9375rem] leading-relaxed text-fg-2">{step.body}</div>
                   </div>
                 </li>
               ))}
             </ol>
           )}
           {identity.mode === "none" && (
-            <p className="mt-6 border-t border-rule pt-4 text-[0.8125rem] leading-relaxed text-porcelain-3">
+            <p className="mt-6 border-t border-rule pt-4 text-[0.8125rem] leading-relaxed text-fg-3">
               Sign-in is off (AUTH_MODE=none): pick or create a demo customer under Acting as. Create two to try a transfer.
             </p>
           )}
         </Card>
 
-        <Card title="The six cases">
-          <ul className="divide-y divide-rule">
-            {cases.map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  className="group flex items-center gap-4 rounded-md py-3 transition-colors hover:bg-panel-raised sm:px-2"
-                >
-                  {item.line === "alert" ? (
-                    <span aria-hidden className="w-7 shrink-0 border-t-[3px] border-dashed border-alert" />
-                  ) : (
-                    <span aria-hidden className="h-1 w-7 shrink-0 rounded-full" style={{ background: caseInk(item.line) }} />
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-bold">{item.name}</span>
-                    <span className="block text-sm text-porcelain-3">{caseNotes[item.id]}</span>
-                  </span>
-                  <ArrowRightIcon className="size-4 shrink-0 text-porcelain-3 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-porcelain" />
-                </Link>
-              </li>
-            ))}
+        <section aria-labelledby="six-cases">
+          <h2 id="six-cases" className="sr-only">
+            The six cases
+          </h2>
+          <ul className="grid gap-4 sm:grid-cols-2">
+            {cases.map((item) => {
+              const tint = item.line === "alert" ? "alert" : tintOf(item.line);
+              return (
+                <li key={item.id}>
+                  <Link
+                    href={item.href}
+                    data-money={tint}
+                    className="m-tile group flex h-full flex-col gap-3 rounded-card p-5 transition-shadow duration-150 hover:shadow-[0_0_0_2px_var(--m-line)]"
+                  >
+                    <span className="flex items-center justify-between">
+                      <MoneyChip tint={tint} icon={caseIcons[item.id]} className="tile-chip" />
+                      <ArrowRightIcon className="size-5 transition-transform duration-150 group-hover:translate-x-1" />
+                    </span>
+                    <span>
+                      <span className="block text-[1.1875rem] font-bold leading-tight tracking-tight">{item.name}</span>
+                      <span className="mt-1 block text-[0.9375rem] leading-snug">{caseNotes[item.id]}</span>
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
-        </Card>
+        </section>
       </div>
     </>
   );
@@ -166,7 +180,7 @@ export function Overview() {
 
 function TextLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Link href={href} className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
+    <Link href={href} className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg">
       {children}
     </Link>
   );
@@ -174,24 +188,24 @@ function TextLink({ href, children }: { href: string; children: ReactNode }) {
 
 const stateLabels: Record<StepState, string> = { done: "done", current: "in progress", waiting: "not started", failed: "failed" };
 
-/** A station on the customer's own line: passed (filled), here (ring with a pulse), ahead (dim), failed (scarlet). */
+/** A step: done (filled, ticked), here (a ring with a pulse), ahead (dim), failed (a cross). */
 function StepMarker({ index, state }: { index: number; state: StepState }) {
   return (
     <span className="relative grid size-[26px] shrink-0 place-items-center">
-      {state === "current" && <span aria-hidden className="station-pulse absolute inset-0 rounded-full border-2 border-porcelain" />}
+      {state === "current" && <span aria-hidden className="station-pulse absolute inset-0 rounded-full border-2 border-in-line" />}
       <span
         aria-hidden
         className={cx(
           "relative z-10 grid size-[26px] place-items-center rounded-full border-[3px]",
-          state === "done" && "border-midnight bg-porcelain",
-          state === "current" && "border-porcelain bg-panel",
-          state === "waiting" && "border-porcelain-4 bg-panel",
-          state === "failed" && "border-alert bg-panel text-alert-text",
+          state === "done" && "border-in-line bg-in-line text-card",
+          state === "current" && "border-in-line bg-card",
+          state === "waiting" && "border-track bg-card",
+          state === "failed" && "border-alert bg-alert text-card",
         )}
       >
-        {state === "failed" && (
-          <svg viewBox="0 0 8 8" className="size-2.5" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
-            <path d="m1 1 6 6M7 1 1 7" />
+        {(state === "failed" || state === "done") && (
+          <svg viewBox="0 0 8 8" className="size-3" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+            <path d={state === "failed" ? "m1.5 1.5 5 5M6.5 1.5l-5 5" : "m1 4.5 2 2 4-4.5"} />
           </svg>
         )}
       </span>

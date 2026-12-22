@@ -5,21 +5,21 @@ import { describeSaga, type Saga } from "@/lib/saga";
 import { cx, lineInk } from "./ui";
 
 /**
- * The signature of the app: an operation drawn as a metro line whose stations are the saga's real states
- * (lib/saga.ts). The current station is a porcelain ring that waits with a slow pulse; when the state moves on, the
- * train travels the segment to the next station (220 ms, exponential ease-out) and the station fills. A failure
- * leaves the line at 45 degrees in scarlet to its terminus (Rejected, Declined, Failed) and, where a hold is
- * released, runs on in scarlet dashes to "Released". With reduced motion nothing travels or pulses (globals.css).
+ * The signature of the app: an operation drawn as a line whose steps are the saga's real states (lib/saga.ts), in its
+ * money's colour. A finished step is filled and ticked; the current one is a ring that waits with a slow pulse. When
+ * the state moves on, the dot travels to the next step (220 ms, exponential ease-out) and the step fills. A failure
+ * leaves the line at 45 degrees in the alert colour to its end (Rejected, Declined, Failed) and, where a hold is
+ * released, runs on in dashes to "Released". With reduced motion nothing travels or pulses (globals.css).
  *
- * The drawing is one image for assistive tech, named by a sentence that says where the train is.
+ * The drawing is one image for assistive tech, named by a sentence that says which step it is at.
  */
 export function SagaLine({ saga, size = "full", className }: { saga: Saga; size?: "full" | "compact"; className?: string }) {
   return size === "compact" ? <CompactLine saga={saga} className={className} /> : <FullLine saga={saga} className={className} />;
 }
 
 const PAD = 7; // % kept free at each end, so the first and last labels fit
-const ROW1 = 30; // px: the main line
-const ROW2 = 74; // px: the failure branch
+const ROW1 = 38; // px: the main line
+const ROW2 = 84; // px: the failure branch
 const BRANCH = ROW2 - ROW1; // px: the 45 degree leg of the branch, as wide as it is deep
 
 function FullLine({ saga, className }: { saga: Saga; className?: string }) {
@@ -30,13 +30,13 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
   const ink = lineInk[saga.line];
   const reached = saga.outcome === "arrived" ? n - 1 : saga.at;
 
-  // The train rides a full-width carriage moved with a transform (percentages of the line, not of the dot).
+  // The dot rides a full-width carriage moved with a transform (percentages of the line, not of the dot).
   const train: CSSProperties = { transform: failed ? `translate(${x(n - 1)}%, ${ROW2}px)` : `translate(${x(reached)}%, ${ROW1}px)` };
 
   return (
-    <div role="img" aria-label={describeSaga(saga)} className={cx("saga-full relative w-full select-none", className)} style={{ height: failed ? 108 : 46 }}>
-      {/* The track still ahead, then the part the train has run. */}
-      <span aria-hidden className="absolute h-0.5 bg-porcelain-4" style={{ left: `${x(0)}%`, width: `${x(n - 1) - x(0)}%`, top: ROW1 - 1 }} />
+    <div role="img" aria-label={describeSaga(saga)} className={cx("saga-full relative w-full select-none", className)} style={{ height: failed ? 122 : 54 }}>
+      {/* The part still ahead, then the part already done. */}
+      <span aria-hidden className="absolute h-1 rounded-full bg-track" style={{ left: `${x(0)}%`, width: `${x(n - 1) - x(0)}%`, top: ROW1 - 2 }} />
       <span
         aria-hidden
         className="track-fill absolute h-1 rounded-full"
@@ -70,7 +70,7 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
         const state =
           saga.outcome === "arrived"
             ? index === n - 1
-              ? "terminus"
+              ? "end"
               : "passed"
             : index < saga.at || (failed && index === saga.at)
               ? "passed"
@@ -89,13 +89,12 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
         </>
       )}
 
-      {/* The train. */}
-      {/* Clipped (with a margin for the dot), so the carriage never widens the page. */}
+      {/* The dot that travels. Clipped (with a margin for the dot), so the carriage never widens the page. */}
       <span aria-hidden className="pointer-events-none absolute inset-0 z-20" style={{ overflow: "clip", overflowClipMargin: "12px" }}>
         <span className="train absolute left-0 top-0 h-0 w-full" style={train}>
           <span
-            className="absolute left-0 top-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-midnight"
-            style={{ background: failed ? "var(--alert)" : ink }}
+            className="absolute left-0 top-0 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full"
+            style={{ background: failed ? "var(--alert)" : ink, opacity: saga.outcome === "running" ? 1 : 0 }}
           />
         </span>
       </span>
@@ -103,7 +102,7 @@ function FullLine({ saga, className }: { saga: Saga; className?: string }) {
   );
 }
 
-type StationState = "passed" | "current" | "upcoming" | "terminus" | "failed" | "released";
+type StationState = "passed" | "current" | "upcoming" | "end" | "failed" | "released";
 
 function Station({
   name,
@@ -120,59 +119,56 @@ function Station({
   ink: string;
   labelAbove?: boolean;
 }) {
-  const big = state === "current" || state === "terminus" || state === "failed";
+  const big = state === "current" || state === "end" || state === "failed";
   const ring: CSSProperties =
-    state === "passed"
-      ? { background: "var(--porcelain)", borderColor: "var(--midnight)" }
+    state === "passed" || state === "end"
+      ? { background: ink, borderColor: ink }
       : state === "current"
-        ? { background: "var(--panel)", borderColor: "var(--porcelain)" }
-        : state === "terminus"
-          ? { background: ink === "var(--porcelain)" ? "var(--panel)" : ink, borderColor: "var(--porcelain)" }
-          : state === "failed"
-            ? { background: "var(--panel)", borderColor: "var(--alert)" }
-            : state === "released"
-              ? { background: "var(--panel)", borderColor: "var(--alert)", borderStyle: "dashed" }
-              : { background: "var(--panel)", borderColor: "var(--porcelain-4)" };
+        ? { background: "var(--card)", borderColor: ink }
+        : state === "failed"
+          ? { background: "var(--alert)", borderColor: "var(--alert)" }
+          : state === "released"
+            ? { background: "var(--card)", borderColor: "var(--alert)", borderStyle: "dashed" }
+            : { background: "var(--card)", borderColor: "var(--track)" };
 
   return (
     <>
       {state === "current" && (
-        <span aria-hidden className="station-pulse absolute z-0 size-[22px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-porcelain" style={{ left: `${left}%`, top }} />
+        <span aria-hidden className="station-pulse absolute z-0 size-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2" style={{ left: `${left}%`, top, borderColor: ink }} />
       )}
       <span
         aria-hidden
-        className={cx(
-          "station-fill absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full",
-          big ? "size-[22px] border-[3px]" : state === "released" ? "size-4 border-2" : "size-3.5 border-[3px]",
-        )}
+        className={cx("station-fill absolute z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px]", big ? "size-6" : "size-[1.125rem]")}
         style={{ left: `${left}%`, top, ...ring }}
       />
-      {state === "failed" && (
+      {(state === "passed" || state === "end" || state === "failed") && (
         <svg
           aria-hidden
           viewBox="0 0 8 8"
-          className="absolute z-30 size-2 -translate-x-1/2 -translate-y-1/2 text-alert-text"
+          className={cx("absolute z-30 -translate-x-1/2 -translate-y-1/2 text-card", big ? "size-3" : "size-2.5")}
           style={{ left: `${left}%`, top }}
+          fill="none"
           stroke="currentColor"
-          strokeWidth={1.8}
+          strokeWidth={1.6}
           strokeLinecap="round"
+          strokeLinejoin="round"
         >
-          <path d="m1 1 6 6M7 1 1 7" />
+          <path d={state === "failed" ? "m1.5 1.5 5 5M6.5 1.5l-5 5" : "m1 4.5 2 2 4-4.5"} />
         </svg>
       )}
       <span
         aria-hidden
         className={cx(
-          "signage saga-label absolute -translate-x-1/2 whitespace-nowrap text-[0.6875rem] font-bold leading-none",
-          state === "current" || state === "terminus"
-            ? "text-porcelain"
+          "saga-label absolute -translate-x-1/2 whitespace-nowrap text-[0.875rem] font-semibold leading-none",
+          state === "current" || state === "end"
+            ? "text-fg"
             : state === "failed" || state === "released"
               ? "text-alert-text"
               : state === "passed"
-                ? "text-porcelain-2"
-                : "text-porcelain-3",
+                ? "text-fg-2"
+                : "text-fg-3",
         )}
-        style={{ left: `${left}%`, top: labelAbove ? top - 27 : top + 17 }}
+        style={{ left: `${left}%`, top: labelAbove ? top - 33 : top + 20 }}
       >
         {name}
       </span>
@@ -180,7 +176,7 @@ function Station({
   );
 }
 
-/** The departures board's form: the same line in miniature, without labels. */
+/** The list's form: the same line in miniature, without labels. */
 function CompactLine({ saga, className }: { saga: Saga; className?: string }) {
   const failed = saga.outcome === "failed";
   const names = failed
@@ -194,7 +190,7 @@ function CompactLine({ saga, className }: { saga: Saga; className?: string }) {
 
   return (
     <div role="img" aria-label={describeSaga(saga)} className={cx("relative h-4 w-28 shrink-0", className)}>
-      <span aria-hidden className="absolute top-[7px] h-0.5 bg-porcelain-4" style={{ left: `${x(0)}%`, width: `${x(n - 1) - x(0)}%` }} />
+      <span aria-hidden className="absolute top-[6.5px] h-[3px] rounded-full bg-track" style={{ left: `${x(0)}%`, width: `${x(n - 1) - x(0)}%` }} />
       <span
         aria-hidden
         className="track-fill absolute top-[6px] h-1 rounded-full"
@@ -223,13 +219,13 @@ function CompactLine({ saga, className }: { saga: Saga; className?: string }) {
             aria-hidden
             className={cx(
               "station-fill absolute top-2 -translate-x-1/2 -translate-y-1/2 rounded-full",
-              current || isFailure ? "size-3 border-2" : "size-2 border-2",
+              current || isFailure ? "size-3 border-2" : "size-2.5 border-2",
               isReleased && "border-dashed",
             )}
             style={{
               left: `${x(index)}%`,
-              background: passed ? "var(--porcelain)" : current && saga.outcome === "arrived" && ink !== "var(--porcelain)" ? ink : "var(--panel)",
-              borderColor: isFailure || isReleased ? "var(--alert)" : passed ? "var(--midnight)" : current ? "var(--porcelain)" : "var(--porcelain-4)",
+              background: passed || (current && saga.outcome === "arrived") ? ink : isFailure ? "var(--alert)" : "var(--card)",
+              borderColor: isFailure || isReleased ? "var(--alert)" : passed || current ? ink : "var(--track)",
             }}
           />
         );

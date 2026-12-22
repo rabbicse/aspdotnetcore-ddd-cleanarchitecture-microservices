@@ -1,416 +1,369 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../saga/saga.dart';
+import 'colors.dart';
 
-/// Midnight Transit: the one place the app's colours, type and shapes are defined. Every widget reads them through
-/// [ThemeData] or these tokens; nothing else picks a hex value.
-abstract final class TransitColors {
-  /// The page (scaffold, app bar, bottom bar).
-  static const page = Color(0xFF070C22);
+export 'colors.dart';
 
-  /// Panels, sheets, dialogs, inputs.
-  static const surface = Color(0xFF0B1230);
-
-  /// A raised panel inside a sheet (one step lighter, still enamel).
-  static const surfaceRaised = Color(0xFF101A3E);
-
-  /// Hairline rules and panel outlines.
-  static const hairline = Color(0xFF1B2550);
-
-  /// Input and control boundaries: 3:1 against the page (WCAG 1.4.11).
-  static const control = Color(0xFF5A6190);
-
-  /// Text, station ticks and the one action colour.
-  static const porcelain = Color(0xFFF4F1EA);
-
-  /// Secondary text: porcelain tinted into midnight (8:1 on the surface).
-  static const muted = Color(0xFFA9ACB9);
-
-  /// Tertiary text and timestamps (5:1 on the surface).
-  static const faint = Color(0xFF7F849C);
-
-  /// Line inks, strictly assigned.
-  static const green = Color(0xFF22B14C);
-  static const amber = Color(0xFFFFC20E);
-  static const cobalt = Color(0xFF2F6BFF);
-
-  /// Alerts only: rejected, failed, declined, destructive. Strokes and fills.
-  static const scarlet = Color(0xFFE21D2D);
-
-  /// Scarlet for text on midnight: the same hue lifted to 6:1 (the pure ink is 3.9:1, too low for small text).
-  static const scarletText = Color(0xFFFF5A5F);
-
-  static Color ink(TransitLine line) => switch (line) {
-    TransitLine.moneyIn => green,
-    TransitLine.transfer => amber,
-    TransitLine.withdrawal => cobalt,
-    TransitLine.identity => porcelain,
-  };
-}
-
-abstract final class TransitFonts {
-  static const sans = 'Overpass';
+abstract final class WalletFonts {
+  static const sans = 'HankenGrotesk';
   static const mono = 'OverpassMono';
 
-  /// The taka sign, which Overpass does not have.
+  /// The taka sign, which Hanken Grotesk does not have.
   static const fallback = ['TakaSign'];
-
-  static const tabular = [FontFeature.tabularFigures()];
 
   /// Mono text is read character by character (ids, keys, paths): no ligatures, so `ff` in `offset` stays two letters.
   static const monoFeatures = [FontFeature.tabularFigures(), FontFeature.disable('liga'), FontFeature.disable('calt')];
 }
 
-/// Text styles outside Material's roles: station labels, ids and keys, money.
-abstract final class TransitText {
-  /// Uppercase tracked station label (pass the text already in capitals).
-  static const station = TextStyle(
-    fontFamily: TransitFonts.sans,
-    fontFamilyFallback: TransitFonts.fallback,
-    fontSize: 11,
-    height: 1.2,
+abstract final class WalletRadii {
+  static const card = 20.0;
+  static const control = 13.0;
+  static const cardBorder = BorderRadius.all(Radius.circular(card));
+  static const controlBorder = BorderRadius.all(Radius.circular(control));
+}
+
+/// Text styles outside Material's roles: small labels, ids and keys, money. They carry no colour of their own: the
+/// text around them, or `copyWith`, gives it. (Hanken Grotesk's digits all have one width, so money lines up.)
+abstract final class WalletText {
+  /// A small label over a value, a step of the saga line, a status.
+  static const label = TextStyle(
+    fontFamily: WalletFonts.sans,
+    fontFamilyFallback: WalletFonts.fallback,
+    fontSize: 13,
+    height: 1.25,
     fontWeight: FontWeight.w600,
-    letterSpacing: 1.4,
-    color: TransitColors.muted,
   );
 
   /// Ids, idempotency keys, recovery codes, the developer panel.
   static const mono = TextStyle(
-    fontFamily: TransitFonts.mono,
-    fontFamilyFallback: TransitFonts.fallback,
-    fontSize: 12,
+    fontFamily: WalletFonts.mono,
+    fontFamilyFallback: WalletFonts.fallback,
+    fontSize: 12.5,
     height: 1.35,
-    color: TransitColors.muted,
-    fontFeatures: TransitFonts.monoFeatures,
+    fontFeatures: WalletFonts.monoFeatures,
   );
 
   /// An amount in a list or a board.
   static const money = TextStyle(
-    fontFamily: TransitFonts.sans,
-    fontFamilyFallback: TransitFonts.fallback,
+    fontFamily: WalletFonts.sans,
+    fontFamilyFallback: WalletFonts.fallback,
     fontSize: 16,
     height: 1.2,
-    fontWeight: FontWeight.w600,
-    color: TransitColors.porcelain,
-    fontFeatures: TransitFonts.tabular,
+    fontWeight: FontWeight.w700,
   );
 }
 
-/// The station label style for [text] in capitals; callers keep the readable text for semantics.
-String stationCase(String text) => text.toUpperCase();
+/// Over the coloured header: light status bar icons in both themes; the system's bottom bar follows the app's.
+SystemUiOverlayStyle headerOverlay(WalletColors colors) => SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemNavigationBarColor: colors.bar,
+  systemNavigationBarIconBrightness: colors.brightness == Brightness.dark ? Brightness.light : Brightness.dark,
+);
 
-const _radius = 6.0;
-const _shape = RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(_radius)));
+const _shape = RoundedRectangleBorder(borderRadius: WalletRadii.controlBorder);
 
-TextTheme _textTheme() {
+TextTheme _textTheme(WalletColors colors) {
   TextStyle s(double size, FontWeight weight, {double height = 1.3, double spacing = 0, Color? color}) => TextStyle(
-    fontFamily: TransitFonts.sans,
-    fontFamilyFallback: TransitFonts.fallback,
+    fontFamily: WalletFonts.sans,
+    fontFamilyFallback: WalletFonts.fallback,
     fontSize: size,
     fontWeight: weight,
     height: height,
     letterSpacing: spacing,
-    color: color ?? TransitColors.porcelain,
-    fontFeatures: TransitFonts.tabular,
+    color: color ?? colors.fg,
   );
   return TextTheme(
-    displayLarge: s(56, FontWeight.w700, height: 1.05, spacing: -1.2),
-    displayMedium: s(44, FontWeight.w700, height: 1.05, spacing: -0.9),
-    displaySmall: s(36, FontWeight.w700, height: 1.1, spacing: -0.6),
-    headlineLarge: s(30, FontWeight.w700, height: 1.15, spacing: -0.4),
-    headlineMedium: s(26, FontWeight.w700, height: 1.15, spacing: -0.3),
-    headlineSmall: s(22, FontWeight.w700, height: 1.2, spacing: -0.2),
-    titleLarge: s(20, FontWeight.w600, height: 1.25),
-    titleMedium: s(16, FontWeight.w600, height: 1.3, spacing: 0.1),
-    titleSmall: s(14, FontWeight.w600, height: 1.3, spacing: 0.2),
+    displayLarge: s(56, FontWeight.w800, height: 1.05, spacing: -1.6),
+    displayMedium: s(48, FontWeight.w800, height: 1.05, spacing: -1.4),
+    displaySmall: s(38, FontWeight.w800, height: 1.1, spacing: -1),
+    headlineLarge: s(30, FontWeight.w800, height: 1.15, spacing: -0.6),
+    headlineMedium: s(26, FontWeight.w700, height: 1.15, spacing: -0.5),
+    headlineSmall: s(23, FontWeight.w700, height: 1.2, spacing: -0.4),
+    titleLarge: s(19, FontWeight.w700, height: 1.25, spacing: -0.2),
+    titleMedium: s(16, FontWeight.w600),
+    titleSmall: s(14.5, FontWeight.w700),
     bodyLarge: s(16, FontWeight.w400, height: 1.45),
-    bodyMedium: s(14, FontWeight.w400, height: 1.45, color: TransitColors.muted),
-    bodySmall: s(12, FontWeight.w400, height: 1.4, color: TransitColors.faint),
-    labelLarge: s(14, FontWeight.w700, height: 1.2, spacing: 0.6),
-    labelMedium: s(12, FontWeight.w600, height: 1.2, spacing: 1.0, color: TransitColors.muted),
-    labelSmall: s(11, FontWeight.w600, height: 1.2, spacing: 1.4, color: TransitColors.muted),
+    bodyMedium: s(14.5, FontWeight.w400, height: 1.45, color: colors.fgSecondary),
+    bodySmall: s(13, FontWeight.w400, height: 1.4, color: colors.muted),
+    labelLarge: s(15.5, FontWeight.w700, height: 1.2),
+    labelMedium: s(13, FontWeight.w600, height: 1.2, color: colors.muted),
+    labelSmall: s(12, FontWeight.w600, height: 1.2, color: colors.muted),
   );
 }
 
-/// The app's only theme, built once: a fresh [ThemeData] on every rebuild never compares equal (its state
-/// properties are closures), so the theme would animate to itself each time.
-final ThemeData transitTheme = buildTransitTheme();
+/// The two themes, built once each: a fresh [ThemeData] on every rebuild never compares equal (its state properties
+/// are closures), so the theme would animate to itself each time.
+final ThemeData lightTheme = buildWalletTheme(WalletColors.light);
+final ThemeData darkTheme = buildWalletTheme(WalletColors.dark);
 
-/// The app's only theme: dark, flat enamel, porcelain actions.
-ThemeData buildTransitTheme() {
-  const scheme = ColorScheme(
-    brightness: Brightness.dark,
-    primary: TransitColors.porcelain,
-    onPrimary: TransitColors.page,
-    primaryContainer: TransitColors.surfaceRaised,
-    onPrimaryContainer: TransitColors.porcelain,
-    secondary: TransitColors.porcelain,
-    onSecondary: TransitColors.page,
-    secondaryContainer: TransitColors.hairline,
-    onSecondaryContainer: TransitColors.porcelain,
-    tertiary: TransitColors.porcelain,
-    onTertiary: TransitColors.page,
-    error: TransitColors.scarletText,
-    onError: TransitColors.page,
-    errorContainer: TransitColors.surface,
-    onErrorContainer: TransitColors.scarletText,
-    surface: TransitColors.page,
-    onSurface: TransitColors.porcelain,
-    onSurfaceVariant: TransitColors.muted,
-    surfaceContainerLowest: TransitColors.page,
-    surfaceContainerLow: TransitColors.surface,
-    surfaceContainer: TransitColors.surface,
-    surfaceContainerHigh: TransitColors.surface,
-    surfaceContainerHighest: TransitColors.surfaceRaised,
-    outline: TransitColors.control,
-    outlineVariant: TransitColors.hairline,
-    shadow: Colors.black,
-    scrim: Color(0xCC03061A),
-    inverseSurface: TransitColors.porcelain,
-    onInverseSurface: TransitColors.page,
-    inversePrimary: TransitColors.page,
+ThemeData buildWalletTheme(WalletColors c) {
+  final scheme = ColorScheme(
+    brightness: c.brightness,
+    primary: c.selected,
+    onPrimary: c.onSelected,
+    primaryContainer: c.raised,
+    onPrimaryContainer: c.fg,
+    secondary: c.selected,
+    onSecondary: c.onSelected,
+    secondaryContainer: c.raised,
+    onSecondaryContainer: c.fg,
+    tertiary: c.selected,
+    onTertiary: c.onSelected,
+    error: c.alertText,
+    onError: c.card,
+    errorContainer: c.alertGround,
+    onErrorContainer: c.alertText,
+    surface: c.page,
+    onSurface: c.fg,
+    onSurfaceVariant: c.muted,
+    surfaceContainerLowest: c.page,
+    surfaceContainerLow: c.card,
+    surfaceContainer: c.card,
+    surfaceContainerHigh: c.card,
+    surfaceContainerHighest: c.raised,
+    outline: c.control,
+    outlineVariant: c.rule,
+    shadow: c.shadow,
+    scrim: const Color(0x99060318),
+    inverseSurface: c.fg,
+    onInverseSurface: c.page,
+    inversePrimary: c.onSelected,
     surfaceTint: Colors.transparent,
   );
-  final text = _textTheme();
-  const disabledFill = Color(0x1FF4F1EA);
-  const disabledText = Color(0x66F4F1EA);
-  const minSize = Size(64, 48);
-  final buttonText = text.labelLarge;
+  final text = _textTheme(c);
+  const minSize = Size(64, 50);
+  final press = WidgetStatePropertyAll(c.fg.withValues(alpha: 0.08));
+  final cardShape = RoundedRectangleBorder(
+    borderRadius: WalletRadii.cardBorder,
+    side: BorderSide(color: c.rule),
+  );
 
-  const hairline = BorderSide(color: TransitColors.hairline);
-  OutlineInputBorder inputBorder(Color color, [double width = 1]) => OutlineInputBorder(
-    borderRadius: const BorderRadius.all(Radius.circular(_radius)),
+  OutlineInputBorder inputBorder(Color color, [double width = 1.25]) => OutlineInputBorder(
+    borderRadius: WalletRadii.controlBorder,
     borderSide: BorderSide(color: color, width: width),
   );
+  WidgetStateProperty<Color?> unlessDisabled(Color color) =>
+      WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.disabled) ? c.muted : color);
+  WidgetStateProperty<Color?> whenSelected(Color color, Color otherwise) =>
+      WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? color : otherwise);
 
   return ThemeData(
     useMaterial3: true,
-    brightness: Brightness.dark,
+    brightness: c.brightness,
     colorScheme: scheme,
-    scaffoldBackgroundColor: TransitColors.page,
-    canvasColor: TransitColors.page,
-    fontFamily: TransitFonts.sans,
-    fontFamilyFallback: TransitFonts.fallback,
+    extensions: [c],
+    scaffoldBackgroundColor: c.page,
+    canvasColor: c.page,
+    fontFamily: WalletFonts.sans,
+    fontFamilyFallback: WalletFonts.fallback,
     textTheme: text,
     primaryTextTheme: text,
     splashFactory: InkRipple.splashFactory,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     visualDensity: VisualDensity.standard,
-    dividerTheme: const DividerThemeData(color: TransitColors.hairline, thickness: 1, space: 1),
-    iconTheme: const IconThemeData(color: TransitColors.porcelain, size: 22),
+    dividerTheme: DividerThemeData(color: c.rule, thickness: 1, space: 1),
+    iconTheme: IconThemeData(color: c.fg, size: 22),
     appBarTheme: AppBarTheme(
-      backgroundColor: TransitColors.page,
-      foregroundColor: TransitColors.porcelain,
+      backgroundColor: c.headerEnd,
+      foregroundColor: c.onHeader,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleSpacing: 16,
-      titleTextStyle: text.titleLarge,
-      shape: const Border(bottom: hairline),
+      titleTextStyle: text.titleLarge?.copyWith(color: c.onHeader),
+      iconTheme: IconThemeData(color: c.onHeader, size: 22),
+      actionsIconTheme: IconThemeData(color: c.onHeader, size: 22),
+      systemOverlayStyle: headerOverlay(c),
     ),
     cardTheme: CardThemeData(
-      color: TransitColors.surface,
+      color: c.card,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(8)), side: hairline),
+      shape: cardShape,
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(minSize),
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 20, vertical: 12)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 20, vertical: 13)),
         shape: const WidgetStatePropertyAll(_shape),
-        textStyle: WidgetStatePropertyAll(buttonText),
+        textStyle: WidgetStatePropertyAll(text.labelLarge),
         elevation: const WidgetStatePropertyAll(0),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.disabled) ? disabledFill : TransitColors.porcelain,
+        // The fill is drawn by the background builder: it is a gradient in the dark theme.
+        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+        backgroundBuilder: (context, states, child) => DecoratedBox(
+          decoration: states.contains(WidgetState.disabled)
+              ? BoxDecoration(color: c.raised)
+              : BoxDecoration(gradient: c.action),
+          child: child,
         ),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.disabled) ? disabledText : TransitColors.page,
-        ),
-        overlayColor: const WidgetStatePropertyAll(Color(0x1F070C22)),
+        foregroundColor: unlessDisabled(c.onAction),
+        iconColor: unlessDisabled(c.onAction),
+        overlayColor: WidgetStatePropertyAll(c.onAction.withValues(alpha: 0.14)),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(minSize),
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18, vertical: 12)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 18, vertical: 13)),
         shape: const WidgetStatePropertyAll(_shape),
-        textStyle: WidgetStatePropertyAll(buttonText),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.disabled) ? disabledText : TransitColors.porcelain,
-        ),
+        textStyle: WidgetStatePropertyAll(text.labelLarge),
+        backgroundColor: WidgetStatePropertyAll(c.card),
+        foregroundColor: unlessDisabled(c.fg),
+        iconColor: unlessDisabled(c.fg),
         side: WidgetStateProperty.resolveWith(
-          (states) => BorderSide(
-            color: states.contains(WidgetState.disabled) ? const Color(0x40F4F1EA) : TransitColors.porcelain,
-            width: 1.5,
-          ),
+          (states) => BorderSide(color: states.contains(WidgetState.disabled) ? c.rule : c.control, width: 1.25),
         ),
-        overlayColor: const WidgetStatePropertyAll(Color(0x14F4F1EA)),
+        overlayColor: press,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: ButtonStyle(
-        minimumSize: const WidgetStatePropertyAll(minSize),
+        minimumSize: const WidgetStatePropertyAll(Size(64, 48)),
         shape: const WidgetStatePropertyAll(_shape),
-        textStyle: WidgetStatePropertyAll(buttonText),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.disabled) ? disabledText : TransitColors.porcelain,
-        ),
-        overlayColor: const WidgetStatePropertyAll(Color(0x14F4F1EA)),
+        textStyle: WidgetStatePropertyAll(text.labelLarge),
+        foregroundColor: unlessDisabled(c.fg),
+        iconColor: unlessDisabled(c.fg),
+        overlayColor: press,
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.disabled) ? disabledText : TransitColors.porcelain,
-        ),
-        overlayColor: const WidgetStatePropertyAll(Color(0x1AF4F1EA)),
+        overlayColor: press,
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-        textStyle: WidgetStatePropertyAll(text.labelLarge?.copyWith(letterSpacing: 0.3)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+        textStyle: WidgetStatePropertyAll(text.labelLarge?.copyWith(fontSize: 14.5)),
         shape: const WidgetStatePropertyAll(_shape),
-        side: const WidgetStatePropertyAll(BorderSide(color: TransitColors.control)),
-        backgroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? TransitColors.porcelain : Colors.transparent,
-        ),
-        foregroundColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected) ? TransitColors.page : TransitColors.porcelain,
-        ),
-        overlayColor: const WidgetStatePropertyAll(Color(0x14F4F1EA)),
+        side: WidgetStatePropertyAll(BorderSide(color: c.control)),
+        backgroundColor: whenSelected(c.selected, c.card),
+        foregroundColor: whenSelected(c.onSelected, c.fg),
+        iconColor: whenSelected(c.onSelected, c.fg),
+        overlayColor: press,
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: TransitColors.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-      labelStyle: text.bodyLarge?.copyWith(color: TransitColors.muted),
-      floatingLabelStyle: text.bodyMedium?.copyWith(color: TransitColors.porcelain, fontWeight: FontWeight.w600),
-      hintStyle: text.bodyLarge?.copyWith(color: TransitColors.faint),
-      helperStyle: text.bodySmall?.copyWith(color: TransitColors.muted),
+      fillColor: c.field,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+      labelStyle: text.bodyLarge?.copyWith(color: c.muted),
+      floatingLabelStyle: text.bodyMedium?.copyWith(color: c.fg, fontWeight: FontWeight.w600),
+      hintStyle: text.bodyLarge?.copyWith(color: c.muted),
+      helperStyle: text.bodySmall,
       helperMaxLines: 3,
       errorMaxLines: 3,
-      errorStyle: text.bodySmall?.copyWith(color: TransitColors.scarletText),
-      prefixStyle: text.bodyLarge?.copyWith(color: TransitColors.muted),
-      border: inputBorder(TransitColors.control),
-      enabledBorder: inputBorder(TransitColors.control),
-      focusedBorder: inputBorder(TransitColors.porcelain, 2),
-      errorBorder: inputBorder(TransitColors.scarlet),
-      focusedErrorBorder: inputBorder(TransitColors.scarlet, 2),
-      disabledBorder: inputBorder(TransitColors.hairline),
+      errorStyle: text.bodySmall?.copyWith(color: c.alertText, fontWeight: FontWeight.w600),
+      prefixStyle: text.bodyLarge?.copyWith(color: c.muted),
+      border: inputBorder(c.control),
+      enabledBorder: inputBorder(c.control),
+      focusedBorder: inputBorder(c.selected, 2),
+      errorBorder: inputBorder(c.alert),
+      focusedErrorBorder: inputBorder(c.alert, 2),
+      disabledBorder: inputBorder(c.rule),
     ),
-    textSelectionTheme: const TextSelectionThemeData(
-      cursorColor: TransitColors.porcelain,
-      selectionColor: Color(0x552F6BFF),
-      selectionHandleColor: TransitColors.porcelain,
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: c.selected,
+      selectionColor: c.selected.withValues(alpha: 0.28),
+      selectionHandleColor: c.selected,
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: TransitColors.surface,
+      backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(10)),
-        side: BorderSide(color: TransitColors.control),
-      ),
-      titleTextStyle: text.titleLarge,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(24))),
+      titleTextStyle: text.headlineSmall,
       contentTextStyle: text.bodyLarge,
     ),
-    bottomSheetTheme: const BottomSheetThemeData(
-      backgroundColor: TransitColors.surface,
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
-      modalBackgroundColor: TransitColors.surface,
+      modalBackgroundColor: c.card,
       elevation: 0,
       modalElevation: 0,
       showDragHandle: true,
-      dragHandleColor: TransitColors.faint,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
-        side: BorderSide(color: TransitColors.control),
-      ),
+      dragHandleColor: c.control,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: TransitColors.surfaceRaised,
-      contentTextStyle: text.bodyMedium?.copyWith(color: TransitColors.porcelain),
-      actionTextColor: TransitColors.porcelain,
+      backgroundColor: c.fg,
+      contentTextStyle: text.bodyMedium?.copyWith(color: c.page, fontWeight: FontWeight.w600),
+      actionTextColor: c.page,
       behavior: SnackBarBehavior.floating,
       elevation: 0,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
-        side: BorderSide(color: TransitColors.control),
-      ),
+      shape: _shape,
     ),
     popupMenuTheme: PopupMenuThemeData(
-      color: TransitColors.surface,
+      color: c.card,
       surfaceTintColor: Colors.transparent,
-      elevation: 0,
+      shadowColor: c.shadow,
+      elevation: 8,
       textStyle: text.bodyLarge,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
-        side: BorderSide(color: TransitColors.control),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
+        side: BorderSide(color: c.rule),
       ),
     ),
     listTileTheme: ListTileThemeData(
-      iconColor: TransitColors.muted,
-      textColor: TransitColors.porcelain,
+      iconColor: c.muted,
+      textColor: c.fg,
       titleTextStyle: text.titleMedium,
       subtitleTextStyle: text.bodyMedium,
       minVerticalPadding: 12,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16),
     ),
-    expansionTileTheme: const ExpansionTileThemeData(
-      iconColor: TransitColors.porcelain,
-      collapsedIconColor: TransitColors.muted,
-      textColor: TransitColors.porcelain,
-      collapsedTextColor: TransitColors.porcelain,
-      shape: Border(),
-      collapsedShape: Border(),
+    expansionTileTheme: ExpansionTileThemeData(
+      iconColor: c.fg,
+      collapsedIconColor: c.muted,
+      textColor: c.fg,
+      collapsedTextColor: c.fg,
+      shape: const Border(),
+      collapsedShape: const Border(),
     ),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) return TransitColors.faint;
-        return states.contains(WidgetState.selected) ? TransitColors.page : TransitColors.muted;
+        if (states.contains(WidgetState.disabled)) return c.control;
+        return states.contains(WidgetState.selected) ? c.onSelected : c.muted;
       }),
       trackColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) return TransitColors.surface;
-        return states.contains(WidgetState.selected) ? TransitColors.porcelain : TransitColors.surface;
+        if (states.contains(WidgetState.disabled)) return c.card;
+        return states.contains(WidgetState.selected) ? c.selected : c.card;
       }),
-      trackOutlineColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? TransitColors.porcelain : TransitColors.control,
-      ),
+      trackOutlineColor: whenSelected(c.selected, c.control),
     ),
     checkboxTheme: CheckboxThemeData(
-      fillColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.selected) ? TransitColors.porcelain : Colors.transparent,
-      ),
-      checkColor: const WidgetStatePropertyAll(TransitColors.page),
-      side: const BorderSide(color: TransitColors.control, width: 1.5),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(3))),
+      fillColor: whenSelected(c.selected, Colors.transparent),
+      checkColor: WidgetStatePropertyAll(c.onSelected),
+      side: BorderSide(color: c.control, width: 1.5),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(5))),
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
-      color: TransitColors.porcelain,
-      linearTrackColor: TransitColors.hairline,
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: c.selected,
+      linearTrackColor: c.raised,
       circularTrackColor: Colors.transparent,
-      linearMinHeight: 2,
+      linearMinHeight: 4,
+      borderRadius: const BorderRadius.all(Radius.circular(2)),
     ),
     tooltipTheme: TooltipThemeData(
-      decoration: BoxDecoration(color: TransitColors.porcelain, borderRadius: BorderRadius.circular(4)),
-      textStyle: text.bodySmall?.copyWith(color: TransitColors.page, fontWeight: FontWeight.w600),
+      decoration: BoxDecoration(color: c.fg, borderRadius: BorderRadius.circular(8)),
+      textStyle: text.bodySmall?.copyWith(color: c.page, fontWeight: FontWeight.w600),
     ),
     datePickerTheme: DatePickerThemeData(
-      backgroundColor: TransitColors.surface,
+      backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
-      headerBackgroundColor: TransitColors.surfaceRaised,
-      headerForegroundColor: TransitColors.porcelain,
-      dividerColor: TransitColors.hairline,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(10)),
-        side: BorderSide(color: TransitColors.control),
-      ),
+      headerBackgroundColor: c.tile(TransitLine.identity).fill.colors.first,
+      headerForegroundColor: c.tile(TransitLine.identity).ink,
+      dividerColor: c.rule,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(24))),
     ),
   );
 }

@@ -101,7 +101,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
               )}
             </Field>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="remember" className="size-4 accent-porcelain" />
+              <input type="checkbox" name="remember" className="size-4 accent-action" />
               Remember this browser (skip this step here for a while)
             </label>
             <ErrorNotice error={error} />
@@ -123,10 +123,10 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
             )}
           </form>
         </Card>
-        <p className="mt-4 text-center text-sm text-porcelain-3">
+        <p className="mt-4 text-center text-sm text-fg-3">
           <button
             type="button"
-            className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain"
+            className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg"
             onClick={() => {
               setMfa(null);
               setError(null);
@@ -177,9 +177,9 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
           )}
         </form>
       </Card>
-      <div className="mt-5 flex flex-col items-center gap-2.5 text-sm text-porcelain-3">
+      <div className="mt-5 flex flex-col items-center gap-2.5 text-sm text-fg-3">
         {!register && (
-          <Link href="/forgot-password" className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain">
+          <Link href="/forgot-password" className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg">
             Forgot your password?
           </Link>
         )}
@@ -187,7 +187,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
           {register ? "Already have an account?" : "New here?"}{" "}
           <button
             type="button"
-            className="font-semibold text-porcelain underline decoration-porcelain-3 underline-offset-4 hover:decoration-porcelain"
+            className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg"
             onClick={() => {
               setRegister(!register);
               setError(null);

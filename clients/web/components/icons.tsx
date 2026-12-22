@@ -1,8 +1,7 @@
 import type { ReactNode, SVGProps } from "react";
 
 /**
- * The app's icon set: authored on a 24 px grid, one 1.75 stroke, round caps and joins, `currentColor`. Lines bend at
- * 45 and 90 degrees where they can, like the network map. Decorative by default (aria-hidden); give a `title` to
+ * The app's icon set: authored on a 24 px grid, one 1.75 stroke, round caps and joins, `currentColor`. Decorative by default (aria-hidden); give a `title` to
  * make one meaningful.
  */
 function Icon({ children, title, className = "size-5", ...props }: SVGProps<SVGSVGElement> & { title?: string; children: ReactNode }) {
@@ -161,5 +160,64 @@ export const ChevronDownIcon = (p: P) => (
 export const UploadIcon = (p: P) => (
   <Icon {...p}>
     <path d="M12 15.5V4M7 8.5 12 4l5 4.5M4.5 15v4.5h15V15" />
+  </Icon>
+);
+
+/** Money in: down into the tray. */
+export const TopUpIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />
+  </Icon>
+);
+
+export const SendIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M6 18 18 6M9 6h9v9" />
+  </Icon>
+);
+
+export const ReceiveIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M18 6 6 18M15 18H6V9" />
+  </Icon>
+);
+
+export const BankIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M4 9.5 12 5l8 4.5zM6 9.5V17M10 9.5V17M14 9.5V17M18 9.5V17M4 20h16" />
+  </Icon>
+);
+
+export const LedgerIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="5" y="3.5" width="14" height="17" rx="2" />
+    <path d="M9 8h6M9 12h6M9 16h3.5" />
+  </Icon>
+);
+
+export const KeyIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="8" cy="15.5" r="3.5" />
+    <path d="M10.5 13 19 4.5M15.5 8l3 3" />
+  </Icon>
+);
+
+export const SunIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4" />
+  </Icon>
+);
+
+export const MoonIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M19.5 14.3A8 8 0 1 1 9.7 4.5a6.5 6.5 0 0 0 9.8 9.8z" />
+  </Icon>
+);
+
+export const SystemIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="3" y="4.5" width="18" height="12" rx="2" />
+    <path d="M9 20h6M12 16.5V20" />
   </Icon>
 );

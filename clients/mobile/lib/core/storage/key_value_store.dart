@@ -64,6 +64,9 @@ abstract final class StoreKeys {
   /// survives sign-out.
   static const appLock = 'app_lock';
 
+  /// `system`, `light` or `dark` (nothing saved: `system`). A device setting: it survives sign-out.
+  static const themeMode = 'theme_mode';
+
   /// A JSON array of the ids of a wallet's top-ups still waiting for the card gateway, so the app can follow them
   /// after the top-up screen gave up waiting (or was left); an id is dropped once its top-up is final.
   static String pendingTopUps(String walletId) => 'pending_top_ups_$walletId';

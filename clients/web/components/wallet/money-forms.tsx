@@ -15,7 +15,7 @@ import { MoneyInput } from "./money-input";
 /**
  * The three money movements. Each sends an Idempotency-Key (lib/idempotency.ts): a fresh one per attempt, the same
  * one when the user retries after an unknown outcome, so a retry can never move the money twice. Below each form, the
- * operation's arrival board follows it; at its terminus the board replaces the form (one outcome owns the panel) until
+ * operation's board follows it; at its end the board replaces the form (one outcome owns the panel) until
  * the user starts another one.
  */
 
@@ -153,10 +153,10 @@ export function TopUpForm({
 
   return (
     <form onSubmit={submit} className="grid gap-5">
-      <p className="max-w-[68ch] text-sm leading-relaxed text-porcelain-2">
+      <p className="max-w-[68ch] text-[0.9375rem] leading-relaxed text-fg-2">
         A demo card that approves. The card is charged in the background; the wallet is credited once the gateway answers.
       </p>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,20rem)_auto] sm:items-end">
+      <div className="grid gap-4 @[36rem]:grid-cols-[minmax(0,20rem)_auto] @[36rem]:items-end">
         <MoneyInput name="amount" onChange={setAmount} />
         <Button type="submit" busy={busy} disabled={amount === null}>
           Top up
@@ -297,7 +297,7 @@ export function TransferForm({
           ? "Screening cleared it; both wallets are posted."
           : status === "Rejected"
             ? "Screening stopped it. The hold is released: nothing left your wallet."
-            : "The amount is held while Screening checks it; follow it here or on the departures board below."
+            : "The amount is held while Screening checks it; follow it here or in the list of transfers."
       }
       reason={followed?.rejectionReason}
       meta={
@@ -319,11 +319,11 @@ export function TransferForm({
 
   return (
     <form onSubmit={submit} className="grid gap-5">
-      <p className="max-w-[68ch] text-sm leading-relaxed text-porcelain-2">
+      <p className="max-w-[68ch] text-[0.9375rem] leading-relaxed text-fg-2">
         The amount is held while Screening checks the transfer (limit ৳50,000.00 per transfer; sanctioned recipients are
         refused), then both wallets are posted.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @[36rem]:grid-cols-2">
         {identity.mode === "none" && others.length > 0 ? (
           <Field label="Recipient" hint="Demo customers from this browser. Paste any customer id with “Other…”.">
             {(props) => (
@@ -357,7 +357,7 @@ export function TransferForm({
       </div>
       {identity.mode === "none" && others.length > 0 && (
         <details className="text-sm">
-          <summary className="w-fit cursor-pointer rounded text-porcelain-2 hover:text-porcelain">Other…</summary>
+          <summary className="w-fit cursor-pointer rounded text-fg-2 hover:text-fg">Other…</summary>
           <div className="mt-3 max-w-md">
             <Field label="Recipient customer id">
               {(props) => (
@@ -450,10 +450,10 @@ export function WithdrawForm({
 
   return (
     <form onSubmit={submit} className="grid gap-5">
-      <p className="max-w-[68ch] text-sm leading-relaxed text-porcelain-2">
+      <p className="max-w-[68ch] text-[0.9375rem] leading-relaxed text-fg-2">
         The amount is held while Payout calls the (fake, unreliable) bank. If the bank fails, the hold is released.
       </p>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 @[36rem]:grid-cols-2">
         <Field
           label="Bank account reference"
           hint="Demo: a reference starting FAIL- is always declined; FLAKY- fails a few times, then succeeds."

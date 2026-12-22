@@ -1,28 +1,29 @@
 import Link from "next/link";
 
 /**
- * The interchange mark: a porcelain ring where four lines meet, one stub in each line ink, bent only at 45 and 90
- * degrees. The same drawing is the favicon (app/icon.svg).
+ * The mark: one wallet, four kinds of money. A ring where four strokes meet, each in its money's colour. On a coloured
+ * shell the ring is white; `onPage` draws it in the page's text colour. The same drawing is the favicon (app/icon.svg).
  */
-export function InterchangeMark({ className = "size-8" }: { className?: string }) {
+export function InterchangeMark({ className = "size-8", onPage = false }: { className?: string; onPage?: boolean }) {
+  const ring = onPage ? "var(--fg)" : "var(--shell-strong)";
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden focusable="false">
-      <g strokeLinecap="round" strokeWidth={3.2} fill="none">
-        <path d="M2.5 16h7" stroke="var(--ink-in)" />
-        <path d="M16 2.5v7" stroke="var(--porcelain)" />
-        <path d="m20.8 11.2 5.7-5.7" stroke="var(--ink-out)" />
-        <path d="m20.8 20.8 5.7 5.7" stroke="var(--ink-bank)" />
+      <g strokeLinecap="round" strokeWidth={3.6} fill="none">
+        <path d="M2.5 16h6.5" stroke={onPage ? "var(--in-line)" : "#3fe0a0"} />
+        <path d="M16 2.5v6.5" stroke={onPage ? "var(--id-line)" : "#f7a3dc"} />
+        <path d="m21 11 5.3-5.3" stroke={onPage ? "var(--out-line)" : "#ffbe3d"} />
+        <path d="m21 21 5.3 5.3" stroke={onPage ? "var(--bank-line)" : "#7fb6ff"} />
       </g>
-      <circle cx="16" cy="16" r="6" fill="var(--midnight)" stroke="var(--porcelain)" strokeWidth={3} />
+      <circle cx="16" cy="16" r="5.8" fill="none" stroke={ring} strokeWidth={3.4} />
     </svg>
   );
 }
 
 export function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
-    <Link href="/" className="inline-flex items-center gap-3 rounded-md" aria-label="Digital Wallet, overview">
-      <InterchangeMark className={compact ? "size-7" : "size-9"} />
-      <span className={compact ? "signage text-[0.9rem] font-bold" : "signage text-[1.02rem] font-bold"}>Digital Wallet</span>
+    <Link href="/" className="inline-flex items-center gap-2.5 rounded-ctl text-white" aria-label="Digital Wallet, overview">
+      <InterchangeMark className={compact ? "size-7" : "size-8"} />
+      <span className={compact ? "text-[1.0625rem] font-bold tracking-tight" : "text-[1.1875rem] font-bold tracking-tight"}>Digital Wallet</span>
     </Link>
   );
 }

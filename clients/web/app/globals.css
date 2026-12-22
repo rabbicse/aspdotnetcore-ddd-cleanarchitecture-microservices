@@ -1,78 +1,270 @@
 @import "tailwindcss";
 
 /*
- * Midnight Transit (.impeccable/surfaces/clients-web.md): money moves like a metro network.
+ * Digital Wallet in two lights (DESIGN.md, .impeccable/surfaces/clients-web.md): Daylight (light) and Film colours
+ * (dark). Every colour is one light-dark() pair; `color-scheme` picks the side, from <html data-theme="light|dark">
+ * or, without it, from the system. Nothing else in the app may hold a colour.
  *
- * Midnight enamel ground, porcelain text and the one action colour, four line inks assigned strictly:
- *   green  money in (top-up, transfer received)    amber  transfer out
- *   cobalt withdrawal to a bank                     porcelain  identity (KYC)
- * Scarlet is for alerts only: rejected, failed, declined, destructive. Muted text is porcelain mixed into the
- * midnight ground, never a neutral grey. Dark only: the product's tone is pinned (PRODUCT.md).
+ * Each kind of money has its own colour and owns whole areas with it (data-money below):
+ *   in    green  top-up, transfer received     out  amber  transfer sent
+ *   bank  blue   withdrawal to a bank          id   plum   identity (KYC)
+ * Red is for what stopped: rejected, failed, declined, destructive.
  */
 :root {
-  --midnight: #070c22;
-  --panel: #0b1230;
-  --panel-raised: #101a3f;
-  --rule: #1b2550;
-  --rule-strong: #2b3870;
-  --porcelain: #f4f1ea;
-  --porcelain-2: color-mix(in oklab, var(--porcelain) 74%, var(--panel));
-  --porcelain-3: color-mix(in oklab, var(--porcelain) 58%, var(--panel));
-  --porcelain-4: color-mix(in oklab, var(--porcelain) 30%, var(--panel));
-  --ink-in: #22b14c;
-  --ink-out: #ffc20e;
-  --ink-bank: #2f6bff;
-  --ink-bank-text: #8fb0ff;
-  --ink-identity: var(--porcelain);
-  --alert: #e21d2d;
-  --alert-text: #ff6b6b;
-  --alert-ground: color-mix(in oklab, var(--alert) 14%, var(--panel));
+  color-scheme: light dark;
+
+  --page: light-dark(#eef5f6, #1d1640);
+  --wash-1: light-dark(#d8eef0, #5b2a86);
+  --wash-2: light-dark(#e4ecfb, #124a6e);
+  --card: light-dark(#ffffff, #2e2558);
+  --raised: light-dark(#e2eef0, #3b3070);
+  --field: light-dark(#f5fafb, #191233);
+  --rule: light-dark(#d7e5e8, #463a86);
+  --edge: light-dark(#6c8b94, #8f82d0);
+  --track: light-dark(#bdd0d5, #5d50a3);
+  --fg: light-dark(#0c2b33, #fbf8ff);
+  --fg-2: light-dark(#3b5860, #ddd5f5);
+  --fg-3: light-dark(#4f6c75, #bdb3e0);
+  --shade: light-dark(rgb(8 60 74 / 0.08), rgb(8 4 32 / 0.3));
+
+  --shell-1: light-dark(#0b6a6e, #170f38);
+  --shell-2: light-dark(#084a5c, #14284f);
+  --shell-fg: light-dark(#cfeaea, #cfc6ee);
+  --shell-strong: #ffffff;
+  --shell-on-1: light-dark(#ffffff, #a78bfa);
+  --shell-on-2: light-dark(#ffffff, #f472b6);
+  --shell-on-fg: light-dark(#084a5c, #1b0f3a);
+
+  --action: light-dark(#084a5c, #ff9a3d);
+  --action-1: light-dark(#084a5c, #ffcf3f);
+  --action-2: light-dark(#084a5c, #ff9a3d);
+  --on-action: light-dark(#ffffff, #2a1400);
+
+  --balance-1: light-dark(#0a7f78, #ffd23f);
+  --balance-2: light-dark(#0b6f9c, #ff8a3d);
+  --balance-3: light-dark(#3257cf, #ff6a80);
+  --balance-fg: light-dark(#ffffff, #2a0f16);
+
+  --in-line: light-dark(#0c9f6e, #2fe0a0);
+  --in-text: light-dark(#08744c, #4cf0b2);
+  --in-tile-1: light-dark(#d3f5e5, #3fe08f);
+  --in-tile-2: light-dark(#d3f5e5, #1fd3dc);
+  --in-tile-fg: light-dark(#064b34, #0d1030);
+  --in-chip-1: light-dark(#0c9f6e, #3fe08f);
+  --in-chip-2: light-dark(#0c9f6e, #1fd3dc);
+  --in-chip-fg: light-dark(#ffffff, #0d1030);
+
+  --out-line: light-dark(#d97f00, #ffb52e);
+  --out-text: light-dark(#8a5200, #ffc24a);
+  --out-tile-1: light-dark(#ffe9bd, #ffcf3f);
+  --out-tile-2: light-dark(#ffe9bd, #ff9a3d);
+  --out-tile-fg: light-dark(#5c3500, #0d1030);
+  --out-chip-1: light-dark(#f5a524, #ffcf3f);
+  --out-chip-2: light-dark(#f5a524, #ff9a3d);
+  --out-chip-fg: light-dark(#3d2000, #0d1030);
+
+  --bank-line: light-dark(#3867f0, #6aacff);
+  --bank-text: light-dark(#2b52cc, #9cc8ff);
+  --bank-tile-1: light-dark(#dbe5ff, #5fb4ff);
+  --bank-tile-2: light-dark(#dbe5ff, #a98bff);
+  --bank-tile-fg: light-dark(#17317f, #0d1030);
+  --bank-chip-1: light-dark(#3867f0, #5fb4ff);
+  --bank-chip-2: light-dark(#3867f0, #a98bff);
+  --bank-chip-fg: light-dark(#ffffff, #0d1030);
+
+  --id-line: light-dark(#9a4bcb, #f58bd0);
+  --id-text: light-dark(#7a34a8, #ffa6da);
+  --id-tile-1: light-dark(#f1e0fa, #ff9ad8);
+  --id-tile-2: light-dark(#f1e0fa, #c49bff);
+  --id-tile-fg: light-dark(#4f1c73, #0d1030);
+  --id-chip-1: light-dark(#9a4bcb, #ff9ad8);
+  --id-chip-2: light-dark(#9a4bcb, #c49bff);
+  --id-chip-fg: light-dark(#ffffff, #0d1030);
+
+  --done-ground: light-dark(#d3f5e5, #1b5752);
+  --done-text: light-dark(#065f41, #9af7d2);
+  --wait-ground: light-dark(#ffe9bd, #5b3c2c);
+  --wait-text: light-dark(#5c3500, #ffd78a);
+  --alert: light-dark(#d92d3a, #ff5f6d);
+  --alert-text: light-dark(#b3202c, #ffa3ab);
+  --alert-ground: light-dark(#fde3e5, #54203f);
+
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
   color-scheme: dark;
 }
 
+/* The colour an area belongs to: everything inside reads --m-*. */
+[data-money="in"] {
+  --m-line: var(--in-line);
+  --m-text: var(--in-text);
+  --m-tile-1: var(--in-tile-1);
+  --m-tile-2: var(--in-tile-2);
+  --m-tile-fg: var(--in-tile-fg);
+  --m-chip-1: var(--in-chip-1);
+  --m-chip-2: var(--in-chip-2);
+  --m-chip-fg: var(--in-chip-fg);
+}
+[data-money="out"] {
+  --m-line: var(--out-line);
+  --m-text: var(--out-text);
+  --m-tile-1: var(--out-tile-1);
+  --m-tile-2: var(--out-tile-2);
+  --m-tile-fg: var(--out-tile-fg);
+  --m-chip-1: var(--out-chip-1);
+  --m-chip-2: var(--out-chip-2);
+  --m-chip-fg: var(--out-chip-fg);
+}
+[data-money="bank"] {
+  --m-line: var(--bank-line);
+  --m-text: var(--bank-text);
+  --m-tile-1: var(--bank-tile-1);
+  --m-tile-2: var(--bank-tile-2);
+  --m-tile-fg: var(--bank-tile-fg);
+  --m-chip-1: var(--bank-chip-1);
+  --m-chip-2: var(--bank-chip-2);
+  --m-chip-fg: var(--bank-chip-fg);
+}
+[data-money="id"] {
+  --m-line: var(--id-line);
+  --m-text: var(--id-text);
+  --m-tile-1: var(--id-tile-1);
+  --m-tile-2: var(--id-tile-2);
+  --m-tile-fg: var(--id-tile-fg);
+  --m-chip-1: var(--id-chip-1);
+  --m-chip-2: var(--id-chip-2);
+  --m-chip-fg: var(--id-chip-fg);
+}
+/* What stopped: the panel of a refused operation. */
+[data-money="alert"] {
+  --m-line: var(--alert);
+  --m-text: var(--alert-text);
+  --m-tile-1: var(--alert-ground);
+  --m-tile-2: var(--alert-ground);
+  --m-tile-fg: var(--alert-text);
+  --m-chip-1: var(--alert-text);
+  --m-chip-2: var(--alert-text);
+  --m-chip-fg: var(--alert-ground);
+}
+/* Neither: the shell's own colour (ledger, operator, inbox). */
+[data-money="none"] {
+  --m-line: var(--edge);
+  --m-text: var(--fg-2);
+  --m-tile-1: var(--raised);
+  --m-tile-2: var(--raised);
+  --m-tile-fg: var(--fg);
+  --m-chip-1: var(--shell-1);
+  --m-chip-2: var(--shell-2);
+  --m-chip-fg: var(--shell-strong);
+}
+
+@layer components {
+  .m-tile {
+    background-image: linear-gradient(118deg, var(--m-tile-1), var(--m-tile-2));
+    color: var(--m-tile-fg);
+  }
+  .m-chip {
+    background-image: linear-gradient(118deg, var(--m-chip-1), var(--m-chip-2));
+    color: var(--m-chip-fg);
+  }
+  /* The chip on a tile: the solid colour on a tint (light), a darker well in the gradient (dark). */
+  .m-tile .tile-chip {
+    background-image: none;
+    background-color: light-dark(var(--m-chip-1), rgb(10 8 40 / 0.16));
+    color: light-dark(var(--m-chip-fg), var(--m-tile-fg));
+  }
+  .balance-card {
+    background-image: linear-gradient(117deg, var(--balance-1), var(--balance-2) 58%, var(--balance-3));
+    color: var(--balance-fg);
+  }
+  .shell {
+    background-image: linear-gradient(190deg, var(--shell-1), var(--shell-2) 75%);
+    color: var(--shell-fg);
+  }
+  .shell-active {
+    background-image: linear-gradient(95deg, var(--shell-on-1), var(--shell-on-2));
+    color: var(--shell-on-fg);
+  }
+  .action-fill {
+    background-image: linear-gradient(95deg, var(--action-1), var(--action-2));
+    color: var(--on-action);
+  }
+  .card-shadow {
+    box-shadow:
+      0 1px 2px var(--shade),
+      0 10px 28px var(--shade);
+  }
+}
+
 @theme inline {
-  --color-midnight: var(--midnight);
-  --color-panel: var(--panel);
-  --color-panel-raised: var(--panel-raised);
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-field: var(--field);
   --color-rule: var(--rule);
-  --color-rule-strong: var(--rule-strong);
-  --color-porcelain: var(--porcelain);
-  --color-porcelain-2: var(--porcelain-2);
-  --color-porcelain-3: var(--porcelain-3);
-  --color-porcelain-4: var(--porcelain-4);
-  --color-ink-in: var(--ink-in);
-  --color-ink-out: var(--ink-out);
-  --color-ink-bank: var(--ink-bank);
-  --color-ink-bank-text: var(--ink-bank-text);
+  --color-edge: var(--edge);
+  --color-track: var(--track);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-action: var(--action);
+  --color-on-action: var(--on-action);
+  --color-in-line: var(--in-line);
+  --color-in-text: var(--in-text);
+  --color-m-line: var(--m-line);
+  --color-m-text: var(--m-text);
+  --color-done-ground: var(--done-ground);
+  --color-done-text: var(--done-text);
+  --color-wait-ground: var(--wait-ground);
+  --color-wait-text: var(--wait-text);
   --color-alert: var(--alert);
   --color-alert-text: var(--alert-text);
   --color-alert-ground: var(--alert-ground);
-  --font-sans: var(--font-overpass), var(--font-taka), ui-sans-serif, system-ui, sans-serif;
+  --radius-card: 1.25rem;
+  --radius-ctl: 0.8125rem;
+  --font-sans: var(--font-hanken), var(--font-taka), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-overpass-mono), ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   --ease-expo: var(--ease-out-expo);
 }
 
 html {
-  background: var(--midnight);
-  scrollbar-color: var(--rule-strong) var(--midnight);
+  background: var(--page);
+  scrollbar-color: var(--edge) transparent;
 }
 
 body {
-  background: var(--midnight);
-  color: var(--porcelain);
-  font-feature-settings: "tnum" 1;
-  caret-color: var(--porcelain);
+  color: var(--fg);
+  caret-color: var(--action);
+}
+
+/* The page's two washes, fixed behind everything that scrolls. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(80rem 52rem at 100% 0, var(--wash-1), transparent 70%),
+    radial-gradient(72rem 52rem at 10% 100%, var(--wash-2), transparent 70%),
+    var(--page);
 }
 
 ::selection {
-  background: var(--porcelain);
-  color: var(--midnight);
+  background: var(--action);
+  color: var(--on-action);
 }
 
 :focus-visible {
-  outline: 2px solid var(--porcelain);
+  outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+.shell :focus-visible {
+  outline-color: var(--shell-strong);
 }
 
 ::-webkit-scrollbar {
@@ -83,9 +275,8 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--rule-strong);
+  background: var(--track);
   border-radius: 10px;
-  border: 2px solid var(--midnight);
 }
 
 a {
@@ -93,40 +284,33 @@ a {
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: invert(0.92) sepia(0.08);
   cursor: pointer;
 }
 
 input[type="file"]::file-selector-button {
   margin-right: 0.75rem;
-  border: 1px solid var(--porcelain-3);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--porcelain);
+  border: 0;
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--fg);
   padding: 0.3rem 0.75rem;
   font: inherit;
   font-size: 0.8125rem;
+  font-weight: 600;
   cursor: pointer;
 }
 
-/* Uppercase, tracked: station names, section titles, buttons. */
-.signage {
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-}
-
-/* Station names stay apart on a narrow saga line (a phone): smaller and less tracked. */
+/* Step names stay apart on a narrow saga line (a phone). */
 .saga-full {
   container: saga / inline-size;
 }
 @container saga (max-width: 26rem) {
   .saga-label {
-    font-size: 0.625rem;
-    letter-spacing: 0.03em;
+    font-size: 0.75rem;
   }
 }
 
-/* The saga line: the current station waits with a slow pulse; the train travels to the next station. */
+/* The saga line: the current step waits with a slow pulse; the dot travels to the next step. */
 @keyframes station-pulse {
   0% {
     transform: scale(1);
@@ -203,5 +387,15 @@ input[type="file"]::file-selector-button {
   .station-pulse,
   .map-here {
     display: none;
+  }
+}
+
+/* High-contrast mode drops background images: keep what is filled readable. */
+@media (forced-colors: active) {
+  .action-fill,
+  .m-tile,
+  .balance-card,
+  .shell-active {
+    border: 1px solid ButtonText;
   }
 }

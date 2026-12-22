@@ -1,14 +1,14 @@
 "use client";
 
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ComponentType, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, SVGProps } from "react";
 import { useId } from "react";
 import { ApiError } from "@/lib/api/http";
 import { formatMoney } from "@/lib/money";
-import { AlertIcon, CheckIcon, ChevronDownIcon, InfoIcon } from "./icons";
+import { AlertIcon, BankIcon, CheckIcon, ChevronDownIcon, IdentityIcon, InfoIcon, LedgerIcon, SendIcon, TopUpIcon } from "./icons";
 
 /**
- * The building blocks of the Midnight Transit world (app/globals.css). Porcelain is the only action colour; the line
- * inks belong to money movements; scarlet only to alerts.
+ * The building blocks, in both themes (app/globals.css, DESIGN.md). Colours come only from the named tokens; a money
+ * colour comes from the area's `data-money`.
  */
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
@@ -17,15 +17,12 @@ export function cx(...classes: (string | false | null | undefined)[]): string {
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
-// Disabled: the primary stays a porcelain fill, dimmed, so the main action still reads as the main action at rest;
-// the outlined variants fade to the quiet rule.
-const quietDisabled = "disabled:border-porcelain-4 disabled:bg-transparent disabled:text-porcelain-3";
+const quietDisabled = "disabled:border-rule disabled:bg-transparent disabled:text-fg-3";
 const buttonStyles: Record<ButtonVariant, string> = {
-  primary:
-    "bg-porcelain text-midnight border-porcelain hover:bg-porcelain-2 hover:border-porcelain-2 disabled:opacity-45 disabled:hover:bg-porcelain disabled:hover:border-porcelain",
-  secondary: `bg-transparent text-porcelain border-porcelain-3 hover:border-porcelain hover:bg-panel-raised ${quietDisabled}`,
-  danger: `bg-transparent text-alert-text border-alert/70 hover:border-alert hover:bg-alert-ground ${quietDisabled}`,
-  ghost: `bg-transparent text-porcelain-2 border-transparent hover:text-porcelain hover:bg-panel-raised ${quietDisabled} disabled:border-transparent`,
+  primary: "action-fill border-transparent enabled:hover:brightness-110 disabled:bg-raised disabled:bg-none disabled:text-fg-3",
+  secondary: `bg-card text-fg border-edge hover:bg-raised ${quietDisabled}`,
+  danger: `bg-transparent text-alert-text border-alert hover:bg-alert-ground ${quietDisabled}`,
+  ghost: `bg-transparent text-fg-2 border-transparent hover:text-fg hover:bg-raised ${quietDisabled} disabled:border-transparent`,
 };
 
 export function Button({
@@ -42,7 +39,7 @@ export function Button({
       disabled={disabled || busy}
       aria-busy={busy || undefined}
       className={cx(
-        "signage inline-flex min-h-10 items-center justify-center gap-2 rounded-md border px-4 text-[0.8125rem] font-bold transition-colors duration-150",
+        "inline-flex min-h-11 items-center justify-center gap-2 rounded-ctl border px-5 text-[0.9375rem] font-bold transition duration-150",
         "disabled:cursor-not-allowed",
         buttonStyles[variant],
         className,
@@ -54,23 +51,50 @@ export function Button({
   );
 }
 
-/** A panel on the midnight ground. `data-card` marks it for the showcase screenshots. */
+export type Tint = "in" | "out" | "bank" | "id" | "alert" | "none";
+
+/** The area's money colour for a saga line (lib/devbus.ts's `Line`). */
+export const tintOf = (line: keyof typeof lineInk): Tint => (line === "identity" ? "id" : line === "system" ? "none" : line);
+
+type IconType = ComponentType<SVGProps<SVGSVGElement>>;
+const tintIcons: Record<Tint, IconType> = { in: TopUpIcon, out: SendIcon, bank: BankIcon, id: IdentityIcon, alert: AlertIcon, none: LedgerIcon };
+
+/** The coloured square that says which kind of money a row, a card or a board is about. */
+export function MoneyChip({ tint, icon, className }: { tint: Tint; icon?: IconType; className?: string }) {
+  const Icon = icon ?? tintIcons[tint];
+  return (
+    <span aria-hidden data-money={tint} className={cx("m-chip grid size-10 shrink-0 place-items-center rounded-xl", className)}>
+      <Icon className="size-[1.2rem]" />
+    </span>
+  );
+}
+
+/** A panel. `tint` gives its title a coloured chip. `data-card` marks it for the showcase screenshots. */
 export function Card({
   title,
   actions,
+  tint,
+  icon,
   children,
   className,
 }: {
   title?: ReactNode;
   actions?: ReactNode;
+  tint?: Tint;
+  icon?: IconType;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <section data-card className={cx("rounded-xl border border-rule bg-panel p-5 sm:p-6", className)}>
+    <section data-card className={cx("card-shadow @container rounded-card bg-card p-5 sm:p-6", className)}>
       {(title || actions) && (
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
-          {title && <h2 className="signage text-sm font-bold">{title}</h2>}
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          {title && (
+            <div className="flex min-w-0 items-center gap-3">
+              {tint && <MoneyChip tint={tint} icon={icon} />}
+              <h2 className="min-w-0 text-[1.1875rem] font-bold tracking-tight">{title}</h2>
+            </div>
+          )}
           {actions}
         </header>
       )}
@@ -81,10 +105,10 @@ export function Card({
 
 export function PageHeader({ title, description, children }: { title: string; description?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-balance text-[2rem] font-extrabold leading-tight tracking-tight sm:text-[2.5rem]">{title}</h1>
-        {description && <p className="mt-2 max-w-[68ch] text-pretty text-[0.95rem] leading-relaxed text-porcelain-2">{description}</p>}
+        <h1 className="text-balance text-[1.875rem] font-extrabold leading-tight tracking-tight sm:text-[2.25rem]">{title}</h1>
+        {description && <p className="mt-1.5 max-w-[68ch] text-pretty text-base leading-relaxed text-fg-2">{description}</p>}
       </div>
       {children}
     </div>
@@ -92,9 +116,9 @@ export function PageHeader({ title, description, children }: { title: string; de
 }
 
 const inputClass = cx(
-  "min-h-11 w-full rounded-md border border-porcelain-4 bg-midnight px-3 text-[0.95rem] text-porcelain",
-  "placeholder:text-porcelain-3 transition-colors duration-150 hover:border-porcelain-3",
-  "focus:border-porcelain focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-porcelain",
+  "min-h-12 w-full rounded-ctl border border-edge bg-field px-3.5 text-base text-fg",
+  "placeholder:text-fg-3 transition-colors duration-150 hover:border-fg-2",
+  "focus:border-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg",
   "aria-[invalid=true]:border-alert disabled:opacity-60",
 );
 
@@ -115,12 +139,12 @@ export function Field({
   const describedBy = [hint && hintId, error && errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-[0.875rem] font-semibold text-porcelain">
+      <label htmlFor={id} className="text-[0.875rem] font-semibold text-fg">
         {label}
       </label>
       {children({ id, "aria-describedby": describedBy, "aria-invalid": error ? true : undefined })}
       {hint && !error && (
-        <p id={hintId} className="text-[0.8125rem] leading-snug text-porcelain-3">
+        <p id={hintId} className="text-[0.8125rem] leading-snug text-fg-3">
           {hint}
         </p>
       )}
@@ -142,7 +166,7 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
   return (
     <span className={cx("relative flex", className)}>
       <select {...props} className={cx(inputClass, "cursor-pointer appearance-none pr-10")} />
-      <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-porcelain-2" />
+      <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-fg-2" />
     </span>
   );
 }
@@ -151,43 +175,41 @@ export function Spinner({ label }: { label?: string }) {
   return (
     <span role={label ? "status" : undefined} className="inline-flex items-center gap-2.5">
       <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent opacity-80" />
-      {label && <span className="text-sm text-porcelain-2">{label}</span>}
+      {label && <span className="text-sm text-fg-2">{label}</span>}
     </span>
   );
 }
 
 type Tone = "neutral" | "ok" | "warn" | "bad" | "accent";
 
-/**
- * Status badges speak the departures board's language, in text and shape, never in colour alone: arrived is a solid
- * porcelain rim with a filled dot, in transit a dashed rim with a hollow ring, suspended scarlet with a cross.
- */
+/** Status badges: a coloured ground, the word, and a shape, so the state is never told by colour alone. */
 const badgeStyles: Record<Tone, string> = {
-  neutral: "border-rule-strong text-porcelain-2",
-  ok: "border-porcelain/80 text-porcelain",
-  warn: "border-dashed border-porcelain-3 text-porcelain-2",
-  bad: "border-alert bg-alert-ground text-alert-text",
-  accent: "border-ink-bank text-porcelain",
+  neutral: "bg-raised text-fg-2",
+  ok: "bg-done-ground text-done-text",
+  warn: "bg-wait-ground text-wait-text",
+  bad: "bg-alert-ground text-alert-text",
+  accent: "bg-raised text-fg",
 };
 
 function BadgeGlyph({ tone }: { tone: Tone }) {
-  if (tone === "ok") return <span aria-hidden className="size-1.5 rounded-full bg-porcelain" />;
-  if (tone === "warn") return <span aria-hidden className="size-2 rounded-full border border-porcelain-2" />;
-  if (tone === "bad")
+  const path = tone === "ok" ? "m1 4.5 2 2 4-4.5" : tone === "bad" ? "m1.5 1.5 5 5M6.5 1.5l-5 5" : null;
+  if (path)
     return (
-      <svg aria-hidden viewBox="0 0 8 8" className="size-2" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-        <path d="m1 1 6 6M7 1 1 7" />
+      <svg aria-hidden viewBox="0 0 8 8" className="size-2.5" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+        <path d={path} />
       </svg>
     );
+  if (tone === "warn") return <span aria-hidden className="size-2 rounded-full border-2 border-current" />;
   return null;
 }
 
-export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
+/** `plain` is for a badge that sits on a coloured area: the card's own ground, so it stays readable there. */
+export function Badge({ tone = "neutral", plain = false, children }: { tone?: Tone; plain?: boolean; children: ReactNode }) {
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[0.75rem] font-semibold",
-        badgeStyles[tone],
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[0.8125rem] font-semibold leading-none",
+        plain ? "bg-card text-fg" : badgeStyles[tone],
       )}
     >
       <BadgeGlyph tone={tone} />
@@ -210,26 +232,26 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 const noticeStyles: Record<Tone, string> = {
-  neutral: "border-rule bg-panel-raised text-porcelain",
-  ok: "border-porcelain/60 bg-panel-raised text-porcelain",
-  warn: "border-dashed border-porcelain-3 bg-panel-raised text-porcelain",
-  bad: "border-alert bg-alert-ground text-porcelain",
-  accent: "border-ink-bank bg-panel-raised text-porcelain",
+  neutral: "bg-raised text-fg",
+  ok: "bg-done-ground text-done-text",
+  warn: "bg-wait-ground text-wait-text",
+  bad: "bg-alert-ground text-alert-text",
+  accent: "bg-raised text-fg",
 };
 
 function NoticeIcon({ tone }: { tone: Tone }) {
-  if (tone === "bad") return <AlertIcon className="mt-0.5 size-[1.125rem] shrink-0 text-alert-text" />;
+  if (tone === "bad") return <AlertIcon className="mt-0.5 size-[1.125rem] shrink-0" />;
   if (tone === "ok") return <CheckIcon className="mt-0.5 size-[1.125rem] shrink-0" />;
-  return <InfoIcon className="mt-0.5 size-[1.125rem] shrink-0 text-porcelain-2" />;
+  return <InfoIcon className="mt-0.5 size-[1.125rem] shrink-0" />;
 }
 
 export function Notice({ tone = "neutral", title, children }: { tone?: Tone; title?: string; children?: ReactNode }) {
   return (
-    <div role={tone === "bad" ? "alert" : "status"} className={cx("flex gap-3 rounded-lg border px-4 py-3 text-sm", noticeStyles[tone])}>
+    <div role={tone === "bad" ? "alert" : "status"} className={cx("flex gap-3 rounded-ctl px-4 py-3 text-[0.9375rem]", noticeStyles[tone])}>
       <NoticeIcon tone={tone} />
       <div className="min-w-0 flex-1">
-        {title && <p className={cx("font-bold", tone === "bad" && "text-alert-text")}>{title}</p>}
-        {children && <div className={cx(title && "mt-0.5", "leading-relaxed text-porcelain-2")}>{children}</div>}
+        {title && <p className="font-bold">{title}</p>}
+        {children && <div className={cx(title && "mt-0.5", "leading-relaxed")}>{children}</div>}
       </div>
     </div>
   );
@@ -273,7 +295,7 @@ export function Money({ minor, className }: { minor: number; className?: string 
  */
 export function ShortId({ value, className }: { value: string; className?: string }) {
   return (
-    <code className={cx("font-mono text-[0.75rem] text-porcelain-3", className)} title={value}>
+    <code className={cx("font-mono text-[0.75rem] text-fg-3", className)} title={value}>
       <span aria-hidden="true">…{value.slice(-6)}</span>
       <span className="sr-only">id {value}</span>
     </code>
@@ -293,16 +315,16 @@ export function formatClock(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
-/** The ink of a line, for chips, tracks and the journal. */
+/** The stroke of a line, for saga lines, the network map and the journal. */
 export const lineInk = {
-  identity: "var(--porcelain)",
-  in: "var(--ink-in)",
-  out: "var(--ink-out)",
-  bank: "var(--ink-bank)",
-  system: "var(--porcelain-4)",
+  identity: "var(--id-line)",
+  in: "var(--in-line)",
+  out: "var(--out-line)",
+  bank: "var(--bank-line)",
+  system: "var(--edge)",
 } as const;
 
-/** A short horizontal stroke in a line's ink: the line's chip on the departures board and in the journal. */
+/** A short stroke in a line's colour, where a chip would be too much (the journal, a board's small print). */
 export function LineChip({ line, className }: { line: keyof typeof lineInk; className?: string }) {
-  return <span aria-hidden className={cx("inline-block h-1 w-5 shrink-0 rounded-full", className)} style={{ background: lineInk[line] }} />;
+  return <span aria-hidden className={cx("inline-block h-1.5 w-5 shrink-0 rounded-full", className)} style={{ background: lineInk[line] }} />;
 }

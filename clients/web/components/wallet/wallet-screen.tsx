@@ -101,7 +101,7 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
   const [keys] = useState(() => new IdempotencyKeys());
   // The top-up this page sent last, for the live line (top-ups have no history list of their own).
   const [topUp, setTopUp] = useState<TopUpTrack | null>(null);
-  // The operation the Move money board shows: the live line leaves it out, the panel turns scarlet on a refusal.
+  // The operation the Move money board shows: the live line leaves it out.
   const [board, setBoard] = useState<BoardState | null>(null);
 
   const refreshTransfers = transfers.refresh;
@@ -119,49 +119,47 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
   const held = current.balance - current.availableBalance;
 
   return (
-    <div className="grid gap-6 [&>*]:min-w-0">
-      <div className="grid gap-6 @[60rem]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] [&>*]:min-w-0">
-        <section aria-label="Balance" data-card className="flex flex-col justify-between gap-6 rounded-xl border border-rule bg-panel p-6 sm:p-7">
+    <div className="grid items-start gap-5 @[60rem]:grid-cols-[minmax(0,1.85fr)_minmax(21rem,1fr)] [&>*]:min-w-0">
+      <section aria-label="Balance" data-card className="balance-card card-shadow rounded-card p-6 sm:px-8 sm:py-7">
+        <p className="font-semibold">Available balance</p>
+        <p className="mt-1 text-[2.75rem] font-extrabold leading-none tracking-[-0.035em] sm:text-[4rem]">
+          <Money minor={current.availableBalance} />
+        </p>
+        <dl className="mt-6 flex flex-wrap gap-x-10 gap-y-4">
           <div>
-            <p className="text-[0.95rem] font-semibold text-porcelain-2">Available balance</p>
-            <p className="mt-2 text-[3rem] font-extrabold leading-none tracking-tight sm:text-[3.75rem]">
-              <Money minor={current.availableBalance} />
-            </p>
+            <dt className="text-[0.875rem]">Balance</dt>
+            <dd className="text-xl font-bold">
+              <Money minor={current.balance} />
+            </dd>
           </div>
-          <dl className="grid grid-cols-2">
-            <div className="pr-5">
-              <dt className="text-[0.8125rem] text-porcelain-3">Balance</dt>
-              <dd className="mt-1 text-xl font-bold tabular-nums">
-                <Money minor={current.balance} />
-              </dd>
-            </div>
-            <div className="border-l border-rule pl-5">
-              <dt className="text-[0.8125rem] text-porcelain-3">On hold</dt>
-              <dd className="mt-1 text-xl font-bold tabular-nums">
-                <Money minor={held} />
-              </dd>
-              <dd className="mt-0.5 text-[0.75rem] text-porcelain-3">Transfers and withdrawals in flight</dd>
-            </div>
-          </dl>
-          <p className="flex flex-wrap items-baseline gap-x-2 text-[0.8125rem] text-porcelain-3">
-            <span>Wallet</span>
-            <ShortId value={walletId} className="text-[0.8125rem] text-porcelain-2" />
-            <span aria-hidden="true">·</span>
-            <span>opened {formatTime(current.openedOn)}</span>
-          </p>
-        </section>
-        <LiveLine walletId={walletId} topUp={topUp} transfers={transfers.items} withdrawals={withdrawals.items} hide={board?.key} />
+          <div>
+            <dt className="text-[0.875rem]">On hold</dt>
+            <dd className="text-xl font-bold">
+              <Money minor={held} />
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-5 flex flex-wrap items-baseline gap-x-2 text-[0.875rem]">
+          <span>Wallet</span>
+          <ShortId value={walletId} className="text-[0.8125rem] text-inherit" />
+          <span aria-hidden="true">·</span>
+          <span>opened {formatTime(current.openedOn)}</span>
+        </p>
+      </section>
+
+      {/* On a wide screen the forms stay in view, beside everything they change. */}
+      <div className="@[60rem]:sticky @[60rem]:top-5 @[60rem]:col-start-2 @[60rem]:row-span-5 @[60rem]:row-start-1">
+        <MoveMoney
+          topUp={<TopUpForm walletId={walletId} keys={keys} onDone={refresh} onTrack={setTopUp} onBoard={setBoard} />}
+          send={<TransferForm wallet={current} keys={keys} onStarted={refresh} follow={transfers.items} onBoard={setBoard} />}
+          withdraw={<WithdrawForm wallet={current} keys={keys} onStarted={refresh} follow={withdrawals.items} onBoard={setBoard} />}
+        />
       </div>
 
-      {wallet.error && <ErrorNotice error={wallet.error} />}
-
-      <MoveMoney
-        alert={board?.outcome === "failed"}
-        topUp={<TopUpForm walletId={walletId} keys={keys} onDone={refresh} onTrack={setTopUp} onBoard={setBoard} />}
-        send={<TransferForm wallet={current} keys={keys} onStarted={refresh} follow={transfers.items} onBoard={setBoard} />}
-        withdraw={<WithdrawForm wallet={current} keys={keys} onStarted={refresh} follow={withdrawals.items} onBoard={setBoard} />}
-      />
-
+      <div className="grid gap-5">
+        {wallet.error && <ErrorNotice error={wallet.error} />}
+        <LiveLine walletId={walletId} topUp={topUp} transfers={transfers.items} withdrawals={withdrawals.items} hide={board?.key} />
+      </div>
       <TransfersCard walletId={walletId} history={transfers} />
       <WithdrawalsCard history={withdrawals} />
       <LedgerCard history={ledger} />
