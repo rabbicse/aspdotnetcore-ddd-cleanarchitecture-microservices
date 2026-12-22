@@ -113,7 +113,7 @@ export function Overview() {
         </div>
       </section>
 
-      <div className="mt-5 grid items-start gap-5 @[60rem]:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] [&>*]:min-w-0">
+      <div className="mt-5 grid items-start gap-5 @[60rem]:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] @[100rem]:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] [&>*]:min-w-0">
         <Card title="Your journey" tint="id">
           {!identity.ready ? (
             <Spinner label="Loading…" />
@@ -149,7 +149,7 @@ export function Overview() {
           <h2 id="six-cases" className="sr-only">
             The six cases
           </h2>
-          <ul className="grid gap-4 sm:grid-cols-2">
+          <ul className="grid gap-4 sm:grid-cols-2 @[100rem]:grid-cols-3">
             {cases.map((item) => {
               const tint = item.line === "alert" ? "alert" : tintOf(item.line);
               return (
@@ -160,7 +160,7 @@ export function Overview() {
                     className="m-tile group flex h-full flex-col gap-3 rounded-card p-5 transition-shadow duration-150 hover:shadow-[0_0_0_2px_var(--m-line)]"
                   >
                     <span className="flex items-center justify-between">
-                      <MoneyChip tint={tint} icon={caseIcons[item.id]} className="tile-chip" />
+                      <MoneyChip tint={tint} icon={caseIcons[item.id]} />
                       <ArrowRightIcon className="size-5 transition-transform duration-150 group-hover:translate-x-1" />
                     </span>
                     <span>

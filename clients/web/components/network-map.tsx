@@ -134,7 +134,7 @@ export function NetworkMap({ here }: { here: Position | null }) {
   const W = wideAt.wallet;
 
   return (
-    <svg viewBox="28 52 1040 356" className="block h-auto w-full" role="group" aria-label="Network map of the six wallet cases">
+    <svg viewBox="28 52 1040 356" className="mx-auto block h-auto max-h-[32rem] w-full" role="group" aria-label="Network map of the six wallet cases">
       <style>{plateStyle}</style>
 
       <g aria-hidden>

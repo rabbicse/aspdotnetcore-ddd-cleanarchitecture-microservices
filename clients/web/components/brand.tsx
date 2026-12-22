@@ -9,10 +9,10 @@ export function InterchangeMark({ className = "size-8", onPage = false }: { clas
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden focusable="false">
       <g strokeLinecap="round" strokeWidth={3.6} fill="none">
-        <path d="M2.5 16h6.5" stroke={onPage ? "var(--in-line)" : "#3fe0a0"} />
-        <path d="M16 2.5v6.5" stroke={onPage ? "var(--id-line)" : "#f7a3dc"} />
-        <path d="m21 11 5.3-5.3" stroke={onPage ? "var(--out-line)" : "#ffbe3d"} />
-        <path d="m21 21 5.3 5.3" stroke={onPage ? "var(--bank-line)" : "#7fb6ff"} />
+        <path d="M2.5 16h6.5" stroke={onPage ? "var(--in-line)" : "var(--mark-in)"} />
+        <path d="M16 2.5v6.5" stroke={onPage ? "var(--id-line)" : "var(--mark-id)"} />
+        <path d="m21 11 5.3-5.3" stroke={onPage ? "var(--out-line)" : "var(--mark-out)"} />
+        <path d="m21 21 5.3 5.3" stroke={onPage ? "var(--bank-line)" : "var(--mark-bank)"} />
       </g>
       <circle cx="16" cy="16" r="5.8" fill="none" stroke={ring} strokeWidth={3.4} />
     </svg>
@@ -21,7 +21,7 @@ export function InterchangeMark({ className = "size-8", onPage = false }: { clas
 
 export function Wordmark({ compact = false }: { compact?: boolean }) {
   return (
-    <Link href="/" className="inline-flex items-center gap-2.5 rounded-ctl text-white" aria-label="Digital Wallet, overview">
+    <Link href="/" className="inline-flex min-h-11 items-center gap-2.5 rounded-ctl text-shell-strong" aria-label="Digital Wallet, overview">
       <InterchangeMark className={compact ? "size-7" : "size-8"} />
       <span className={compact ? "text-[1.0625rem] font-bold tracking-tight" : "text-[1.1875rem] font-bold tracking-tight"}>Digital Wallet</span>
     </Link>

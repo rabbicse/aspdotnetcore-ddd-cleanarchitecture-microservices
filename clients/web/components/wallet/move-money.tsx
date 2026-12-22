@@ -59,10 +59,10 @@ export function MoveMoney({ topUp, send, withdraw }: { topUp: ReactNode; send: R
               }}
               className={cx(
                 "m-tile flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl px-2 py-3 text-base font-bold leading-tight transition-shadow duration-150 @[36rem]:min-h-0 @[36rem]:flex-row @[36rem]:justify-start @[36rem]:gap-3.5 @[36rem]:px-4",
-                selected ? "shadow-[0_0_0_3px_var(--card),0_0_0_5px_var(--fg)]" : "hover:shadow-[0_0_0_2px_var(--m-line)]",
+                selected ? "shadow-[0_0_0_2px_var(--m-chip-1)]" : "hover:shadow-[0_4px_14px_var(--shade)]",
               )}
             >
-              <MoneyChip tint={item.tint} className="tile-chip" />
+              <MoneyChip tint={item.tint} />
               <span className="text-left">
                 {item.label}
                 <span aria-hidden className="hidden text-[0.875rem] font-medium @[36rem]:block">

@@ -359,7 +359,7 @@ export function TransferForm({
       </div>
       {identity.mode === "none" && others.length > 0 && (
         <details className="text-sm">
-          <summary className="w-fit cursor-pointer rounded text-fg-2 hover:text-fg">Other…</summary>
+          <summary className="w-fit cursor-pointer py-2.5 leading-6 rounded text-fg-2 hover:text-fg">Other…</summary>
           <div className="mt-3 max-w-md">
             <Field label="Recipient customer id">
               {(props) => (

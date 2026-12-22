@@ -2,25 +2,63 @@
 name: Digital Wallet
 description: Midnight Transit Line, the design system of the Digital Wallet showcase clients (web Next.js, mobile Flutter). Money moves like a metro network.
 colors:
-  midnight: "#070C22"
-  panel: "#0B1230"
-  panel-raised: "#101A3F"
-  rule: "#1B2550"
-  rule-strong: "#2B3870"
-  control: "#5A6190"
-  porcelain: "#F4F1EA"
-  porcelain-2: "#AFB1B7"
-  porcelain-3: "#878B98"
-  porcelain-4: "#464E64"
-  muted: "#A9ACB9"
-  faint: "#7F849C"
-  ink-in: "#22B14C"
-  ink-out: "#FFC20E"
-  ink-bank: "#2F6BFF"
-  alert: "#E21D2D"
-  alert-text: "#FF6B6B"
-  alert-text-mobile: "#FF5A5F"
-  alert-ground: "#281B34"
+  # B3 "Pine and mint" (picked by the user on 2026-12-22). Light side; each has a "-dark" twin.
+  page: "#F1F7F4"
+  page-dark: "#08201A"
+  card: "#FFFFFF"
+  card-dark: "#0F2E26"
+  raised: "#E3F0EA"
+  raised-dark: "#173B32"
+  field: "#F7FBF9"
+  field-dark: "#0A231D"
+  rule: "#D3E5DC"
+  rule-dark: "#21493E"
+  edge: "#6A8C7F"
+  edge-dark: "#5F9A86"
+  track: "#B9D3C8"
+  track-dark: "#2C5A4D"
+  fg: "#0F2A22"
+  fg-dark: "#EEFAF5"
+  fg-2: "#3A5A4E"
+  fg-2-dark: "#C0E0D3"
+  fg-3: "#4D6B60"
+  fg-3-dark: "#8FB8A8"
+  shell-1: "#0B4D3C"
+  shell-1-dark: "#051713"
+  shell-2: "#0E6B52"
+  shell-2-dark: "#0A2A22"
+  shell-fg: "#D3EDE2"
+  shell-fg-dark: "#B5D8CA"
+  shell-on: "#FFFFFF"
+  shell-on-dark: "#5EE6B0"
+  shell-on-fg: "#0B4D3C"
+  shell-on-fg-dark: "#052219"
+  action: "#0B6B50"
+  action-dark: "#5EE6B0"
+  on-action: "#FFFFFF"
+  on-action-dark: "#052219"
+  in-line: "#10966A"
+  in-line-dark: "#34D39A"
+  out-line: "#C77A00"
+  out-line-dark: "#F5B03A"
+  bank-line: "#2F7BD8"
+  bank-line-dark: "#5AA6FF"
+  id-line: "#8A55D6"
+  id-line-dark: "#B08CFF"
+  done-ground: "#D9F4E6"
+  done-ground-dark: "#123A2E"
+  done-text: "#0B4A33"
+  done-text-dark: "#9DF0C9"
+  wait-ground: "#FDEBC8"
+  wait-ground-dark: "#3D2C10"
+  wait-text: "#5A3600"
+  wait-text-dark: "#FFD991"
+  alert: "#C8283A"
+  alert-dark: "#FF6B7A"
+  alert-text: "#B3202C"
+  alert-text-dark: "#FFA3AB"
+  alert-ground: "#FDE3E5"
+  alert-ground-dark: "#4A1A26"
 typography:
   display:
     fontFamily: "Overpass, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
@@ -86,25 +124,25 @@ spacing:
   xl: "32px"
 components:
   button-primary:
-    backgroundColor: "{colors.porcelain}"
-    textColor: "{colors.midnight}"
+    backgroundColor: "{colors.action}"
+    textColor: "{colors.on-action}"
     typography: "{typography.signage}"
     rounded: "{rounded.md}"
     padding: "0 16px"
     height: "40px"
   button-primary-hover:
-    backgroundColor: "{colors.porcelain-2}"
-    textColor: "{colors.midnight}"
+    backgroundColor: "{colors.action}"
+    textColor: "{colors.on-action}"
   button-secondary:
     backgroundColor: "transparent"
-    textColor: "{colors.porcelain}"
+    textColor: "{colors.fg}"
     typography: "{typography.signage}"
     rounded: "{rounded.md}"
     padding: "0 16px"
     height: "40px"
   button-secondary-hover:
-    backgroundColor: "{colors.panel-raised}"
-    textColor: "{colors.porcelain}"
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.fg}"
   button-danger:
     backgroundColor: "transparent"
     textColor: "{colors.alert-text}"
@@ -117,31 +155,31 @@ components:
     textColor: "{colors.alert-text}"
   button-ghost:
     backgroundColor: "transparent"
-    textColor: "{colors.porcelain-2}"
+    textColor: "{colors.fg-2}"
     typography: "{typography.signage}"
     rounded: "{rounded.md}"
     padding: "0 16px"
     height: "40px"
   input:
-    backgroundColor: "{colors.midnight}"
-    textColor: "{colors.porcelain}"
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.fg}"
     typography: "{typography.body}"
     rounded: "{rounded.md}"
     padding: "0 12px"
     height: "44px"
   panel:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.porcelain}"
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.fg}"
     rounded: "{rounded.xl}"
     padding: "24px"
   badge-arrived:
-    backgroundColor: "transparent"
-    textColor: "{colors.porcelain}"
+    backgroundColor: "{colors.done-ground}"
+    textColor: "{colors.done-text}"
     rounded: "{rounded.full}"
     padding: "2px 10px"
   badge-in-transit:
-    backgroundColor: "transparent"
-    textColor: "{colors.porcelain-2}"
+    backgroundColor: "{colors.wait-ground}"
+    textColor: "{colors.wait-text}"
     rounded: "{rounded.full}"
     padding: "2px 10px"
   badge-suspended:
@@ -150,14 +188,14 @@ components:
     rounded: "{rounded.full}"
     padding: "2px 10px"
   tab-move-money-selected:
-    backgroundColor: "{colors.panel-raised}"
-    textColor: "{colors.porcelain}"
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.fg}"
     typography: "{typography.signage}"
     rounded: "{rounded.md}"
     height: "44px"
   rail-station-active:
-    backgroundColor: "{colors.panel-raised}"
-    textColor: "{colors.porcelain}"
+    backgroundColor: "{colors.shell-on}"
+    textColor: "{colors.shell-on-fg}"
     typography: "{typography.signage}"
     rounded: "{rounded.md}"
     height: "44px"
@@ -176,52 +214,73 @@ components:
 
 Every operation is a metro line drawn in enamel on a midnight ground. KYC, top-up, transfer and withdrawal each run as a line whose stations are the real backend states (Registered, Screening, Verified; Requested, Charging, Credited; Requested, Held, Screening, Posted; Requested, Held, Paying out, Paid). The customer watches the train reach its terminus; the engineer opens the developer panel and sees the calls and pushes that moved it. The system refuses the fintech default of a balance hero over a feed of rounded cards with a violet accent: numerals are the texture, lines are the ornament, and nothing glows.
 
-The surface is flat enamel: a near-black navy page, one panel tone with a hairline outline, porcelain for text and for the one action colour. Colour is earned. Four line inks are strictly assigned to what money does, and scarlet appears only when something stopped. Type is Overpass, a Highway Gothic descendant, used for everything; uppercase tracked signage names stations, sections and buttons. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.
+The colours are B3 "Pine and mint" (see Colors): a mint-white or deep pine page, white or pine cards with a soft shadow, a pine shell, and one pine (light) or mint (dark) action colour. Four money colours are strictly assigned to what money does and own whole areas as flat tiles, and red appears only when something stopped. Type is Overpass, a Highway Gothic descendant, used for everything; uppercase tracked signage names stations, sections and buttons. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.
 
-The theme is dark only, pinned by the product (PRODUCT.md). Web and mobile share the world, the inks, the type and the saga line; they differ where the platform asks (navigation, sheet versus dock, Material roles) and in a few recorded drifts (see Do's and Don'ts and the platform notes in Components).
+There are two themes, light and dark, with a System / Light / Dark switch (System by default). Web and mobile share the world, the inks, the type and the saga line; they differ where the platform asks (navigation, sheet versus dock, Material roles) and in a few recorded drifts (see Do's and Don'ts and the platform notes in Components).
 
 **Key Characteristics:**
-- Midnight enamel ground, one panel tone, hairline rules; no gradients, no glass, no glow, no shadows.
-- Porcelain is text, station ticks and the only action colour.
-- Four line inks with fixed meanings; scarlet for alerts only.
+- Pine and mint in two lights; flat money tiles; only the balance card and the shell carry a gradient; soft card shadows, no glass, no glow.
+- One action colour: pine in light, mint in dark.
+- Four money colours with fixed meanings; red for alerts only.
 - Overpass everywhere, uppercase tracked signage, tabular figures wherever money or time appears.
 - Lines bend only at 45 and 90 degrees; stations are porcelain-rimmed circles, interchanges are larger rings.
 - One outcome owns the panel at the terminus.
 
 ## Colors
 
-A midnight-and-porcelain enamel palette with four strictly assigned line inks and one alert scarlet.
+**B3 "Pine and mint"**, picked by the user on 2026-12-22 from a canvas of rendered options (the mock-up is option B3
+on that canvas). It replaces the earlier light/dark pair and the Midnight Transit enamel. Two full themes with the same
+layout: light (pine on a mint-white page) and dark (mint on a deep pine page), chosen by a System / Light / Dark switch
+in both clients; System is the default. Every pair below was checked for WCAG AA (text 4.5:1, large text and control
+edges 3:1); `clients/web/lib/theme.test.ts` re-checks the web pairs from the stylesheet on every test run.
 
-### Primary
-- **Porcelain** (porcelain): body and heading text, station rims and filled stations, focus outlines, text selection, and the fill of every primary button (with midnight text). The only action colour.
+Web: every value is one `light-dark()` token in `clients/web/app/globals.css`, and components use only those tokens.
+Mobile: the same roles and names in `clients/mobile/lib/core/ui/colors.dart`.
 
-### Secondary (the line inks; meaning is fixed)
-- **Signal Green** (ink-in): money in. Top-up line, transfer received, positive ledger amounts.
-- **Signal Amber** (ink-out): transfer out. The sent-transfer line and its chips.
-- **Signal Cobalt** (ink-bank): withdrawal to a bank. The withdrawal line and its chips.
-- **Porcelain line** (porcelain): identity (KYC). The identity line is porcelain, and a porcelain terminus keeps a panel-coloured core so it stays visible.
+| Role | Light | Dark |
+|---|---|---|
+| page | #F1F7F4 | #08201A |
+| page tint (very soft, top right only on web) | #DDEFE7 | #0E3A2F |
+| card / raised / field | #FFFFFF / #E3F0EA / #F7FBF9 | #0F2E26 / #173B32 / #0A231D |
+| rule / edge (3:1 control edge) / track | #D3E5DC / #6A8C7F / #B9D3C8 | #21493E / #5F9A86 / #2C5A4D |
+| text / secondary / muted | #0F2A22 / #3A5A4E / #4D6B60 | #EEFAF5 / #C0E0D3 / #8FB8A8 |
+| shadow | rgb(11 77 60 / 0.10) | rgb(0 0 0 / 0.35) |
+| shell gradient (web rail and narrow top bar, phone header) | #0B4D3C to #0E6B52 | #051713 to #0A2A22 |
+| shell text / strong | #D3EDE2 / #FFFFFF | #B5D8CA / #FFFFFF |
+| shell active item ground / text | #FFFFFF / #0B4D3C | #5EE6B0 / #052219 |
+| bottom tab bar active pill / text | #D6F1E5 / #0B4D3C | #5EE6B0 / #052219 |
+| primary action / text on it | #0B6B50 / #FFFFFF | #5EE6B0 / #052219 |
+| balance card (118deg, 0 / 60% / 100%) / text | #0B5E47, #0C7A66, #16708C / #FFFFFF | #5EE6B0, #3CCFD1, #5AA9EE / #04201A |
 
-### Tertiary
-- **Alert Scarlet** (alert): strokes and fills for rejected, failed, declined, suspended and destructive only: failure branches, suspended badge borders, the refused panel's outline, danger buttons.
-- **Alert Scarlet Text** (alert-text on web, alert-text-mobile on Flutter): the same hue lifted for small text on midnight (the pure ink is too low for text).
-- **Alert Ground** (alert-ground; web canonical `color-mix(in oklab, #E21D2D 14%, #0B1230)`): the quiet fill behind suspended badges, service alerts and danger hover.
+Money colours, each as tile / tile text / chip / chip icon / line (strokes) / money text:
 
-### Neutral
-- **Midnight** (midnight): the page, the top bar, input fills on web, the knock-out ring around stations and the train.
-- **Enamel Panel** (panel): every panel, the station rail, the bottom tab bar on web, the developer panel, sheets and dialogs on mobile.
-- **Raised Enamel** (panel-raised; mobile `#101A3E`): hover and selected states inside a panel (rail item, selected tab, ledger row hover), notices on web, snack bars and the date picker header on mobile.
-- **Hairline** (rule): panel outlines, dividers, row rules, the top bar's bottom edge.
-- **Strong Rule** (rule-strong, web): unselected tab outlines, developer controls, neutral badge rims, scrollbar thumb.
-- **Control Boundary** (control, mobile): input and control outlines, dialog and sheet rims; 3:1 against the page.
-- **Porcelain tints** (web: porcelain-2, porcelain-3, porcelain-4, canonical `color-mix(in oklab, #F4F1EA 74% / 58% / 30%, #0B1230)`): secondary text, tertiary text and captions, and quiet track or disabled rims. Muted text is porcelain mixed into midnight, never a neutral grey.
-- **Muted / Faint** (mobile muted, faint): the Flutter equivalents of porcelain-2 and porcelain-3 (secondary text 8:1, tertiary 5:1 on the panel).
+| Money | Light | Dark |
+|---|---|---|
+| in (top-up, received) | #D9F4E6 / #0B4A33 / #10966A / #FFFFFF / #10966A / #0A7350 | #123A2E / #9DF0C9 / #34D39A / #062218 / #34D39A / #5FE3B0 |
+| out (transfer sent) | #FDEBC8 / #5A3600 / #E59A12 / #2E1A00 / #C77A00 / #8A5300 | #3D2C10 / #FFD991 / #F5B03A / #2A1800 / #F5B03A / #FFC864 |
+| bank (withdrawal) | #DCEBFB / #123E73 / #2F7BD8 / #FFFFFF / #2F7BD8 / #1F5FB0 | #142E4F / #A9D2FF / #5AA6FF / #04182F / #5AA6FF / #8EC2FF |
+| id (KYC identity) | #EEE3FB / #43217A / #8A55D6 / #FFFFFF / #8A55D6 / #6C3BB8 | #2E1F4D / #D9C6FF / #B08CFF / #1A0B38 / #B08CFF / #C9AEFF |
+
+| State | Light | Dark |
+|---|---|---|
+| done pill ground / text | #D9F4E6 / #0B4A33 | #123A2E / #9DF0C9 |
+| waiting pill ground / text | #FDEBC8 / #5A3600 | #3D2C10 / #FFD991 |
+| alert stroke / text / ground | #C8283A / #B3202C / #FDE3E5 | #FF6B7A / #FFA3AB / #4A1A26 |
+
+On the shell (dark pine in both themes) the brand mark's four strokes and the Live dot use the bright money texts:
+#5FE3B0 in, #FFC864 out, #8EC2FF bank, #C9AEFF identity. A QR code always sits on #FFFFFF.
 
 ### Named Rules
-**The Strict Ink Rule.** Green is money in, amber is transfer out, cobalt is withdrawal to a bank, porcelain is identity. An ink never decorates, never marks focus and never means something else.
+**The Flat Tile Rule.** Money tiles and chips are one flat colour each (tile-1 equals tile-2, chip-1 equals chip-2).
+Only the balance card and the shell carry a gradient; the page is nearly flat (one very soft tint, no washes).
 
-**The Scarlet Means Stopped Rule.** Scarlet appears only for rejected, failed, declined, suspended and destructive. Never for emphasis, never for a count, never for a brand moment.
+**The Owned Area Rule.** Each kind of money owns whole areas in its colour (tiles, rows, saga lines, the board):
+green is money in, amber is transfer out, blue is withdrawal to a bank, plum is identity. A money colour never
+decorates and never means something else.
 
-**The One Action Colour Rule.** Porcelain is the only colour of a pressable primary. Inks and scarlet colour lines and states, not buttons (the danger button is an outlined alert, not a fill).
+**The Red Means Stopped Rule.** Red appears only for rejected, failed, declined and destructive.
+
+**The Selected Tile Rule.** The selected Move money tile gets a 2px ring in its chip colour; unselected tiles have none.
 
 ## Typography
 
@@ -250,14 +309,14 @@ A midnight-and-porcelain enamel palette with four strictly assigned line inks an
 
 ## Layout
 
-**Web.** A left station rail (15.5rem, panel, hairline right edge) at 1024px and up; below that a sticky top bar with the compact wordmark and a fixed bottom tab bar. The main column is centred at a max width of 84rem with 16px side padding (32px from 640px) and 32px to 40px vertical padding. Panels stack with a 24px gap. The main column is a container: at 60rem of container width the wallet's balance panel and live line sit side by side (0.9fr / 1.1fr), as do the overview's journey and case list (0.85fr / 1.15fr). The departures board row is a three-column grid on phones and a six-column grid (chip, route, compact line, amount 8rem, status 8.5rem, clock 4rem) from 768px. The network map swaps from the wide 1080 x 420 drawing to the tall 360 x 760 drawing below 640px, where the map panel also goes full bleed.
+**Web.** A left station rail (15.5rem, panel, hairline right edge) at 1024px and up; below that a sticky top bar with the compact wordmark and a fixed bottom tab bar. The main column, the top line and the footer use the full width beside the rail (no max width), with 16px side padding (32px from 640px, 48px from 1536px) and 24px to 28px vertical padding. Wide screens add columns instead of leaving margins: from 96rem of container width the wallet is three columns (balance, live line and ledger over two; transfers and withdrawals side by side; Move money in the third), the overview's case tiles go three across from 100rem, Security's sections go two across from 72rem (three from 140rem), and onboarding puts the status beside the documents from 80rem. Prose stays under 68 to 72ch inside its panel; the wide network map is held to 36rem tall and centred. Panels stack with a 24px gap. The main column is a container: at 60rem of container width the wallet's balance panel and live line sit side by side (0.9fr / 1.1fr), as do the overview's journey and case list (0.85fr / 1.15fr). The departures board row is a three-column grid on phones and a six-column grid (chip, route, compact line, amount 8rem, status 8.5rem, clock 4rem) from 768px. The network map swaps from the wide 1080 x 420 drawing to the tall 360 x 760 drawing below 640px, where the map panel also goes full bleed.
 
 **Mobile.** Single column with 16px list padding and 20px panel padding. On tablets, every screen's content is held to a centred readable column of 720dp (`ContentWidth`); on a phone it changes nothing. The developer panel is a draggable bottom sheet.
 
 **Rhythm.** 4px base; the reused steps are 4, 8, 12, 16, 24 and 32px. Touch targets are at least 40px for web buttons, 44px for web tabs, inputs and rail items, 64px for web bottom tabs, and 48dp on mobile.
 
 ### Named Rules
-**The Readable Column Rule.** Content never stretches past 84rem on web or 720dp on a Flutter tablet; prose stays under 68ch.
+**The Fill The Screen Rule.** On web the layout fills the window and wide screens get more columns, never empty gutters; only prose is capped (68 to 72ch). On a Flutter tablet content stays in a 720dp column.
 
 ## Elevation & Depth
 

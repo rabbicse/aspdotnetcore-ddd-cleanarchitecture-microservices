@@ -44,7 +44,7 @@ export function DevPanel({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           onClick={onClose}
-          className="grid size-9 shrink-0 place-items-center rounded-ctl text-fg-2 hover:bg-raised hover:text-fg"
+          className="grid size-11 shrink-0 place-items-center rounded-ctl text-fg-2 hover:bg-raised hover:text-fg"
           aria-label="Close developer panel"
         >
           <CloseIcon className="size-4" />
@@ -60,7 +60,7 @@ export function DevPanel({ onClose }: { onClose: () => void }) {
               aria-pressed={filter === value}
               onClick={() => setFilter(value)}
               className={cx(
-                "min-h-8 rounded-ctl border px-2.5 text-[0.6875rem] font-bold",
+                "min-h-11 min-w-11 rounded-ctl border px-3 text-[0.8125rem] font-bold",
                 filter === value ? "border-fg text-fg" : "border-transparent text-fg-3 hover:text-fg",
               )}
             >
@@ -73,7 +73,7 @@ export function DevPanel({ onClose }: { onClose: () => void }) {
             type="button"
             aria-pressed={paused}
             onClick={() => devBus.setPaused(!paused)}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-ctl border border-edge px-2.5 text-[0.6875rem] font-bold text-fg-2 hover:border-fg-3 hover:text-fg"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-ctl border border-edge px-3 text-[0.8125rem] font-bold text-fg-2 hover:border-fg-3 hover:text-fg"
           >
             {paused ? <PlayIcon className="size-3.5" /> : <PauseIcon className="size-3.5" />}
             {paused ? "Resume" : "Pause"}
@@ -82,7 +82,7 @@ export function DevPanel({ onClose }: { onClose: () => void }) {
             type="button"
             onClick={() => devBus.clear()}
             disabled={entries.length === 0}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-ctl border border-edge px-2.5 text-[0.6875rem] font-bold text-fg-2 hover:border-fg-3 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-ctl border border-edge px-3 text-[0.8125rem] font-bold text-fg-2 hover:border-fg-3 hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ClearIcon className="size-3.5" />
             Clear

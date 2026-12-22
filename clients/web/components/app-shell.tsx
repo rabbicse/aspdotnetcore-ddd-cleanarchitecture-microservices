@@ -52,10 +52,10 @@ export function AppShell({ theme, children }: { theme: Theme; children: ReactNod
       <SideRail />
       <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
         <TopBar theme={theme} devOpen={panel.open} onToggleDev={panel.toggle} />
-        <main id="main" className="@container mx-auto w-full max-w-[84rem] flex-1 px-4 py-6 sm:px-8 lg:pt-7">
+        <main id="main" className="@container w-full min-w-0 flex-1 px-4 py-6 sm:px-8 lg:pt-7 2xl:px-12">
           {children}
         </main>
-        <footer className="mx-auto w-full max-w-[84rem] px-4 pb-8 pt-2 text-[0.875rem] text-fg-3 sm:px-8">
+        <footer className="w-full px-4 pb-8 pt-2 text-[0.875rem] text-fg-3 sm:px-8 2xl:px-12">
           A showcase client: amounts are demo money in BDT; nothing here moves real funds.
         </footer>
       </div>
@@ -86,7 +86,7 @@ function SideRail() {
                     aria-current={active ? "page" : undefined}
                     className={cx(
                       "flex min-h-11 items-center gap-3 rounded-ctl px-3.5 text-base font-semibold transition-colors duration-150",
-                      active ? "shell-active" : "hover:bg-white/10 hover:text-white",
+                      active ? "shell-active" : "hover:bg-shell-strong/10 hover:text-shell-strong",
                     )}
                   >
                     <Icon className="size-5 shrink-0" />
@@ -108,19 +108,19 @@ function ServiceStatus({ compact = false }: { compact?: boolean }) {
   const { realtime } = useDevBus();
   const time = useLocalTime();
   const live = realtime === "live";
-  const dot = <span aria-hidden className={cx("size-2.5 shrink-0 rounded-full", live ? "bg-[#5ff0b4]" : "border-2 border-current")} />;
+  const dot = <span aria-hidden className={cx("size-2.5 shrink-0 rounded-full", live ? "bg-mark-in" : "border-2 border-current")} />;
   if (compact) {
     return (
-      <span className="inline-flex items-center gap-2 text-[0.875rem] font-semibold text-white">
+      <span className="inline-flex items-center gap-2 text-[0.875rem] font-semibold text-shell-strong">
         {dot}
         {live ? "Live" : "Polling"}
       </span>
     );
   }
   return (
-    <div className="rounded-ctl bg-white/10 px-4 py-3.5">
+    <div className="rounded-ctl bg-shell-strong/10 px-4 py-3.5">
       <h2 className="sr-only">Service status</h2>
-      <div className="flex items-baseline justify-between gap-3 text-white">
+      <div className="flex items-baseline justify-between gap-3 text-shell-strong">
         <p className="flex items-center gap-2 font-bold" aria-live="polite">
           {dot}
           {live ? "Live" : "Polling"}
@@ -142,7 +142,7 @@ function TopBar({ theme, devOpen, onToggleDev }: { theme: Theme; devOpen: boolea
         <Wordmark compact />
         <ServiceStatus compact />
       </div>
-      <div className="mx-auto flex w-full max-w-[84rem] items-center justify-end gap-2.5 px-4 pt-4 sm:gap-3 sm:px-8">
+      <div className="flex w-full items-center justify-end gap-2.5 px-4 pt-4 sm:gap-3 sm:px-8 2xl:px-12">
         <div className="mr-auto min-w-0 flex-1 sm:flex-none">
           <IdentityControls />
         </div>
@@ -154,7 +154,7 @@ function TopBar({ theme, devOpen, onToggleDev }: { theme: Theme; devOpen: boolea
           aria-controls="dev-panel"
           title="Developer panel (`)"
           className={cx(
-            "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-3 text-[0.9375rem] font-semibold transition-colors duration-150 sm:px-4",
+            "inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[0.9375rem] font-semibold transition-colors duration-150 sm:px-4",
             devOpen ? "action-fill border-transparent" : "border-rule bg-card text-fg hover:bg-raised",
           )}
         >
@@ -182,7 +182,7 @@ function BottomTabs() {
                 aria-current={active ? "page" : undefined}
                 className={cx("flex min-h-16 flex-col items-center justify-center gap-1 px-0.5 py-1.5", active ? "text-fg" : "text-fg-3 hover:text-fg")}
               >
-                <span className={cx("grid h-7 w-12 place-items-center rounded-full", active && "shell-active bg-raised")}>
+                <span className={cx("grid h-7 w-12 place-items-center rounded-full", active && "tab-active")}>
                   <Icon className="size-5" />
                 </span>
                 <span className="w-full truncate text-center text-[0.75rem] font-semibold leading-tight">{link.label}</span>
@@ -211,10 +211,11 @@ function IdentityControls() {
       <div className="flex items-center gap-3 text-sm">
         <span className="inline-flex items-center gap-2 text-fg-2">
           <ShieldIcon className="size-5" />
-          {identity.user.roles.includes("operator") ? "Operator" : "Signed in"}
+          <span className="max-sm:sr-only">{identity.user.roles.includes("operator") ? "Operator" : "Signed in"}</span>
         </span>
         <Button
           variant="secondary"
+          className="max-sm:min-w-11 max-sm:px-3"
           onClick={async () => {
             await identity.signOut();
             // A full navigation: nothing the client router cached for the signed-in user survives.
@@ -223,7 +224,7 @@ function IdentityControls() {
           }}
         >
           <SignOutIcon className="size-4" />
-          Sign out
+          <span className="max-sm:sr-only">Sign out</span>
         </Button>
       </div>
     );

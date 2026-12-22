@@ -85,19 +85,19 @@ function RegistrationForm() {
 
   return (
     <Card title="Your details" tint="id">
-      <form onSubmit={submit} className="grid gap-5 sm:grid-cols-2">
+      <form onSubmit={submit} className="grid gap-5 @[36rem]:grid-cols-2 @[72rem]:grid-cols-3">
         <Field label="First name">{(props) => <Input {...props} name="firstName" autoComplete="given-name" maxLength={100} required />}</Field>
         <Field label="Last name">{(props) => <Input {...props} name="lastName" autoComplete="family-name" maxLength={100} required />}</Field>
         <Field label="Date of birth">
           {(props) => <Input {...props} name="dob" type="date" min="1900-01-01" max={today} autoComplete="bday" required />}
         </Field>
-        <div className="sm:col-span-2">
+        <div className="col-span-full">
           <details className="group rounded-ctl bg-raised px-4 py-3">
-            <summary className="flex cursor-pointer list-none items-center justify-between rounded text-sm font-semibold [&::-webkit-details-marker]:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded text-sm font-semibold [&::-webkit-details-marker]:hidden">
               Address (optional)
               <ChevronDownIcon className="size-4 text-fg-2 transition-transform duration-150 group-open:rotate-180" />
             </summary>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="mt-4 grid gap-4 @[36rem]:grid-cols-2 @[72rem]:grid-cols-3">
               <Field label="Street">{(props) => <Input {...props} name="street" autoComplete="street-address" maxLength={200} />}</Field>
               <Field label="City">{(props) => <Input {...props} name="city" autoComplete="address-level2" maxLength={200} />}</Field>
               <Field label="State / division">{(props) => <Input {...props} name="state" autoComplete="address-level1" maxLength={200} />}</Field>
@@ -106,16 +106,16 @@ function RegistrationForm() {
             </div>
           </details>
         </div>
-        <div className="sm:col-span-2">
+        <div className="col-span-full">
           <Notice title="Try the rejection path">
             Screening flags the fictional names on its seeded sanctions list. Register with one of them to watch KYC reject the
             customer.
           </Notice>
         </div>
-        <div className="sm:col-span-2">
+        <div className="col-span-full">
           <ErrorNotice error={error} />
         </div>
-        <div className="sm:col-span-2">
+        <div className="col-span-full">
           <Button type="submit" busy={busy}>
             Register
           </Button>
@@ -135,7 +135,7 @@ function CustomerStatus({ customerId }: { customerId: string }) {
   if (customer && (customer.status === "Verified" || customer.status === "Rejected")) {
     const rejected = customer.status === "Rejected";
     return (
-      <div className="grid gap-6 [&>*]:min-w-0">
+      <div className="grid items-start gap-6 @[80rem]:grid-cols-2 [&>*]:min-w-0">
         <section data-card aria-labelledby="kyc-status-title" className="card-shadow rounded-card bg-card p-5 sm:p-6">
           <h2 id="kyc-status-title" className="sr-only">
             KYC status
@@ -176,7 +176,7 @@ function CustomerStatus({ customerId }: { customerId: string }) {
   }
 
   return (
-    <div className="grid gap-6 [&>*]:min-w-0">
+    <div className="grid items-start gap-6 @[80rem]:grid-cols-2 [&>*]:min-w-0">
       <Card title="KYC status" tint="id" actions={customer && <StatusBadge status={customer.status} />}>
         {(customer === null || customer?.status === "Pending") && <SagaLine saga={kycSaga(customer?.status ?? null)} className="mb-6 max-w-2xl" />}
         {customer === null && (

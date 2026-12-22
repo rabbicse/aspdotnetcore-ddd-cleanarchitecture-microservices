@@ -119,8 +119,8 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
   const held = current.balance - current.availableBalance;
 
   return (
-    <div className="grid items-start gap-5 @[60rem]:grid-cols-[minmax(0,1.85fr)_minmax(21rem,1fr)] [&>*]:min-w-0">
-      <section aria-label="Balance" data-card className="balance-card card-shadow rounded-card p-6 sm:px-8 sm:py-7">
+    <div className="grid items-start gap-5 @[60rem]:grid-cols-[minmax(0,1.85fr)_minmax(21rem,1fr)] @[96rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(26rem,0.9fr)] [&>*]:min-w-0">
+      <section aria-label="Balance" data-card className="balance-card card-shadow rounded-card p-6 sm:px-8 sm:py-7 @[96rem]:col-span-2">
         <p className="font-semibold">Available balance</p>
         <p className="mt-1 text-[2.75rem] font-extrabold leading-none tracking-[-0.035em] sm:text-[4rem]">
           <Money minor={current.availableBalance} />
@@ -148,7 +148,7 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
       </section>
 
       {/* On a wide screen the forms stay in view, beside everything they change. */}
-      <div className="@[60rem]:sticky @[60rem]:top-5 @[60rem]:col-start-2 @[60rem]:row-span-5 @[60rem]:row-start-1">
+      <div className="@[60rem]:sticky @[60rem]:top-5 @[60rem]:col-start-2 @[60rem]:row-span-5 @[60rem]:row-start-1 @[96rem]:col-start-3 @[96rem]:row-span-4">
         <MoveMoney
           topUp={<TopUpForm walletId={walletId} keys={keys} onDone={refresh} onTrack={setTopUp} onBoard={setBoard} />}
           send={<TransferForm wallet={current} keys={keys} onStarted={refresh} follow={transfers.items} onBoard={setBoard} />}
@@ -156,13 +156,15 @@ function WalletDashboard({ initial }: { initial: Wallet }) {
         />
       </div>
 
-      <div className="grid gap-5">
+      <div className="grid gap-5 @[96rem]:col-span-2">
         {wallet.error && <ErrorNotice error={wallet.error} />}
         <LiveLine walletId={walletId} topUp={topUp} transfers={transfers.items} withdrawals={withdrawals.items} hide={board?.key} />
       </div>
       <TransfersCard walletId={walletId} history={transfers} />
       <WithdrawalsCard history={withdrawals} />
-      <LedgerCard history={ledger} />
+      <div className="@[96rem]:col-span-2">
+        <LedgerCard history={ledger} />
+      </div>
     </div>
   );
 }

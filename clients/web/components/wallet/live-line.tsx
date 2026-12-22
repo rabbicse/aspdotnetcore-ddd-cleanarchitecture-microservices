@@ -60,7 +60,7 @@ export function LiveLine({
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
             <MoneyChip tint={tintOf(train.saga.line)} />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-36">
               <h2 className="text-[1.1875rem] font-bold leading-tight tracking-tight">{train.saga.name}</h2>
               <p className="text-[0.9375rem] text-fg-3">{formatClock(train.at)}</p>
             </div>

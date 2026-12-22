@@ -75,7 +75,7 @@ export function SecurityScreen() {
         title="Security"
         description="How you sign in. Chabi, the platform's identity provider, keeps all of this; the wallet services only check the tokens it issues."
       />
-      <div className="flex flex-col gap-6">
+      <div className="grid items-start gap-6 @[72rem]:grid-cols-2 @[140rem]:grid-cols-3 [&>*]:min-w-0">
         <ProfileSection profile={profile.data} error={profile.error} />
         <TotpSection status={mfa.data} error={mfa.error} onChanged={mfa.refresh} />
         <KeysSection mfaOn={mfa.data?.enabled ?? false} onChanged={mfa.refresh} />
@@ -255,7 +255,7 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
                   alt="QR code for your authenticator app"
                   width={176}
                   height={176}
-                  className="rounded-ctl bg-white p-2"
+                  className="rounded-ctl bg-qr-ground p-2"
                 />
               )}
               <div className="flex min-w-0 flex-col gap-1 text-sm">
@@ -267,7 +267,7 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
               </div>
             </div>
             <form onSubmit={confirm} className="flex flex-wrap items-end gap-3">
-              <div className="w-48">
+              <div className="w-full sm:w-48">
                 <Field label="Code from the app">
                   {(props) => <Input {...props} name="code" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required />}
                 </Field>
@@ -283,7 +283,7 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
         ) : (
           <form onSubmit={begin} className="flex flex-wrap items-end gap-3">
             <Badge>Off</Badge>
-            <div className="w-64">
+            <div className="w-full sm:w-64">
               <Field label="Your password">{(props) => <Input {...props} name="password" type="password" autoComplete="current-password" required />}</Field>
             </div>
             <Button type="submit" busy={action.busy === "begin"}>
@@ -302,10 +302,10 @@ function TotpSection({ status, error, onChanged }: { status: MfaStatus | undefin
             <span>{status.recovery_codes_left} recovery codes left</span>
           </p>
           <form onSubmit={manage} className="flex flex-wrap items-end gap-3">
-            <div className="w-56">
+            <div className="w-full sm:w-56">
               <Field label="Your password">{(props) => <Input {...props} name="password" type="password" autoComplete="current-password" required />}</Field>
             </div>
-            <div className="w-44">
+            <div className="w-full sm:w-44">
               <Field label="Code">{(props) => <Input {...props} name="code" autoComplete="one-time-code" maxLength={32} required />}</Field>
             </div>
             <Button type="submit" value="codes" variant="secondary" busy={action.busy === "codes"}>
@@ -407,7 +407,7 @@ function CredentialList({
               </div>
               {removing === key.id && (
                 <form onSubmit={(event) => confirmRemove(event, key.id)} className="flex flex-wrap items-end gap-3">
-                  <div className="w-56">
+                  <div className="w-full sm:w-56">
                     <Field label="Your password">{(props) => <Input {...props} name="password" type="password" autoComplete="current-password" required />}</Field>
                   </div>
                   <Button type="submit" variant="danger" busy={action.busy === `remove:${key.id}`}>
@@ -428,14 +428,14 @@ function CredentialList({
         cannotAdd
       ) : (
         <form onSubmit={add} className="flex flex-wrap items-end gap-3">
-          <div className="w-44">
+          <div className="w-full sm:w-44">
             <Field label={`${label} name`}>{(props) => <Input {...props} name="name" maxLength={64} placeholder={kind === "passkey" ? "Laptop" : "Office key"} />}</Field>
           </div>
-          <div className="w-56">
+          <div className="w-full sm:w-56">
             <Field label="Your password">{(props) => <Input {...props} name="password" type="password" autoComplete="current-password" required />}</Field>
           </div>
           {needsCode && (
-            <div className="w-40">
+            <div className="w-full sm:w-40">
               <Field label="Code">{(props) => <Input {...props} name="code" autoComplete="one-time-code" maxLength={32} required />}</Field>
             </div>
           )}
@@ -506,10 +506,10 @@ function PasswordSection() {
   return (
     <Section icon={TerminalIcon} tint="bank" title="Password" description="Changing it signs out every other device; this one stays signed in.">
       <form onSubmit={change} className="flex flex-wrap items-end gap-3" onChange={() => setDone(false)}>
-        <div className="w-56">
+        <div className="w-full sm:w-56">
           <Field label="Current password">{(props) => <Input {...props} name="current" type="password" autoComplete="current-password" required />}</Field>
         </div>
-        <div className="w-56">
+        <div className="w-full sm:w-56">
           <Field label="New password">{(props) => <Input {...props} name="next" type="password" autoComplete="new-password" minLength={8} required />}</Field>
         </div>
         <Button type="submit" busy={action.busy === "change"}>

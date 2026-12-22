@@ -126,7 +126,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
         <p className="mt-4 text-center text-sm text-fg-3">
           <button
             type="button"
-            className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg"
+            className="min-h-11 font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg"
             onClick={() => {
               setMfa(null);
               setError(null);
@@ -179,7 +179,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
       </Card>
       <div className="mt-5 flex flex-col items-center gap-2.5 text-sm text-fg-3">
         {!register && (
-          <Link href="/forgot-password" className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg">
+          <Link href="/forgot-password" className="inline-flex min-h-11 items-center font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg">
             Forgot your password?
           </Link>
         )}
@@ -187,7 +187,7 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
           {register ? "Already have an account?" : "New here?"}{" "}
           <button
             type="button"
-            className="font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg"
+            className="min-h-11 font-semibold text-fg underline decoration-fg-3 underline-offset-4 hover:decoration-fg"
             onClick={() => {
               setRegister(!register);
               setError(null);

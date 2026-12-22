@@ -18,4 +18,4 @@ export function themeCookieValue(theme: Theme): string {
 }
 
 /** The page grounds, for the browser's own chrome (`theme-color`). Same values as --shell-1 in app/globals.css. */
-export const themeColors = { light: "#0b6a6e", dark: "#170f38" } as const;
+export const themeColors = { light: "#0b4d3c", dark: "#051713" } as const;

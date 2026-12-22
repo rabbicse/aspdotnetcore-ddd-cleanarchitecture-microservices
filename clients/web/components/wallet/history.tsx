@@ -162,7 +162,7 @@ export function LedgerCard({ history }: { history: History<LedgerEntry> }) {
               <caption className="sr-only">Ledger entries, newest first</caption>
               <thead>
                 <tr className="text-left text-[0.875rem] text-fg-3">
-                  <th scope="col" className="px-2 pb-2 font-semibold">When</th>
+                  <th scope="col" className="hidden px-2 pb-2 font-semibold @[30rem]:table-cell">When</th>
                   <th scope="col" className="px-2 pb-2 font-semibold">Kind</th>
                   <th scope="col" className="hidden px-2 pb-2 font-semibold sm:table-cell">Posting</th>
                   <th scope="col" className="px-2 pb-2 text-right font-semibold">Amount</th>
@@ -171,12 +171,14 @@ export function LedgerCard({ history }: { history: History<LedgerEntry> }) {
               <tbody className="divide-y divide-rule border-t border-rule">
                 {items.map((entry) => (
                   <tr key={entry.entryId} className="transition-colors hover:bg-raised">
-                    <td className="px-2 py-2.5 tabular-nums text-fg-3 sm:whitespace-nowrap">{formatTime(entry.createdOn)}</td>
+                    <td className="hidden whitespace-nowrap px-2 py-2.5 tabular-nums text-fg-3 @[30rem]:table-cell">{formatTime(entry.createdOn)}</td>
                     <td className="px-2 py-2.5">
                       <span className="inline-flex items-center gap-2.5 whitespace-nowrap">
                         <LineChip line={ledgerLine(entry)} className="w-4" />
                         {humanize(entry.kind)}
                       </span>
+                      {/* A narrow card has no When column: the time goes under the kind. */}
+                      <span className="block pl-[1.625rem] text-[0.8125rem] tabular-nums text-fg-3 @[30rem]:hidden">{formatTime(entry.createdOn)}</span>
                     </td>
                     <td className="hidden px-2 py-2.5 sm:table-cell">
                       <ShortId value={entry.postingId} />

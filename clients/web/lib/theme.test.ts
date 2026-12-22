@@ -58,6 +58,7 @@ describe("contrast of both themes", () => {
     ["shell-fg", "shell-2"],
     ["shell-on-fg", "shell-on-1"],
     ["shell-on-fg", "shell-on-2"],
+    ["tab-on-fg", "tab-on"],
   ];
   const strokes: [string, string][] = [
     ...["in", "out", "bank", "id"].flatMap((m): [string, string][] => [

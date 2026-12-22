@@ -1,11 +1,12 @@
 @import "tailwindcss";
 
 /*
- * Digital Wallet in two lights (DESIGN.md, .impeccable/surfaces/clients-web.md): Daylight (light) and Film colours
- * (dark). Every colour is one light-dark() pair; `color-scheme` picks the side, from <html data-theme="light|dark">
- * or, without it, from the system. Nothing else in the app may hold a colour.
+ * Digital Wallet in two lights, B3 "Pine and mint" (DESIGN.md, .impeccable/surfaces/clients-web.md), the palette the
+ * user picked on 2026-12-22. Every colour is one light-dark() pair; `color-scheme` picks the side, from
+ * <html data-theme="light|dark"> or, without it, from the system. Nothing else in the app may hold a colour.
  *
- * Each kind of money has its own colour and owns whole areas with it (data-money below):
+ * Each kind of money has its own colour and owns whole areas with it (data-money below). Tiles and chips are flat
+ * (tile-1 == tile-2, chip-1 == chip-2); only the balance card and the shell keep a gradient.
  *   in    green  top-up, transfer received     out  amber  transfer sent
  *   bank  blue   withdrawal to a bank          id   plum   identity (KYC)
  * Red is for what stopped: rejected, failed, declined, destructive.
@@ -13,81 +14,91 @@
 :root {
   color-scheme: light dark;
 
-  --page: light-dark(#eef5f6, #1d1640);
-  --wash-1: light-dark(#d8eef0, #5b2a86);
-  --wash-2: light-dark(#e4ecfb, #124a6e);
-  --card: light-dark(#ffffff, #2e2558);
-  --raised: light-dark(#e2eef0, #3b3070);
-  --field: light-dark(#f5fafb, #191233);
-  --rule: light-dark(#d7e5e8, #463a86);
-  --edge: light-dark(#6c8b94, #8f82d0);
-  --track: light-dark(#bdd0d5, #5d50a3);
-  --fg: light-dark(#0c2b33, #fbf8ff);
-  --fg-2: light-dark(#3b5860, #ddd5f5);
-  --fg-3: light-dark(#4f6c75, #bdb3e0);
-  --shade: light-dark(rgb(8 60 74 / 0.08), rgb(8 4 32 / 0.3));
+  --page: light-dark(#f1f7f4, #08201a);
+  --wash-1: light-dark(#ddefe7, #0e3a2f);
+  --wash-2: light-dark(#dceef1, #0b2e3a);
+  --card: light-dark(#ffffff, #0f2e26);
+  --raised: light-dark(#e3f0ea, #173b32);
+  --field: light-dark(#f7fbf9, #0a231d);
+  --rule: light-dark(#d3e5dc, #21493e);
+  --edge: light-dark(#6a8c7f, #5f9a86);
+  --track: light-dark(#b9d3c8, #2c5a4d);
+  --fg: light-dark(#0f2a22, #eefaf5);
+  --fg-2: light-dark(#3a5a4e, #c0e0d3);
+  --fg-3: light-dark(#4d6b60, #8fb8a8);
+  --shade: light-dark(rgb(11 77 60 / 0.1), rgb(0 0 0 / 0.35));
 
-  --shell-1: light-dark(#0b6a6e, #170f38);
-  --shell-2: light-dark(#084a5c, #14284f);
-  --shell-fg: light-dark(#cfeaea, #cfc6ee);
+  --shell-1: light-dark(#0b4d3c, #051713);
+  --shell-2: light-dark(#0e6b52, #0a2a22);
+  --shell-fg: light-dark(#d3ede2, #b5d8ca);
   --shell-strong: #ffffff;
-  --shell-on-1: light-dark(#ffffff, #a78bfa);
-  --shell-on-2: light-dark(#ffffff, #f472b6);
-  --shell-on-fg: light-dark(#084a5c, #1b0f3a);
+  --shell-on-1: light-dark(#ffffff, #5ee6b0);
+  --shell-on-2: light-dark(#ffffff, #5ee6b0);
+  --shell-on-fg: light-dark(#0b4d3c, #052219);
+  /* The narrow screens' bottom tab bar: the active page is a pill on the card. */
+  --tab-on: light-dark(#d6f1e5, #5ee6b0);
+  --tab-on-fg: light-dark(#0b4d3c, #052219);
+  /* The mark's four strokes and the Live dot, on the shell (dark green in both themes). */
+  --mark-in: #5fe3b0;
+  --mark-out: #ffc864;
+  --mark-bank: #8ec2ff;
+  --mark-id: #c9aeff;
+  /* A QR code is read by a camera: always dark modules on white. */
+  --qr-ground: #ffffff;
 
-  --action: light-dark(#084a5c, #ff9a3d);
-  --action-1: light-dark(#084a5c, #ffcf3f);
-  --action-2: light-dark(#084a5c, #ff9a3d);
-  --on-action: light-dark(#ffffff, #2a1400);
+  --action: light-dark(#0b6b50, #5ee6b0);
+  --action-1: light-dark(#0b6b50, #5ee6b0);
+  --action-2: light-dark(#0b6b50, #5ee6b0);
+  --on-action: light-dark(#ffffff, #052219);
 
-  --balance-1: light-dark(#0a7f78, #ffd23f);
-  --balance-2: light-dark(#0b6f9c, #ff8a3d);
-  --balance-3: light-dark(#3257cf, #ff6a80);
-  --balance-fg: light-dark(#ffffff, #2a0f16);
+  --balance-1: light-dark(#0b5e47, #5ee6b0);
+  --balance-2: light-dark(#0c7a66, #3ccfd1);
+  --balance-3: light-dark(#16708c, #5aa9ee);
+  --balance-fg: light-dark(#ffffff, #04201a);
 
-  --in-line: light-dark(#0c9f6e, #2fe0a0);
-  --in-text: light-dark(#08744c, #4cf0b2);
-  --in-tile-1: light-dark(#d3f5e5, #3fe08f);
-  --in-tile-2: light-dark(#d3f5e5, #1fd3dc);
-  --in-tile-fg: light-dark(#064b34, #0d1030);
-  --in-chip-1: light-dark(#0c9f6e, #3fe08f);
-  --in-chip-2: light-dark(#0c9f6e, #1fd3dc);
-  --in-chip-fg: light-dark(#ffffff, #0d1030);
+  --in-line: light-dark(#10966a, #34d39a);
+  --in-text: light-dark(#0a7350, #5fe3b0);
+  --in-tile-1: light-dark(#d9f4e6, #123a2e);
+  --in-tile-2: light-dark(#d9f4e6, #123a2e);
+  --in-tile-fg: light-dark(#0b4a33, #9df0c9);
+  --in-chip-1: light-dark(#10966a, #34d39a);
+  --in-chip-2: light-dark(#10966a, #34d39a);
+  --in-chip-fg: light-dark(#ffffff, #062218);
 
-  --out-line: light-dark(#d97f00, #ffb52e);
-  --out-text: light-dark(#8a5200, #ffc24a);
-  --out-tile-1: light-dark(#ffe9bd, #ffcf3f);
-  --out-tile-2: light-dark(#ffe9bd, #ff9a3d);
-  --out-tile-fg: light-dark(#5c3500, #0d1030);
-  --out-chip-1: light-dark(#f5a524, #ffcf3f);
-  --out-chip-2: light-dark(#f5a524, #ff9a3d);
-  --out-chip-fg: light-dark(#3d2000, #0d1030);
+  --out-line: light-dark(#c77a00, #f5b03a);
+  --out-text: light-dark(#8a5300, #ffc864);
+  --out-tile-1: light-dark(#fdebc8, #3d2c10);
+  --out-tile-2: light-dark(#fdebc8, #3d2c10);
+  --out-tile-fg: light-dark(#5a3600, #ffd991);
+  --out-chip-1: light-dark(#e59a12, #f5b03a);
+  --out-chip-2: light-dark(#e59a12, #f5b03a);
+  --out-chip-fg: light-dark(#2e1a00, #2a1800);
 
-  --bank-line: light-dark(#3867f0, #6aacff);
-  --bank-text: light-dark(#2b52cc, #9cc8ff);
-  --bank-tile-1: light-dark(#dbe5ff, #5fb4ff);
-  --bank-tile-2: light-dark(#dbe5ff, #a98bff);
-  --bank-tile-fg: light-dark(#17317f, #0d1030);
-  --bank-chip-1: light-dark(#3867f0, #5fb4ff);
-  --bank-chip-2: light-dark(#3867f0, #a98bff);
-  --bank-chip-fg: light-dark(#ffffff, #0d1030);
+  --bank-line: light-dark(#2f7bd8, #5aa6ff);
+  --bank-text: light-dark(#1f5fb0, #8ec2ff);
+  --bank-tile-1: light-dark(#dcebfb, #142e4f);
+  --bank-tile-2: light-dark(#dcebfb, #142e4f);
+  --bank-tile-fg: light-dark(#123e73, #a9d2ff);
+  --bank-chip-1: light-dark(#2f7bd8, #5aa6ff);
+  --bank-chip-2: light-dark(#2f7bd8, #5aa6ff);
+  --bank-chip-fg: light-dark(#ffffff, #04182f);
 
-  --id-line: light-dark(#9a4bcb, #f58bd0);
-  --id-text: light-dark(#7a34a8, #ffa6da);
-  --id-tile-1: light-dark(#f1e0fa, #ff9ad8);
-  --id-tile-2: light-dark(#f1e0fa, #c49bff);
-  --id-tile-fg: light-dark(#4f1c73, #0d1030);
-  --id-chip-1: light-dark(#9a4bcb, #ff9ad8);
-  --id-chip-2: light-dark(#9a4bcb, #c49bff);
-  --id-chip-fg: light-dark(#ffffff, #0d1030);
+  --id-line: light-dark(#8a55d6, #b08cff);
+  --id-text: light-dark(#6c3bb8, #c9aeff);
+  --id-tile-1: light-dark(#eee3fb, #2e1f4d);
+  --id-tile-2: light-dark(#eee3fb, #2e1f4d);
+  --id-tile-fg: light-dark(#43217a, #d9c6ff);
+  --id-chip-1: light-dark(#8a55d6, #b08cff);
+  --id-chip-2: light-dark(#8a55d6, #b08cff);
+  --id-chip-fg: light-dark(#ffffff, #1a0b38);
 
-  --done-ground: light-dark(#d3f5e5, #1b5752);
-  --done-text: light-dark(#065f41, #9af7d2);
-  --wait-ground: light-dark(#ffe9bd, #5b3c2c);
-  --wait-text: light-dark(#5c3500, #ffd78a);
-  --alert: light-dark(#d92d3a, #ff5f6d);
+  --done-ground: light-dark(#d9f4e6, #123a2e);
+  --done-text: light-dark(#0b4a33, #9df0c9);
+  --wait-ground: light-dark(#fdebc8, #3d2c10);
+  --wait-text: light-dark(#5a3600, #ffd991);
+  --alert: light-dark(#c8283a, #ff6b7a);
   --alert-text: light-dark(#b3202c, #ffa3ab);
-  --alert-ground: light-dark(#fde3e5, #54203f);
+  --alert-ground: light-dark(#fde3e5, #4a1a26);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -164,22 +175,17 @@
 }
 
 @layer components {
+  /* Flat: a tile and its chip are one colour each (B3). */
   .m-tile {
-    background-image: linear-gradient(118deg, var(--m-tile-1), var(--m-tile-2));
+    background-color: var(--m-tile-1);
     color: var(--m-tile-fg);
   }
   .m-chip {
-    background-image: linear-gradient(118deg, var(--m-chip-1), var(--m-chip-2));
+    background-color: var(--m-chip-1);
     color: var(--m-chip-fg);
   }
-  /* The chip on a tile: the solid colour on a tint (light), a darker well in the gradient (dark). */
-  .m-tile .tile-chip {
-    background-image: none;
-    background-color: light-dark(var(--m-chip-1), rgb(10 8 40 / 0.16));
-    color: light-dark(var(--m-chip-fg), var(--m-tile-fg));
-  }
   .balance-card {
-    background-image: linear-gradient(117deg, var(--balance-1), var(--balance-2) 58%, var(--balance-3));
+    background-image: linear-gradient(118deg, var(--balance-1), var(--balance-2) 60%, var(--balance-3));
     color: var(--balance-fg);
   }
   .shell {
@@ -187,11 +193,15 @@
     color: var(--shell-fg);
   }
   .shell-active {
-    background-image: linear-gradient(95deg, var(--shell-on-1), var(--shell-on-2));
+    background-color: var(--shell-on-1);
     color: var(--shell-on-fg);
   }
+  .tab-active {
+    background-color: var(--tab-on);
+    color: var(--tab-on-fg);
+  }
   .action-fill {
-    background-image: linear-gradient(95deg, var(--action-1), var(--action-2));
+    background-color: var(--action);
     color: var(--on-action);
   }
   .card-shadow {
@@ -212,6 +222,9 @@
   --color-fg: var(--fg);
   --color-fg-2: var(--fg-2);
   --color-fg-3: var(--fg-3);
+  --color-shell-strong: var(--shell-strong);
+  --color-mark-in: var(--mark-in);
+  --color-qr-ground: var(--qr-ground);
   --color-action: var(--action);
   --color-on-action: var(--on-action);
   --color-in-line: var(--in-line);
@@ -242,15 +255,14 @@ body {
   caret-color: var(--action);
 }
 
-/* The page's two washes, fixed behind everything that scrolls. */
+/* One very soft tint at the top right, fixed behind everything that scrolls (B3 keeps the page nearly flat). */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(80rem 52rem at 100% 0, var(--wash-1), transparent 70%),
-    radial-gradient(72rem 52rem at 10% 100%, var(--wash-2), transparent 70%),
+    radial-gradient(60rem 36rem at 100% 0, var(--wash-1), transparent 70%),
     var(--page);
 }
 
@@ -395,7 +407,8 @@ input[type="file"]::file-selector-button {
   .action-fill,
   .m-tile,
   .balance-card,
-  .shell-active {
+  .shell-active,
+  .tab-active {
     border: 1px solid ButtonText;
   }
 }
