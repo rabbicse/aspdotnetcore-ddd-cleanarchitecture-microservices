@@ -441,6 +441,7 @@ the presigned URL, `complete`, then download through a presigned URL and compare
 | All nodes up | 10/10 uploads (`PUT` 200, `complete` 204), 10/10 downloads match |
 | `minio-2` stopped | 20/20 uploads in each run, all downloads match; the first uploads after the stop were slow (run 1: 15 uploads in 38 s; run 2: one `PUT` 10 s, one 2 s); `mc` straight after `docker stop` and `docker kill`: 25/25 `PUT`s, at most 458 ms. `MinioNodeOffline`, `MinioDrivesOffline` firing after about 90 s |
 | `minio-3` stopped too | uploads `PUT` `503` (3/3), `complete` `409`; downloads 30/30 match; `/minio/health/cluster` `503`; `MinioWriteQuorumLost` firing after 74 s |
-| `minio-2` back | without `minio-heal`: still 19 of 33 objects on its drive after 275 s; reading an object healed it; `mc admin heal -r` healed the other 12 in 1 s. A heal in the first seconds after the start healed 0 of 31, hence `minio-heal`'s minute of settling |
+| `minio-3` back (with `minio-2` still down) | before `MINIO_DNS_CACHE_TTL`: 2/5 and 4/5 uploads `503` 10 s later, and once the cluster stayed below write quorum for 10 minutes (wrong peer address, above); with it: 40/40 `PUT`s, one a second from the start, the first 416 ms |
+| `minio-2` back | without `minio-heal`: still 19 of 33 objects on its drive after 275 s; reading an object healed it; `mc admin heal -r` healed the other 12 in 1 s. A heal in the first seconds after the start healed 0 of 31, hence `minio-heal`'s minute of settling; with it, 52 of 60 objects healed 51-57 s after the start, all 60 on the drive |
 | HAProxy stopped | `PUT`s refused (2/2), `complete` `504` after 30 s, `download-url` `200` but the `GET` refused; `MinioClusterUnreachable` firing; after the start 3/3 uploads, all 34 downloads match |
 
