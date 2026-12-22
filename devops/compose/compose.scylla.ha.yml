@@ -22,6 +22,8 @@ services:
     command:
       - --smp=1
       - --memory=${SCYLLA_MEMORY:-750M}
+      - --reserve-memory=${SCYLLA_RESERVE_MEMORY:-200M}
+      - --max-networking-io-control-blocks=1000
       - --overprovisioned=1
       - --developer-mode=1
       - --seeds=scylla
@@ -38,6 +40,8 @@ services:
     command:
       - --smp=1
       - --memory=${SCYLLA_MEMORY:-750M}
+      - --reserve-memory=${SCYLLA_RESERVE_MEMORY:-200M}
+      - --max-networking-io-control-blocks=1000
       - --overprovisioned=1
       - --developer-mode=1
       - --seeds=scylla

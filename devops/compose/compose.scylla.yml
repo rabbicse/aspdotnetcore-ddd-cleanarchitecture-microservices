@@ -10,7 +10,11 @@
 # nodes with RF 3.
 #
 # Sizing: one shard (--smp 1) and SCYLLA_MEMORY (750M) of memory per node, --overprovisioned (shares the CPU with
-# the rest of the stack), --developer-mode (no I/O tuning or production checks). A production node gets whole cores
+# the rest of the stack), --developer-mode (no I/O tuning or production checks). --reserve-memory (200M) is what
+# Seastar leaves to the rest of the container: its default (1.5 GB) would exceed SCYLLA_MEM_LIMIT and Scylla would
+# refuse to start ("insufficient physical memory"). --max-networking-io-control-blocks=1000 (default 10000) keeps a
+# node's Linux AIO contexts near 2000: with the default, three nodes need more than the common fs.aio-max-nr of 65536
+# and the third one fails ("does not satisfy minimum AIO requirements"). Plenty for a dev stack's connection count. A production node gets whole cores
 # and most of the machine's memory. ScyllaDB 2026.1 is an LTS line under the ScyllaDB Source Available License (free
 # up to its limits, far above a dev stack).
 
@@ -33,6 +37,8 @@ services:
     command:
       - --smp=1
       - --memory=${SCYLLA_MEMORY:-750M}
+      - --reserve-memory=${SCYLLA_RESERVE_MEMORY:-200M}
+      - --max-networking-io-control-blocks=1000
       - --overprovisioned=1
       - --developer-mode=1
       - --seeds=scylla

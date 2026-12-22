@@ -330,7 +330,7 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `ANALYTICS_RECENT_DAYS` | analytics | `7` | days before today the recent refresh rewrites (it reads twice that many days of facts) |
 | `ANALYTICS_REBUILD_INTERVAL` | analytics | `24h` | how often (and on every consumer start) the daily aggregates are rebuilt from all facts |
 | `SCYLLA_CQL_PORT` | scylla | 19042 | host port of the first node's CQL (loopback only) |
-| `SCYLLA_MEMORY`, `SCYLLA_MEM_LIMIT` | scylla | `750M`, `1200m` | memory Scylla gives itself per node (`--memory`) and the container's limit |
+| `SCYLLA_MEMORY`, `SCYLLA_MEM_LIMIT`, `SCYLLA_RESERVE_MEMORY` | scylla | `750M`, `1200m`, `200M` | memory Scylla gives itself per node (`--memory`), the container's limit, and what Seastar leaves outside its own memory (`--reserve-memory`; its default, 1.5 GB, does not fit the limit and Scylla refuses to start) |
 | `SCYLLA_IMAGE` | scylla | `scylladb/scylla:2026.1.18` | the ScyllaDB image (2026.1 LTS) |
 
 ### PostgreSQL and PgBouncer
@@ -590,6 +590,9 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
   storyline does not need): `scylla` (`scylladb/scylla:2026.1.18`, one shard, `--memory 750M`, `--overprovisioned`,
   `--developer-mode`; CQL on `127.0.0.1:19042`) and the one-shot `scylla-init`, which creates the keyspace
   `wallet_activity` (`NetworkTopologyStrategy`, `datacenter1: 1`) and the tables of `scylla/wallet-activity.cql`.
+- Each node runs with `--reserve-memory 200M` (Seastar's default reserve, 1.5 GB, does not fit the container limit)
+  and `--max-networking-io-control-blocks 1000` (about 2000 Linux AIO contexts a node instead of more than 20000; with
+  the default three nodes exceed the usual `fs.aio-max-nr` of 65536 and the third refuses to start).
 - With `wallet`, `compose.wallet.scylla.yml` sets `WalletActivity__Enabled=true` and the contact points on
   `wallet-api` and `wallet-worker`; the worker then runs the projection in the consumer group `wallet-activity`.
   Without the overlay the feed is off and `GET /api/wallets/{id}/activity` answers `503` "The activity feed is turned
