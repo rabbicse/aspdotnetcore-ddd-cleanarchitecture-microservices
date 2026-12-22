@@ -1,0 +1,69 @@
+# Alerts for the ha overlay's EventStoreDB cluster (compose.eventstore.ha.yml: eventstore, eventstore-2, eventstore-3).
+# Loaded only with ha (alerts-ha, like ha.rules.yml); the series come from each node's /metrics (Prometheus job
+# "eventstore", observability/scrape.d.ha/eventstore.yml). eventstore_statuses{name="Node"} carries the node's state
+# in its "status" label (Leader, Follower, PreLeader, CatchingUp, ...). Unit tests: eventstore.rules.test.yml.
+# Runbook: docs/manual/11-operations.md, "High availability" (Losing a node).
+groups:
+  - name: eventstore-cluster
+    rules:
+      - alert: EventStoreNodeDown
+        expr: up{job="eventstore"} == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "EventStoreDB node {{ $labels.node }} is down"
+          description: >-
+            Prometheus cannot scrape {{ $labels.node }}. Two of three nodes still form a quorum, so KYC keeps writing,
+            but one more loss stops every append (no leader). Start the node again; it rejoins as a follower and copies
+            what it missed from the leader.
+
+      - alert: EventStoreNoLeader
+        # absent(): no node reports itself leader (all down, two down, or an election that does not finish).
+        expr: absent(eventstore_statuses{job="eventstore", name="Node", status="Leader"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "EventStoreDB cluster has no leader"
+          description: >-
+            No node has been leader for a minute: KYC cannot append (registrations, updates and screening results
+            fail and are retried by their callers) and the customer-event publisher stops. An election needs two of
+            the three nodes; check which are up (EventStoreNodeDown) and their logs.
+
+      - alert: EventStoreMultipleLeaders
+        expr: count(eventstore_statuses{job="eventstore", name="Node", status="Leader"}) > 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} EventStoreDB nodes report themselves leader"
+          description: >-
+            More than one leader for a minute: a partitioned old leader that has not stepped down, or nodes that do not
+            see each other's gossip. Only the leader with a quorum can commit; compare the nodes' /gossip views.
+
+      - alert: EventStoreNodeNotInCluster
+        # Up, but neither leader nor follower: catching up for a long time, stuck in an election, or a clone.
+        expr: eventstore_statuses{job="eventstore", name="Node", status!~"Leader|Follower"}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "EventStoreDB node {{ $labels.node }} is {{ $labels.status }}, not leader or follower"
+          description: >-
+            {{ $labels.node }} has been in state {{ $labels.status }} for 5 minutes and does not count towards the
+            quorum. CatchingUp: it copies a large backlog from the leader. Otherwise read its log and /gossip.
+
+      - alert: EventStoreFollowerBehind
+        # Bytes of the log a node has not written yet, against the furthest node.
+        expr: >-
+          scalar(max(eventstore_checkpoints{job="eventstore", name="writer"}))
+            - eventstore_checkpoints{job="eventstore", name="writer"} > 64 * 1024 * 1024
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "EventStoreDB node {{ $labels.node }} is {{ $value | humanize1024 }}B behind"
+          description: >-
+            {{ $labels.node }}'s writer checkpoint has trailed the leader's by more than 64 MiB for 5 minutes. It is
+            still a member, but it cannot take over until it has caught up. Look for I/O saturation or a slow network.
