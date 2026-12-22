@@ -97,11 +97,12 @@ public sealed class EventStoreRetryTests
         Assert.True(EventStoreRetry.IsTransient(new NotLeaderException("eventstore-3", 2113)));
         Assert.True(EventStoreRetry.IsTransient(new DiscoveryException("no leader yet")));
         Assert.True(EventStoreRetry.IsTransient(Unavailable()));
+        // The old leader's answer to an append it could not replicate before it stopped: outcome unknown.
+        Assert.True(EventStoreRetry.IsTransient(new RpcException(new Status(StatusCode.DeadlineExceeded, "Timeout"))));
         // KurrentDB.Client 1.6.1's answer to a batch append on a leader that is shutting down.
         Assert.True(EventStoreRetry.IsTransient(new InvalidOperationException("Could not recognize Server Is Not Ready")));
 
         // Optimistic concurrency and everything else go straight to the caller.
-        Assert.False(EventStoreRetry.IsTransient(new RpcException(new Status(StatusCode.DeadlineExceeded, "slow"))));
         Assert.False(EventStoreRetry.IsTransient(new RpcException(new Status(StatusCode.PermissionDenied, "no"))));
         Assert.False(EventStoreRetry.IsTransient(new OperationCanceledException()));
         Assert.False(EventStoreRetry.IsTransient(new InvalidOperationException()));

@@ -107,7 +107,8 @@ lists every node and asks for the leader:
 With several hosts the client discovers the cluster by gossip and follows the leader after an election; one host
 (`esdb://eventstore:2113?tls=false`) is a single node, as before. `KurrentEventStreamStore` tries a read or append
 again (twice, after 250 ms and 1 s) when it failed because the leader changed (`NotLeaderException`,
-`DiscoveryException`, gRPC `Unavailable`; `EventStoreRetry`). An append keeps its expected revision and event ids
+`DiscoveryException`, gRPC `Unavailable`, `DeadlineExceeded` with the outcome unknown, and the "Server Is Not Ready"
+answer of a leader that is shutting down; `EventStoreRetry`). An append keeps its expected revision and event ids
 on every attempt, which EventStoreDB treats as idempotent, so a write whose first answer was lost is not doubled; a
 wrong expected revision is never retried (`409` as before).
 

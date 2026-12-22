@@ -21,13 +21,15 @@ public static class EventStoreRetry
 
     /// <summary>
     /// A failure that a later attempt can get past: the node is not (or no longer) the leader, the client could not
-    /// find a leader yet, the node is shutting down or starting ("Server Is Not Ready"), or the connection broke.
+    /// find a leader yet, the node is shutting down or starting ("Server Is Not Ready"), the connection broke, or the
+    /// call timed out with its outcome unknown (an append the old leader could not replicate before it went away:
+    /// the server answers "Timeout"; a repeat either finds it written or writes it).
     /// </summary>
     public static bool IsTransient(Exception exception) => exception switch
     {
         NotLeaderException => true,
         DiscoveryException => true,
-        RpcException { StatusCode: StatusCode.Unavailable } => true,
+        RpcException { StatusCode: StatusCode.Unavailable or StatusCode.DeadlineExceeded } => true,
         // KurrentDB.Client 1.6.1 does not map the batch append's ServerIsNotReady answer (a leader that is shutting
         // down sends it) and throws this instead (seen in the leader-stop drill); a repeat is idempotent either way.
         InvalidOperationException { Message: var message }
