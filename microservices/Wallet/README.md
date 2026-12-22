@@ -223,8 +223,8 @@ physical shard; the code is ready for more.
 - **Shard key and ids**: the customer id, hashed to one of 64 virtual shards (`Application/Sharding/VirtualShard.cs`:
   xxHash64 of the id's big-endian bytes, mod 64; golden-value tests; SQL twin `wallet_vshard(uuid)`). New wallet,
   top-up, transfer and withdrawal ids are UUIDv8 with the vshard in fixed bits (`ShardedId`), so a message keyed by
-  any of them, and `GET /api/{resource}/{id}`, routes without a lookup. Ids from before (UUIDv4) belong to the legacy
-  shard (`LegacyShard`, else the first).
+  any of them, and `GET /api/{resource}/{id}`, routes without a lookup. Ids from before (UUIDv7, no shard inside)
+  belong to the legacy shard (`LegacyShard`, else the first).
 - **Shard map** (`Wallet:Sharding`): `Shards` lists the physical shards (`Name`, `VShards` like `0-31`,
   `ConnectionString[Name]`, `ReadConnectionString[Name]`), `Version`, `LegacyShard`. Without `Shards` there is one
   shard, `wallet`, on `ConnectionStrings:WalletConnection` (and `WalletReadConnection`). Every command and query

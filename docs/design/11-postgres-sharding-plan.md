@@ -47,7 +47,7 @@ replacement, not as the sharding layer.
 - **Ids carry their shard.** New ids of every Wallet aggregate (wallet, top-up, transfer, withdrawal, hold) are
   UUIDv8 with the 6-bit vshard in fixed bits and random bits elsewhere. So a message keyed by `transferId`
   (`screening.results`), `topUpId` (`partners.card-charge-results`) or `withdrawalId` (`payout.results`) routes
-  without a lookup, and so does `GET /api/transfers/{id}`. Ids created before the change (UUIDv4) are found by
+  without a lookup, and so does `GET /api/transfers/{id}`. Ids created before the change (UUIDv7) are found by
   scatter-gather once and are all on the first shard until the first move (S0 below).
 - **Every table gets a `vshard smallint` column** (part of the indexes that need it). It is what logical replication
   row filters and post-move cleanup select on.
@@ -184,7 +184,7 @@ Differences:
 
 Open for S2 and later: scatter-gather reads (`/api/wallets/me` reads the default shard, history of received transfers
 still reads `transfers.to_wallet_id` and moves to `transfer_receipts` in S2, operator statistics); the health check
-covers the first shard only; legacy (UUIDv4) ids are found on `LegacyShard` and need a lookup after an S3 move; Audit
+covers the first shard only; legacy (UUIDv7, no shard inside) ids are found on `LegacyShard` and need a lookup after an S3 move; Audit
 and Analytics do not subscribe to `wallet.transfer-legs` yet (they see the transfer through `wallet.events` as
 before); the `shard` overlay with a second database is S2 (`wallet-migrate` already migrates every shard of the
 map).
