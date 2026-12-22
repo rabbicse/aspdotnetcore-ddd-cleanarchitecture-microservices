@@ -576,7 +576,7 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
 
 - Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled. Used by KYC
   (customer search) and by Screening (sanctions matching, check search); the helper scripts add `search` whenever
-  `screening` is on.
+  `screening` is on. With `ha`: three nodes, one replica per index (see High availability).
 - ClickHouse 25.8 with user `kyc` / database `kyc` created from the environment; `curl -u kyc:<pwd> 'http://localhost:18123/?query=SELECT%201'`.
   `kyc` is the server's administrator.
 - The audit overlay's one-shot `audit-init` runs `devops/clickhouse/audit-init.sh` on every start: it creates database
@@ -685,6 +685,8 @@ PostgreSQL  postgres ──WAL──▶ postgres-standby  streaming hot standby 
             Debezium slot screening_cdc        failover slot, synced to the standby (sync_replication_slots)
 MongoDB     mongo, mongo-2, mongo-3            replica set rs0, keyfile + users; KYC writes w=majority
 Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis overlay only); KYC connects through the Sentinels
+Search      elasticsearch, -2, -3              cluster kyc-search, all master-eligible; 1 replica per index (search overlay)
+Connect     kafka-connect, kafka-connect-2     one group screening-connect; the CDC task moves to the survivor (screening)
 ```
 
 - **Kafka**: `kafka-init` waits for all three brokers (`KAFKA_EXPECTED_BROKERS=3`), creates every topic with RF 3 and
@@ -716,15 +718,36 @@ Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis ov
   primary through them (no code change). The Sentinels track the nodes by IP address (resolved once at their first
   start): resolving a stopped container's name through Docker's DNS stalls Sentinel into TILT mode and blocks the
   failover. Recreate the Sentinels when `redis` or `redis-2` is recreated.
+- **Elasticsearch** (with `search`, `compose.search.ha.yml`): three nodes of 256 MB heap (`ES_HA_JAVA_OPTS`), every
+  one master-eligible and data, security off; the first keeps the name `elasticsearch`, its host port and volume.
+  KYC (api, worker) and Screening (api, worker) get `ConnectionStrings__Elasticsearch` with the three URLs, comma
+  separated: the .NET client then uses a static node pool (round robin, a failed node is marked dead and the request
+  retried on the next, no sniffing); one URL keeps the single-node client. `Search__NumberOfReplicas=1`: every index
+  they create has one replica (and an existing index is set to it at startup); without ha it stays 0, because a
+  replica is never allocated next to its primary and a single node would stay yellow. The node healthcheck asks for
+  yellow (green would fail every node while one is down; the alerts watch green). The host needs
+  `vm.max_map_count >= 262144` (bootstrap checks of a multi-node cluster).
+- **Kafka Connect** (with `screening`, `compose.screening.ha.yml`): `kafka-connect-2` joins `kafka-connect` in group
+  `screening-connect` (same image and settings, no host port; `debezium-init` waits for both). When the worker that
+  runs the `screening-cdc` task stops cleanly, the other one starts it within seconds (measured 4 s); a worker that
+  crashes is waited for `scheduled.rebalance.max.delay.ms` = 30 s (5 min by default) first. The task resumes from the
+  offsets topic and the slot.
 - **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
   (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
   `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
   PostgreSQL 19's `pg_stat_recovery` and `pg_stat_lock`. Rules in `observability/alerts-ha/ha.rules.yml` (tests:
-  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`.
+  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`. Per overlay,
+  `compose.<overlay>.observability.ha.yml` (added by the scripts when that overlay, `observability` and `ha` are all
+  on) mounts the files of `observability/ha-overlays/<overlay>` (rules, scrape jobs) into Prometheus'
+  `/etc/prometheus/ha-overlays/` as `<overlay>.rules.yml` / `<overlay>.scrape.yml`:
+  `elasticsearch-exporter` probes each Elasticsearch node (job `elasticsearch`; alerts `ElasticsearchClusterRed`,
+  `ElasticsearchClusterNotGreen`, `ElasticsearchNodesMissing`, `ElasticsearchNodeUnreachable`), and
+  `kafka-connect-exporter` (json_exporter) reads `/connectors/screening-cdc/status` on both workers (job
+  `kafka-connect`; `KafkaConnectWorkerDown`, `KafkaConnectNoWorker`, `KafkaConnectConnectorNotRunning`,
+  `KafkaConnectTaskNotRunning`, `KafkaConnectConnectorWithoutTask`).
 - **Maintenance**: `up.sh all ha -- --profile maintenance run --rm pg-maintenance` tunes autovacuum on every
   `outbox_messages` / `inbox_messages` (`autovacuum_parallel_workers`) and `REPACK (CONCURRENTLY)`s the bloated ones.
-- **Not replicated yet**: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker),
-  Chabi's database URL (still `pgbouncer` only).
+- **Not replicated yet**: EventStoreDB, ClickHouse, MinIO, DistCache, Chabi's database URL (still `pgbouncer` only).
 - New secrets in `.env`: `POSTGRES_REPLICATION_PASSWORD`, `POSTGRES_EXPORTER_PASSWORD`, `MONGO_ROOT_PASSWORD`,
   `KYC_MONGO_PASSWORD` (the last two URL-safe).
 
