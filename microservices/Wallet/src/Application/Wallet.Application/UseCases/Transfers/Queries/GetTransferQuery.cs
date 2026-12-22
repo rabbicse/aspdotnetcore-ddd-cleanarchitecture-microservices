@@ -2,6 +2,7 @@ using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.Transfers.DTOs;
 using Wallet.Domain.Transfers;
 
@@ -11,7 +12,11 @@ namespace Wallet.Application.UseCases.Transfers.Queries;
 /// Where a transfer stands. The owners of both wallets (sender and recipient) and operators may read it; anyone else
 /// gets 403.
 /// </summary>
-public sealed record GetTransferQuery(Guid TransferId) : IRequest<Result<TransferResponse>>;
+public sealed record GetTransferQuery(Guid TransferId) : IRequest<Result<TransferResponse>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(TransferId);
+}
 
 public sealed class GetTransferQueryHandler(IWalletReadStore reads, ICurrentCaller caller)
     : IRequestHandler<GetTransferQuery, Result<TransferResponse>>

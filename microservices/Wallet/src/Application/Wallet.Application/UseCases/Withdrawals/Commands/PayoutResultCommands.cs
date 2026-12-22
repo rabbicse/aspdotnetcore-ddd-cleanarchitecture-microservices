@@ -4,6 +4,7 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.Wallets;
@@ -16,14 +17,22 @@ namespace Wallet.Application.UseCases.Withdrawals.Commands;
 /// (wallet −, bank +), marks the withdrawal <c>Completed</c> and adds <c>wallet.withdrawal-completed.v1</c> to the
 /// outbox. A finished withdrawal is left as is (<see cref="Withdrawal.Complete"/> decides).
 /// </summary>
-public sealed record CompleteWithdrawalCommand(Guid WithdrawalId) : IRequest<Result<Unit>>;
+public sealed record CompleteWithdrawalCommand(Guid WithdrawalId) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WithdrawalId);
+}
 
 /// <summary>
 /// Case 6 (compensation): the payout failed (<c>payout.failed.v1</c>). One transaction releases the hold, marks the
 /// withdrawal <c>Failed</c> with the reason code and adds <c>wallet.withdrawal-failed.v1</c> to the outbox. A finished
 /// withdrawal is left as is (<see cref="Withdrawal.Fail"/> decides).
 /// </summary>
-public sealed record FailWithdrawalCommand(Guid WithdrawalId, string ReasonCode) : IRequest<Result<Unit>>;
+public sealed record FailWithdrawalCommand(Guid WithdrawalId, string ReasonCode) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WithdrawalId);
+}
 
 public sealed class CompleteWithdrawalCommandValidator : AbstractValidator<CompleteWithdrawalCommand>
 {

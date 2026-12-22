@@ -124,8 +124,10 @@ A client that just got verified polls `GET /api/wallets/me` (or `GET /api/wallet
   "status": "Declined", "declineReason": "insufficient-funds", "createdOn": "...", "updatedOn": "..." }
 
 // POST /api/transfers                       body { "fromWalletId": "...", "toWalletId": "...", "amount": 250000 }
-// GET  /api/transfers/{id}; status: Screening | Completed | Rejected; rejectionReason is Screening's reason code,
-// or "screening-timeout" when Screening did not answer within Sagas:TransferTimeout (10 minutes).
+// GET  /api/transfers/{id}; status: Screening | Settling | Completed | Rejected (Settling: the sender is debited and
+// the recipient's credit is on its way; it ends Completed, or Rejected with the sender refunded). rejectionReason is
+// Screening's reason code, "screening-timeout" when Screening did not answer within Sagas:TransferTimeout (10 minutes),
+// or "recipient-unavailable" when the recipient was suspended or closed before the money reached it.
 { "transferId": "...", "fromWalletId": "...", "toWalletId": "...", "amount": 250000, "currency": "BDT",
   "status": "Rejected", "rejectionReason": "amount-over-limit", "createdOn": "...", "updatedOn": "..." }
 
@@ -206,14 +208,16 @@ With a read connection configured (`ConnectionStrings:WalletReadConnection`, a s
 `ha` compose overlay sets it), every `GET` reads the standby, which can be a little behind the primary the `POST`s
 write to. To read what you just wrote:
 
-- Every successful write (a `2xx` answer to a `POST`, replays included) carries **`X-Read-After: <lsn>`**, the
-  primary's log position after the commit (for example `0/16B3748`). Without PostgreSQL (SQLite in tests) there is
+- Every successful write (a `2xx` answer to a `POST`, replays included) carries **`X-Read-After: <shard>:<lsn>`**,
+  the shard and its primary's log position after the commit (for example `wallet:0/16B3748`; a bare `0/16B3748` is
+  still accepted and means the first shard). Without PostgreSQL (SQLite in tests) there is
   no header.
-- Send it back on the next `GET` (**`X-Read-After: 0/16B3748`**). Wallet.API first waits until the standby has
+- Send it back on the next `GET` (**`X-Read-After: wallet:0/16B3748`**). Wallet.API first waits until the standby has
   replayed that far (`WAIT FOR LSN`, up to `Wallet:ReadConsistency:WaitTimeout`, 2 s by default), then reads it; if
   the standby is still behind after the timeout, or the wait fails, the read goes to the primary instead. Either
   way the answer shows the write. Keep the newest position you got and send it with every read that must see it.
-- A value that is not exactly one position (`hex/hex`, at most 8 hex digits each side) is **`400`** problem details;
+- A value that is not exactly one position (`hex/hex`, at most 8 hex digits each side, optionally after a shard name
+  and `:`) is **`400`** problem details; an unknown shard name reads the primary;
   a `GET` without the header reads the standby as it is (may lag by a few milliseconds, more under load).
 - Never a false `404`: a `GET` of one resource (a wallet, top-up, transfer or withdrawal by id, a wallet by customer
   or `me`) that the standby does not have yet is asked again on the primary, header or not, so the `GET` of what a

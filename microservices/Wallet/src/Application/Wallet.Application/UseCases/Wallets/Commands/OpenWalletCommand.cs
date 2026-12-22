@@ -4,6 +4,7 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Customers;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.Wallets;
@@ -17,7 +18,11 @@ namespace Wallet.Application.UseCases.Wallets.Commands;
 /// one is left as is, a closed one stays closed. Returns the wallet's id. The wallet belongs to <see cref="OwnerId"/>
 /// (the event's <c>ownerId</c>): only that user and operators may use it.
 /// </summary>
-public sealed record OpenWalletCommand(Guid CustomerId, DateTime VerifiedOn, string? OwnerId = null) : IRequest<Result<Guid>>;
+public sealed record OpenWalletCommand(Guid CustomerId, DateTime VerifiedOn, string? OwnerId = null) : IRequest<Result<Guid>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForCustomer(CustomerId);
+}
 
 public sealed class OpenWalletCommandValidator : AbstractValidator<OpenWalletCommand>
 {
@@ -51,7 +56,7 @@ public sealed partial class OpenWalletCommandHandler(
         }
 
         var wallet = WalletAccount.Open(
-            Guid.CreateVersion7(clock.GetUtcNow()), request.CustomerId, clock, request.OwnerId, request.VerifiedOn);
+            ShardedId.New(VirtualShard.Of(request.CustomerId), clock), request.CustomerId, clock, request.OwnerId, request.VerifiedOn);
         wallets.Add(wallet);
 
         try

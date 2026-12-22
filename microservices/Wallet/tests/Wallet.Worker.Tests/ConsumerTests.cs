@@ -146,7 +146,7 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
     }
 
     [Fact]
-    public async Task A_transfer_in_flight_settles_after_the_recipient_is_suspended_but_a_new_one_is_refused()
+    public async Task A_transfer_in_flight_to_a_recipient_suspended_meanwhile_is_rejected_and_a_new_one_is_refused()
     {
         var transferId = await RequestTransferAsync();
         Guid senderId, recipientId;
@@ -165,10 +165,16 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
         Assert.Equal(Mehedi.Application.SharedKernel.Enums.ResultStatus.Conflict, refused.Status);
         await using var read = factory.Services.CreateAsyncScope();
         var db = read.ServiceProvider.GetRequiredService<WalletDbContext>();
-        Assert.Equal(TransferStatus.Completed, (await db.Set<Transfer>().AsNoTracking().SingleAsync(t => t.Id == transferId)).Status);
+        var settled = await db.Set<Transfer>().AsNoTracking().SingleAsync(t => t.Id == transferId);
+        Assert.Equal(TransferStatus.Rejected, settled.Status);
+        Assert.Equal(Transfer.RecipientUnavailableReason, settled.RejectionReason);
         var recipient = await db.Set<WalletAccount>().AsNoTracking().SingleAsync(w => w.Id == recipientId);
         Assert.Equal(WalletStatus.Suspended, recipient.Status);
-        Assert.Equal(2_500, recipient.Balance.MinorUnits);
+        Assert.Equal(0, recipient.Balance.MinorUnits);
+        var sender = await db.Set<WalletAccount>().AsNoTracking().Include(w => w.Holds).SingleAsync(w => w.Id == senderId);
+        Assert.Equal(sender.Balance, sender.AvailableBalance); // the hold was released
+        var receipt = await db.Set<TransferReceipt>().AsNoTracking().SingleAsync(r => r.Id == transferId);
+        Assert.Equal(TransferReceiptStatus.Refused, receipt.Status);
     }
 
     [Fact]

@@ -1,7 +1,9 @@
-# 11 PostgreSQL sharding plan (not built)
+# 11 PostgreSQL sharding plan (S0 and S1 built)
 
-Status: plan, December 2026. Nothing in this document is implemented yet. It builds on the `scale` and `ha` overlays
-(several replicas of every service, a PostgreSQL 19 standby per database, the PgBouncer pair, `WAIT FOR LSN` reads).
+Status: December 2026. Phases **S0** (shard-ready) and **S1** (two-leg transfer) are built, on one physical shard;
+S2 to S4 are not. Where the build differs from the plan, [section 10](#10-what-was-built-s0-s1-and-where-it-differs)
+says so and why. It builds on the `scale` and `ha` overlays (several replicas of every service, a PostgreSQL 19
+standby per database, the PgBouncer pair, `WAIT FOR LSN` reads).
 
 ## 1. What to shard, and what not
 
@@ -45,7 +47,7 @@ replacement, not as the sharding layer.
 - **Ids carry their shard.** New ids of every Wallet aggregate (wallet, top-up, transfer, withdrawal, hold) are
   UUIDv8 with the 6-bit vshard in fixed bits and random bits elsewhere. So a message keyed by `transferId`
   (`screening.results`), `topUpId` (`partners.card-charge-results`) or `withdrawalId` (`payout.results`) routes
-  without a lookup, and so does `GET /api/transfers/{id}`. Ids created before the change (UUIDv4) are found by
+  without a lookup, and so does `GET /api/transfers/{id}`. Ids created before the change (UUIDv7) are found by
   scatter-gather once and are all on the first shard until the first move (S0 below).
 - **Every table gets a `vshard smallint` column** (part of the indexes that need it). It is what logical replication
   row filters and post-move cleanup select on.
@@ -123,8 +125,8 @@ checked and repeated; every step is idempotent.
 
 | Phase | Delivers | Behaviour change |
 |---|---|---|
-| **S0 Shard-ready** | `vshard` column and backfill; UUIDv8 ids with the vshard; `IShardRouter` with one physical shard (all 64 vshards → `wallet`); routing in commands, consumers, relays, sweeps; `<shard>:<lsn>` tokens accepted. | None: one database, same results. Fast tests, integration tests and the storyline must stay green. |
-| **S1 Two-leg transfer** | `Settling`, the credit leg and its refusal, clearing accounts, reconciliation metrics and alerts; config switch to force the two-leg path. | Transfers can take one more hop when forced; on one shard the fast path stays the default. |
+| **S0 Shard-ready** (built) | `vshard` column and backfill; UUIDv8 ids with the vshard; `IShardRouter` with one physical shard (all 64 vshards → `wallet`); routing in commands, consumers, relays, sweeps; `<shard>:<lsn>` tokens accepted. | None: one database, same results. Fast tests, integration tests and the storyline must stay green. |
+| **S1 Two-leg transfer** (built) | `Settling`, the credit leg and its refusal, clearing accounts, reconciliation metrics and alerts; config switch to force the two-leg path. | Transfers can take one more hop when forced; on one shard the fast path stays the default. |
 | **S2 Two shards** | Overlay `shard` (`postgres-shard-2`, its standby under `ha`, PgBouncer entries, shard map with 32+32 vshards); scatter-gather reads; `wallet-migrate` over all shards; storyline case "transfer between wallets on different shards". | Wallets are spread over two primaries. |
 | **S3 Resharding** | `wallet-reshard` and a drill that moves vshards under load (storyline running) with zero lost or doubled money. | None for users beyond seconds of `503` on the moving vshards. |
 | **S4 Partitioning** | Monthly partitions for Accounting's journal and Wallet's `ledger_entries`; outbox/inbox retention by detaching partitions. | None. |
@@ -151,3 +153,38 @@ make every id routable.
 - Where the shard map lives in production (config file per deployment is enough for the POC).
 - Whether Citus 15 (option B) becomes attractive after a few minor releases; a spike can run the current Wallet
   schema distributed by `customer_id` and compare the transfer path.
+
+## 10. What was built (S0, S1) and where it differs
+
+Code in `microservices/Wallet` (README "Sharding and two-leg transfers"). Compose runs one physical shard, `wallet`,
+with `WALLET_FORCE_TWO_LEG_TRANSFERS=true`, so every cleared transfer in the stack (and the storyline) takes the
+two-leg path; the integration tests run two databases (`wallet_01` with vshards 0–31, `wallet_02` with 32–63).
+
+As planned: customer id as the shard key; 64 vshards by xxHash64 (of the UUID's big-endian bytes) mod 64, with a SQL
+twin `wallet_vshard(uuid)` checked against the C# function; UUIDv8 ids with the vshard in the top 6 bits of `rand_a`;
+a `vshard` column on every Wallet table, backfilled by migration `ShardReady`; the shard map (`Wallet:Sharding`);
+routing of commands, queries, consumers, relays and sweeps; `<shard>:<lsn>` tokens; `Settling`, the credit leg and
+its refusal, a clearing account per shard, `transfer_receipts`, reconciliation metrics and alerts, the switch that
+forces two legs.
+
+Differences:
+
+| Plan | Built | Why |
+|---|---|---|
+| `IShardRouter` | `IShardRouted` on every command and query (Application) names the shard key; `ShardMap` and a scoped `ShardSession` (Infrastructure) open one connection per shard and refuse a unit of work that writes two | The route is decided where the request is known; the session is what enforces the one-shard rule |
+| Physical names `wallet_00`, `wallet_01` | One shard named `wallet` (the existing database); tokens `wallet:<lsn>` | No rename of a running database in S0; S2 adds the second shard by name |
+| Hold ids carry the vshard | Hold ids stay random | A hold is only ever reached through its wallet, never by a message key or URL |
+| `vshard` on every table, "part of the indexes that need it" | On every table but the outbox and inbox; no vshard index yet | The outbox and inbox are per shard by construction and never moved row by row; the indexes come with S3, which is the first to select by vshard |
+| Sum of clearing balances equals the amount in `Settling` | Per shard: clearing balance = Settling sent + completed two-leg transfers sent − two-leg credits received | A shard's clearing account holds the debits of its senders and gives up the credits of its recipients, so only the sum over all shards equals the Settling amount; per shard the exact identity needs both leg totals, read from partial indexes |
+| Credit refused only on the two-leg path | Both paths refuse a recipient that is no longer `Active` (`recipient-unavailable`), the fast path by releasing the hold | One rule whatever the shards; before S1 a transfer in flight credited a recipient suspended meanwhile |
+| Stuck `Settling` raises an alert | Also asked again (`TransferCreditResendService`, `Sagas:TransferCreditResendAfter`, at most `TransferCreditMaxResends`) | A lost request would otherwise wait for a person; the receipt makes a repeat harmless |
+| Same posting id per leg | Both legs post under the transfer id (the clearing lines have no wallet id, so the unique `(posting_id, wallet_id)` holds); the refund under a derived id | The ledger keeps one posting per wallet and transfer |
+| Recipient read | `IWalletDirectory`: a point read of a wallet on another shard, at request time only (to refuse an inactive recipient early) | The request needs to know the recipient exists; nothing is written there |
+| `transfers.to_wallet_id` foreign key | Dropped | The recipient may live on another shard |
+
+Open for S2 and later: scatter-gather reads (`/api/wallets/me` reads the default shard, history of received transfers
+still reads `transfers.to_wallet_id` and moves to `transfer_receipts` in S2, operator statistics); the health check
+covers the first shard only; legacy (UUIDv7, no shard inside) ids are found on `LegacyShard` and need a lookup after an S3 move; Audit
+and Analytics do not subscribe to `wallet.transfer-legs` yet (they see the transfer through `wallet.events` as
+before); the `shard` overlay with a second database is S2 (`wallet-migrate` already migrates every shard of the
+map).

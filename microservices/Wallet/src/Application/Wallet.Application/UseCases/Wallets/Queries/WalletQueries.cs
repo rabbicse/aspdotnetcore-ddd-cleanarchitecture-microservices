@@ -3,6 +3,7 @@ using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.Wallets.DTOs;
 
 namespace Wallet.Application.UseCases.Wallets.Queries;
@@ -12,21 +13,32 @@ namespace Wallet.Application.UseCases.Wallets.Queries;
 // sends back a write's X-Read-After waits until the standby has replayed it (docs/wallet/README.md).
 
 /// <summary>A wallet by its id. Its owner and operators only (403 otherwise).</summary>
-public sealed record GetWalletQuery(Guid WalletId) : IRequest<Result<WalletResponse>>;
+public sealed record GetWalletQuery(Guid WalletId) : IRequest<Result<WalletResponse>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WalletId);
+}
 
 /// <summary>
 /// A customer's wallet (one per verified customer). Its owner and operators get the whole wallet; anyone else gets
 /// only <see cref="WalletSummaryResponse"/> (id, customer, currency), enough to send the customer a transfer.
 /// </summary>
-public sealed record GetWalletByCustomerQuery(Guid CustomerId) : IRequest<Result<WalletLookup>>;
+public sealed record GetWalletByCustomerQuery(Guid CustomerId) : IRequest<Result<WalletLookup>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForCustomer(CustomerId);
+}
 
 /// <summary>The caller's own wallet (<c>GET /api/wallets/me</c>). Without a user (auth off) there is none: 404.</summary>
 public sealed record GetMyWalletQuery : IRequest<Result<WalletResponse>>;
 
 /// <summary>A wallet's ledger lines, newest first.</summary>
 public sealed record GetLedgerQuery(Guid WalletId, int Limit = GetLedgerQuery.DefaultLimit)
-    : IRequest<Result<IReadOnlyList<LedgerEntryResponse>>>
+    : IRequest<Result<IReadOnlyList<LedgerEntryResponse>>>, IShardRouted
 {
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WalletId);
+
     public const int DefaultLimit = 50;
     public const int MaxLimit = 500;
 }

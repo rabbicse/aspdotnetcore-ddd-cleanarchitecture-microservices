@@ -694,6 +694,8 @@ Grafana state, and are unit-tested with `promtool`. Reload after editing:
 | `CustomersStuckPending` | `max(kyc_customers_pending_stuck_count) > 0` | 5m | A customer has been Pending (no screening result) longer than `KYC_PENDING_STUCK_AFTER` (`Monitoring:PendingCustomers:StuckAfter`, default 15 min), counted by kyc-worker from the MongoDB read model. Nothing verifies or rejects on a timer; look at screening-worker, `screening.results` and kyc-worker's `kyc-screening` group. See `microservices/KYC/docs/observability.md`. |
 | `VerifiedCustomersWithoutWallet` | `max(analytics_onboarding_verified_without_wallet_count) > 0` | 5m | A customer was verified longer ago than `ANALYTICS_ONBOARDING_STUCK_AFTER` (15 min) and no `wallet.opened.v1` followed. Computed by analytics-api from the event facts (Wallet cannot see a verification that never reached it); needs the `analytics` overlay. See `microservices/Analytics/README.md`, *Onboarding check*. |
 | `PayoutsStuckPending` | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, default 15 min): usually the bank keeps timing out (outcome unknown, asked again forever) or payout-worker is not processing. Its Wallet hold stays open. See `microservices/Payout/README.md`, *Stuck payouts*. |
+| `WalletClearingMismatch` (critical) | `max by (shard) (abs(wallet_clearing_mismatch)) > 0` | 2m | A Wallet shard's clearing account does not equal the transfers settling through it (`wallet-sharding.rules.yml`): money lost or doubled between the two legs of a transfer. Find the transfer before touching the ledger. See `microservices/Wallet/README.md`, *Sharding and two-leg transfers*. |
+| `TransfersStuckSettling` | `max by (shard) (wallet_transfers_settling_stuck_count) > 0` | 2m | A transfer debited its sender but the recipient's credit leg has not answered within `WALLET_TRANSFER_SETTLING_STUCK_AFTER` (10 min); never reversed on a timer. Look at wallet-worker's group on `wallet.transfer-legs` and `wallet.dlq`. |
 | `MessagesDeadLettered` (critical) | `sum by (topic) (delta(kafka_topic_partition_current_offset{topic=~".+[.]dlq"}[15m])) > 0` | - | A consumer gave up on a message and published it to its dead-letter topic (`wallet.dlq`, `kyc.customers.dlq`, ...); fires at once, clears 15 minutes after the last one. Nothing reads a DLQ: inspect, fix, replay (`docs/manual/11-operations.md`, *Dead letters and replay*). |
 | `ConsumerGroupStalled` | lag `> 0` on a topic `unless` the group's committed offset moved in 10m (`kafka_consumergroup_lag_sum`, `kafka_consumergroup_current_offset_sum`) | 5m | A service's group has unread messages and commits nothing: worker down, out of the group, or stuck retrying one message. Groups: `kyc-projections`, `kyc-screening`, `screening`, `screening-indexer`, `wallet`, `payout`, `partners`, `notification`, `accounting`, `audit-trail`, `analytics`. |
 | `ConsumerGroupLagHigh` | `max by (consumergroup, topic) (kafka_consumergroup_lag_sum{...}) > 1000` | 10m | The group consumes but stays far behind its producers; check its processing time, or scale it (up to 3 replicas per domain topic). |
@@ -706,7 +708,8 @@ Test the rules:
 ```bash
 cd devops/observability/alerts
 docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules \
-  analytics.rules.test.yml kyc.rules.test.yml messaging.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
+  analytics.rules.test.yml kyc.rules.test.yml messaging.rules.test.yml payout.rules.test.yml wallet.rules.test.yml \
+  wallet-sharding.rules.test.yml
 ```
 
 The messaging alerts (`messaging.rules.yml`) carry a `service` label taken from the topic (`wallet.dlq` -> `wallet`),

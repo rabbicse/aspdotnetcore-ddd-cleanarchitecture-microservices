@@ -4,31 +4,57 @@ using System.Text.RegularExpressions;
 namespace Wallet.Application.Abstractions.ReadConsistency;
 
 /// <summary>
-/// A position in the primary's write-ahead log, after a write committed: the <c>X-Read-After</c> token a write answers
+/// A position in a primary's write-ahead log, after a write committed: the <c>X-Read-After</c> token a write answers
 /// with and a later read sends back. It is a PostgreSQL LSN (<c>16/B374D848</c>: two hex numbers of up to 8 digits),
-/// and nothing else is accepted, because it is written into <c>WAIT FOR LSN '...'</c> as a literal (WAIT takes no bind
-/// parameters).
+/// prefixed with the physical shard that wrote it (<c>wallet:16/B374D848</c>; docs/design/11-postgres-sharding-plan.md),
+/// and nothing else is accepted, because the LSN is written into <c>WAIT FOR LSN '...'</c> as a literal (WAIT takes no
+/// bind parameters). The bare <c>&lt;lsn&gt;</c> form of tokens issued before sharding is still read, as the
+/// position of the first shard.
 /// </summary>
 public sealed partial record ReadPosition
 {
-    private ReadPosition(string value) => Value = value;
+    private ReadPosition(string? shard, string value)
+    {
+        Shard = shard;
+        Value = value;
+    }
 
-    /// <summary>The LSN as PostgreSQL prints it.</summary>
+    /// <summary>The LSN as PostgreSQL prints it (what <c>WAIT FOR LSN</c> waits for).</summary>
     public string Value { get; }
 
+    /// <summary>The physical shard whose log it is; null for a token without one (the first shard).</summary>
+    public string? Shard { get; }
+
+    /// <summary>The token as sent in <c>X-Read-After</c>: <c>&lt;shard&gt;:&lt;lsn&gt;</c>, or the bare LSN without a shard.</summary>
+    public string Token => Shard is null ? Value : $"{Shard}:{Value}";
+
     /// <summary>
-    /// <paramref name="text"/> as a position, if it is exactly <c>hex/hex</c> (1 to 8 hex digits each side, nothing
-    /// around it: no spaces, quotes, newline or second value).
+    /// <paramref name="text"/> as a position, if it is exactly <c>hex/hex</c> (1 to 8 hex digits each side), optionally
+    /// after a shard name (1 to 40 of <c>a-z</c>, <c>0-9</c>, <c>_</c>) and a colon, with nothing around it: no
+    /// spaces, quotes, newline or second value.
     /// </summary>
     public static bool TryParse([NotNullWhen(true)] string? text, [NotNullWhen(true)] out ReadPosition? position)
     {
-        position = text is not null && LogSequenceNumber().IsMatch(text) ? new ReadPosition(text) : null;
+        var match = text is null ? null : TokenPattern().Match(text);
+        position = match is { Success: true }
+            ? new ReadPosition(match.Groups["shard"].Success ? match.Groups["shard"].Value : null, match.Groups["lsn"].Value)
+            : null;
         return position is not null;
     }
 
-    public override string ToString() => Value;
+    /// <summary>The same position, stamped with the shard that wrote it.</summary>
+    public ReadPosition OnShard(string shard)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shard);
+        return TryParse($"{shard}:{Value}", out var stamped)
+            ? stamped
+            : throw new ArgumentException($"'{shard}' is not a shard name.", nameof(shard));
+    }
+
+    public override string ToString() => Token;
 
     // \A and \z, not ^ and $: $ would also match before a trailing newline.
-    [GeneratedRegex(@"\A[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
-    private static partial Regex LogSequenceNumber();
+    [GeneratedRegex(@"\A(?:(?<shard>[a-z0-9_]{1,40}):)?(?<lsn>[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8})\z",
+        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 100)]
+    private static partial Regex TokenPattern();
 }

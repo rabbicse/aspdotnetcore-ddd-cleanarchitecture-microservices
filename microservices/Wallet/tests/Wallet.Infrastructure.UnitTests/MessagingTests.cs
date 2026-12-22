@@ -18,7 +18,7 @@ public partial class MessagingTests
         ConsumerSettings.Apply(new ConfigurationBuilder().Build(), options);
 
         Assert.Equal("wallet", options.GroupId);
-        Assert.Equal(["kyc.customers", "screening.results", "payout.results", "partners.card-charge-results"], options.Topics);
+        Assert.Equal(["kyc.customers", "screening.results", "payout.results", "partners.card-charge-results", "wallet.transfer-legs"], options.Topics);
         Assert.Equal("wallet.dlq", options.DeadLetterTopic);
     }
 

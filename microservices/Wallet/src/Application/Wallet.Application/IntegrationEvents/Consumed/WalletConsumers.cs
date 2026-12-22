@@ -115,6 +115,47 @@ public sealed class TransferScreeningResultConsumer(IMediator mediator) :
     }
 }
 
+/// <summary>
+/// Cases 4 and 5 across shards: the two legs of a transfer that settles through the clearing accounts. The credit
+/// request is handled on the recipient's shard, its answers on the sender's (the message key routes each).
+/// </summary>
+public sealed class TransferLegConsumer(IMediator mediator) :
+    IIntegrationEventHandler<TransferCreditRequestedIntegrationEvent>,
+    IIntegrationEventHandler<TransferCreditedIntegrationEvent>,
+    IIntegrationEventHandler<TransferCreditRefusedIntegrationEvent>
+{
+    public async Task HandleAsync(
+        TransferCreditRequestedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(
+            new CreditTransferCommand(
+                @event.TransferId, @event.SenderWalletId, @event.SenderCustomerId, @event.RecipientWalletId,
+                @event.RecipientCustomerId, @event.Amount, @event.Currency),
+            cancellationToken).ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+
+    public async Task HandleAsync(
+        TransferCreditedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(new ConfirmTransferCreditCommand(@event.TransferId, @event.SenderCustomerId), cancellationToken)
+            .ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+
+    public async Task HandleAsync(
+        TransferCreditRefusedIntegrationEvent @event, ConsumeContext context, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(@event);
+        var result = await mediator.Send(
+            new RefuseTransferCreditCommand(@event.TransferId, @event.SenderCustomerId, @event.ReasonCode), cancellationToken)
+            .ConfigureAwait(false);
+        ConsumerResult.EnsureSucceeded(result, context);
+    }
+}
+
 /// <summary>Case 6: Payout's answer about a withdrawal captures the hold or releases it (compensation).</summary>
 public sealed class PayoutResultConsumer(IMediator mediator) :
     IIntegrationEventHandler<PayoutSucceededIntegrationEvent>,

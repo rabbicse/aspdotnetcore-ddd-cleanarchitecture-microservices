@@ -14,12 +14,12 @@ public class TransferHandlerTests
     private readonly Ports _ports = new();
 
     private RequestTransferCommandHandler RequestHandler() => new(
-        _ports.Wallets, _ports.Transfers, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
+        _ports.Wallets, _ports.Directory, _ports.Transfers, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
         _ports.Caller, _ports.Options, Ports.Log<RequestTransferCommandHandler>());
 
     private TransferScreeningResultHandlers ResultHandlers() => new(
-        _ports.Transfers, _ports.Wallets, _ports.Ledger, _ports.UnitOfWork, _ports.Clock,
-        Ports.Log<TransferScreeningResultHandlers>());
+        _ports.Transfers, _ports.Wallets, _ports.Receipts, _ports.Ledger, _ports.UnitOfWork, _ports.Topology,
+        Microsoft.Extensions.Options.Options.Create(_ports.Sharding), _ports.Clock, Ports.Log<TransferScreeningResultHandlers>());
 
     [Fact]
     public async Task A_transfer_holds_the_senders_money_and_is_stored_in_screening()

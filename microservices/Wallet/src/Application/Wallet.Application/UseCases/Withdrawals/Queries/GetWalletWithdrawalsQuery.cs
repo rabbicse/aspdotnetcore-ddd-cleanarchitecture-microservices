@@ -3,6 +3,7 @@ using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.Wallets.Queries;
 using Wallet.Application.UseCases.Withdrawals.DTOs;
 
@@ -13,7 +14,11 @@ namespace Wallet.Application.UseCases.Withdrawals.Queries;
 /// at a time from <see cref="Offset"/>. The wallet's owner and operators (<c>wallet:read</c>) only, 403 otherwise.
 /// </summary>
 public sealed record GetWalletWithdrawalsQuery(Guid WalletId, int Limit = GetLedgerQuery.DefaultLimit, int Offset = 0)
-    : IRequest<Result<IReadOnlyList<WithdrawalResponse>>>;
+    : IRequest<Result<IReadOnlyList<WithdrawalResponse>>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WalletId);
+}
 
 public sealed class GetWalletWithdrawalsQueryValidator : AbstractValidator<GetWalletWithdrawalsQuery>
 {

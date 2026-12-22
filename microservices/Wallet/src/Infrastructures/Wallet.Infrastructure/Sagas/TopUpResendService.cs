@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Sagas;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Domain.TopUps;
+using Wallet.Infrastructure.Sharding;
 
 namespace Wallet.Infrastructure.Sagas;
 
@@ -29,11 +30,23 @@ public sealed partial class TopUpResendService(
 {
     private readonly SagaOptions _options = options.Value;
 
-    /// <summary>One sweep: asks again for up to <c>BatchSize</c> top-ups' charges; returns how many were asked for again.</summary>
+    /// <summary>One sweep, shard by shard: asks again for up to <c>BatchSize</c> top-ups' charges per physical shard; returns how many were asked for again.</summary>
     public async Task<int> SweepAsync(CancellationToken cancellationToken)
     {
+        var resent = 0;
+        foreach (var shard in scopes.Shards())
+        {
+            resent += await SweepAsync(shard, cancellationToken).ConfigureAwait(false);
+        }
+
+        return resent;
+    }
+
+    // One physical shard's due top-ups, each asked for again in a scope of its own on the shard.
+    private async Task<int> SweepAsync(PhysicalShard shard, CancellationToken cancellationToken)
+    {
         IReadOnlyList<Guid> due;
-        await using (var scope = scopes.CreateAsyncScope())
+        await using (var scope = scopes.CreateShardScope(shard))
         {
             var topUps = scope.ServiceProvider.GetRequiredService<ITopUpRepository>();
             var cutoff = timeProvider.GetUtcNow().UtcDateTime - _options.TopUpResendAfter;
@@ -45,7 +58,7 @@ public sealed partial class TopUpResendService(
         var resent = 0;
         foreach (var topUpId in due)
         {
-            await using var scope = scopes.CreateAsyncScope();
+            await using var scope = scopes.CreateShardScope(shard);
             var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
             var result = await mediator.Send(new ResendCardChargeCommand(topUpId), cancellationToken).ConfigureAwait(false);
             if (result.Status == ResultStatus.Ok && result.Value == ChargeResendOutcome.Sent)

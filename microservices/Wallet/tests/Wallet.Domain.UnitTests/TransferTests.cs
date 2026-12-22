@@ -120,7 +120,8 @@ public class TransferTests
         recipient.ClearDomainEvents();
         var version = transfer.Version;
 
-        Assert.Same(Settlement.AlreadyDone, transfer.Complete(sender, recipient, _clock));
+        Assert.Equal(TransitionOutcome.AlreadyDone, transfer.Complete(sender, recipient, _clock).Outcome);
+        Assert.Equal(TransitionOutcome.AlreadyDone, transfer.StartSettlement(sender, _clock).Outcome);
         Assert.Equal(TransitionOutcome.Contradicted, transfer.Reject(sender, "recipient-flagged", _clock));
         Assert.Equal(TransferStatus.Completed, transfer.Status);
         Assert.Equal(Money.Of(7_500), sender.Balance);
@@ -138,7 +139,8 @@ public class TransferTests
         transfer.ClearDomainEvents();
 
         Assert.Equal(TransitionOutcome.AlreadyDone, transfer.Reject(sender, "recipient-flagged", _clock));
-        Assert.Same(Settlement.Contradicted, transfer.Complete(sender, recipient, _clock));
+        Assert.Equal(TransitionOutcome.Contradicted, transfer.Complete(sender, recipient, _clock).Outcome);
+        Assert.Equal(TransitionOutcome.Contradicted, transfer.StartSettlement(sender, _clock).Outcome);
         Assert.Equal(TransferStatus.Rejected, transfer.Status);
         Assert.Equal(Money.Of(10_000), sender.AvailableBalance);
         Assert.Equal(Money.Zero, recipient.Balance);
@@ -172,17 +174,51 @@ public class TransferTests
     }
 
     [Fact]
-    public void A_transfer_in_flight_settles_even_if_a_wallet_is_suspended_meanwhile()
+    public void A_transfer_in_flight_settles_even_if_the_sender_is_suspended_meanwhile()
     {
         var (sender, recipient, transfer) = Requested(10_000, 2_500);
         sender.Suspend(WalletAccount.KycPendingReason, _clock);
-        recipient.Suspend(WalletAccount.KycPendingReason, _clock);
 
         var settlement = transfer.Complete(sender, recipient, _clock);
 
         Assert.NotNull(settlement.Posting);
+        Assert.Equal(TransferReceiptStatus.Credited, settlement.Receipt!.Status);
+        Assert.False(settlement.Receipt.ViaClearing);
         Assert.Equal(Money.Of(7_500), sender.Balance);
         Assert.Equal(Money.Of(2_500), recipient.Balance);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_recipient_that_can_no_longer_receive_gets_nothing_and_the_hold_is_released(bool closed)
+    {
+        var (sender, recipient, transfer) = Requested(10_000, 2_500);
+        if (closed)
+        {
+            recipient.Close(_clock);
+        }
+        else
+        {
+            recipient.Suspend(WalletAccount.KycPendingReason, _clock);
+        }
+
+        transfer.ClearDomainEvents();
+        var settlement = transfer.Complete(sender, recipient, _clock);
+
+        Assert.Equal(TransitionOutcome.Applied, settlement.Outcome);
+        Assert.Null(settlement.Posting);
+        Assert.Equal(TransferReceiptStatus.Refused, settlement.Receipt!.Status);
+        Assert.Equal(TransferStatus.Rejected, transfer.Status);
+        Assert.Equal(Transfer.RecipientUnavailableReason, transfer.RejectionReason);
+        Assert.Equal(Money.Of(10_000), sender.AvailableBalance);
+        Assert.Equal(Money.Zero, recipient.Balance);
+        var rejected = Assert.IsType<TransferRejectedDomainEvent>(Assert.Single(transfer.DomainEvents));
+        Assert.Equal(Transfer.RecipientUnavailableReason, rejected.ReasonCode);
+
+        // Screening's answer again changes nothing: it had cleared the transfer.
+        Assert.Equal(TransitionOutcome.AlreadyDone, transfer.Complete(sender, recipient, _clock).Outcome);
+        Assert.Equal(TransitionOutcome.Contradicted, transfer.Reject(sender, "late-flag", _clock));
     }
 
     [Fact]

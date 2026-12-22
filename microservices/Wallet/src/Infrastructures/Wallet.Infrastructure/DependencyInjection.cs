@@ -14,6 +14,7 @@ using Wallet.Application.Abstractions.ReadConsistency;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
 using Wallet.Application.Sagas;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.TopUps;
@@ -26,6 +27,7 @@ using Wallet.Infrastructure.Monitoring;
 using Wallet.Infrastructure.Persistence;
 using Wallet.Infrastructure.Persistence.Reads;
 using Wallet.Infrastructure.Sagas;
+using Wallet.Infrastructure.Sharding;
 
 namespace Wallet.Infrastructure;
 
@@ -65,9 +67,19 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException(
                 $"Connection string 'ConnectionStrings:{ConnectionStringName}' is not configured.");
 
+        // The shard map (Wallet:Sharding; one physical shard, "wallet", on WalletConnection when not set) and the scope's
+        // shard session, whose connections the contexts use: a scope is routed to its shard (a request by its ids, a
+        // message by its key, a sweep shard by shard) before it first touches the database.
+        var shards = ShardMap.FromConfiguration(configuration, ConnectionStringName, ReadConnectionStringName);
+        services.AddSingleton(shards);
+        services.AddShardSessions();
+        services.AddOptions<ShardingOptions>().Bind(configuration.GetSection(ShardingOptions.SectionName));
+
         // PostgreSQL through PgBouncer in transaction mode: no session state, and never EnableRetryOnFailure (a retry
         // would re-run the unit of work). Put "No Reset On Close=true;Max Auto Prepare=0" in the connection string.
-        services.AddDbContext<WalletDbContext>(options => options.UseNpgsql(connectionString));
+        // The context gets the scope's connection, which holds the shard's connection string.
+        services.AddDbContext<WalletDbContext>((provider, options) =>
+            options.UseNpgsql(provider.GetRequiredService<ShardSession>().WriteConnection));
         services.AddScoped<Mehedi.Core.SharedKernel.IUnitOfWork, UnitOfWork>();
         services.AddHealthChecks().AddDbContextCheck<WalletDbContext>("db", tags: ["ready"]);
 
@@ -85,8 +97,21 @@ public static class DependencyInjection
             })
             .AddOutbox<WalletDbContext>());
 
+        // One relay per physical shard, each on its shard's outbox (the library's relay, on a scope factory pinned to
+        // the shard); Messaging:Outbox:RelayEnabled still turns them all off.
+        foreach (var relay in services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                                                             && descriptor.ImplementationType == typeof(OutboxRelay<WalletDbContext>)).ToList())
+        {
+            services.Remove(relay);
+        }
+
+        foreach (var shard in shards.Shards)
+        {
+            services.AddSingleton<IHostedService>(provider => ShardOutboxRelays.Create(provider, shard));
+        }
+
         services.AddWalletRepositories();
-        services.AddWalletReadSide(configuration, connectionString);
+        services.AddWalletReadSide(configuration, shards, connectionString);
         services.AddWalletActivity(configuration);
 
         // Idempotency keys: lifetime (default 24 h) and their cleanup (Idempotency:*).
@@ -122,9 +147,10 @@ public static class DependencyInjection
     /// back to the primary (<see cref="ReadRoute"/>), and a single-row read the standby does not have is asked again on
     /// the primary (<see cref="StandbyMissFallback"/>); without it they read the write context, as before.
     /// </summary>
-    private static void AddWalletReadSide(this IServiceCollection services, IConfiguration configuration, string writeConnectionString)
+    private static void AddWalletReadSide(
+        this IServiceCollection services, IConfiguration configuration, ShardMap shards, string writeConnectionString)
     {
-        var replica = new ReadReplica(configuration.GetConnectionString(ReadConnectionStringName));
+        var replica = ReadReplica.ForShards(shards);
         services.AddSingleton(replica);
         services.AddOptions<ReadConsistencyOptions>()
             .Bind(configuration.GetSection(ReadConsistencyOptions.SectionName))
@@ -141,10 +167,11 @@ public static class DependencyInjection
             return; // AddWalletRepositories' read store: the write context
         }
 
-        // Same PgBouncer rules as the write side (transaction mode: no session state, no EnableRetryOnFailure).
-        services.AddKeyedSingleton<DbContextOptions<WalletDbContext>>(ReadOnlyWalletContext.ServiceKey, (provider, _) =>
+        // Same PgBouncer rules as the write side (transaction mode: no session state, no EnableRetryOnFailure). The
+        // read context gets the scope's read connection: the standby of the scope's shard (its primary if it has none).
+        services.AddKeyedScoped<DbContextOptions<WalletDbContext>>(ReadOnlyWalletContext.ServiceKey, (provider, _) =>
             new DbContextOptionsBuilder<WalletDbContext>()
-                .UseNpgsql(replica.ConnectionString)
+                .UseNpgsql(provider.GetRequiredService<ShardSession>().ReadConnection)
                 .UseLoggerFactory(provider.GetRequiredService<ILoggerFactory>())
                 .AsReadOnly()
                 .Options);
@@ -222,8 +249,10 @@ public static class DependencyInjection
     /// <summary>
     /// Registers Wallet.Worker's saga supervision: the transfer timeout sweep (<see cref="TransferTimeoutService"/>,
     /// unless <c>Sagas:TimeoutSweep:Enabled=false</c>), the top-up re-ask sweep (<see cref="TopUpResendService"/>, unless
-    /// <c>Sagas:TopUpResendSweep:Enabled=false</c>) and the stuck top-up / withdrawal metrics
-    /// (<see cref="PendingSagaMonitor"/> on the <c>Wallet</c> meter, counted unless <c>Sagas:Monitoring:Enabled=false</c>).
+    /// <c>Sagas:TopUpResendSweep:Enabled=false</c>), the settling transfers' credit re-ask
+    /// (<see cref="TransferCreditResendService"/>, unless <c>Sagas:TransferCreditResendSweep:Enabled=false</c>), and the
+    /// stuck top-up / withdrawal metrics and the clearing reconciliation (<see cref="PendingSagaMonitor"/> and
+    /// <see cref="ClearingReconciliationMonitor"/> on the <c>Wallet</c> meter, unless <c>Sagas:Monitoring:Enabled=false</c>).
     /// All are registered as singletons either way, so tests can drive them by hand.
     /// </summary>
     public static IServiceCollection AddWalletSagaSupervision(this IServiceCollection services, IConfiguration configuration)
@@ -234,9 +263,12 @@ public static class DependencyInjection
         services.AddMetrics();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IPendingSagaStatisticsReader, PendingSagaStatisticsReader>();
+        services.TryAddScoped<IClearingReconciliationReader, ClearingReconciliationReader>();
         services.TryAddSingleton<TransferTimeoutService>();
         services.TryAddSingleton<TopUpResendService>();
+        services.TryAddSingleton<TransferCreditResendService>();
         services.TryAddSingleton<PendingSagaMonitor>();
+        services.TryAddSingleton<ClearingReconciliationMonitor>();
 
         if (configuration.GetValue($"{SagaOptions.SectionName}:TimeoutSweep:Enabled", defaultValue: true))
         {
@@ -248,9 +280,15 @@ public static class DependencyInjection
             services.AddHostedService(provider => provider.GetRequiredService<TopUpResendService>());
         }
 
+        if (configuration.GetValue($"{SagaOptions.SectionName}:TransferCreditResendSweep:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<TransferCreditResendService>());
+        }
+
         if (configuration.GetValue($"{SagaOptions.SectionName}:Monitoring:Enabled", defaultValue: true))
         {
             services.AddHostedService(provider => provider.GetRequiredService<PendingSagaMonitor>());
+            services.AddHostedService(provider => provider.GetRequiredService<ClearingReconciliationMonitor>());
         }
 
         return services;
@@ -268,10 +306,15 @@ public static class DependencyInjection
         services.AddScoped<IVerifiedCustomerRepository, VerifiedCustomerRepository>();
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<ITransferRepository, TransferRepository>();
+        services.AddScoped<ITransferReceiptRepository, TransferReceiptRepository>();
         services.AddScoped<ITopUpRepository, TopUpRepository>();
         services.AddScoped<IWithdrawalRepository, WithdrawalRepository>();
         services.AddScoped<ILedger, EfLedger>();
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
+
+        // One database unless AddWalletInfrastructureServices registered the configured shard map first.
+        services.TryAddSingleton(_ => ShardMap.OneShard(connectionString: null));
+        services.AddShardSessions();
 
         // The query side; AddWalletInfrastructureServices points it at the standby when one is configured.
         services.TryAddScoped<ReadRoute>();
@@ -291,7 +334,10 @@ public static class DependencyInjection
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
+        // Filters run in registration order: the shard routing first (from the message key), then the inbox, which
+        // looks the event up and records it in the shard's transaction.
         var bus = services.AddEventBus(bus => bus
+            .AddConsumeFilter<ShardRoutingFilter>()
             .AddInbox<WalletDbContext>()
             .AddHandlersFromAssembly(typeof(WalletTopics).Assembly));
 
@@ -334,5 +380,17 @@ public static class DependencyInjection
             provider.GetRequiredService<IEventProducer>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger<KafkaConsumerService>>()));
+    }
+
+    // The scope's shard session, as the application's routing port, and the map as its topology port. Idempotent.
+    private static void AddShardSessions(this IServiceCollection services)
+    {
+        services.TryAddScoped<ShardSession>();
+        services.RemoveAll<IShardScope>();
+        services.RemoveAll<IShardTopology>();
+        services.AddScoped<IShardScope>(provider => provider.GetRequiredService<ShardSession>());
+        services.AddSingleton<IShardTopology>(provider => provider.GetRequiredService<ShardMap>());
+        services.RemoveAll<IWalletDirectory>();
+        services.AddScoped<IWalletDirectory, ShardedWalletDirectory>();
     }
 }

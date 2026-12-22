@@ -18,7 +18,8 @@ public class TransferTimeoutHandlerTests
         Microsoft.Extensions.Options.Options.Create(_options), Ports.Log<ExpireTransferCommandHandler>());
 
     private TransferScreeningResultHandlers ResultHandlers(TimeProvider clock) => new(
-        _ports.Transfers, _ports.Wallets, _ports.Ledger, _ports.UnitOfWork, clock, Ports.Log<TransferScreeningResultHandlers>());
+        _ports.Transfers, _ports.Wallets, _ports.Receipts, _ports.Ledger, _ports.UnitOfWork, _ports.Topology,
+        Microsoft.Extensions.Options.Options.Create(_ports.Sharding), clock, Ports.Log<TransferScreeningResultHandlers>());
 
     [Fact]
     public async Task A_transfer_past_the_timeout_is_rejected_with_screening_timeout_and_its_hold_released()

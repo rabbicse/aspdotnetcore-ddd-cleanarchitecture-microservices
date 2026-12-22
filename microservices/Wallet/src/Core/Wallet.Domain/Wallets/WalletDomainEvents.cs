@@ -200,3 +200,35 @@ public sealed record WalletClosedDomainEvent : BaseDomainEvent
 
     public long Balance { get; }
 }
+
+/// <summary>
+/// The money of a transfer whose credit was refused (the recipient's wallet could not receive it) came back to the
+/// sender's wallet. Internal: the transfer's <c>wallet.transfer-rejected.v1</c> is the public fact.
+/// </summary>
+public sealed record TransferRefundedDomainEvent : BaseDomainEvent
+{
+    public TransferRefundedDomainEvent(
+        Guid walletId, Guid customerId, Guid transferId, long amount, string currency, long balance, DateTime occurredOn)
+        : base(nameof(TransferRefundedDomainEvent), walletId.ToString())
+    {
+        WalletId = walletId;
+        CustomerId = customerId;
+        TransferId = transferId;
+        Amount = amount;
+        Currency = currency;
+        Balance = balance;
+        OccurredOn = occurredOn;
+    }
+
+    public Guid WalletId { get; }
+
+    public Guid CustomerId { get; }
+
+    public Guid TransferId { get; }
+
+    public long Amount { get; }
+
+    public string Currency { get; }
+
+    public long Balance { get; }
+}

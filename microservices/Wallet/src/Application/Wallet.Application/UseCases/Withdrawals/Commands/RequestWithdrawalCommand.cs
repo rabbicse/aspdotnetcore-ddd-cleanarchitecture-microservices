@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.Withdrawals.DTOs;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.Wallets;
@@ -25,8 +26,11 @@ namespace Wallet.Application.UseCases.Withdrawals.Commands;
 /// <param name="BankAccountRef">An opaque reference to the customer's registered bank account (not an account number).</param>
 /// <param name="IdempotencyKey">The <c>Idempotency-Key</c> header.</param>
 public sealed record RequestWithdrawalCommand(Guid WalletId, long Amount, string BankAccountRef, string IdempotencyKey)
-    : IRequest<Result<IdempotentResponse<WithdrawalAcceptedResponse>>>
+    : IRequest<Result<IdempotentResponse<WithdrawalAcceptedResponse>>>, IShardRouted
 {
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WalletId);
+
     /// <summary>The scope of a withdrawal's idempotency key (with the wallet).</summary>
     public const string Operation = "withdrawal";
 }
@@ -84,7 +88,7 @@ public sealed partial class RequestWithdrawalCommandHandler(
         try
         {
             withdrawal = Withdrawal.Request(
-                Guid.CreateVersion7(clock.GetUtcNow()), wallet, Money.Of(request.Amount), request.BankAccountRef, clock);
+                ShardedId.New(VirtualShard.Of(wallet.CustomerId), clock), wallet, Money.Of(request.Amount), request.BankAccountRef, clock);
         }
         catch (DomainException rejected)
         {

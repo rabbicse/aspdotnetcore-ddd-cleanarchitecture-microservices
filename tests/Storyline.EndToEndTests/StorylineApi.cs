@@ -165,8 +165,9 @@ public sealed class StorylineApi : IDisposable
         EventuallyAsync(
             async () =>
             {
+                // Settling: cleared and debited, the credit leg (wallet.transfer-legs) not answered yet.
                 var transfer = await GetTransferAsync(transferId);
-                return transfer.Status == "Screening" ? null : transfer;
+                return transfer.Status is "Screening" or "Settling" ? null : transfer;
             },
             SagaPatience,
             $"transfer {transferId} to be completed or rejected");

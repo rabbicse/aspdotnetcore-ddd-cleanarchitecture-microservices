@@ -88,7 +88,8 @@ customer Pending longer than 15 minutes) and `VerifiedCustomersWithoutWallet` (a
 
 The wallet follows the customer. When a verified customer changes their details (`kyc.customer-updated.v1`, back to
 `Pending`) or is rejected (`kyc.customer-rejected.v1`), Wallet suspends the wallet: no new top-up, transfer out,
-withdrawal or transfer in (`409`), while sagas already in flight settle normally. The next `kyc.customer-verified.v1`
+withdrawal or transfer in (`409`), while sagas already in flight settle normally, except that a transfer whose
+recipient is no longer active when it clears is rejected (`recipient-unavailable`). The next `kyc.customer-verified.v1`
 reactivates it. `kyc.customer-deleted.v1` closes it for good; `GET /api/wallets/me` returns the owner's active wallet
 first, then the oldest, and never a closed one. `WalletResponse` shows `status` and `statusReason`. Lifecycle
 events apply in KYC's `occurred-on` order: an older one replayed from `wallet.dlq` after a newer one changes nothing.
@@ -129,14 +130,26 @@ Wallet owns the process. The `Transfer` aggregate is the saga's state, so it sur
    flagged at onboarding, or the sender was. It publishes `screening.transfer-cleared.v1` or
    `screening.transfer-flagged.v1` (reason `amount-over-limit`, `recipient-flagged` or `sender-flagged`). A transfer is
    screened once; a repeated request gets the stored result again (same event id).
-3. **Cleared:** one transaction captures the hold, debits the sender, credits the recipient, writes two ledger entries
-   (they sum to zero), marks the transfer `Completed` and publishes `wallet.transfer-completed.v1`.
+3. **Cleared, both wallets on one shard:** one transaction captures the hold, debits the sender, credits the
+   recipient, writes two ledger entries (they sum to zero), marks the transfer `Completed` and publishes
+   `wallet.transfer-completed.v1`. A recipient that is no longer active by then is refused: the hold is released and
+   the transfer `Rejected` with reason `recipient-unavailable`.
+3b. **Cleared, wallets on different shards** (or `Wallet:Sharding:ForceTwoLegTransfers`, on in compose): two local
+   transactions linked by `wallet.transfer-legs`. The sender's shard captures the hold, debits the sender into its
+   `Clearing` account and marks the transfer `Settling` (`wallet.transfer-credit-requested.v1`, keyed by the
+   recipient's customer id); the recipient's shard writes a `transfer_receipts` row and credits the recipient out of
+   its `Clearing` account (`wallet.transfer-credited.v1`) or refuses (`wallet.transfer-credit-refused.v1`); the
+   sender's shard then completes the transfer, or refunds the sender and rejects it (`recipient-unavailable`). A
+   transfer stuck in `Settling` is asked for again, reported (`TransfersStuckSettling`) and never reversed on a timer;
+   a reconciliation per shard checks the clearing balance (`WalletClearingMismatch`)
+   ([Wallet README](../../microservices/Wallet/README.md#sharding-and-two-leg-transfers),
+   [sharding plan](../design/11-postgres-sharding-plan.md)).
 4. **Flagged (compensation):** one transaction releases the hold, marks the transfer `Rejected` and publishes
    `wallet.transfer-rejected.v1`.
 5. **No answer:** a transfer still in `Screening` after `Sagas:TransferTimeout` (10 minutes) is rejected the same way
    by Wallet.Worker's timeout sweep, with reason `screening-timeout`; a late screening result is then ignored.
 
-Both wallets live in the Wallet database, so posting a transfer is an ordinary ACID transaction. Optimistic concurrency
+On one shard posting a transfer is an ordinary ACID transaction; across shards each leg is one. Optimistic concurrency
 (an integer `version` column on `wallets`, checked and incremented on every update) stops two transfers from spending the same money.
 
 ### 6. Withdrawal (saga with an unreliable partner)
@@ -188,6 +201,7 @@ The full contract (payload fields, headers, dead-letter topics, partitions, vers
 | `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics |
 | `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-top-up-declined.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Accounting, Audit, Analytics, Realtime |
 | `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout, Accounting, Audit, Analytics |
+| `wallet.transfer-legs` | customerId (recipient's for the request, sender's for the answers) | Wallet | `wallet.transfer-credit-requested.v1`, `-transfer-credited.v1`, `-transfer-credit-refused.v1` | Wallet (the other shard) |
 | `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet, Accounting, Audit, Analytics |
 | `partners.card-charge-requests` | topUpId | Wallet | `wallet.card-charge-requested.v1` | Partners, Audit, Analytics |
 | `partners.card-charge-results` | topUpId | Partners | `partners.card-charge-approved.v1`, `-declined.v1` | Wallet, Audit, Analytics |
@@ -214,12 +228,15 @@ so one trace follows a transfer through every service in Jaeger.
 - `Wallet` (aggregate): `Balance`, `AvailableBalance` (balance minus open holds), its `Hold`s, a `Status` (`Active`,
   `Suspended`, `Closed`) and a `Version`. Invariants: available balance never goes below zero; money moves only on an
   `Active` wallet. Methods: `PlaceHold`, `CaptureHold`, `ReleaseHold`, `Suspend`, `Reactivate`, `Close`; credits
-  happen only through `TopUp.Complete` and `ReceiveTransfer` (each raises an event), never through a public `Credit`.
+  happen only through `TopUp.Complete`, `ReceiveTransfer` and a transfer's refund (each raises an event), never
+  through a public `Credit`.
 - Every aggregate (`Wallet`, `TopUp`, `Transfer`, `Withdrawal`, the verified-customer copy) has a `version`
   optimistic-concurrency column, and a repeated or contradicting result changes nothing (the transition returns an
   outcome instead of throwing).
-- `Transfer` and `Withdrawal` (aggregates, saga state): they hold ids and amounts only and move through their lifecycle.
-- `LedgerEntry`: append only. Every posting writes entries that sum to zero, so the ledger always balances.
+- `Transfer` and `Withdrawal` (aggregates, saga state): they hold ids and amounts only and move through their
+  lifecycle. `TransferReceipt` (aggregate, on the recipient's shard) is the credit leg's decision for one transfer.
+- `LedgerEntry`: append only. Every posting writes entries that sum to zero, so the ledger always balances; a
+  two-leg transfer posts through the shard's `Clearing` account.
 - `Money`: a value object in minor units (whole poisha) with one currency, `BDT`.
 
 ## Reads from the standby
@@ -248,6 +265,9 @@ Read-your-writes, without sticky sessions:
    so the `GET` of a top-up right after its `POST` must not answer one. Counted as
    `wallet.read_consistency.standby_misses` by `found` (`true`: the standby was behind; `false`: a real `404`). Lists
    stay on the standby: one that lacks the newest row is stale, not wrong, and the header covers it.
+
+With shards the token is `<shard>:<lsn>` (the shard map's name, `wallet` today); a bare `<lsn>` still means the first
+shard, and the wait runs on that shard's standby.
 
 Why it is safe through PgBouncer in transaction mode: the WAIT and the query may land on different server connections,
 but both are connections to the same standby, and replay is per server, so once one connection has seen the position
@@ -317,9 +337,10 @@ wallet-api (outbox relay) → wallet.events → wallet-worker, group wallet-acti
 - **Orchestration for money, choreography for onboarding.** Onboarding is a chain where each step only reacts, so
   choreography stays readable. Moving money needs one owner who knows the state and the compensation, so Wallet
   orchestrates transfers and withdrawals.
-- **One transaction for both wallets of a transfer.** This touches two `Wallet` aggregates in one transaction, which DDD
-  normally avoids. It is allowed here because both live in one service and database, and splitting the posting would
-  need another saga for no benefit. The ledger is what proves money is never created or lost.
+- **One transaction for both wallets of a transfer, only on one shard.** The fast path touches two `Wallet`
+  aggregates in one transaction, which DDD normally avoids; it is allowed because both live in one database. Across
+  shards (sharding phase S1) the posting is two legs through a clearing account, each one aggregate plus the ledger,
+  and the clearing reconciliation proves money is never created or lost in between.
 - **Holds instead of debits up front.** A hold is easy to compensate (release it) and keeps the balance honest while
   the saga waits for screening or the bank.
 - **One model, two connections, instead of a separate read model.** Reads go to a standby of the same database

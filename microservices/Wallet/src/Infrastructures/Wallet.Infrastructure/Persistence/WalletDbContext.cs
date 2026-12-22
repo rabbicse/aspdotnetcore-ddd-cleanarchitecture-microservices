@@ -32,4 +32,18 @@ public class WalletDbContext : DbContext
         modelBuilder.AddOutboxMessages();
         modelBuilder.AddInboxMessages();
     }
+
+    // Every row added is stamped with its virtual shard first (VirtualShardColumn), whoever saves: the unit of work,
+    // or the inbox filter around a consumer.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        VirtualShardColumn.Stamp(ChangeTracker);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        VirtualShardColumn.Stamp(ChangeTracker);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
 }

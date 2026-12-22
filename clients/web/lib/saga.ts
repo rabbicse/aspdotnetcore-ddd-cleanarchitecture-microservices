@@ -67,6 +67,8 @@ export function transferSaga(status: TransferStatus, sent = true): Saga {
   switch (status) {
     case "Screening":
       return { ...base, at: 2, outcome: "running" };
+    case "Settling":
+      return { ...base, at: 3, outcome: "running" };
     case "Completed":
       return { ...base, at: 3, outcome: "arrived" };
     case "Rejected":

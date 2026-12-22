@@ -56,7 +56,30 @@ internal sealed class TransferRepository(WalletDbContext dbContext) : ITransferR
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
+    // Index IX_transfers_status_created_on: only the (few) settling transfers are scanned. The aggregate checks again
+    // (Transfer.RequestCreditAgain); this only picks the candidates.
+    public async Task<IReadOnlyList<Guid>> FindCreditRequestsDueAsync(
+        DateTime cutoff, int maxResends, int limit, CancellationToken cancellationToken) =>
+        await dbContext.Set<Transfer>()
+            .AsNoTracking()
+            .Where(transfer => transfer.Status == TransferStatus.Settling
+                               && transfer.CreditResends < maxResends
+                               && (transfer.CreditRequestedOn ?? transfer.UpdatedOn) <= cutoff)
+            .OrderBy(transfer => transfer.CreditRequestedOn ?? transfer.UpdatedOn)
+            .Select(transfer => transfer.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
     public void Add(Transfer transfer) => dbContext.Add(transfer);
+}
+
+internal sealed class TransferReceiptRepository(WalletDbContext dbContext) : ITransferReceiptRepository
+{
+    public async Task<TransferReceipt?> GetAsync(Guid transferId, CancellationToken cancellationToken) =>
+        await dbContext.Set<TransferReceipt>().FindAsync([transferId], cancellationToken).ConfigureAwait(false);
+
+    public void Add(TransferReceipt receipt) => dbContext.Add(receipt);
 }
 
 internal sealed class TopUpRepository(WalletDbContext dbContext) : ITopUpRepository

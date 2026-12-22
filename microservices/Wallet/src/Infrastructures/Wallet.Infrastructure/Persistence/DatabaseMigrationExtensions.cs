@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Wallet.Infrastructure.Sharding;
 
 namespace Wallet.Infrastructure.Persistence;
 
@@ -42,13 +43,20 @@ public static class DatabaseMigrationExtensions
         await services.MigrateWalletDatabaseAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Applies Wallet's pending migrations (the migrate-only run, <see cref="MigrateOnlySwitch"/>).</summary>
+    /// <summary>
+    /// Applies Wallet's pending migrations on every physical shard of the map, one after the other (the migrate-only
+    /// run, <see cref="MigrateOnlySwitch"/>). A new shard is migrated before the map routes anything to it.
+    /// </summary>
     public static async Task MigrateWalletDatabaseAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        await using var scope = services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Database
-            .MigrateAsync(cancellationToken).ConfigureAwait(false);
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
+        foreach (var shard in scopes.Shards())
+        {
+            await using var scope = scopes.CreateShardScope(shard);
+            await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Database
+                .MigrateAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 }

@@ -25,12 +25,14 @@ public class MessagingTests(WalletWorkerFactory factory) : IClassFixture<WalletW
     }
 
     [Fact]
-    public void The_inbox_is_the_consume_filter()
+    public void The_shard_routing_runs_first_then_the_inbox()
     {
         using var scope = factory.Services.CreateScope();
 
-        var filter = Assert.Single(scope.ServiceProvider.GetServices<IConsumeFilter>());
-        Assert.StartsWith("InboxFilter", filter.GetType().Name, StringComparison.Ordinal);
+        var filters = scope.ServiceProvider.GetServices<IConsumeFilter>().Select(filter => filter.GetType().Name).ToList();
+        Assert.Equal(2, filters.Count);
+        Assert.Equal("ShardRoutingFilter", filters[0]);
+        Assert.StartsWith("InboxFilter", filters[1], StringComparison.Ordinal);
     }
 
     [Fact]

@@ -16,14 +16,18 @@ namespace Wallet.Worker.Tests;
 /// (appsettings.Testing.json), and the PostgreSQL write store swapped for SQLite in memory (see KYC's
 /// <c>KycApiFactory</c>).
 /// </summary>
-public sealed class WalletWorkerFactory : WebApplicationFactory<Program>
+public class WalletWorkerFactory : WebApplicationFactory<Program>
 {
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
+
+    /// <summary>Settles every cleared transfer in two legs (<c>Wallet:Sharding:ForceTwoLegTransfers</c>).</summary>
+    protected virtual bool ForceTwoLegTransfers => false;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.UseEnvironment("Testing");
+        builder.UseSetting("Wallet:Sharding:ForceTwoLegTransfers", ForceTwoLegTransfers ? "true" : "false");
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<DbContextOptions<WalletDbContext>>();
@@ -49,4 +53,10 @@ public sealed class WalletWorkerFactory : WebApplicationFactory<Program>
             _connection.Dispose();
         }
     }
+}
+
+/// <summary>Wallet.Worker with every cleared transfer settled in two legs through the clearing account (one shard).</summary>
+public sealed class TwoLegWalletWorkerFactory : WalletWorkerFactory
+{
+    protected override bool ForceTwoLegTransfers => true;
 }

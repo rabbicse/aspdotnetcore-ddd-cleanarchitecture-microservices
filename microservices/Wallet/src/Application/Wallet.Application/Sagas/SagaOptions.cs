@@ -33,7 +33,20 @@ public sealed class SagaOptions
     /// <summary>The sweep that asks again for pending top-ups' charges (<c>Sagas:TopUpResendSweep</c>).</summary>
     public TimeoutSweepOptions TopUpResendSweep { get; set; } = new();
 
-    /// <summary>The stuck top-up and withdrawal metrics (<c>Sagas:Monitoring</c>).</summary>
+    /// <summary>
+    /// How long a transfer settling in two legs waits for the credit leg's answer, since the credit was last asked for,
+    /// before it is asked for again (<c>wallet.transfer-credit-requested.v1</c>, same payload). Default 2 minutes. A
+    /// settling transfer is never reversed on a timer: the credit may have happened and only its answer be late.
+    /// </summary>
+    public TimeSpan TransferCreditResendAfter { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>How many times a settling transfer's credit is asked for again at most (default 5); then it is only alerted on.</summary>
+    public int TransferCreditMaxResends { get; set; } = 5;
+
+    /// <summary>The sweep that asks again for settling transfers' credits (<c>Sagas:TransferCreditResendSweep</c>).</summary>
+    public TimeoutSweepOptions TransferCreditResendSweep { get; set; } = new();
+
+    /// <summary>The stuck-saga and clearing reconciliation metrics (<c>Sagas:Monitoring</c>).</summary>
     public SagaMonitoringOptions Monitoring { get; set; } = new();
 }
 
@@ -75,6 +88,12 @@ public sealed class SagaMonitoringOptions
     /// than Payout's own <c>StuckAfter</c>, so a payout stuck at the bank alerts in Payout first.
     /// </summary>
     public TimeSpan WithdrawalStuckAfter { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// A transfer settling (debit leg done, no answer from the credit leg) longer than this counts as stuck (alert
+    /// <c>TransfersStuckSettling</c>). Default 10 minutes: past a few credit re-asks.
+    /// </summary>
+    public TimeSpan TransferSettlingStuckAfter { get; set; } = TimeSpan.FromMinutes(10);
 }
 
 /// <summary>The pending top-ups and withdrawals at one moment, for the stuck-saga metrics.</summary>
@@ -101,4 +120,41 @@ public interface IPendingSagaStatisticsReader
     /// <param name="topUpCutoff">Pending top-ups requested at or before this time (UTC) count as stuck.</param>
     /// <param name="withdrawalCutoff">Pending withdrawals requested at or before this time (UTC) count as stuck.</param>
     Task<PendingSagaStatistics> ReadAsync(DateTime topUpCutoff, DateTime withdrawalCutoff, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// One physical shard's clearing account against the transfers that explain it, for the reconciliation metrics
+/// (docs/design/11-postgres-sharding-plan.md, section 4). On every shard, exactly:
+/// <c>Balance = SettlingAmount + CompletedAmount − ReceivedAmount</c>: the debit legs of the transfers this shard sends
+/// that have not been refunded, less the credit legs it booked for the transfers it receives. Summed over all shards
+/// the balance is the money in flight (settling transfers whose credit has not happened yet).
+/// </summary>
+/// <param name="Balance">The sum of the shard's <c>Clearing</c> ledger lines (minor units).</param>
+/// <param name="SettlingAmount">The amount of the shard's transfers in <c>Settling</c>.</param>
+/// <param name="CompletedAmount">The amount of the shard's transfers completed through the clearing accounts.</param>
+/// <param name="ReceivedAmount">The amount of the shard's credited receipts that came through its clearing account.</param>
+/// <param name="Settling">How many of the shard's transfers are settling.</param>
+/// <param name="Stuck">Of those, the ones whose debit leg ran at or before the stuck cutoff.</param>
+/// <param name="OldestSettlingSince">When the oldest settling transfer's debit leg ran (UTC); null if none.</param>
+public sealed record ClearingStatistics(
+    long Balance,
+    long SettlingAmount,
+    long CompletedAmount,
+    long ReceivedAmount,
+    int Settling,
+    int Stuck,
+    DateTime? OldestSettlingSince)
+{
+    /// <summary>What the clearing balance should be from the transfers and receipts.</summary>
+    public long Expected => SettlingAmount + CompletedAmount - ReceivedAmount;
+
+    /// <summary>Balance − Expected: zero unless a clearing line was lost, doubled or changed by hand.</summary>
+    public long Mismatch => Balance - Expected;
+}
+
+/// <summary>Reads <see cref="ClearingStatistics"/> on the scope's shard: aggregate queries over the clearing lines and transfers.</summary>
+public interface IClearingReconciliationReader
+{
+    /// <param name="stuckCutoff">Settling transfers whose debit leg ran at or before this time (UTC) count as stuck.</param>
+    Task<ClearingStatistics> ReadAsync(DateTime stuckCutoff, CancellationToken cancellationToken);
 }

@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents.Consumed;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
@@ -51,8 +52,8 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         var key = $"top-up:{Guid.NewGuid()}:k";
         await using var first = db.CreateScope();
         await using var second = db.CreateScope();
-        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "a", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
-        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "b", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "a", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "b", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
 
         Assert.True(await UnitOfWork(first).SaveChangesAsync());
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(second).SaveChangesAsync());
@@ -287,10 +288,10 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
             var keys = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
             for (var i = 0; i < 3; i++)
             {
-                keys.Add(IdempotencyRecord.Completed($"{prefix}-old-{i}", "h", null, 201, "{}", DateTime.UtcNow.AddDays(-2), TimeSpan.FromHours(24)));
+                keys.Add(IdempotencyRecord.Completed($"{prefix}-old-{i}", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow.AddDays(-2), TimeSpan.FromHours(24)));
             }
 
-            keys.Add(IdempotencyRecord.Completed($"{prefix}-fresh", "h", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+            keys.Add(IdempotencyRecord.Completed($"{prefix}-fresh", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
