@@ -61,7 +61,7 @@ internal sealed partial class ReadAfterMiddleware(RequestDelegate next, ILogger<
                 .GetWritePositionAsync(context.RequestAborted).ConfigureAwait(false);
             if (position is not null)
             {
-                context.Response.Headers[HeaderName] = position.Value;
+                context.Response.Headers[HeaderName] = position.Token; // <shard>:<lsn>
             }
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
@@ -86,7 +86,7 @@ internal sealed partial class ReadAfterMiddleware(RequestDelegate next, ILogger<
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = $"The {HeaderName} header is invalid.",
-                Detail = $"{HeaderName} must be one log position, exactly as a write returned it (for example 0/16B3748).",
+                Detail = $"{HeaderName} must be one log position, exactly as a write returned it (for example wallet:0/16B3748).",
             },
         }).ConfigureAwait(false);
     }

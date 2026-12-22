@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Wallet.Application.Abstractions.ReadConsistency;
+using Wallet.Infrastructure.Sharding;
 
 namespace Wallet.Infrastructure.Persistence.Reads;
 
@@ -20,12 +21,16 @@ namespace Wallet.Infrastructure.Persistence.Reads;
 /// WAIT takes no bind parameters (<c>WAIT FOR LSN $1</c> is a syntax error), so the position is written into the
 /// statement as a literal. That is safe only because a <see cref="ReadPosition"/> is exactly <c>hex/hex</c>: no quote,
 /// space or newline can get in. On another provider (SQLite in tests) there is no position and nothing to wait for.
+/// <para>Sharded: the position is stamped with the physical shard of the scope that wrote (<c>wallet:16/B374D848</c>),
+/// and the wait runs on that shard's standby. A token without a shard is the first shard's; one naming a shard the map
+/// does not know is answered as a failed wait (the read goes to the primary).</para>
 /// </remarks>
 internal sealed partial class PostgresReadConsistency(
     WalletDbContext writeContext,
     ReadReplica replica,
     IOptions<ReadConsistencyOptions> options,
-    ILogger<PostgresReadConsistency> logger) : IReadConsistency
+    ILogger<PostgresReadConsistency> logger,
+    ShardSession? shard = null) : IReadConsistency
 {
     private const string WritePositionSql = """SELECT pg_current_wal_insert_lsn()::text AS "Value" """;
 
@@ -42,7 +47,7 @@ internal sealed partial class PostgresReadConsistency(
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
             if (values is [var text] && ReadPosition.TryParse(text, out var position))
             {
-                return position;
+                return shard is null ? position : position.OnShard(shard.Current.Name);
             }
 
             LogUnexpectedPosition(logger, string.Join(",", values));
@@ -59,7 +64,13 @@ internal sealed partial class PostgresReadConsistency(
     public async Task<ReplicaWaitOutcome> WaitForReplicaAsync(ReadPosition position, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(position);
-        if (!replica.IsConfigured)
+        if (!replica.TryGet(position.Shard, out var standby))
+        {
+            LogUnknownShard(logger, position.Token);
+            return ReplicaWaitOutcome.Failed;
+        }
+
+        if (standby is null)
         {
             return ReplicaWaitOutcome.NotInRecovery; // the queries read the primary
         }
@@ -67,7 +78,7 @@ internal sealed partial class PostgresReadConsistency(
         var timeout = options.Value.WaitTimeout;
         try
         {
-            await using var connection = new NpgsqlConnection(replica.ConnectionString);
+            await using var connection = new NpgsqlConnection(standby);
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(WaitStatement(position, timeout), connection)
             {
@@ -113,6 +124,9 @@ internal sealed partial class PostgresReadConsistency(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Waiting for the standby to replay {Position} failed.")]
     private static partial void LogWaitFailed(ILogger logger, string position, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The read position {Position} names a shard the shard map does not know.")]
+    private static partial void LogUnknownShard(ILogger logger, string position);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "WAIT FOR LSN answered an unknown status '{Status}'.")]
     private static partial void LogUnexpectedStatus(ILogger logger, string? status);
