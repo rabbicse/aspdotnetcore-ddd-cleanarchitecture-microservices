@@ -31,7 +31,12 @@ public sealed class StorylineApi : IDisposable
     public StorylineApi()
     {
         Kyc = Client(StorylineEnvironment.Kyc);
-        Wallet = Client(StorylineEnvironment.Wallet);
+        // Wallet may read a standby (ha overlay): send back the newest X-Read-After so reads see this client's writes.
+        Wallet = new HttpClient(new ReadYourWritesHandler(new HttpClientHandler()))
+        {
+            BaseAddress = StorylineEnvironment.Wallet,
+            Timeout = TimeSpan.FromSeconds(30),
+        };
         Screening = Client(StorylineEnvironment.Screening);
         Payout = Client(StorylineEnvironment.Payout);
         Sandbox = Client(StorylineEnvironment.Sandbox);
