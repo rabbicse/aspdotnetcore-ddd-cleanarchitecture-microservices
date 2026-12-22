@@ -191,6 +191,9 @@ write to. To read what you just wrote:
   way the answer shows the write. Keep the newest position you got and send it with every read that must see it.
 - A value that is not exactly one position (`hex/hex`, at most 8 hex digits each side) is **`400`** problem details;
   a `GET` without the header reads the standby as it is (may lag by a few milliseconds, more under load).
+- Never a false `404`: a `GET` of one resource (a wallet, top-up, transfer or withdrawal by id, a wallet by customer
+  or `me`) that the standby does not have yet is asked again on the primary, header or not, so the `GET` of what a
+  `POST` just created finds it. Lists are not: a list read without the header may lack the newest item.
 - Results that arrive through Kafka (a top-up approved, a transfer screened, a payout paid) are written by
   Wallet.Worker, not by your request, so no header names them: keep polling, or re-read after Realtime's push (the
   push can, rarely, reach you before the standby has the change; the next poll sees it).

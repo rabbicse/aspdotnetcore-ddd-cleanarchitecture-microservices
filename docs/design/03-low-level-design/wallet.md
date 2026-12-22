@@ -297,7 +297,8 @@ PgBouncer database `wallet_ro`) the queries read a second `WalletDbContext` on i
 service (`ReadOnlyWalletContext.ServiceKey`, so EF's tools still see one context type), untracked and with a
 `SaveChanges` interceptor that throws. `WalletReadStore` picks its context at the first query: the standby, or the
 write context when this request's wait fell back (`ReadRoute`), or always the write context when no read connection
-is set. Read-your-writes (`PostgresReadConsistency`): after a write, `SELECT pg_current_wal_insert_lsn()` on the write
+is set. With a standby, a single-row read that finds nothing there is run again on the write context and the request
+stays there (`StandbyMissFallback`): no false `404` for a row the standby has not replayed yet; lists are not re-read. Read-your-writes (`PostgresReadConsistency`): after a write, `SELECT pg_current_wal_insert_lsn()` on the write
 connection (at or past the commit record); before a `GET` with `X-Read-After`, `WAIT FOR LSN '<lsn>' WITH (MODE
 'standby_replay', TIMEOUT '<ms>ms', NO_THROW)` on a plain `NpgsqlConnection` to the read connection, as its own
 autocommit statement (WAIT must be top level, with no snapshot or locks held). `ReadAfterWriteRouter` maps `success` /
@@ -465,8 +466,10 @@ scripts add the `partners` overlay with it, since a top-up never finishes withou
   intervals is not reported), `Mehedi.EventBus.Outbox` (relay backlog, failures,
   dead letters, oldest pending age) and `Npgsql`, plus ASP.NET Core and runtime instruments. Read-your-writes:
   `wallet.read_consistency.fallbacks` (counter, `reason` = `timeout` | `error`: reads the primary served because the
-  standby was behind or the wait failed) and `wallet.read_consistency.wait.duration` (histogram, s, by `outcome`).
-  A fallback is also a warning log with the position.
+  standby was behind or the wait failed), `wallet.read_consistency.wait.duration` (histogram, s, by `outcome`) and
+  `wallet.read_consistency.standby_misses` (counter, `found` = `true` | `false`: single-row reads the standby lacked,
+  asked again on the primary; `true` means the standby was behind). A fallback is also a warning log with the
+  position, a miss found on the primary an information log.
 - **Logs**: `LoggerMessage` source-generated, ids and amounts only.
 - **Health**: `/health/live`; `/health/ready` checks the database (`db`). The overlay
   `compose.wallet.observability.yml` wires the exporter.
@@ -480,8 +483,9 @@ scripts add the `partners` overlay with it, since a top-up never finishes withou
 |---|---|---|
 | `Wallet.Domain.UnitTests` | no | `WalletAccount`, `Money`, postings, `TopUp`, `Transfer`, `Withdrawal`, seed work, `DomainDependencyTests` |
 | `Wallet.Application.UnitTests` | no | `TopUpHandlerTests` (pending with key and `202`, replay, approval, decline, contradicting answers), `TransferTimeoutHandlerTests`, transfer and withdrawal handlers, ownership, integration event mapper |
-| `Wallet.Infrastructure.UnitTests` | no | `ReadConsistencyTests` (routing on each WAIT answer with a fake port, the fallback counter, the WAIT statement, the read-only context, which context reads), migrations up to date, unit of work and outbox staging, concurrency, idempotency store, `SagaStoreTests` (top-up with its charge request, timeout lookup, the monitor's gauges), observability (SQLite) |
-| `Wallet.Infrastructure.IntegrationTests` | yes | `WriteStoreTests` on Testcontainers PostgreSQL (`WALLET_TEST_POSTGRES_IMAGE`), including the top-up request and approval and the timeout lookup; `ReadConsistencyTests`: `WAIT` on a lone primary (`not in recovery`, no bind parameters) and, through Wallet.API, a primary plus a `pg_basebackup -R` standby with `recovery_min_apply_delay` (a read without the token is stale, with it it waits and sees the write, with a short timeout it falls back to the primary) |
+| `Wallet.Infrastructure.UnitTests` | no | `ReadConsistencyTests` (routing on each WAIT answer with a fake port, the fallback counter, the WAIT statement, the read-only context, which context reads), `StandbyMissTests` (a row
+the standby lacks is read on the primary, a real 404 asks once, lists stay, on SQLite), migrations up to date, unit of work and outbox staging, concurrency, idempotency store, `SagaStoreTests` (top-up with its charge request, timeout lookup, the monitor's gauges), observability (SQLite) |
+| `Wallet.Infrastructure.IntegrationTests` | yes | `WriteStoreTests` on Testcontainers PostgreSQL (`WALLET_TEST_POSTGRES_IMAGE`), including the top-up request and approval and the timeout lookup; `ReadConsistencyTests`: `WAIT` on a lone primary (`not in recovery`, no bind parameters) and, through Wallet.API, a primary plus a `pg_basebackup -R` standby with `recovery_min_apply_delay` (with the token it waits and sees the write, with a short timeout it falls back to the primary, without it a row the standby lacks is answered by the primary and a real 404 stays one) |
 | `Wallet.API.Tests` | no | HTTP contract, health, errors, `ReadConsistencyApiTests` (`X-Read-After` on writes, `400` on a malformed one, waits), `AuthTests`, `OwnershipApiTests`, `IdempotencyApiTests`, messaging wiring |
 | `Wallet.Worker.Tests` | no | `ConsumerTests`: consumers through the dispatcher and inbox (card charge approved and declined, screening and payout results), the timeout sweep, host wiring |
 
@@ -495,6 +499,6 @@ replay and `422`.
 - Top-ups and withdrawals left waiting are not resolved automatically: they raise `TopUpsStuckPending` /
   `WithdrawalsStuckPending` and a person resolves them (a withdrawal's hold stays open meanwhile).
 - Expired idempotency keys (after 24 h) can be reused and start a new operation.
-- Reads without `X-Read-After` may be a little stale on the standby, and saga results written by Wallet.Worker carry
-  no position to the client. A standby that is down fails the reads that do not wait; point `wallet_ro` at the
+- Reads without `X-Read-After` may be a little stale on the standby (an older status, a list without the newest row;
+  never a false `404`), and saga results written by Wallet.Worker carry no position to the client. A standby that is down fails the reads that do not wait; point `wallet_ro` at the
   primary meanwhile.

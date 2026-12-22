@@ -26,7 +26,8 @@ history `GET /api/wallets/{id}/transfers` (sent and received) and `.../withdrawa
 Queries read only through `IWalletReadStore` (a read-only context on `ConnectionStrings:WalletReadConnection`, a
 PostgreSQL 19 standby, when set); writes answer `X-Read-After: <lsn>` and a `GET` sending it back waits with `WAIT FOR
 LSN` or reads the primary (`Persistence/Reads`, `Http/ReadAfterMiddleware.cs`; docs/wallet/README.md "Reads from the
-standby"). Never put list or DTO reads back on the domain repositories.
+standby"); a single-row read the standby lacks is asked again on the primary (`StandbyMissFallback`: no false 404).
+Never put list or DTO reads back on the domain repositories.
 
 Domain rules (`.claude/skills/kyc-ddd-patterns`): the aggregate decides, handlers orchestrate. A saga answer for a
 finished top-up, transfer or withdrawal is absorbed by the aggregate (`TransitionOutcome.AlreadyDone` / `Contradicted`,
