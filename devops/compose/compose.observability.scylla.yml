@@ -1,0 +1,10 @@
+# Observability with the scylla overlay (added by the helper scripts): Prometheus scrapes ScyllaDB's own metrics
+# (scylla:9180, job "scylla", observability/scrape.d.scylla) and loads the ScyllaDB and activity feed alerts
+# (observability/alerts-scylla, unit tests next to them). prometheus.yml globs both folders; without this file they
+# are not mounted and nothing changes.
+
+services:
+  prometheus:
+    volumes:
+      - ../observability/alerts-scylla:/etc/prometheus/alerts-scylla:ro
+      - ../observability/scrape.d.scylla:/etc/prometheus/scrape.d.scylla:ro

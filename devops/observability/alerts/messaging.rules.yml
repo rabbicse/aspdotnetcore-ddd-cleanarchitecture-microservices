@@ -48,9 +48,9 @@ groups:
       - alert: ConsumerGroupStalled
         expr: >-
           label_replace(
-            max by (consumergroup, topic) (kafka_consumergroup_lag_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|payout|partners|notification|accounting|audit-trail|analytics"}) > 0
+            max by (consumergroup, topic) (kafka_consumergroup_lag_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|wallet-activity|payout|partners|notification|accounting|audit-trail|analytics"}) > 0
             unless on (consumergroup, topic)
-            max by (consumergroup, topic) (delta(kafka_consumergroup_current_offset_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|payout|partners|notification|accounting|audit-trail|analytics"}[10m])) > 0,
+            max by (consumergroup, topic) (delta(kafka_consumergroup_current_offset_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|wallet-activity|payout|partners|notification|accounting|audit-trail|analytics"}[10m])) > 0,
             "service", "$1", "consumergroup", "([^-]+).*"
           )
         for: 5m
@@ -68,7 +68,7 @@ groups:
       - alert: ConsumerGroupLagHigh
         expr: >-
           label_replace(
-            max by (consumergroup, topic) (kafka_consumergroup_lag_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|payout|partners|notification|accounting|audit-trail|analytics"}) > 1000,
+            max by (consumergroup, topic) (kafka_consumergroup_lag_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|wallet-activity|payout|partners|notification|accounting|audit-trail|analytics"}) > 1000,
             "service", "$1", "consumergroup", "([^-]+).*"
           )
         for: 10m

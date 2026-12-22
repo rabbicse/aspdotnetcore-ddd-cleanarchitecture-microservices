@@ -1,0 +1,134 @@
+# promtool unit tests for scylla.rules.yml. Run (from devops/observability/alerts-scylla):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules scylla.rules.test.yml
+rule_files:
+  - scylla.rules.yml
+
+evaluation_interval: 15s
+
+tests:
+  # One of three nodes stops being scraped: ScyllaNodeDown after a minute; its peers report it unreachable after 2.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="scylla", instance="scylla:9180", node="scylla"}'
+        values: '1x20'
+      - series: 'up{job="scylla", instance="scylla-2:9180", node="scylla-2"}'
+        values: '1 1 0x18'
+      - series: 'scylla_gossip_unreachable{job="scylla", instance="scylla:9180", node="scylla", shard="0"}'
+        values: '0 0 1x18'
+      - series: 'scylla_gossip_unreachable{job="scylla", instance="scylla-3:9180", node="scylla-3", shard="0"}'
+        values: '0 0 1x18'
+    alert_rule_test:
+      - eval_time: 45s
+        alertname: ScyllaNodeDown
+        exp_alerts: []   # pending
+      - eval_time: 90s
+        alertname: ScyllaNodeDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+              job: scylla
+              instance: "scylla-2:9180"
+              node: scylla-2
+            exp_annotations:
+              summary: "ScyllaDB node scylla-2 is down"
+              description: >-
+                Prometheus has not reached scylla-2:9180 for a minute. With one node the activity feed answers
+                503 and wallet-worker's projection waits (lag on wallet.events grows, nothing is lost: it resumes from its
+                offset). With three nodes LOCAL_QUORUM still holds, but a second failure stops the feed. Check the container
+                (docker compose ps scylla*, its logs); a node that comes back rejoins by itself and catches up by hinted
+                handoff; after a long outage run nodetool repair on it.
+      - eval_time: 90s
+        alertname: ScyllaPeerUnreachable
+        exp_alerts: []   # 2 minutes not reached yet
+      - eval_time: 3m
+        alertname: ScyllaPeerUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+              node: scylla
+            exp_annotations:
+              summary: "ScyllaDB node scylla sees 1 unreachable peer(s)"
+              description: >-
+                scylla has marked 1 other node(s) down in gossip for 2 minutes. LOCAL_QUORUM (2 of 3)
+                holds with one node away; with two it fails and the activity feed answers 503. nodetool status on a live
+                node shows which one (DN); see ScyllaNodeDown for that node.
+          - exp_labels:
+              severity: warning
+              service: wallet
+              node: scylla-3
+            exp_annotations:
+              summary: "ScyllaDB node scylla-3 sees 1 unreachable peer(s)"
+              description: >-
+                scylla-3 has marked 1 other node(s) down in gossip for 2 minutes. LOCAL_QUORUM (2 of 3)
+                holds with one node away; with two it fails and the activity feed answers 503. nodetool status on a live
+                node shows which one (DN); see ScyllaNodeDown for that node.
+
+  # A healthy single node: nothing fires; a node joining for 5 minutes then NORMAL does not fire either.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="scylla", instance="scylla:9180", node="scylla"}'
+        values: '1x20'
+      - series: 'scylla_gossip_unreachable{job="scylla", instance="scylla:9180", node="scylla", shard="0"}'
+        values: '0x20'
+      - series: 'scylla_node_operation_mode{job="scylla", instance="scylla:9180", node="scylla", shard="0"}'
+        values: '2 2 2 2 2 3x15'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ScyllaNodeDown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ScyllaPeerUnreachable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ScyllaNodeNotNormal
+        exp_alerts: []
+
+  # A join stuck in JOINING (2) fires after 10 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'scylla_node_operation_mode{job="scylla", instance="scylla-3:9180", node="scylla-3", shard="0"}'
+        values: '2x15'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ScyllaNodeNotNormal
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ScyllaNodeNotNormal
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+              node: scylla-3
+            exp_annotations:
+              summary: "ScyllaDB node scylla-3 has been in operation mode 2 for 10 minutes"
+              description: >-
+                scylla-3 is not in NORMAL mode (3): it is still joining, or leaving or drained. A join that takes
+                this long on a dev stack is stuck: check its logs (streaming, a seed it cannot reach) and nodetool status.
+
+  # The feed's store failing for 5 minutes in wallet-api fires; a single blip does not.
+  - interval: 1m
+    input_series:
+      - series: 'wallet_activity_store_unavailable_total{job="wallet/wallet-api", instance="a"}'
+        values: '0 0 3 6 9 12 15 18 21 24 27 30 33 33 33 33 33 33 33 33'
+      - series: 'wallet_activity_store_unavailable_total{job="wallet/wallet-worker", instance="b"}'
+        values: '0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WalletActivityStoreUnavailable
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: WalletActivityStoreUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+              job: wallet/wallet-api
+            exp_annotations:
+              summary: "wallet/wallet-api cannot reach the activity feed's store"
+              description: >-
+                wallet/wallet-api has had ScyllaDB requests fail for lack of replicas (or a missing keyspace) for 5 minutes:
+                GET /api/wallets/{id}/activity answers 503 and the projection waits and retries (no dead letters). The
+                ledger and the rest of Wallet are unaffected. Check the scylla nodes (ScyllaNodeDown), and that scylla-init
+                completed (docker compose logs scylla-init).

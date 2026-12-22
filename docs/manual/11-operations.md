@@ -418,6 +418,8 @@ holds one that long).
 | One MinIO node | HAProxy skips it; uploads and downloads continue (3 of 4 drives meet the write quorum of 3); `MinioNodeOffline`, `MinioDrivesOffline` | Start it; `minio-heal` rewrites the shards it missed once every drive is online |
 | Two MinIO nodes | Downloads continue (read quorum 2); uploads fail (`PUT` `503`, KYC's `complete` `409`), `/minio/health/cluster` `503`; `MinioWriteQuorumLost` | Bring one back (the first seconds after it starts, a few writes still fail while the nodes reconnect) |
 | HAProxy `minio` | No S3 endpoint: presigned `PUT`/`GET` are refused, KYC's `complete` waits for the S3 client's retries and the gateway answers `504` after 30 s; signing download URLs still works; `MinioClusterUnreachable` | Start it (`restart: unless-stopped` covers a crash); a second balancer needs a floating address, which Compose does not have |
+| One ScyllaDB node (`scylla` overlay) | Two of three replicas still make `LOCAL_QUORUM`: the activity feed reads and the projection keep working; `ScyllaNodeDown`, `ScyllaPeerUnreachable` | Start it again; it catches up by hinted handoff; after more than three hours down, `nodetool repair` (11.10.8) |
+| Two ScyllaDB nodes | No quorum: `/activity` answers `503`, the projection waits and retries the same event (its lag grows), `WalletActivityStoreUnavailable`; the ledger and the sagas are unaffected | Bring one back; the projection catches up by itself |
 
 ### 11.10.6 Measured (test server, `up.sh all redis ha`)
 
@@ -467,6 +469,7 @@ ClickHouse (test server, `up.sh all ha` and `up.sh all scale ha`, the drills of 
 | `clickhouse-2` stopped while the storyline ran (`all ha`, `all scale ha`) | ingestion went on on `clickhouse` (audit rows 77-78 to 120, `wallet_operations` 19 to 30 while it was down); a consumer with a connection to `clickhouse-2` retried that batch once (connection reset, next attempt 0.5 s later on `clickhouse`: 4 retries with scale, 1 without), KYC's worker retried none, nothing dropped; the Analytics API answered `200` on :18085 and through the gateway, KYC's `/api/analytics/funnel` and the audit API `200`; `ClickHouseReplicaDown` pending after 49-51 s |
 | `clickhouse-2` started again | healthy and replication queue empty 9-10 s after the start; row counts equal on both replicas in every table (audit 120 = 120, KYC facts 12 = 12) |
 | Keeper leader stopped | a follower took over within 10 s; replicas kept their Keeper sessions, no read-only table; storyline 9/9; rows equal on both (audit 180 = 180); `ClickHouseKeeperDown` firing |
+
 ### 11.10.7 MinIO (object storage)
 
 With `minio` and `ha`, `compose.minio.ha.yml` runs `minio-1` .. `minio-4` (`minio server http://minio-{1...4}:9000/data`,
@@ -532,4 +535,35 @@ the presigned URL, `complete`, then download through a presigned URL and compare
 | `minio-3` back (with `minio-2` still down) | before `MINIO_DNS_CACHE_TTL`: 2/5 and 4/5 uploads `503` 10 s later, and once the cluster stayed below write quorum for 10 minutes (wrong peer address, above); with it: 40/40 `PUT`s, one a second from the start, the first 416 ms |
 | `minio-2` back | without `minio-heal`: still 19 of 33 objects on its drive after 275 s; reading an object healed it; `mc admin heal -r` healed the other 12 in 1 s. A heal in the first seconds after the start healed 0 of 31, hence `minio-heal`'s minute of settling; with it, 52 of 60 objects healed 51-57 s after the start, all 60 on the drive |
 | HAProxy stopped | `PUT`s refused (2/2), `complete` `504` after 30 s, `download-url` `200` but the `GET` refused; `MinioClusterUnreachable` firing; after the start 3/3 uploads, all 34 downloads match |
+
+### 11.10.8 ScyllaDB (the activity feed, `scylla` overlay)
+
+The feed (`GET /api/wallets/{id}/activity`) is a read model: PostgreSQL's ledger is the truth, and the feed can always
+be rebuilt from `wallet.events` within the topic's 7 days. Nothing in Wallet's money path reads it.
+
+```bash
+S="devops/scripts/up.sh all scylla ha --"                  # the same overlay list as the running stack
+$S exec scylla nodetool status                             # every node UN (Up/Normal), one rack each
+$S exec scylla cqlsh -e "DESCRIBE KEYSPACE wallet_activity" # replication {'datacenter1': '3'}
+$S exec scylla nodetool repair wallet_activity             # after a node was down longer than the hint window (3 h)
+$S exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 \
+   --describe --group wallet-activity                      # the projection's lag in messages
+```
+
+- **Rebuild or replay the feed** (a bad projection was fixed, or the keyspace was lost): stop `wallet-worker` (the
+  group must have no members), reset `--group wallet-activity --topic wallet.events --reset-offsets --to-earliest
+  --execute`, start `wallet-worker`. The rows are upserts keyed by event id, so a replay over existing rows writes no
+  duplicates. A lost keyspace is recreated by `scylla-init` on the next `up`.
+- **The store is down** (`WalletActivityStoreUnavailable`, `/activity` `503`): check `nodetool status`; the projection
+  does not dead-letter while it waits, so once a quorum is back the feed catches up with no action.
+- **From one node to three**: `up.sh all scylla ha` on the single node's volume works: the new nodes join one after
+  the other and `scylla-init` raises the keyspace from RF 1 to 3 one step at a time. Run `nodetool repair
+  wallet_activity` afterwards if the cluster did not stream the data itself.
+- **Measured** (test server, `up.sh all scylla ha`, 66 containers, 238 s to healthy): three nodes at about 85 MiB
+  each; storyline 9/9 before and after the drills; every wallet's feed equal to its ledger (money lines, signed
+  amounts, sum = balance; 41 rows over 4 wallets at the end). With `scylla` stopped: 40 of 40 feed reads `200`, 3
+  top-ups and a transfer accepted and in the feed 2 s later; the node back `UN` 12 s after its start. Replay of
+  `wallet-activity` from offset 0 (19 events, 23 rows rewritten): 23 rows before and after, caught up in 39 s.
+- **Turn the feed off**: drop the `scylla` overlay; `/activity` answers `503` "The activity feed is turned off." and
+  Wallet is otherwise unchanged. The `wallet-activity` group keeps its offsets in Kafka for when it comes back.
 

@@ -1,0 +1,69 @@
+# Alerts of the scylla overlay: ScyllaDB, the store of Wallet's activity feed (docs/wallet/README.md, "Activity feed").
+# Loaded only with it: compose.observability.scylla.yml mounts this folder at /etc/prometheus/alerts-scylla
+# (prometheus.yml's third rule_files glob). Series: ScyllaDB's own metrics (job "scylla", :9180) and Wallet's OTLP
+# metrics (wallet_activity_*). The projection's consumer group "wallet-activity" is covered by ConsumerGroupStalled
+# and ConsumerGroupLagHigh (alerts/messaging.rules.yml). Unit tests: scylla.rules.test.yml. Runbook:
+# docs/manual/11-operations.md, "ScyllaDB (the activity feed)".
+groups:
+  - name: scylla
+    rules:
+      - alert: ScyllaNodeDown
+        # Prometheus cannot scrape a node. One node (RF 1): the activity feed is down (503) and the projection waits.
+        # Three nodes (RF 3): reads and writes go on at LOCAL_QUORUM, with no margin for a second failure.
+        expr: up{job="scylla"} == 0
+        for: 1m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "ScyllaDB node {{ $labels.node }} is down"
+          description: >-
+            Prometheus has not reached {{ $labels.node }}:9180 for a minute. With one node the activity feed answers
+            503 and wallet-worker's projection waits (lag on wallet.events grows, nothing is lost: it resumes from its
+            offset). With three nodes LOCAL_QUORUM still holds, but a second failure stops the feed. Check the container
+            (docker compose ps scylla*, its logs); a node that comes back rejoins by itself and catches up by hinted
+            handoff; after a long outage run nodetool repair on it.
+
+      - alert: ScyllaPeerUnreachable
+        # Gossip on a live node sees a peer it cannot reach (the down node itself is not scraped, the others report it).
+        expr: max by (node) (scylla_gossip_unreachable) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "ScyllaDB node {{ $labels.node }} sees {{ $value }} unreachable peer(s)"
+          description: >-
+            {{ $labels.node }} has marked {{ $value }} other node(s) down in gossip for 2 minutes. LOCAL_QUORUM (2 of 3)
+            holds with one node away; with two it fails and the activity feed answers 503. nodetool status on a live
+            node shows which one (DN); see ScyllaNodeDown for that node.
+
+      - alert: ScyllaNodeNotNormal
+        # scylla_node_operation_mode: 3 is NORMAL; 1 starting, 2 joining, 4 leaving, 5 decommissioned, 6 draining,
+        # 7 drained.
+        expr: max by (node) (scylla_node_operation_mode) != 3
+        for: 10m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "ScyllaDB node {{ $labels.node }} has been in operation mode {{ $value }} for 10 minutes"
+          description: >-
+            {{ $labels.node }} is not in NORMAL mode (3): it is still joining, or leaving or drained. A join that takes
+            this long on a dev stack is stuck: check its logs (streaming, a seed it cannot reach) and nodetool status.
+
+      - alert: WalletActivityStoreUnavailable
+        # Requests of wallet-api (reads) or wallet-worker (the projection) that found no ScyllaDB replica in time, still
+        # failing after 5 minutes (a rate over 2 minutes, so one failed request does not fire it).
+        expr: sum by (job) (rate(wallet_activity_store_unavailable_total[2m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "{{ $labels.job }} cannot reach the activity feed's store"
+          description: >-
+            {{ $labels.job }} has had ScyllaDB requests fail for lack of replicas (or a missing keyspace) for 5 minutes:
+            GET /api/wallets/{id}/activity answers 503 and the projection waits and retries (no dead letters). The
+            ledger and the rest of Wallet are unaffected. Check the scylla nodes (ScyllaNodeDown), and that scylla-init
+            completed (docker compose logs scylla-init).

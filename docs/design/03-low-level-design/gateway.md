@@ -53,6 +53,7 @@ route per service, and extra routes for requests with their own policies.
 | `realtime` | `/realtime/{**catch-all}` | `realtime:8080` (WebSockets; `AuthorizationPolicy: Anonymous`, `RateLimiterPolicy: sockets`, `TimeoutPolicy: Disable`) |
 | `wallet-top-ups`, `wallet-transfers`, `wallet-withdrawals` | `POST` on `/wallet/api/wallets/{walletId}/top-ups`, `/wallet/api/transfers`, `/wallet/api/withdrawals` (`Order: -1`) | cluster `wallet`; `RateLimiterPolicy: strict`; `Idempotency-Key` required (`Idempotency:RequiredOn`) |
 | `payout-writes`, `accounting-reversals` | any write on `/payout`; `POST /accounting/api/journal-entries/{entryId}/reversal` | `strict` |
+| `wallet-activity` | `GET` on `/wallet/api/wallets/{walletId}/activity` (`Order: -1`) | cluster `wallet`; the normal tier (no `RateLimiterPolicy`), `TimeoutPolicy: standard`; its own route so the feed's reads can get their own limits and metrics without touching `/wallet` |
 
 `screening`, `payout`, `analytics` and `accounting` (and their write routes) have `AuthorizationPolicy: operator`.
 Every route has the transform `PathRemovePrefix: /{name}` and a `TimeoutPolicy` (`standard` 30 s, `analytics`

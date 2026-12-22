@@ -1,0 +1,23 @@
+# Wallet with the scylla overlay (added by the helper scripts when both are selected): the activity feed on.
+# wallet-api reads it (GET /api/wallets/{id}/activity), wallet-worker projects wallet.events into it (consumer group
+# wallet-activity, no inbox). Both start once scylla-init has created the keyspace and tables.
+
+x-wallet-activity: &wallet-activity
+  WalletActivity__Enabled: "true"
+  WalletActivity__ContactPoints__0: scylla
+  WalletActivity__LocalDatacenter: datacenter1
+
+services:
+  wallet-api:
+    environment:
+      <<: *wallet-activity
+    depends_on:
+      scylla-init:
+        condition: service_completed_successfully
+
+  wallet-worker:
+    environment:
+      <<: *wallet-activity
+    depends_on:
+      scylla-init:
+        condition: service_completed_successfully

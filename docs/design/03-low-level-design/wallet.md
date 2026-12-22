@@ -14,7 +14,9 @@ withdrawals (paid out by Payout).
 Owns: `WalletAccount` (with its `Hold`s; `Money` in BDT minor units), `TopUp`, `Transfer` and `Withdrawal` (saga
 state), `LedgerEntry` (append-only double-entry ledger), `VerifiedCustomer` (the customers KYC verified), the database
 `wallet` and the topics `wallet.events`, `partners.card-charge-requests`, `screening.requests` and `payout.requests`
-(as producer). Clients reach its API through the gateway (`/wallet/...`, prefix stripped).
+(as producer). Clients reach its API through the gateway (`/wallet/...`, prefix stripped). Optionally (overlay
+`scylla`) it also owns the activity feed: a read model in the ScyllaDB keyspace `wallet_activity`, projected from its
+own `wallet.events`.
 
 Never:
 
@@ -33,13 +35,16 @@ src/
 ├── Core/Wallet.Domain                 Wallets/ (WalletAccount, Hold, Money, events), TopUps/, Transfers/,
 │                                      Withdrawals/, Ledger/ (LedgerEntry, Posting, ILedger), Customers/VerifiedCustomer,
 │                                      SeedWork
-├── Application/Wallet.Application     UseCases/{Wallets,TopUps,Transfers,Withdrawals}, Idempotency/, Sagas/SagaOptions,
-│                                      Abstractions/ (IIdempotencyStore, ICurrentCaller), IntegrationEvents/ (published,
+├── Application/Wallet.Application     UseCases/{Wallets,TopUps,Transfers,Withdrawals,Activity}, Idempotency/,
+│                                      Sagas/SagaOptions, Abstractions/ (IIdempotencyStore, ICurrentCaller,
+│                                      Activity/IWalletActivityStore), IntegrationEvents/ (published,
 │                                      Consumed/, WalletIntegrationEventMapper, WalletTopics), Behaviors/ValidationBehavior
 ├── Infrastructures/Wallet.Infrastructure   Persistence/ (WalletDbContext, configurations, repositories, UnitOfWork,
 │                                      IdempotencyKeyCleanupService, PendingSagaStatisticsReader, migrations),
 │                                      Sagas/TransferTimeoutService, Monitoring/PendingSagaMonitor, Authentication/,
-│                                      Messaging/ConsumerSettings, Observability/
+│                                      Messaging/ConsumerSettings, Observability/, Activity/ (ScyllaSession,
+│                                      ScyllaWalletActivityStore, WalletActivitySchema, WalletActivityConsumer, options,
+│                                      metrics, the disabled store)
 └── Presentation/
     ├── Wallet.API                     WalletsController (incl. POST top-ups), TopUpsController, TransfersController,
     │                                  WithdrawalsController, /api/me, health
@@ -205,12 +210,22 @@ Pipeline: `LoggingBehavior` (Mehedi.Application.SharedKernel) → `ValidationBeh
 | `GetTopUpQuery` | `GetTopUpQueryHandler` | - | `TopUpResponse`; wallet owner or operator |
 | `GetTransferQuery` | `GetTransferQueryHandler` | - | sender's or recipient's owner, or operator |
 | `GetWithdrawalQuery` | `GetWithdrawalQueryHandler` | - | wallet owner or operator |
+| `GetWalletActivityQuery(walletId, limit, pageState)` | `GetWalletActivityQueryHandler` | limit 1..500, `pageState` well formed | `WalletActivityPageResponse`; owner or `wallet:read` |
+| `ProjectWalletActivityCommand(event)` | `ProjectWalletActivityCommandHandler` | - | `Result<int>` rows written; `Unavailable` when the feed is off or its store is down |
 
 Queries read through `IWalletReadStore` (`Abstractions/IWalletReadStore.cs`), never the domain repositories: wallets
 (by id, customer, owner), the ledger, transfers, top-ups and withdrawals, untracked. The write ports keep only what
 commands need (the lists and the owner lookup moved to the read store). `IReadConsistency`
 (`Abstractions/ReadConsistency`) is the read-your-writes port: the write position after a commit and the wait for the
 standby; `ReadPosition` is its token (`hex/hex`, validated). Neither touches the Domain.
+
+Activity feed (`UseCases/Activity`, port `IWalletActivityStore`): `WalletActivityProjection.EntriesFor(event)` turns a
+`wallet.*` integration event into `WalletActivityEntry` rows (one per wallet it touches: a completed transfer gives the
+sender's `transfer-sent` and the recipient's `transfer-received`), keyed by wallet, month (`yyyyMM` of `occurredAt`)
+and event id. The query checks, in order: feed off (`Unavailable`, "turned off"), wallet unknown (`NotFound`, read
+through `IWalletReadStore`), `CanRead` (`Forbidden`), a `pageState` minted for another wallet or one the store rejects
+(`Invalid`), store down (`Unavailable`). `WalletActivityPageToken` is the opaque `pageState`: base64url of a version
+byte, the wallet id, the month and the store's cursor, so a token cannot be replayed against another wallet.
 
 Ownership: `ICurrentCaller` with the extensions `CanRead(ownerId)` and `CanOperate(ownerId)`: the owner (token `sub`
 = `ownerId`), `wallet:read` operators read any wallet, `wallet:operate` operators also move money; with auth off every
@@ -232,6 +247,7 @@ Full contract: [microservices/Wallet/docs/api.md](../../../microservices/Wallet/
 | `GET` | `/api/wallets?customerId=` | signed-in user | - | `200` full (owner, operator) or `{ walletId, customerId, currency }` | `400`, `404` | - |
 | `GET` | `/api/wallets/{walletId}` | owner, `wallet:read` | - | `200` | `403`, `404` | - |
 | `GET` | `/api/wallets/{walletId}/ledger?limit=50` | owner, `wallet:read` | - | `200` entries | `400`, `403`, `404` | - |
+| `GET` | `/api/wallets/{walletId}/activity?limit=50&pageState=` | owner, `wallet:read` | - | `200` `{ items, nextPageState }`, newest first | `400`, `403`, `404`, `503` (feed off: "The activity feed is turned off."; store down) | - |
 | `POST` | `/api/wallets/{walletId}/top-ups` | owner, `wallet:operate` | `{ amount }` | `202` `{ topUpId, status: "Pending" }` + `Location: /api/top-ups/{topUpId}` | `400`, `403`, `404`, `409`, `422` | `Idempotency-Key` required |
 | `GET` | `/api/top-ups/{topUpId}` | owner, operator | - | `200` `TopUpResponse` (`Pending`, `Completed`, `Declined` with `declineReason`) | `403`, `404` | - |
 | `POST` | `/api/transfers` | owner of `fromWalletId`, `wallet:operate` | `{ fromWalletId, toWalletId, amount }` | `202` `{ transferId, status: "Screening" }` + `Location` | `400`, `403`, `404`, `409`, `422` | required |
@@ -271,6 +287,14 @@ Consumed by Wallet.Worker, group `wallet`, behind the inbox, dead letters `walle
 Consumers throw `ConsumerFailedException` on any non-`Ok` result, so a message is never marked handled without its
 effect; other events on those topics are skipped.
 
+With the activity feed on (`WalletActivity:Enabled` and the consumer enabled) Wallet.Worker runs a second
+`KafkaConsumerService` on `wallet.events`, group `wallet-activity`, with its own `IMessageDispatcher`
+(`Activity/WalletActivityConsumer`) and no inbox: the rows are upserts keyed by event id, so a redelivery or a replay
+rewrites the same rows. The dispatcher skips event types it does not project, sends `ProjectWalletActivityCommand`,
+and while the store is `Unavailable` waits and retries the same message (1 s doubling to 30 s) instead of burning its
+attempts into `wallet.dlq`; any other failure throws and goes the usual way (5 attempts, then `wallet.dlq`). Resetting
+the group's offsets to the earliest rebuilds the feed for the topic's retention.
+
 ## 7. Persistence
 
 `WalletDbContext` on PostgreSQL (`ConnectionStrings:WalletConnection`, database `wallet`, through PgBouncer):
@@ -305,6 +329,25 @@ autocommit statement (WAIT must be top level, with no snapshot or locks held). `
 position is a literal; `ReadPosition`'s `\A[0-9A-Fa-f]{1,8}/[0-9A-Fa-f]{1,8}\z` is what makes that safe. Through
 PgBouncer the WAIT and the query may use different server connections to the standby, which is fine: replay is per
 server.
+
+Activity feed (ScyllaDB, keyspace `wallet_activity`, `NetworkTopologyStrategy`; schema in
+`devops/scylla/wallet-activity.cql`, kept equal to `WalletActivitySchema` by a unit test; `scylla-init` creates it):
+
+| Table | Partition key | Clustering | Columns |
+|---|---|---|---|
+| `activity_by_wallet` | `(wallet_id, month)` | `occurred_at DESC, event_id ASC` | kind, reference_id, counterparty_wallet_id, amount, balance_change, currency, balance_after, reason_code |
+| `activity_months` | `wallet_id` | `month DESC` | (none: one marker row per month that has activity) |
+
+A month bucket bounds a partition (a busy wallet does not grow one partition for ever); `activity_months` tells the
+reader which buckets to visit, newest first, so a read never scans empty months. Writes are an `INSERT` (an upsert)
+of the marker then the row, prepared, idempotent, at `WalletActivity:Consistency` (`LocalQuorum`; with one node RF 1
+that is one replica, under `ha` RF 3 it is two of three). A read pages one month with the driver's paging state and
+moves to the next month when that one is exhausted; the position (month and paging state) is what `pageState`
+carries. No TTL: the feed is as long-lived as the ledger it mirrors. Driver: ScyllaDB's fork of the DataStax C#
+driver (`ScyllaDBCSharpDriver`, shard-aware), token-aware over DC-aware round robin, the idempotence-aware retry
+policy, exponential reconnection, a constant speculative execution (250 ms, one extra) for the idempotent statements.
+`ScyllaSession` connects lazily on first use; a failure to connect or prepare (including a missing keyspace) is
+`WalletActivityStoreUnavailableException`, and the next call tries again.
 
 Concurrency: every wallet change bumps `wallets.version`. `UnitOfWork` stages the mapped events with `IOutbox`, saves,
 and turns `DbUpdateConcurrencyException` and PostgreSQL unique violations (`23505`: a racing idempotency key, a second
@@ -410,6 +453,7 @@ transaction with the inbox row.
 | Outbox relay (Mehedi.EventBus.Outbox) | API (`Messaging:Outbox:RelayEnabled`; off in the worker) | publishes `outbox_messages` | batch 50, 10 attempts |
 | `IdempotencyKeyCleanupService` | API (`Idempotency:Cleanup:Enabled`; off in Testing) | deletes expired `idempotency_keys` in batches | every 15 min, batch 1000 |
 | Kafka consumers | worker (`Messaging:Consumer:Enabled`) | group `wallet` on the four topics | 5 attempts, then `wallet.dlq` |
+| Activity projection | worker (`Messaging:Consumer:Enabled` and `WalletActivity:Enabled`) | group `wallet-activity` on `wallet.events`, upserts into ScyllaDB | waits while the store is down; other failures 5 attempts, then `wallet.dlq` |
 | `TransferTimeoutService` | worker (`Sagas:TimeoutSweep:Enabled`; off in Testing) | finds transfers in `Screening` since `Sagas:TransferTimeout` (oldest first) and sends `ExpireTransferCommand` for each | every 30 s, batch 100; a full batch sweeps again at once |
 | `PendingSagaMonitor` | worker (`Sagas:Monitoring:Enabled`; off in Testing) | counts pending and stuck top-ups and withdrawals (`PendingSagaStatisticsReader`) and reports them as gauges | every 30 s |
 
@@ -432,10 +476,18 @@ withdrawals wait for their answer, because the card gateway or the bank may stil
 | `Sagas:TimeoutSweep:{Enabled,Interval,BatchSize}` | `true`, 30 s, 100 | worker; off in Testing |
 | `Sagas:Monitoring:{Enabled,Interval,TopUpStuckAfter,WithdrawalStuckAfter}` | `true`, 30 s, 5 min, 30 min | worker; `WALLET_TOPUP_STUCK_AFTER`, `WALLET_WITHDRAWAL_STUCK_AFTER`; off in Testing |
 | `Database:MigrateOnStartup` | `false` | Compose migrates once in `wallet-migrate` (`--migrate`) |
+| `WalletActivity:Enabled` | `false` | the activity feed; off, the endpoint answers `503` and no projection runs |
+| `WalletActivity:{ContactPoints,Port,LocalDatacenter,Keyspace}` | `[]` (localhost), 9042, `datacenter1`, `wallet_activity` | overlay `scylla`: `scylla` (plus `scylla-2`, `scylla-3` under `ha`) |
+| `WalletActivity:{Username,Password}` | unset | Scylla's default overlay runs without authentication |
+| `WalletActivity:Consistency` | `LocalQuorum` | reads and writes |
+| `WalletActivity:{ConnectTimeout,ReadTimeout,SpeculativeDelay,SpeculativeExecutions}` | 5 s, 5 s, 250 ms, 1 | |
+| `WalletActivity:Consumer:{GroupId,MaxAttempts,UnavailableBackoff,MaxUnavailableBackoff}` | `wallet-activity`, 5, 1 s, 30 s | worker |
 | `Auth:*`, `Observability:*` | auth on; off in Development, Docker, Testing | |
 
 Compose: overlay `compose.wallet.yml` (`wallet-api` on `127.0.0.1:18081`, `wallet-worker`, `WALLET_DB_PASSWORD`); the
-scripts add the `partners` overlay with it, since a top-up never finishes without Partners.
+scripts add the `partners` overlay with it, since a top-up never finishes without Partners. With `scylla`,
+`compose.wallet.scylla.yml` turns the feed on for both hosts (`compose.wallet.scylla.ha.yml` adds the other two contact
+points under `ha`).
 
 ## 11. Error handling and resilience
 
@@ -455,6 +507,9 @@ scripts add the `partners` overlay with it, since a top-up never finishes withou
 - **Outgoing events** keep their outbox id as `event-id` on every relay attempt; requests to Partners, Screening and
   Payout are keyed by, and carry, the top-up, transfer or withdrawal id so they can deduplicate.
 - **Failures in consumers** (database down, a missing wallet) throw; retried with backoff, then `wallet.dlq`.
+- **Activity store down**: the projection holds its partition (waits and retries the same event) and the endpoint
+  answers `503`; the ledger and the sagas do not depend on ScyllaDB at all. Under `ha` one node down still makes
+  `LOCAL_QUORUM` (two of three).
 
 ## 12. Observability
 
@@ -466,23 +521,27 @@ scripts add the `partners` overlay with it, since a top-up never finishes withou
   dead letters, oldest pending age) and `Npgsql`, plus ASP.NET Core and runtime instruments. Read-your-writes:
   `wallet.read_consistency.fallbacks` (counter, `reason` = `timeout` | `error`: reads the primary served because the
   standby was behind or the wait failed) and `wallet.read_consistency.wait.duration` (histogram, s, by `outcome`).
-  A fallback is also a warning log with the position.
+  A fallback is also a warning log with the position. Activity feed: `wallet.activity.entries.written` (counter),
+  `wallet.activity.store.unavailable` (counter) and `wallet.activity.projection.lag` (histogram, s,
+  event time to the row written).
 - **Logs**: `LoggerMessage` source-generated, ids and amounts only.
 - **Health**: `/health/live`; `/health/ready` checks the database (`db`). The overlay
   `compose.wallet.observability.yml` wires the exporter.
 - **Alerts**: `TopUpsStuckPending` and `WithdrawalsStuckPending` (`devops/observability/alerts/wallet.rules.yml`,
   promtool tests in `wallet.rules.test.yml`) fire when a stuck count stays above zero for 2 minutes. A withdrawal stuck
-  at the bank usually shows up first through Payout's `PayoutsStuckPending`.
+  at the bank usually shows up first through Payout's `PayoutsStuckPending`. With `scylla`:
+  `ScyllaNodeDown`, `ScyllaPeerUnreachable`, `ScyllaNodeNotNormal` (Scylla's own metrics on `:9180`) and
+  `WalletActivityStoreUnavailable` (`devops/observability/alerts-scylla/`, promtool tests beside them).
 
 ## 13. Testing
 
 | Project | Docker | Covers |
 |---|---|---|
 | `Wallet.Domain.UnitTests` | no | `WalletAccount`, `Money`, postings, `TopUp`, `Transfer`, `Withdrawal`, seed work, `DomainDependencyTests` |
-| `Wallet.Application.UnitTests` | no | `TopUpHandlerTests` (pending with key and `202`, replay, approval, decline, contradicting answers), `TransferTimeoutHandlerTests`, transfer and withdrawal handlers, ownership, integration event mapper |
-| `Wallet.Infrastructure.UnitTests` | no | `ReadConsistencyTests` (routing on each WAIT answer with a fake port, the fallback counter, the WAIT statement, the read-only context, which context reads), migrations up to date, unit of work and outbox staging, concurrency, idempotency store, `SagaStoreTests` (top-up with its charge request, timeout lookup, the monitor's gauges), observability (SQLite) |
-| `Wallet.Infrastructure.IntegrationTests` | yes | `WriteStoreTests` on Testcontainers PostgreSQL (`WALLET_TEST_POSTGRES_IMAGE`), including the top-up request and approval and the timeout lookup; `ReadConsistencyTests`: `WAIT` on a lone primary (`not in recovery`, no bind parameters) and, through Wallet.API, a primary plus a `pg_basebackup -R` standby with `recovery_min_apply_delay` (a read without the token is stale, with it it waits and sees the write, with a short timeout it falls back to the primary) |
-| `Wallet.API.Tests` | no | HTTP contract, health, errors, `ReadConsistencyApiTests` (`X-Read-After` on writes, `400` on a malformed one, waits), `AuthTests`, `OwnershipApiTests`, `IdempotencyApiTests`, messaging wiring |
+| `Wallet.Application.UnitTests` | no | `TopUpHandlerTests` (pending with key and `202`, replay, approval, decline, contradicting answers), `TransferTimeoutHandlerTests`, transfer and withdrawal handlers, ownership, integration event mapper, `WalletActivityTests` (projection of every event, the page token, the query's checks in order, the command) |
+| `Wallet.Infrastructure.UnitTests` | no | `ReadConsistencyTests` (routing on each WAIT answer with a fake port, the fallback counter, the WAIT statement, the read-only context, which context reads), migrations up to date, unit of work and outbox staging, concurrency, idempotency store, `SagaStoreTests` (top-up with its charge request, timeout lookup, the monitor's gauges), observability (SQLite), `ActivityTests` (the projection consumer's skip, retry-while-unavailable and failure paths, registration of the second group, the C# schema equals `devops/scylla/wallet-activity.cql`) |
+| `Wallet.Infrastructure.IntegrationTests` | yes | `WriteStoreTests` on Testcontainers PostgreSQL (`WALLET_TEST_POSTGRES_IMAGE`), including the top-up request and approval and the timeout lookup; `ReadConsistencyTests`: `WAIT` on a lone primary (`not in recovery`, no bind parameters) and, through Wallet.API, a primary plus a `pg_basebackup -R` standby with `recovery_min_apply_delay` (a read without the token is stale, with it it waits and sees the write, with a short timeout it falls back to the primary); `ScyllaActivityStoreTests` on a generic Testcontainers ScyllaDB (`WALLET_TEST_SCYLLA_IMAGE`): idempotent upsert, ordering, paging across months at several limits, the token round trip, a transfer in both wallets, a bad cursor, no reachable node |
+| `Wallet.API.Tests` | no | HTTP contract, health, errors, `ReadConsistencyApiTests` (`X-Read-After` on writes, `400` on a malformed one, waits), `AuthTests`, `OwnershipApiTests`, `IdempotencyApiTests`, `ActivityApiTests` (a fake store: paging, `400`, `404`, `403`, `503` turned off and store down), messaging wiring |
 | `Wallet.Worker.Tests` | no | `ConsumerTests`: consumers through the dispatcher and inbox (card charge approved and declined, screening and payout results), the timeout sweep, host wiring |
 
 The storyline suite (`tests/Storyline.EndToEndTests`) runs cases 1, 3, 4-5 and 6 across services, including the top-up
@@ -498,3 +557,6 @@ replay and `422`.
 - Reads without `X-Read-After` may be a little stale on the standby, and saga results written by Wallet.Worker carry
   no position to the client. A standby that is down fails the reads that do not wait; point `wallet_ro` at the
   primary meanwhile.
+- The activity feed is a projection: it trails the ledger by the projection lag, and a replay can rebuild it only
+  as far back as `wallet.events` retains (7 days). Older history would need a backfill from the ledger, which does not
+  exist yet. The feed is off unless the `scylla` overlay is used.

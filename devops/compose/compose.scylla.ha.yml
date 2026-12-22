@@ -1,0 +1,69 @@
+# The ha overlay's ScyllaDB (after compose.scylla.yml and compose.ha.yml): three nodes in one datacenter, one rack each
+# (devops/scylla/rackdc), seed "scylla"; scylla-2 joins after scylla is up, scylla-3 after scylla-2 (one topology
+# change at a time). scylla-init raises the keyspace to RF 3 (one step at a time if it was RF 1 on the single node's
+# volume). Wallet reads and writes at LOCAL_QUORUM (2 of 3): one node can be down, every read still sees every
+# acknowledged write (compose.wallet.scylla.ha.yml lists all three as contact points). ~1 GB of memory per node.
+
+x-scylla-ha-node: &scylla-ha-node
+  image: ${SCYLLA_IMAGE:-scylladb/scylla:2026.1.18}
+  networks: [kyc-net]
+  healthcheck:
+    test: ["CMD", "cqlsh", "-e", "SELECT now() FROM system.local"]
+    interval: 10s
+    timeout: 10s
+    retries: 60
+    start_period: 60s
+  mem_limit: ${SCYLLA_MEM_LIMIT:-1200m}
+  restart: unless-stopped
+
+services:
+  scylla-2:
+    <<: *scylla-ha-node
+    command:
+      - --smp=1
+      - --memory=${SCYLLA_MEMORY:-750M}
+      - --reserve-memory=${SCYLLA_RESERVE_MEMORY:-200M}
+      - --max-networking-io-control-blocks=1000
+      - --overprovisioned=1
+      - --developer-mode=1
+      - --seeds=scylla
+      - --endpoint-snitch=GossipingPropertyFileSnitch
+    volumes:
+      - kyc-scylla-2-data:/var/lib/scylla
+      - ../scylla/rackdc/rack2.properties:/etc/scylla/cassandra-rackdc.properties:ro
+    depends_on:
+      scylla:
+        condition: service_healthy
+
+  scylla-3:
+    <<: *scylla-ha-node
+    command:
+      - --smp=1
+      - --memory=${SCYLLA_MEMORY:-750M}
+      - --reserve-memory=${SCYLLA_RESERVE_MEMORY:-200M}
+      - --max-networking-io-control-blocks=1000
+      - --overprovisioned=1
+      - --developer-mode=1
+      - --seeds=scylla
+      - --endpoint-snitch=GossipingPropertyFileSnitch
+    volumes:
+      - kyc-scylla-3-data:/var/lib/scylla
+      - ../scylla/rackdc/rack3.properties:/etc/scylla/cassandra-rackdc.properties:ro
+    depends_on:
+      scylla-2:
+        condition: service_healthy
+
+  scylla-init:
+    environment:
+      SCYLLA_RF: "3"
+    depends_on:
+      scylla-2:
+        condition: service_healthy
+      scylla-3:
+        condition: service_healthy
+
+volumes:
+  kyc-scylla-2-data:
+    name: kyc-scylla-2-data
+  kyc-scylla-3-data:
+    name: kyc-scylla-3-data

@@ -1,0 +1,13 @@
+# Wallet with "scylla ha": every node is a contact point, so a Wallet replica that starts while one node is down still
+# connects (the driver finds the rest of the cluster from whichever answers). Consistency stays LOCAL_QUORUM.
+
+services:
+  wallet-api:
+    environment:
+      WalletActivity__ContactPoints__1: scylla-2
+      WalletActivity__ContactPoints__2: scylla-3
+
+  wallet-worker:
+    environment:
+      WalletActivity__ContactPoints__1: scylla-2
+      WalletActivity__ContactPoints__2: scylla-3

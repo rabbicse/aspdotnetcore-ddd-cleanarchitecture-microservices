@@ -1,0 +1,13 @@
+# Scrape job of "scylla ha" (replaces scrape.d.scylla, compose.observability.scylla.ha.yml): all three nodes.
+scrape_configs:
+  - job_name: scylla
+    static_configs:
+      - targets: ["scylla:9180"]
+        labels:
+          node: scylla
+      - targets: ["scylla-2:9180"]
+        labels:
+          node: scylla-2
+      - targets: ["scylla-3:9180"]
+        labels:
+          node: scylla-3

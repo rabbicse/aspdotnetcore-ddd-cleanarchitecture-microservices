@@ -256,6 +256,55 @@ the primary while it is rebuilt. `WAIT` compares positions, not timelines: after
 primary is compared on the new timeline, and at worst the read waits and falls back to the (new) primary, which is
 the truth after the failover.
 
+## Activity feed
+
+`GET /api/wallets/{walletId}/activity` lists everything that happened to a wallet, newest first, in one feed (opened,
+top-ups credited or declined, transfers sent, received or rejected, withdrawals paid out or failed). It is a CQRS
+read model with its own store, ScyllaDB (compose overlay `scylla`, opt-in), because its shape is a wide, append-only,
+time-ordered list per wallet that grows forever and is read newest first: a partition per wallet and month, rows
+clustered by time, scaled out by adding nodes. PostgreSQL stays the source of truth: the ledger, the sagas and the
+ownership check the endpoint makes before reading the feed.
+
+```text
+wallet-api (outbox relay) → wallet.events → wallet-worker, group wallet-activity → ProjectWalletActivityCommand
+  → IWalletActivityStore (ScyllaDB: activity_months + activity_by_wallet) ← GetWalletActivityQuery ← wallet-api GET
+```
+
+- **Write side.** Wallet.Worker runs a second consumer group, `wallet-activity`, on `wallet.events` (its own offsets,
+  independent of the `wallet` group, Notification and Accounting). Its dispatcher is not the service's: it runs no
+  inbox and never touches PostgreSQL. `WalletActivityProjection` turns each event into rows (one, or two for a
+  completed transfer: the sender's `transfer-sent` and the recipient's `transfer-received`); the rows' key is the
+  event's id and `occurred-on`, so a redelivered event, or the whole topic replayed, upserts the same rows: no
+  duplicates without an inbox. Events carry ids, amounts, reason codes and times only, and so does the feed.
+- **Store unavailable.** The projection never dead-letters an event because ScyllaDB is down: it waits (1 s doubling
+  to 30 s) and tries again, holding that partition; lag grows and `ConsumerGroupStalled` fires, nothing is lost. A
+  missing keyspace (scylla-init not run) counts as unavailable too. Any other failure is retried by the transport and
+  dead-lettered to `wallet.dlq` (`dlq-consumer: wallet-activity`). The API answers `503`.
+- **Model.** `activity_by_wallet`: partition `(wallet_id, month)` (`yyyyMM` of the event's UTC time), clustering
+  `occurred_at DESC, event_id ASC`. The month bucket bounds a partition: a merchant wallet with a thousand events a
+  day still writes only a month of rows into one partition (about 3 MB), where a partition per wallet would grow
+  without end. `activity_months` (partition `wallet_id`, clustering `month DESC`) lists the months that have rows, so
+  a page crossing a month goes straight to the next one; it is written before the row, so it never misses one. No
+  TTL: the feed mirrors the ledger, which keeps its history; a TTL would make old pages disagree with it. Nulls are
+  bound as unset (no tombstones).
+- **Paging.** The driver's manual paging per month; the API's `pageState` is base64url of (version, wallet id, month,
+  the driver's paging state), refused for another wallet. Scylla may end a page early with a paging state; the store
+  keeps reading that month until the page is full.
+- **Driver.** ScyllaDB's C# driver (`ScyllaDBCSharpDriver` 3.22.0.5, the maintained shard-aware fork of the DataStax
+  driver; netstandard2.0, runs on .NET 10): one session per process, connected on first use (and again after a
+  failure), prepared statements marked idempotent, token-aware over DC-aware round robin (requests go to a replica, and
+  to the connection of the shard owning the token), idempotence-aware default retries, constant speculative execution
+  (250 ms, one extra), exponential reconnection.
+- **Replication.** Keyspace `wallet_activity`, `NetworkTopologyStrategy`, `datacenter1`: RF 1 on the single node,
+  RF 3 with `scylla ha` (three nodes, one rack each). Reads and writes at `LOCAL_QUORUM`: with RF 3 one node can be
+  down and every read still sees every acknowledged write; with RF 1 quorum is the one node.
+- **Off by default.** `WalletActivity:Enabled=false` (tests, a stack without the overlay): no projection, `503` "The
+  activity feed is turned off." Turning it on later backfills from `wallet.events` within its retention (7 days):
+  the new group starts at the earliest offset. Older history would need a backfill from the ledger (not built).
+- **Consistency with the ledger.** The money entries (`balanceChange` not 0) are the wallet's ledger lines one for
+  one: same reference ids, same signed amounts; the sum of `balanceChange` is the balance. The feed trails the ledger
+  by the projection's lag (`wallet.activity.projection.lag`).
+
 ## Decisions
 
 - **Orchestration for money, choreography for onboarding.** Onboarding is a chain where each step only reacts, so
@@ -269,6 +318,10 @@ the truth after the failover.
 - **One model, two connections, instead of a separate read model.** Reads go to a standby of the same database
   (and wait for a write's `X-Read-After` when the client sends it), so there is no projection to rebuild and no
   eventual consistency to explain beyond replication lag, which `WAIT FOR LSN` closes on demand.
+- **One separate read model, for the activity feed only.** A feed of everything a wallet ever did, newest first, is a
+  different shape from the tables the sagas need (a time-ordered list per wallet that only grows), so it lives in
+  ScyllaDB, projected from `wallet.events`. It is opt-in, idempotent by key (no inbox), may trail the ledger by
+  seconds, and the API says so; every other read stays on the one model.
 - **Kafka only, no HTTP between services.** Every flow keeps working when one service is down for a while; it catches up
   from its topic.
 
