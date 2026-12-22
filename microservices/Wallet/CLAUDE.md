@@ -26,7 +26,8 @@ history `GET /api/wallets/{id}/transfers` (sent and received) and `.../withdrawa
 Queries read only through `IWalletReadStore` (a read-only context on `ConnectionStrings:WalletReadConnection`, a
 PostgreSQL 19 standby, when set); writes answer `X-Read-After: <lsn>` and a `GET` sending it back waits with `WAIT FOR
 LSN` or reads the primary (`Persistence/Reads`, `Http/ReadAfterMiddleware.cs`; docs/wallet/README.md "Reads from the
-standby"). Never put list or DTO reads back on the domain repositories.
+standby"); a single-row read the standby lacks is asked again on the primary (`StandbyMissFallback`: no false 404).
+Never put list or DTO reads back on the domain repositories.
 Activity feed (opt-in, overlay `scylla`, `WalletActivity:Enabled`; docs/wallet/README.md "Activity feed"): a read model
 on ScyllaDB, `GET /api/wallets/{id}/activity?limit=&pageState=` (`503` "turned off" when disabled). Wallet.Worker
 projects `wallet.events` in its own group `wallet-activity` with its own dispatcher (`Activity/WalletActivityConsumer`

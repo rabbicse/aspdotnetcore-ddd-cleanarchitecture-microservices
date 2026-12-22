@@ -65,8 +65,9 @@ public sealed class PrimaryReadConsistencyTests(PostgresFixture db) : IClassFixt
 
 /// <summary>
 /// Read-your-writes through Wallet.API on a primary and a standby that applies commits
-/// <see cref="StandbyFixture.ApplyDelay"/> late: without <c>X-Read-After</c> a read right after a write is stale; with
-/// it the read waits for the standby, or, when the standby is still behind after the timeout, reads the primary.
+/// <see cref="StandbyFixture.ApplyDelay"/> late: right after a write the standby does not have the row yet. With
+/// <c>X-Read-After</c> the read waits for the standby, or, when the standby is still behind after the timeout, reads the
+/// primary; without it a single-row read the standby lacks is asked again on the primary, so it is never a false 404.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class StandbyReadConsistencyTests(StandbyFixture db) : IClassFixture<StandbyFixture>
@@ -77,38 +78,62 @@ public sealed class StandbyReadConsistencyTests(StandbyFixture db) : IClassFixtu
     public async Task A_read_with_the_writes_position_waits_for_the_standby_and_sees_the_write()
     {
         await using var api = new ApiFactory(db, waitTimeout: TimeSpan.FromSeconds(30));
-        using var fallbacks = new FallbackCounter(api.Services);
+        using var fallbacks = new MetricCounter(api.Services, ReadConsistencyMetrics.FallbacksName, "reason");
+        using var misses = new MetricCounter(api.Services, ReadConsistencyMetrics.StandbyMissesName, "found");
         var walletId = await OpenWalletAsync(api);
         using var client = api.CreateClient();
 
         var (topUpId, position) = await TopUpAsync(client, walletId);
-        using var stale = await GetTopUpAsync(client, topUpId, position: null);
+        var onStandby = await CountOnStandbyAsync(topUpId);
         using var fresh = await GetTopUpAsync(client, topUpId, position);
 
-        Assert.Equal(HttpStatusCode.NotFound, stale.StatusCode); // the standby has not applied it yet
+        Assert.Equal(0, onStandby); // the standby had not applied it yet
         Assert.Equal(HttpStatusCode.OK, fresh.StatusCode);
         Assert.Equal("Pending", (await fresh.Content.ReadFromJsonAsync<TopUpBody>())!.Status);
         Assert.Equal(0, fallbacks.Count);
+        Assert.Equal(0, misses.Count); // the standby answered, after the wait
+    }
+
+    [Fact]
+    public async Task A_read_without_the_position_that_the_standby_cannot_answer_yet_is_answered_by_the_primary()
+    {
+        await using var api = new ApiFactory(db, waitTimeout: TimeSpan.FromSeconds(30));
+        using var misses = new MetricCounter(api.Services, ReadConsistencyMetrics.StandbyMissesName, "found");
+        var walletId = await OpenWalletAsync(api);
+        using var client = api.CreateClient();
+
+        var (topUpId, _) = await TopUpAsync(client, walletId);
+        using var answered = await GetTopUpAsync(client, topUpId, position: null);
+        var onStandby = await CountOnStandbyAsync(topUpId);
+        using var missing = await GetTopUpAsync(client, Guid.NewGuid(), position: null);
+
+        Assert.Equal(HttpStatusCode.OK, answered.StatusCode); // from the primary: no false 404
+        Assert.Equal("Pending", (await answered.Content.ReadFromJsonAsync<TopUpBody>())!.Status);
+        Assert.Equal(0, onStandby); // the standby still lacks it: only the primary could have answered
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode); // a real 404 stays one
+        Assert.Equal(2, misses.Count);
+        Assert.Equal(["true", "false"], misses.Tags);
     }
 
     [Fact]
     public async Task A_standby_still_behind_after_the_timeout_hands_the_read_to_the_primary()
     {
         await using var api = new ApiFactory(db, waitTimeout: TimeSpan.FromMilliseconds(100));
-        using var fallbacks = new FallbackCounter(api.Services);
+        using var fallbacks = new MetricCounter(api.Services, ReadConsistencyMetrics.FallbacksName, "reason");
+        using var misses = new MetricCounter(api.Services, ReadConsistencyMetrics.StandbyMissesName, "found");
         var walletId = await OpenWalletAsync(api);
         using var client = api.CreateClient();
 
         var (topUpId, position) = await TopUpAsync(client, walletId);
         using var answered = await GetTopUpAsync(client, topUpId, position);
-        var onStandby = await StandbyFixture.ScalarAsync<long>(
-            db.StandbyConnectionString, "SELECT count(*) FROM top_ups WHERE id = @id", ("id", topUpId));
+        var onStandby = await CountOnStandbyAsync(topUpId);
 
         Assert.Equal(HttpStatusCode.OK, answered.StatusCode); // from the primary
         Assert.Equal("Pending", (await answered.Content.ReadFromJsonAsync<TopUpBody>())!.Status);
         Assert.Equal(0, onStandby); // the standby still lacks it: only the primary could have answered
         Assert.Equal(1, fallbacks.Count);
-        Assert.Equal("timeout", fallbacks.LastReason);
+        Assert.Equal(["timeout"], fallbacks.Tags);
+        Assert.Equal(0, misses.Count); // already on the primary: nothing to ask again
     }
 
     [Fact]
@@ -127,6 +152,9 @@ public sealed class StandbyReadConsistencyTests(StandbyFixture db) : IClassFixtu
         Assert.True(inRecovery);
         Assert.False(writeInRecovery);
     }
+
+    private Task<long> CountOnStandbyAsync(Guid topUpId) =>
+        StandbyFixture.ScalarAsync<long>(db.StandbyConnectionString, "SELECT count(*) FROM top_ups WHERE id = @id", ("id", topUpId));
 
     private static async Task<Guid> OpenWalletAsync(ApiFactory api)
     {
@@ -177,18 +205,19 @@ public sealed class StandbyReadConsistencyTests(StandbyFixture db) : IClassFixtu
         }
     }
 
-    /// <summary>Counts <c>wallet.read_consistency.fallbacks</c> of one host.</summary>
-    private sealed class FallbackCounter : IDisposable
+    /// <summary>Counts one of the host's <c>wallet.read_consistency.*</c> counters and keeps one tag of each measurement.</summary>
+    private sealed class MetricCounter : IDisposable
     {
         private readonly MeterListener _listener = new();
+        private readonly List<string?> _tags = [];
         private long _count;
 
-        public FallbackCounter(IServiceProvider services)
+        public MetricCounter(IServiceProvider services, string name, string tagKey)
         {
             var factory = services.GetRequiredService<IMeterFactory>();
             _listener.InstrumentPublished = (instrument, listener) =>
             {
-                if (ReferenceEquals(instrument.Meter.Scope, factory) && instrument.Name == ReadConsistencyMetrics.FallbacksName)
+                if (ReferenceEquals(instrument.Meter.Scope, factory) && instrument.Name == name)
                 {
                     listener.EnableMeasurementEvents(instrument);
                 }
@@ -198,9 +227,12 @@ public sealed class StandbyReadConsistencyTests(StandbyFixture db) : IClassFixtu
                 Interlocked.Add(ref _count, value);
                 foreach (var tag in tags)
                 {
-                    if (tag.Key == "reason")
+                    if (tag.Key == tagKey)
                     {
-                        LastReason = tag.Value as string;
+                        lock (_tags)
+                        {
+                            _tags.Add(tag.Value as string);
+                        }
                     }
                 }
             });
@@ -209,7 +241,16 @@ public sealed class StandbyReadConsistencyTests(StandbyFixture db) : IClassFixtu
 
         public long Count => Interlocked.Read(ref _count);
 
-        public string? LastReason { get; private set; }
+        public IReadOnlyList<string?> Tags
+        {
+            get
+            {
+                lock (_tags)
+                {
+                    return [.. _tags];
+                }
+            }
+        }
 
         public void Dispose() => _listener.Dispose();
     }

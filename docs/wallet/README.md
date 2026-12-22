@@ -241,6 +241,13 @@ Read-your-writes, without sticky sessions:
    2 s) or a failed wait → read the primary for this request, logged and counted (`wallet.read_consistency.fallbacks`,
    `reason` = `timeout` or `error`; `wallet.read_consistency.wait.duration` by outcome).
 3. A `GET` without the header reads the standby as it is: possibly a few milliseconds behind.
+4. A single-row read the standby does not have (a wallet, top-up, transfer or withdrawal by id, a wallet by customer
+   or owner) is asked again on the primary, and the rest of that request reads the primary (`StandbyMissFallback`),
+   with or without the header. Ids are made by the server, so a client holding one got it from a write, and a miss
+   on the standby is far more often lag than a real `404`; clients (web, mobile, the storyline) take a `404` as final,
+   so the `GET` of a top-up right after its `POST` must not answer one. Counted as
+   `wallet.read_consistency.standby_misses` by `found` (`true`: the standby was behind; `false`: a real `404`). Lists
+   stay on the standby: one that lacks the newest row is stale, not wrong, and the header covers it.
 
 Why it is safe through PgBouncer in transaction mode: the WAIT and the query may land on different server connections,
 but both are connections to the same standby, and replay is per server, so once one connection has seen the position
@@ -250,7 +257,7 @@ accepts only `hex/hex` (1 to 8 hex digits each side, `\A...\z`), never a quote, 
 is a `400` before any SQL runs. The timeout is whole milliseconds, at least 1 (0 would wait forever).
 
 What it does not cover: results written by Wallet.Worker (saga outcomes from Kafka) carry no position to the client,
-so a read right after a Realtime push may, rarely, still miss them on the standby; clients poll anyway. A standby
+so a read right after a Realtime push may, rarely, still show the older status on the standby; clients poll anyway. A standby
 that is down fails the `GET`s that read it without the header (only a waiting `GET` falls back); point `wallet_ro` at
 the primary while it is rebuilt. `WAIT` compares positions, not timelines: after a failover a token from the old
 primary is compared on the new timeline, and at worst the read waits and falls back to the (new) primary, which is

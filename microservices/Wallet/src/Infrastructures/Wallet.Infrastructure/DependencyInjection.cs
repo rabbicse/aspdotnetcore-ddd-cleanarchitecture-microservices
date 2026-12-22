@@ -119,7 +119,8 @@ public static class DependencyInjection
     /// The query side on the read connection, and read-your-writes (docs/wallet/README.md, "Reads from the standby").
     /// With <c>ConnectionStrings:WalletReadConnection</c> the queries read a read-only <see cref="WalletDbContext"/>
     /// on it (keyed <see cref="ReadOnlyWalletContext.ServiceKey"/>), unless this request's wait for the standby fell
-    /// back to the primary (<see cref="ReadRoute"/>); without it they read the write context, as before.
+    /// back to the primary (<see cref="ReadRoute"/>), and a single-row read the standby does not have is asked again on
+    /// the primary (<see cref="StandbyMissFallback"/>); without it they read the write context, as before.
     /// </summary>
     private static void AddWalletReadSide(this IServiceCollection services, IConfiguration configuration, string writeConnectionString)
     {
@@ -144,15 +145,24 @@ public static class DependencyInjection
         services.AddKeyedSingleton<DbContextOptions<WalletDbContext>>(ReadOnlyWalletContext.ServiceKey, (provider, _) =>
             new DbContextOptionsBuilder<WalletDbContext>()
                 .UseNpgsql(replica.ConnectionString)
-                .UseLoggerFactory(provider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>())
+                .UseLoggerFactory(provider.GetRequiredService<ILoggerFactory>())
                 .AsReadOnly()
                 .Options);
         services.AddKeyedScoped<WalletDbContext>(ReadOnlyWalletContext.ServiceKey, (provider, key) =>
             new WalletDbContext(provider.GetRequiredKeyedService<DbContextOptions<WalletDbContext>>(key)));
-        services.Replace(ServiceDescriptor.Scoped<IWalletReadStore>(provider => new WalletReadStore(() =>
-            provider.GetRequiredService<ReadRoute>().Source == ReadSource.Primary
-                ? provider.GetRequiredService<WalletDbContext>()
-                : provider.GetRequiredKeyedService<WalletDbContext>(ReadOnlyWalletContext.ServiceKey))));
+        services.Replace(ServiceDescriptor.Scoped<IWalletReadStore>(provider =>
+        {
+            var route = provider.GetRequiredService<ReadRoute>();
+            return new WalletReadStore(
+                () => route.Source == ReadSource.Primary
+                    ? provider.GetRequiredService<WalletDbContext>()
+                    : provider.GetRequiredKeyedService<WalletDbContext>(ReadOnlyWalletContext.ServiceKey),
+                new StandbyMissFallback(
+                    route,
+                    provider.GetRequiredService<WalletDbContext>,
+                    provider.GetRequiredService<ReadConsistencyMetrics>(),
+                    provider.GetRequiredService<ILogger<StandbyMissFallback>>()));
+        }));
     }
 
     /// <summary>
