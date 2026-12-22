@@ -1,0 +1,67 @@
+# promtool unit tests for wallet-sharding.rules.yml. Run (from devops/observability/alerts):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules wallet-sharding.rules.test.yml
+rule_files:
+  - wallet-sharding.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # A one-interval difference (a leg committing between the two statements of a reading) never fires; a lasting
+  # one does, per shard, once for two worker replicas.
+  - interval: 30s
+    input_series:
+      - series: 'wallet_clearing_mismatch{job="wallet/wallet-worker", instance="a", shard="wallet"}'
+        values: '0 2500 0 0 -700 -700 -700 -700 -700 -700'
+      - series: 'wallet_clearing_mismatch{job="wallet/wallet-worker", instance="b", shard="wallet"}'
+        values: '0 2500 0 0 -700 -700 -700 -700 -700 -700'
+      - series: 'wallet_clearing_mismatch{job="wallet/wallet-worker", instance="a", shard="wallet_02"}'
+        values: '0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: WalletClearingMismatch
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: WalletClearingMismatch
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 4m30s
+        alertname: WalletClearingMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: wallet
+              shard: wallet
+            exp_annotations:
+              summary: "Wallet shard wallet: the clearing account is off by 700 minor units"
+              description: >-
+                The sum of the shard's Clearing ledger lines differs from what its transfers settling or completed through
+                the clearing accounts, less the credits it received, say it should be. A clearing line was lost, doubled or
+                changed by hand. Compare SELECT posting_id, sum(amount_minor) FROM ledger_entries WHERE account = 'Clearing'
+                GROUP BY posting_id with the transfers (via_clearing) and transfer_receipts (via_clearing) of that shard.
+
+  # A transfer stuck settling fires after 2 minutes; the answer arriving clears it.
+  - interval: 30s
+    input_series:
+      - series: 'wallet_transfers_settling_stuck_count{job="wallet/wallet-worker", instance="a", shard="wallet"}'
+        values: '0 1 1 1 1 1 1 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TransfersStuckSettling
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: TransfersStuckSettling
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: wallet
+              shard: wallet
+            exp_annotations:
+              summary: "Wallet shard wallet: 1 transfer(s) settling longer than the stuck threshold"
+              description: >-
+                The sender was debited into the clearing account but the recipient's shard has not answered after
+                Sagas:Monitoring:TransferSettlingStuckAfter, although the credit was asked for again. Check that
+                wallet-worker consumes wallet.transfer-legs (lag, wallet.dlq) and that every shard is up; list them with
+                SELECT id, to_wallet_id, amount_minor, updated_on, credit_resends FROM transfers WHERE status = 'Settling'
+                ORDER BY updated_on. Never reverse one by hand before checking the recipient shard's transfer_receipts.
+      - eval_time: 4m
+        alertname: TransfersStuckSettling
+        exp_alerts: []
