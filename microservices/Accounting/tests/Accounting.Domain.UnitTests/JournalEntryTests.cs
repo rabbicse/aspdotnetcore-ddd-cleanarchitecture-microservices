@@ -1,5 +1,6 @@
 using Accounting.Domain.Accounts;
 using Accounting.Domain.Journal;
+using Accounting.Domain.Monetary;
 using Accounting.Domain.SeedWork;
 using static Accounting.Domain.Accounts.ChartOfAccounts;
 
@@ -9,9 +10,10 @@ public class JournalEntryTests
 {
     private static readonly DateTime When = new(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc);
     private static readonly Guid Wallet = Guid.NewGuid();
+    private static readonly Currency Bdt = Currency.Create("BDT");
 
     private static JournalEntry TopUp(Guid? topUpId = null, long amount = 10_000) => JournalEntry.Post(
-        EntryKind.TopUp, topUpId ?? Guid.NewGuid(), "wallet.topped-up.v1", Guid.NewGuid(), "BDT", When, When, "top-up",
+        EntryKind.TopUp, topUpId ?? Guid.NewGuid(), "wallet.topped-up.v1", Guid.NewGuid(), Bdt, When, When, "top-up",
         [LineDraft.Debit(CardClearing, amount), LineDraft.Credit(CustomerWallets, amount, Wallet)]);
 
     [Fact]
@@ -24,7 +26,7 @@ public class JournalEntryTests
         Assert.All(entry.Lines, line =>
         {
             Assert.Equal(entry.Id, line.EntryId);
-            Assert.Equal("BDT", line.Currency);
+            Assert.Equal(Bdt, line.Currency);
             Assert.Equal(When, line.EffectiveAt);
             Assert.Equal(entry.SourceId, line.SourceId);
         });
@@ -36,7 +38,7 @@ public class JournalEntryTests
     public void An_unbalanced_entry_is_refused()
     {
         var error = Assert.Throws<DomainException>(() => JournalEntry.Post(
-            EntryKind.TopUp, Guid.NewGuid(), "wallet.topped-up.v1", null, "BDT", When, When, "x",
+            EntryKind.TopUp, Guid.NewGuid(), "wallet.topped-up.v1", null, Bdt, When, When, "x",
             [LineDraft.Debit(CardClearing, 100), LineDraft.Credit(CustomerWallets, 99, Wallet)]));
         Assert.Contains("does not balance", error.Message, StringComparison.Ordinal);
     }
@@ -55,24 +57,28 @@ public class JournalEntryTests
     [MemberData(nameof(InvalidLines))]
     public void Invalid_lines_are_refused(LineDraft[] lines) =>
         Assert.Throws<DomainException>(() => JournalEntry.Post(
-            EntryKind.TopUp, Guid.NewGuid(), "wallet.topped-up.v1", null, "BDT", When, When, "x", lines));
+            EntryKind.TopUp, Guid.NewGuid(), "wallet.topped-up.v1", null, Bdt, When, When, "x", lines));
 
-    [Theory]
-    [InlineData("bdt")]
-    [InlineData("BD")]
-    [InlineData("")]
-    public void A_bad_currency_is_refused(string currency) =>
-        Assert.Throws<DomainException>(() => JournalEntry.Post(
-            EntryKind.TopUp, Guid.NewGuid(), "wallet.topped-up.v1", null, currency, When, When, "x",
-            [LineDraft.Debit(CardClearing, 1), LineDraft.Credit(CustomerWallets, 1, Wallet)]));
+    [Fact]
+    public void A_posted_draft_keeps_its_key_currency_and_lines_and_its_total_is_money()
+    {
+        var topUpId = Guid.NewGuid();
+        var draft = PostingPolicy.TopUp(topUpId, Wallet, Money.Create(4_000, "BDT"));
+
+        var entry = JournalEntry.Post(draft, "wallet.topped-up.v1", Guid.NewGuid(), When, When);
+
+        Assert.Equal((EntryKind.TopUp, topUpId, Bdt, draft.Description), (entry.Kind, entry.SourceId, entry.Currency, entry.Description));
+        Assert.Equal(Money.Create(4_000, Bdt), entry.Total);
+        Assert.Equal(draft.Lines, entry.Lines.Select(line => new LineDraft(line.AccountCode, line.Side, line.Amount, line.WalletId)));
+    }
 
     [Fact]
     public void Unknown_kinds_empty_sources_and_reversals_through_Post_are_refused()
     {
         LineDraft[] lines = [LineDraft.Debit(CardClearing, 1), LineDraft.Credit(CustomerWallets, 1, Wallet)];
-        Assert.Throws<DomainException>(() => JournalEntry.Post("fee", Guid.NewGuid(), "e", null, "BDT", When, When, "x", lines));
-        Assert.Throws<DomainException>(() => JournalEntry.Post(EntryKind.TopUp, Guid.Empty, "e", null, "BDT", When, When, "x", lines));
-        Assert.Throws<DomainException>(() => JournalEntry.Post(EntryKind.Reversal, Guid.NewGuid(), "e", null, "BDT", When, When, "x", lines));
+        Assert.Throws<DomainException>(() => JournalEntry.Post(EntryKind.Create("fee"), Guid.NewGuid(), "e", null, Bdt, When, When, "x", lines));
+        Assert.Throws<DomainException>(() => JournalEntry.Post(EntryKind.TopUp, Guid.Empty, "e", null, Bdt, When, When, "x", lines));
+        Assert.Throws<DomainException>(() => JournalEntry.Post(EntryKind.Reversal, Guid.NewGuid(), "e", null, Bdt, When, When, "x", lines));
     }
 
     [Fact]
@@ -120,7 +126,7 @@ public class JournalEntryTests
     public void Times_are_stored_in_UTC()
     {
         var unspecified = new DateTime(2026, 12, 17, 9, 0, 0, DateTimeKind.Unspecified);
-        var entry = JournalEntry.Post(EntryKind.TopUp, Guid.NewGuid(), "e", null, "BDT", unspecified, unspecified, "x",
+        var entry = JournalEntry.Post(EntryKind.TopUp, Guid.NewGuid(), "e", null, Bdt, unspecified, unspecified, "x",
             [LineDraft.Debit(CardClearing, 1), LineDraft.Credit(CustomerWallets, 1, Wallet)]);
 
         Assert.Equal(DateTimeKind.Utc, entry.EffectiveAt.Kind);
@@ -145,5 +151,11 @@ public class ChartOfAccountsTests
         Assert.Equal(70, ChartOfAccounts.Find(CardClearing)!.BalanceOf(debits: 100, credits: 30));
         Assert.Equal(70, ChartOfAccounts.Find(CustomerWallets)!.BalanceOf(debits: 30, credits: 100));
         Assert.Null(ChartOfAccounts.Find("nope"));
+    }
+
+    [Fact]
+    public void The_functional_currency_is_BDT()
+    {
+        Assert.Equal(Currency.Create("BDT"), ChartOfAccounts.FunctionalCurrency);
     }
 }

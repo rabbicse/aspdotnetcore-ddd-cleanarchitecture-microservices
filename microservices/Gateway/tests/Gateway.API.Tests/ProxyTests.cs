@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Yarp.ReverseProxy.Configuration;
 
 namespace Gateway.API.Tests;
 
@@ -25,6 +27,23 @@ public class ProxyTests(GatewayFixture gateway) : IClassFixture<GatewayFixture>
         Assert.Equal(expectedPath, seen.Path);
         Assert.Equal(path.Contains('?', StringComparison.Ordinal) ? path[path.IndexOf('?', StringComparison.Ordinal)..] : string.Empty, seen.Query);
         Assert.Equal("/" + service, seen.Headers["X-Forwarded-Prefix"]);
+    }
+
+    [Fact]
+    public async Task The_wallet_activity_feed_has_its_own_read_route_in_the_normal_tier()
+    {
+        var route = gateway.Services.GetRequiredService<IProxyConfigProvider>().GetConfig().Routes
+            .Single(candidate => candidate.RouteId == "wallet-activity");
+        using var client = gateway.CreateClient();
+
+        using var response = await client.GetAsync(new Uri("/wallet/api/wallets/w-1/activity?limit=20&pageState=AQ_-x", UriKind.Relative));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var seen = gateway.Wallet.LastRequest;
+        Assert.Equal(("/api/wallets/w-1/activity", "?limit=20&pageState=AQ_-x"), (seen.Path, seen.Query));
+        Assert.Equal(["GET"], route.Match.Methods);
+        Assert.Null(route.RateLimiterPolicy); // reads stay in the normal tier; only money-moving POSTs are "strict"
+        Assert.Equal("wallet", route.ClusterId);
     }
 
     [Fact]
@@ -119,16 +138,18 @@ public class ProxyTests(GatewayFixture gateway) : IClassFixture<GatewayFixture>
     [Theory]
     [InlineData("/payout/api/payouts", "payout")]
     [InlineData("/accounting/api/accounts", "accounting")]
-    public async Task A_service_that_is_not_running_is_502_with_a_problem_body(string path, string service)
+    public async Task A_service_that_is_not_running_is_502_or_503_with_a_problem_body(string path, string service)
     {
         using var client = gateway.CreateClient();
 
         using var response = await client.GetAsync(new Uri(path, UriKind.Relative));
 
-        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        // 502 while its one destination is not yet probed; 503 (no available destination) once the readiness probe
+        // has marked it unhealthy.
+        Assert.Contains(response.StatusCode, new[] { HttpStatusCode.BadGateway, HttpStatusCode.ServiceUnavailable });
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal(502, problem.RootElement.GetProperty("status").GetInt32());
+        Assert.Equal((int)response.StatusCode, problem.RootElement.GetProperty("status").GetInt32());
         Assert.Equal(service, problem.RootElement.GetProperty("service").GetString());
     }
 

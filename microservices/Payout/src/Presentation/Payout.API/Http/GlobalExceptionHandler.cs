@@ -8,8 +8,9 @@ namespace Payout.API.Http;
 
 /// <summary>
 /// Turns unhandled exceptions into RFC 9457 problem-details responses, as in KYC: FluentValidation failures become
-/// HTTP 400 with per-field errors, a <see cref="DomainException"/> that a use case did not handle becomes 422, and
-/// everything else becomes HTTP 500 without leaking exception details.
+/// HTTP 400 with per-field errors, a <see cref="ConcurrencyConflictException"/> that a use case did not turn into a
+/// 409 itself becomes 409, a <see cref="DomainException"/> that a use case did not handle becomes 422, and everything
+/// else becomes HTTP 500 without leaking exception details.
 /// </summary>
 internal sealed partial class GlobalExceptionHandler(
     ILogger<GlobalExceptionHandler> logger,
@@ -41,6 +42,16 @@ internal sealed partial class GlobalExceptionHandler(
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "One or more validation errors occurred."
+            };
+        }
+        else if (exception is ConcurrencyConflictException conflict)
+        {
+            // Use cases that change a payout turn this into a 409 themselves; this is the safety net for one that does not.
+            problem = new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "The resource was changed by another request.",
+                Detail = conflict.Message
             };
         }
         else if (exception is DomainException domainException)

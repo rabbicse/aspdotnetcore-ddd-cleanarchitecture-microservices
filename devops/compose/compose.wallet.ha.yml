@@ -1,0 +1,19 @@
+# The ha overlay's Wallet (after compose.wallet.yml, compose.ha.yml and compose.postgres.ha.yml): the same connection strings
+# as compose.wallet.yml, but through both PgBouncers (Npgsql multi-host, load balanced, a bouncer that is down is skipped)
+# and all three Kafka brokers (any one of them is enough to bootstrap; listing all survives the first one being down).
+# wallet-api also gets the read-only route: WalletReadConnection points at wallet_ro (the hot standby, through PgBouncer);
+# Wallet's queries read there after WAIT FOR LSN (PostgreSQL 19) for the LSN of the caller's last write.
+
+x-wallet-ha-connection: &wallet-ha-connection "Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+
+services:
+  wallet-api:
+    environment:
+      ConnectionStrings__WalletConnection: *wallet-ha-connection
+      ConnectionStrings__WalletReadConnection: "Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;Database=wallet_ro;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"
+
+  wallet-worker:
+    environment:
+      ConnectionStrings__WalletConnection: *wallet-ha-connection
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"

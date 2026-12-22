@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using KYC.API;
 using KYC.API.Http;
 using KYC.Analytics.ClickHouse.Infrastructure;
 using KYC.Application;
@@ -19,7 +20,9 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args);
+// --migrate: apply the migrations and exit (compose's one-shot kyc-migrate); the switch never reaches the host.
+var migrateOnly = DatabaseMigrations.IsMigrateOnly(args, out var hostArgs);
+var builder = WebApplication.CreateBuilder(hostArgs);
 
 // The "Testing" environment is used by the in-process API tests; it has no databases (BackgroundJobs:Enabled=false).
 var isTesting = builder.Environment.IsEnvironment("Testing");
@@ -68,13 +71,18 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in; the provider's own migrations assembly) ---------------------
-if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+// ---- Database migrations (write database, the provider's own migrations assembly, and the job store) ----------
+// Compose applies them once, in kyc-migrate (--migrate), before any replica starts, and turns MigrateOnStartup off;
+// MigrateOnStartup stays for local runs with a single instance (on in Development).
+if (migrateOnly)
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await dbContext.Database.MigrateAsync();
-    await scope.ServiceProvider.MigrateJobsDatabaseAsync();
+    await app.Services.MigrateKycDatabasesAsync();
+    return;
+}
+
+if (app.Configuration.GetValue<bool>(DatabaseMigrations.MigrateOnStartupKey))
+{
+    await app.Services.MigrateKycDatabasesAsync();
 }
 
 // ---- Event store: the publisher's checkpoint, and the one-off import of the old customer tables (ADR 0006) ---------

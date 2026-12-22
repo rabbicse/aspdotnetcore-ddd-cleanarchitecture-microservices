@@ -20,7 +20,7 @@ public class CardGatewayTests
 
         Assert.Equal((CardChargeOutcome.Approved, false), (result.Outcome, result.Repeated));
         var charge = await harness.QueryAsync(db => db.CardCharges.AsNoTracking().SingleAsync(c => c.Id == topUpId));
-        Assert.Equal((120_000L, CardCharge.ReferenceFor(topUpId), 1), (charge.Amount, charge.Reference, charge.Requests));
+        Assert.Equal((120_000L, CardCharge.ReferenceFor(topUpId), 1), (charge.Amount.MinorUnits, charge.Reference, charge.Requests));
         var message = Assert.Single(await harness.OutboxAsync());
         Assert.Equal((PartnersTopics.CardChargeResults, topUpId.ToString(), Names.CardChargeApproved),
             (message.Topic, message.Key, message.EventName));
@@ -83,13 +83,14 @@ public class CardGatewayTests
 
         var mismatch = await harness.SendAsync(new ChargeCardCommand(topUpId, Guid.NewGuid(), 6_000, "BDT"));
 
-        Assert.Equal(CardDeclineReasons.IdempotencyKeyMismatch, mismatch.ReasonCode);
+        Assert.Equal((CardChargeOutcome.Declined, CardDeclineReasons.IdempotencyKeyMismatch, true),
+            (mismatch.Outcome, mismatch.ReasonCode, mismatch.Repeated));
         var messages = await harness.OutboxAsync();
         Assert.Equal(2, messages.Count);
         var declined = Assert.Single(messages, m => m.EventName == Names.CardChargeDeclined);
         Assert.NotEqual(StableEventId.For(Names.CardChargeDeclined, topUpId), declined.Id);
         var charge = await harness.QueryAsync(db => db.CardCharges.AsNoTracking().SingleAsync(c => c.Id == topUpId));
-        Assert.Equal((CardChargeOutcome.Approved, 5_000L), (charge.Outcome, charge.Amount)); // the first charge stands
+        Assert.Equal((CardChargeOutcome.Approved, 5_000L), (charge.Outcome, charge.Amount.MinorUnits)); // the first charge stands
     }
 
     [Fact]

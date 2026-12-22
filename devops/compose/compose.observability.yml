@@ -82,6 +82,23 @@ services:
       timeout: 5s
       retries: 20
 
+  # Kafka's own numbers for Prometheus (job "kafka-exporter"): the end offset of every topic partition and each consumer
+  # group's committed offset and lag. The messaging alerts (observability/alerts/messaging.rules.yml) read them: a
+  # message landing on a <service>.dlq topic and a consumer group that falls behind or stops. No host port: Prometheus
+  # scrapes it on kyc-net (curl it with `docker compose exec prometheus wget -q -O- http://kafka-exporter:9308/metrics`).
+  # It exits when the broker is not reachable yet, so it restarts until Kafka is up.
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.12.0
+    networks: [kyc-net]
+    command:
+      - --kafka.server=kafka:9092
+      - --kafka.version=3.9.0
+    depends_on:
+      kafka:
+        condition: service_started
+    restart: unless-stopped
+    # No healthcheck: the image has no shell or HTTP client. Metrics: http://kafka-exporter:9308/metrics on kyc-net.
+
   grafana:
     image: grafana/grafana:13.3.3
     networks: [kyc-net]

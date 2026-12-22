@@ -2,8 +2,9 @@
 
   <!--
     One infrastructure project for now: observability, bearer-token authentication (Chabi), the write store
-    (EF Core on PostgreSQL, with the outbox and inbox tables of Mehedi.EventBus.Outbox) and Kafka
-    (Mehedi.EventBus.Kafka). Split it per technology (like KYC) when it grows.
+    (EF Core on PostgreSQL, with the outbox and inbox tables of Mehedi.EventBus.Outbox), Kafka
+    (Mehedi.EventBus.Kafka) and the activity feed's read model on ScyllaDB (Activity/). Split it per technology (like
+    KYC) when it grows.
   -->
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -15,12 +16,19 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="ScyllaDBCSharpDriver" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+  </ItemGroup>
+
+  <!-- The read side's internals (the WAIT statement, the store's chosen context) are checked by the tests. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wallet.Infrastructure.UnitTests" />
+    <InternalsVisibleTo Include="Wallet.Infrastructure.IntegrationTests" />
   </ItemGroup>
 
   <ItemGroup>

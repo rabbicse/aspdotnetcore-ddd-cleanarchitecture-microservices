@@ -58,8 +58,17 @@ func run(log *slog.Logger) error {
 	}
 	defer store.Close()
 
-	if err := store.Migrate(ctx); err != nil {
-		return err
+	// "analytics-consumer migrate" creates the schema and exits (compose's one-shot analytics-migrate, before the
+	// replicas start); otherwise the consumer creates it itself unless ANALYTICS_MIGRATE_ON_START=false.
+	migrateOnly := len(os.Args) > 1 && os.Args[1] == "migrate"
+	if migrateOnly || cfg.MigrateOnStart {
+		if err := store.Migrate(ctx); err != nil {
+			return err
+		}
+	}
+	if migrateOnly {
+		log.Info("schema migrated")
+		return nil
 	}
 
 	consumer, err := kafka.NewConsumer(kafka.Options(cfg.Kafka), application.NewIngestor(store, time.Now), log)

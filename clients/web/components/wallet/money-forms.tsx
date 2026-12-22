@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/http";
-import { waitForTopUp, type TopUp, type TopUpStatus, type Transfer, type Wallet, type Withdrawal } from "@/lib/api/wallet";
+import { isFinalTransfer, waitForTopUp, type TopUp, type TopUpStatus, type Transfer, type Wallet, type Withdrawal } from "@/lib/api/wallet";
 import { useIdentity } from "@/lib/client/identity";
 import { sendIdempotent, type IdempotencyKeys } from "@/lib/idempotency";
 import { formatMoney } from "@/lib/money";
@@ -290,14 +290,16 @@ export function TransferForm({
   const board = result && (
     <ArrivalBoard
       saga={transferSaga(status)}
-      headline={status === "Completed" ? "Transfer completed" : status === "Rejected" ? "Transfer rejected" : "Screening the transfer"}
+      headline={status === "Completed" ? "Transfer completed" : status === "Rejected" ? "Transfer rejected" : status === "Settling" ? "Posting the transfer" : "Screening the transfer"}
       amount={result.amount}
       detail={
         status === "Completed"
           ? "Screening cleared it; both wallets are posted."
           : status === "Rejected"
             ? "Screening stopped it. The hold is released: nothing left your wallet."
-            : "The amount is held while Screening checks it; follow it here or in the list of transfers."
+            : status === "Settling"
+              ? "Screening cleared it; the amount left your wallet and is on its way to the recipient's."
+              : "The amount is held while Screening checks it; follow it here or in the list of transfers."
       }
       reason={followed?.rejectionReason}
       meta={
@@ -306,10 +308,10 @@ export function TransferForm({
           <ShortId value={result.id} />
         </>
       }
-      className={status === "Screening" ? under : undefined}
+      className={!isFinalTransfer(status) ? under : undefined}
     />
   );
-  if (board && status !== "Screening") {
+  if (board && isFinalTransfer(status)) {
     return (
       <Terminus again="New transfer" onAgain={clear}>
         {board}

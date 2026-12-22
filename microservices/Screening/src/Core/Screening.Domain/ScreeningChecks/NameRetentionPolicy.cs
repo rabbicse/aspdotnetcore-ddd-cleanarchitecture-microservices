@@ -11,8 +11,10 @@ namespace Screening.Domain.ScreeningChecks;
 /// <remarks>
 /// Nothing needs the name once the check is decided: a later version of the customer's details is screened with the
 /// name of its own event, and transfer screening only asks whether the customer's latest check is flagged. The purge job
-/// applies this policy to many checks at once with one statement (<c>screened_name IS NOT NULL AND screened_on_utc &lt;
-/// <see cref="ErasableBefore"/></c>), which must stay equal to <see cref="IsDue"/>.
+/// loads candidates in batches (<c>screened_name IS NOT NULL AND screened_on_utc &lt; <see cref="ErasableBefore"/></c>,
+/// <see cref="IScreeningCheckRepository.ListHoldingNameScreenedBeforeAsync"/>) and erases each through
+/// <see cref="ScreeningCheck.ForgetNameIfDue"/>, so <see cref="IsDue"/> is the one decision; the filter only has to
+/// select the same checks, which a test asserts on the same rows.
 /// </remarks>
 public sealed class NameRetentionPolicy
 {

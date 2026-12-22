@@ -1,0 +1,8 @@
+# Scrape job of the scylla overlay (prometheus.yml: scrape_config_files; mounted by compose.observability.scylla.yml
+# only). ScyllaDB's own Prometheus endpoint, one target per node; "node" names the container.
+scrape_configs:
+  - job_name: scylla
+    static_configs:
+      - targets: ["scylla:9180"]
+        labels:
+          node: scylla

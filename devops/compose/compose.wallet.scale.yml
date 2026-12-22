@@ -1,0 +1,11 @@
+# Scale overlay for wallet (see compose.scale.yml): API and worker replicas; wallet-api only through the gateway (/wallet).
+
+services:
+  wallet-api:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !reset []
+
+  wallet-worker:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}

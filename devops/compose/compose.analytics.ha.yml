@@ -1,0 +1,44 @@
+# The ha overlay's Analytics (after compose.analytics.yml, compose.ha.yml and compose.clickhouse.ha.yml): all three
+# Kafka brokers, and both ClickHouse replicas.
+#   analytics-init     creates databases analytics, analytics_daily and kyc with the Replicated engine, and the users,
+#                      on each replica (CLICKHOUSE_HOSTS); the services then create Replicated*MergeTree tables
+#   Go services        ANALYTICS_CLICKHOUSE_ADDR lists both replicas: round robin, a stopped replica is skipped
+#   KYC api, worker    Host=clickhouse-replicas, the alias both replicas carry (ClickHouse.Client takes one host;
+#                      Docker DNS answers with the replicas that run, and a failed insert is retried); they wait for
+#                      analytics-init so that "kyc" exists as Replicated before their CREATE DATABASE IF NOT EXISTS
+x-ha-analytics-clickhouse: &ha-analytics-clickhouse
+  ANALYTICS_CLICKHOUSE_ADDR: "clickhouse:9000,clickhouse-2:9000"
+
+services:
+  analytics-init:
+    environment:
+      CLICKHOUSE_HOSTS: "clickhouse clickhouse-2"
+      CLICKHOUSE_REPLICATED: "true"
+    depends_on:
+      clickhouse-2:
+        condition: service_healthy
+
+  analytics-migrate:
+    environment: *ha-analytics-clickhouse
+
+  analytics-consumer:
+    environment:
+      <<: *ha-analytics-clickhouse
+      ANALYTICS_KAFKA_BROKERS: "kafka:9092,kafka-2:9092,kafka-3:9092"
+
+  analytics-api:
+    environment: *ha-analytics-clickhouse
+
+  api:
+    environment:
+      ConnectionStrings__ClickHouse: "Host=clickhouse-replicas;Port=8123;Username=kyc;Password=${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in devops/.env};Database=kyc"
+    depends_on:
+      analytics-init:
+        condition: service_completed_successfully
+
+  worker:
+    environment:
+      ConnectionStrings__ClickHouse: "Host=clickhouse-replicas;Port=8123;Username=kyc;Password=${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in devops/.env};Database=kyc"
+    depends_on:
+      analytics-init:
+        condition: service_completed_successfully

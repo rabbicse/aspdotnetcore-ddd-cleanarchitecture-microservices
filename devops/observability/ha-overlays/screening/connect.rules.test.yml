@@ -1,0 +1,146 @@
+# promtool unit tests for connect.rules.yml. Run (from devops/observability/ha-overlays/screening):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules connect.rules.test.yml
+rule_files:
+  - connect.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # kafka-connect stops at 5m. The task moves to kafka-connect-2: UNASSIGNED for 1 minute, then RUNNING there ("stale":
+  # the series ends, as a scrape without it does). WorkerDown fires after 1 minute; nothing about the connector or the
+  # task (running again within 2 minutes); NoWorker never.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kafka-connect", instance="kafka-connect", worker="kafka-connect", connector="screening-cdc"}'
+        values: '1x4 0x10'
+      - series: 'up{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc"}'
+        values: '1x14'
+      - series: 'kafka_connect_connector_state{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc", state="RUNNING", worker_id="kafka-connect:8083"}'
+        values: '1x4 stale'
+      - series: 'kafka_connect_connector_state{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc", state="RUNNING", worker_id="kafka-connect-2:8083"}'
+        values: '_x5 1x9'
+      - series: 'kafka_connect_task_state{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc", task="0", state="RUNNING", worker_id="kafka-connect:8083"}'
+        values: '1x4 stale'
+      - series: 'kafka_connect_task_state{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc", task="0", state="UNASSIGNED", worker_id="kafka-connect:8083"}'
+        values: '_x5 1 stale'
+      - series: 'kafka_connect_task_state{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc", task="0", state="RUNNING", worker_id="kafka-connect-2:8083"}'
+        values: '_x6 1x8'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: KafkaConnectWorkerDown
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: KafkaConnectWorkerDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kafka-connect
+              instance: kafka-connect
+              worker: kafka-connect
+              connector: screening-cdc
+            exp_annotations:
+              summary: "Kafka Connect worker kafka-connect does not answer"
+              description: >-
+                kafka-connect does not answer GET /connectors/screening-cdc/status (stopped, or the
+                connector was deleted: 404). The other worker takes over its connectors and tasks 30 s after it left the
+                group (scheduled.rebalance.max.delay.ms), so CDC continues; with one worker left there is no spare. Start it
+                again; it rejoins the group "screening-connect".
+      - eval_time: 10m
+        alertname: KafkaConnectNoWorker
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: KafkaConnectTaskNotRunning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: KafkaConnectTaskNotRunning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: KafkaConnectConnectorNotRunning
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: KafkaConnectConnectorWithoutTask
+        exp_alerts: []
+
+  # Both workers down from 2m: NoWorker after 1 minute.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="kafka-connect", instance="kafka-connect", worker="kafka-connect", connector="screening-cdc"}'
+        values: '1 1 0x6'
+      - series: 'up{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc"}'
+        values: '1 1 0x6'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: KafkaConnectNoWorker
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: screening-cdc
+            exp_annotations:
+              summary: "No Kafka Connect worker answers for screening-cdc"
+              description: >-
+                Neither worker answers: change data capture has stopped. Screening's Elasticsearch indices fall behind the
+                tables (Screening.Worker turns not ready, customer screening waits) and the replication slot
+                screening_cdc retains WAL on PostgreSQL. Start kafka-connect / kafka-connect-2; the task resumes from its
+                offsets.
+
+  # The task FAILs at 2m and stays failed (seen from both workers): TaskNotRunning after 2 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'kafka_connect_connector_state{job="kafka-connect", instance="kafka-connect", worker="kafka-connect", connector="screening-cdc", state="RUNNING", worker_id="kafka-connect:8083"}'
+        values: '1x8'
+      - series: 'kafka_connect_task_state{job="kafka-connect", instance="kafka-connect", worker="kafka-connect", connector="screening-cdc", task="0", state="FAILED", worker_id="kafka-connect:8083"}'
+        values: '_ _ 1x6'
+      - series: 'kafka_connect_task_state{job="kafka-connect", instance="kafka-connect-2", worker="kafka-connect-2", connector="screening-cdc", task="0", state="FAILED", worker_id="kafka-connect:8083"}'
+        values: '_ _ 1x6'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: KafkaConnectTaskNotRunning
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: KafkaConnectTaskNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: screening-cdc
+              task: "0"
+              state: FAILED
+            exp_annotations:
+              summary: "Task 0 of screening-cdc is FAILED"
+              description: >-
+                The task that reads the replication slot has been FAILED for 2 minutes: no change reaches
+                Screening's indices. FAILED: the trace is in GET /connectors/screening-cdc/status (a slot held
+                by another connection, PostgreSQL unreachable, the standby not streaming: synchronized_standby_slots); then
+                POST /connectors/screening-cdc/tasks/0/restart.
+
+  # The connector is PAUSED and has no task: ConnectorNotRunning and ConnectorWithoutTask.
+  - interval: 1m
+    input_series:
+      - series: 'kafka_connect_connector_state{job="kafka-connect", instance="kafka-connect", worker="kafka-connect", connector="screening-cdc", state="PAUSED", worker_id="kafka-connect:8083"}'
+        values: '1x6'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: KafkaConnectConnectorNotRunning
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: screening-cdc
+              state: PAUSED
+            exp_annotations:
+              summary: "Kafka Connect connector screening-cdc is PAUSED"
+              description: >-
+                The connector has been PAUSED for 2 minutes (UNASSIGNED for 30 s is a worker handover).
+                FAILED: GET /connectors/screening-cdc/status shows the trace; fix the cause, then POST
+                /connectors/screening-cdc/restart?includeTasks=true. PAUSED or STOPPED: someone paused it; PUT
+                /connectors/screening-cdc/resume.
+      - eval_time: 3m
+        alertname: KafkaConnectConnectorWithoutTask
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              connector: screening-cdc
+            exp_annotations:
+              summary: "Kafka Connect connector screening-cdc has no task"
+              description: >-
+                The connector exists but runs no task for 2 minutes, so nothing is captured. Check its state and trace
+                (GET /connectors/screening-cdc/status) and the worker logs; POST
+                /connectors/screening-cdc/restart?includeTasks=true.

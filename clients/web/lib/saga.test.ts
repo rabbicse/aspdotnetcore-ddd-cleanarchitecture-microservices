@@ -14,6 +14,7 @@ describe("saga lines", () => {
     expect(topUpSaga("requested")).toMatchObject({ at: 0, line: "in" });
     expect(topUpSaga("Declined")).toMatchObject({ outcome: "failed", failure: "Declined" });
     expect(transferSaga("Screening")).toMatchObject({ at: 2, outcome: "running", line: "out" });
+    expect(transferSaga("Settling")).toMatchObject({ at: 3, outcome: "running", line: "out" });
     expect(transferSaga("Completed", false)).toMatchObject({ at: 3, outcome: "arrived", line: "in" });
     expect(transferSaga("Rejected")).toMatchObject({ failure: "Rejected", released: true });
     expect(withdrawalSaga("PayoutPending")).toMatchObject({ at: 2, line: "bank" });

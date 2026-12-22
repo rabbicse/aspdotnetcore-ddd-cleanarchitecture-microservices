@@ -1,11 +1,11 @@
 using Mehedi.Core.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Screening.Application.Abstractions;
 using Screening.Application.Idempotency;
 using Screening.Application.IntegrationEvents;
 using Screening.Application.UseCases.Sanctions.DTOs;
 using Screening.Domain.Sanctions;
+using Screening.Domain.SeedWork;
 using Screening.Infrastructure.Persistence;
 
 namespace Screening.Infrastructure.UnitTests;

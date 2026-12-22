@@ -17,16 +17,35 @@ public enum TopUpStatus
     Declined,
 }
 
+/// <summary>What <see cref="TopUp.RequestChargeAgain"/> did.</summary>
+public enum ChargeResendOutcome
+{
+    /// <summary>The charge was asked for again (<see cref="TopUpChargeRequestedAgainDomainEvent"/>).</summary>
+    Sent,
+
+    /// <summary>The last ask is too recent: nothing changed.</summary>
+    NotDue,
+
+    /// <summary>The top-up is completed or declined: nothing changed.</summary>
+    Finished,
+
+    /// <summary>The charge was asked for again as often as allowed: nothing changed; the top-up stays pending (alerted).</summary>
+    LimitReached,
+}
+
 /// <summary>
 /// A top-up from a card (case 3), asynchronous: it is stored <c>Pending</c> with its charge request
 /// (<see cref="TopUpRequestedDomainEvent"/>, sent to the card gateway in Partners through Kafka), and the gateway's
 /// answer completes it (the wallet is credited) or declines it. Its id is the gateway's idempotency key, so the card is
-/// charged at most once. A result for a finished top-up changes nothing.
+/// charged at most once. The same answer again changes nothing; a contradicting one changes nothing either and is only
+/// reported (<see cref="TransitionOutcome.Contradicted"/>).
 /// </summary>
 /// <remarks>
 /// A pending top-up is never failed on a timeout: Wallet cannot know whether the gateway approved the charge (the answer
-/// may still be on its way), and failing it would leave a charged card without a credit. A top-up pending too long is
-/// reported instead (<c>wallet.topups.pending.stuck.count</c>, alert <c>TopUpsStuckPending</c>).
+/// may still be on its way), and failing it would leave a charged card without a credit. Instead its charge is asked for
+/// again (<see cref="RequestChargeAgain"/>, a bounded number of times): the gateway answers a repeated top-up id with
+/// the answer it kept. A top-up pending too long is also reported (<c>wallet.topups.pending.stuck.count</c>, alert
+/// <c>TopUpsStuckPending</c>).
 /// </remarks>
 public sealed class TopUp : AggregateRoot<Guid>
 {
@@ -67,14 +86,22 @@ public sealed class TopUp : AggregateRoot<Guid>
 
     public DateTime UpdatedOn { get; private set; }
 
-    /// <summary>Completed or declined: later answers are ignored.</summary>
+    /// <summary>How many times the charge was asked for again (<see cref="RequestChargeAgain"/>); 0 at first.</summary>
+    public int ChargeResends { get; private set; }
+
+    /// <summary>When the charge was last asked for again; null if never (then the last ask was at <see cref="CreatedOn"/>).</summary>
+    public DateTime? ChargeResentOn { get; private set; }
+
+    /// <summary>Completed or declined: later answers change nothing.</summary>
     public bool IsFinished => Status != TopUpStatus.Pending;
 
     /// <summary>
     /// Accepts a top-up of <paramref name="amount"/> to <paramref name="wallet"/> and asks the card gateway to charge it
     /// (<see cref="TopUpRequestedDomainEvent"/>). The wallet does not change until the charge is approved.
     /// </summary>
-    /// <exception cref="DomainException">No id, a zero amount, or more than <see cref="WalletAccount.MaxTopUp"/>.</exception>
+    /// <exception cref="DomainException">
+    /// No id, a zero amount, more than <see cref="WalletAccount.MaxTopUp"/>, or the wallet is not active.
+    /// </exception>
     public static TopUp Request(Guid topUpId, WalletAccount wallet, Money amount, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(wallet);
@@ -95,6 +122,8 @@ public sealed class TopUp : AggregateRoot<Guid>
             throw new DomainException($"A top-up cannot be more than {WalletAccount.MaxTopUp}.");
         }
 
+        wallet.EnsureActive("be topped up");
+
         var now = clock.GetUtcNow().UtcDateTime;
         var topUp = new TopUp(topUpId, wallet, amount, now);
         topUp.AddDomainEvent(new TopUpRequestedDomainEvent(
@@ -103,14 +132,34 @@ public sealed class TopUp : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// The card was charged: credits the wallet (<c>wallet.topped-up.v1</c>) and returns the ledger posting (wallet +,
-    /// card gateway −) to append in the same unit of work.
+    /// The card gateway charged <paramref name="approved"/>: credits the wallet (<c>wallet.topped-up.v1</c>, whatever
+    /// the wallet's status: the card was charged) and returns the ledger posting (wallet +, card gateway −) to append in
+    /// the same unit of work. A completed top-up changes nothing (<see cref="Settlement.AlreadyDone"/>), a declined one
+    /// neither (<see cref="Settlement.Contradicted"/>).
     /// </summary>
-    /// <exception cref="DomainException">The top-up is finished, or the wallet is not its own.</exception>
-    public Posting Complete(WalletAccount wallet, string cardReference, TimeProvider clock)
+    /// <exception cref="DomainException">
+    /// The wallet is not the top-up's, or the gateway approved another amount or currency than the top-up asked for (it
+    /// charged something Wallet did not ask for: nothing is credited).
+    /// </exception>
+    public Settlement Complete(WalletAccount wallet, Money approved, string cardReference, TimeProvider clock)
     {
+        ArgumentNullException.ThrowIfNull(wallet);
+        ArgumentNullException.ThrowIfNull(approved);
         ArgumentNullException.ThrowIfNull(clock);
-        EnsurePending(wallet);
+        if (FinishedAnswer(TopUpStatus.Completed) is { } answer)
+        {
+            return Settlement.Unchanged(answer);
+        }
+
+        if (wallet.Id != WalletId)
+        {
+            throw new DomainException("The wallet is not the top-up's.");
+        }
+
+        if (!approved.Equals(Amount))
+        {
+            throw new DomainException($"The card gateway approved {approved} for top-up {Id}, not the {Amount} asked for.");
+        }
 
         var posting = wallet.TopUp(Id, Amount, clock);
         Status = TopUpStatus.Completed;
@@ -118,40 +167,80 @@ public sealed class TopUp : AggregateRoot<Guid>
             ? null
             : ReasonCode.Normalize(cardReference, MaxReferenceLength);
         UpdatedOn = clock.GetUtcNow().UtcDateTime;
-        return posting;
+        BumpVersion();
+        return Settlement.Posted(posting);
     }
 
-    /// <summary>The card gateway declined the charge: nothing is credited (<see cref="TopUpDeclinedDomainEvent"/>).</summary>
-    /// <exception cref="DomainException">The top-up is finished.</exception>
-    public void Decline(string reasonCode, TimeProvider clock)
+    /// <summary>
+    /// The card gateway declined the charge: nothing is credited (<see cref="TopUpDeclinedDomainEvent"/>). A declined
+    /// top-up changes nothing (<see cref="TransitionOutcome.AlreadyDone"/>), a completed one neither
+    /// (<see cref="TransitionOutcome.Contradicted"/>).
+    /// </summary>
+    public TransitionOutcome Decline(string reasonCode, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
-        EnsureNotFinished();
+        if (FinishedAnswer(TopUpStatus.Declined) is { } answer)
+        {
+            return answer;
+        }
 
         var now = clock.GetUtcNow().UtcDateTime;
         Status = TopUpStatus.Declined;
         DeclineReason = ReasonCode.Normalize(reasonCode, MaxReasonLength);
         UpdatedOn = now;
+        BumpVersion();
         AddDomainEvent(new TopUpDeclinedDomainEvent(
             Id, WalletId, CustomerId, Amount.MinorUnits, Amount.Currency, DeclineReason, now));
+        return TransitionOutcome.Applied;
     }
 
-    private void EnsurePending(WalletAccount wallet)
-    {
-        ArgumentNullException.ThrowIfNull(wallet);
-        EnsureNotFinished();
-        if (wallet.Id != WalletId)
-        {
-            throw new DomainException("The wallet is not the top-up's.");
-        }
-    }
+    /// <summary>Whether the top-up is pending and its charge was last asked for at or before <paramref name="cutoff"/>.</summary>
+    public bool IsChargeRequestDue(DateTime cutoff) => !IsFinished && (ChargeResentOn ?? CreatedOn) <= cutoff;
 
-    private void EnsureNotFinished()
+    /// <summary>
+    /// The card gateway has not answered for <paramref name="resendAfter"/> since the charge was last asked for: asks
+    /// again (<see cref="TopUpChargeRequestedAgainDomainEvent"/>, the same top-up id and amount), at most
+    /// <paramref name="maxResends"/> times. Never fails the top-up: a charge may have happened.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="resendAfter"/> is not positive, or <paramref name="maxResends"/> is negative.</exception>
+    public ChargeResendOutcome RequestChargeAgain(TimeSpan resendAfter, int maxResends, TimeProvider clock)
     {
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(resendAfter, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxResends);
         if (IsFinished)
         {
-            throw new DomainException($"The top-up is already {Status.ToString().ToLowerInvariant()}.");
+            return ChargeResendOutcome.Finished;
         }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (!IsChargeRequestDue(now - resendAfter))
+        {
+            return ChargeResendOutcome.NotDue;
+        }
+
+        if (ChargeResends >= maxResends)
+        {
+            return ChargeResendOutcome.LimitReached;
+        }
+
+        ChargeResends++;
+        ChargeResentOn = now;
+        BumpVersion();
+        AddDomainEvent(new TopUpChargeRequestedAgainDomainEvent(
+            Id, WalletId, CustomerId, Amount.MinorUnits, Amount.Currency, ChargeResends, now));
+        return ChargeResendOutcome.Sent;
+    }
+
+    // Null while pending (the transition may run); otherwise how a finished top-up answers a request for `outcome`.
+    private TransitionOutcome? FinishedAnswer(TopUpStatus outcome)
+    {
+        if (!IsFinished)
+        {
+            return null;
+        }
+
+        return Status == outcome ? TransitionOutcome.AlreadyDone : TransitionOutcome.Contradicted;
     }
 
     protected override Guid GenerateNewId() => Guid.NewGuid();
@@ -161,6 +250,13 @@ public sealed class TopUp : AggregateRoot<Guid>
 public interface ITopUpRepository
 {
     Task<TopUp?> GetAsync(Guid topUpId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The ids of up to <paramref name="limit"/> pending top-ups whose charge was last asked for at or before
+    /// <paramref name="cutoff"/> and asked for again fewer than <paramref name="maxResends"/> times, oldest ask first.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> FindChargeRequestsDueAsync(
+        DateTime cutoff, int maxResends, int limit, CancellationToken cancellationToken);
 
     void Add(TopUp topUp);
 }

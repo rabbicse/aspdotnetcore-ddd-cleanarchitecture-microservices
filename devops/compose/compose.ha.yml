@@ -1,0 +1,220 @@
+# High availability for the infrastructure (the "ha" overlay), layered over compose.yml and the chosen overlays:
+#
+#   devops/scripts/up.sh all ha                 # replicated infrastructure
+#   devops/scripts/up.sh all scale ha           # ... and several replicas of every API and worker
+#
+# This file replicates what compose.yml defines (Kafka, MongoDB) and points KYC at the replicas. The scripts then add
+# compose.<overlay>.ha.yml for every chosen overlay that has one: postgres (streaming standby, failover slots, a second
+# PgBouncer, read-only routes), redis (replica + Sentinel), screening (Kafka Connect topics at RF 3, failover slot),
+# observability (PostgreSQL exporters, replication alerts) and each service's connection strings.
+#
+#   Kafka     kafka, kafka-2, kafka-3: three KRaft nodes, each broker and controller (a quorum of 3 survives one loss).
+#             Every topic RF 3 with min.insync.replicas=2 (kafka-init); the clients produce with acks=all and
+#             idempotence on (Mehedi.EventBus.Kafka hard-codes both; franz-go's default), so a write is on two
+#             brokers before it is acknowledged and one broker can be down without stopping producers or consumers.
+#   MongoDB   mongo, mongo-2, mongo-3: replica set "rs0" with a keyfile (internal auth) and users (client auth);
+#             mongo-keyfile and mongo-init are idempotent one-shots. KYC writes with w=majority; the API reads
+#             secondaryPreferred (the read model is eventually consistent already; the worker's projections are blind
+#             upserts of the whole state, so a stale read never feeds a write).
+#
+# EventStoreDB (part of compose.yml too) has a file of its own, compose.eventstore.ha.yml, which the scripts add with
+# "ha": a three-node cluster. Elasticsearch (three nodes) and Kafka Connect (two workers) are in compose.search.ha.yml
+# and compose.screening.ha.yml; ClickHouse (two replicas, three Keepers) in compose.clickhouse.ha.yml; MinIO (four
+# nodes behind HAProxy) in compose.minio.ha.yml.
+#
+# Not replicated yet (next phase): DistCache.
+#
+# Existing data volumes from a single-node stack do not convert in place (KRaft voters, an RF 1 topic, a MongoDB
+# without users): start the ha overlay on fresh volumes (down --volumes first). See devops/README.md, "High availability".
+
+x-ha-kafka-node: &kafka-node
+  image: apache/kafka:3.9.0
+  networks: [kyc-net]
+  restart: unless-stopped
+
+x-ha-kafka-cluster-env: &kafka-cluster-env
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_LISTENERS: PLAINTEXT://:9092,PLAINTEXT_HOST://:29092,CONTROLLER://:9093
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093,2@kafka-2:9093,3@kafka-3:9093
+  # Defaults for anything not created by kafka-init (consumer offsets, transaction state, auto-created topics).
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  # A broker that lost its replicas must not become leader with less data than the others (no silent data loss).
+  KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+  # Small heaps: three brokers on one developer machine.
+  KAFKA_HEAP_OPTS: "${KAFKA_HA_HEAP_OPTS:--Xms256m -Xmx512m}"
+
+x-ha-kafka-brokers: &kafka-brokers "kafka:9092,kafka-2:9092,kafka-3:9092"
+
+x-ha-mongo-node: &mongo-node
+  image: mongo:7
+  networks: [kyc-net]
+  # Internal authentication between the members by keyfile (which also turns client authentication on). A small
+  # WiredTiger cache per member: three of them share one machine.
+  command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--keyFile", "/etc/mongo-keyfile/keyfile", "--wiredTigerCacheSizeGB", "0.25"]
+  healthcheck:
+    # ping needs no authentication.
+    test: ["CMD-SHELL", "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' | grep -q 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 10
+  depends_on:
+    mongo-keyfile:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  api:
+    environment:
+      ConnectionStrings__Kafka: *kafka-brokers
+      # Writes go to the primary and wait for a majority; reads go to a secondary when one is up.
+      ConnectionStrings__NoSqlConnection: "mongodb://kyc:${KYC_MONGO_PASSWORD:?Set KYC_MONGO_PASSWORD in devops/.env}@mongo:27017,mongo-2:27017,mongo-3:27017/?replicaSet=rs0&authSource=admin&w=majority&readPreference=secondaryPreferred"
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+
+  worker:
+    environment:
+      ConnectionStrings__Kafka: *kafka-brokers
+      # The projections write with w=majority, so a write the worker acknowledged survives the loss of the primary.
+      ConnectionStrings__NoSqlConnection: "mongodb://kyc:${KYC_MONGO_PASSWORD:?Set KYC_MONGO_PASSWORD in devops/.env}@mongo:27017,mongo-2:27017,mongo-3:27017/?replicaSet=rs0&authSource=admin&w=majority"
+    depends_on:
+      mongo-init:
+        condition: service_completed_successfully
+
+  # ---- Kafka: three KRaft nodes ---------------------------------------------------------------------------------
+
+  kafka:
+    <<: *kafka-node
+    environment:
+      <<: *kafka-cluster-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:${KYC_KAFKA_PORT:-29092}
+
+  kafka-2:
+    <<: *kafka-node
+    environment:
+      <<: *kafka-cluster-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092,PLAINTEXT_HOST://localhost:${KYC_KAFKA_2_PORT:-29093}
+    ports:
+      - "127.0.0.1:${KYC_KAFKA_2_PORT:-29093}:29092"
+    volumes:
+      - kyc-kafka-2-data:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka-node
+    environment:
+      <<: *kafka-cluster-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092,PLAINTEXT_HOST://localhost:${KYC_KAFKA_3_PORT:-29094}
+    ports:
+      - "127.0.0.1:${KYC_KAFKA_3_PORT:-29094}:29092"
+    volumes:
+      - kyc-kafka-3-data:/var/lib/kafka/data
+
+  kafka-init:
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: *kafka-brokers
+      KAFKA_REPLICATION_FACTOR: "3"
+      KAFKA_MIN_INSYNC_REPLICAS: "2"
+      KAFKA_EXPECTED_BROKERS: "3"
+    depends_on:
+      kafka-2:
+        condition: service_started
+      kafka-3:
+        condition: service_started
+
+  # ---- MongoDB: replica set rs0 -------------------------------------------------------------------------------------
+
+  # One-shot: writes a random keyfile to a volume on the first start (never committed, never printed), then exits.
+  mongo-keyfile:
+    image: mongo:7
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        f=/etc/mongo-keyfile/keyfile
+        if [ ! -s "$$f" ]; then
+          head -c 756 /dev/urandom | base64 -w 0 > "$$f"
+          echo "mongo-keyfile: created"
+        else
+          echo "mongo-keyfile: exists"
+        fi
+        chown 999:999 "$$f"
+        chmod 400 "$$f"
+    volumes:
+      - kyc-mongo-keyfile:/etc/mongo-keyfile
+    restart: "no"
+
+  mongo:
+    <<: *mongo-node
+    environment:
+      # Created by the image's entrypoint on the first start of an empty volume (standalone, before --replSet applies);
+      # mongo-2 and mongo-3 receive it through the initial sync.
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: "${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in devops/.env}"
+    volumes:
+      - kyc-mongo-data:/data/db
+      - kyc-mongo-keyfile:/etc/mongo-keyfile:ro
+
+  mongo-2:
+    <<: *mongo-node
+    ports:
+      - "127.0.0.1:${KYC_MONGO_2_PORT:-27118}:27017"
+    volumes:
+      - kyc-mongo-2-data:/data/db
+      - kyc-mongo-keyfile:/etc/mongo-keyfile:ro
+
+  mongo-3:
+    <<: *mongo-node
+    ports:
+      - "127.0.0.1:${KYC_MONGO_3_PORT:-27119}:27017"
+    volumes:
+      - kyc-mongo-3-data:/data/db
+      - kyc-mongo-keyfile:/etc/mongo-keyfile:ro
+
+  # One-shot: initiates rs0 (or adds missing members), waits for a primary and creates/updates the "kyc" user
+  # (readWrite on database KYC). Idempotent; runs on every start. devops/mongo/rs-init.js.
+  mongo-init:
+    image: mongo:7
+    networks: [kyc-net]
+    entrypoint: ["mongosh", "--nodb", "--quiet", "/mongo-init/rs-init.js"]
+    command: []
+    environment:
+      MONGO_ROOT_PASSWORD: "${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in devops/.env}"
+      KYC_MONGO_PASSWORD: "${KYC_MONGO_PASSWORD:?Set KYC_MONGO_PASSWORD in devops/.env}"
+      MONGO_RS_NAME: rs0
+      MONGO_RS_MEMBERS: "mongo:27017,mongo-2:27017,mongo-3:27017"
+    volumes:
+      - ../mongo:/mongo-init:ro
+    depends_on:
+      mongo:
+        condition: service_healthy
+      mongo-2:
+        condition: service_healthy
+      mongo-3:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  kyc-kafka-2-data:
+    name: kyc-kafka-2-data
+  kyc-kafka-3-data:
+    name: kyc-kafka-3-data
+  kyc-mongo-2-data:
+    name: kyc-mongo-2-data
+  kyc-mongo-3-data:
+    name: kyc-mongo-3-data
+  kyc-mongo-keyfile:
+    name: kyc-mongo-keyfile

@@ -173,7 +173,7 @@ public sealed class ScreeningPersistenceTests(PostgresFixture postgres) : IClass
         var transferId = Guid.NewGuid();
         var at = new DateTime(2026, 12, 16, 9, 0, 0, DateTimeKind.Utc);
         ScreeningCheck Transfer() => ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), transferId, Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), at, at);
+            Guid.CreateVersion7(), transferId, Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), at, at);
 
         await using (var context = postgres.CreateContext())
         {

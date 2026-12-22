@@ -15,6 +15,7 @@ using Payout.Application.IntegrationEvents;
 using Payout.Application.UseCases.Payouts.Answers;
 using Payout.Application.UseCases.Payouts.Commands;
 using Payout.Application.UseCases.Payouts.Processing;
+using Payout.Domain.Payouts;
 using Payout.Infrastructure.Persistence;
 using Payout.Infrastructure.Processing;
 using PayoutAggregate = Payout.Domain.Payouts.Payout;
@@ -86,11 +87,12 @@ public sealed class ProcessorHarness : IAsyncDisposable
         processorId);
 
     /// <summary>Records a payout as the consumer does.</summary>
-    public async Task<RequestPayoutResult> RequestAsync(string beneficiaryRef = "OK-0001", Guid? withdrawalId = null)
+    public async Task<RequestPayoutResult> RequestAsync(
+        string beneficiaryRef = "OK-0001", Guid? withdrawalId = null, long amount = 25_000)
     {
         await using var scope = _services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ISender>().Send(
-            new RequestPayoutCommand(withdrawalId ?? Guid.NewGuid(), Guid.NewGuid(), 25_000, "BDT", beneficiaryRef));
+            new RequestPayoutCommand(withdrawalId ?? Guid.NewGuid(), Guid.NewGuid(), amount, "BDT", beneficiaryRef));
     }
 
     public async Task<PayoutAggregate> LoadAsync(Guid payoutId)

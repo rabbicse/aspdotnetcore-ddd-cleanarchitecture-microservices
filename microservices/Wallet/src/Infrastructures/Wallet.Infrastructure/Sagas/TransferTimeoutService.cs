@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Sagas;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Domain.Transfers;
+using Wallet.Infrastructure.Sharding;
 
 namespace Wallet.Infrastructure.Sagas;
 
@@ -25,11 +26,25 @@ public sealed partial class TransferTimeoutService(
 {
     private readonly SagaOptions _options = options.Value;
 
-    /// <summary>One sweep: rejects up to <c>BatchSize</c> timed-out transfers; returns how many were rejected.</summary>
+    /// <summary>
+    /// One sweep, shard by shard: rejects up to <c>BatchSize</c> timed-out transfers per physical shard; returns how many
+    /// were rejected.
+    /// </summary>
     public async Task<int> SweepAsync(CancellationToken cancellationToken)
     {
+        var expired = 0;
+        foreach (var shard in scopes.Shards())
+        {
+            expired += await SweepAsync(shard, cancellationToken).ConfigureAwait(false);
+        }
+
+        return expired;
+    }
+
+    private async Task<int> SweepAsync(PhysicalShard shard, CancellationToken cancellationToken)
+    {
         IReadOnlyList<Guid> due;
-        await using (var scope = scopes.CreateAsyncScope())
+        await using (var scope = scopes.CreateShardScope(shard))
         {
             var transfers = scope.ServiceProvider.GetRequiredService<ITransferRepository>();
             var cutoff = timeProvider.GetUtcNow().UtcDateTime - _options.TransferTimeout;
@@ -40,7 +55,7 @@ public sealed partial class TransferTimeoutService(
         var expired = 0;
         foreach (var transferId in due)
         {
-            await using var scope = scopes.CreateAsyncScope();
+            await using var scope = scopes.CreateShardScope(shard);
             var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
             var result = await mediator.Send(new ExpireTransferCommand(transferId), cancellationToken).ConfigureAwait(false);
             if (result.Status == ResultStatus.Ok)

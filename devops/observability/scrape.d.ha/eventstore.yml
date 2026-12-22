@@ -1,0 +1,20 @@
+# EventStoreDB's own metrics (Prometheus format on each node's HTTP port, anonymous in insecure mode), ha overlay only
+# (compose.eventstore.ha.yml runs the three nodes). "node" names the container; its role (leader / follower) comes
+# from eventstore_statuses{name="Node"} and changes on an election. Alerts: alerts-ha/eventstore.rules.yml.
+scrape_configs:
+  - job_name: eventstore
+    metrics_path: /metrics
+    # EventStoreDB stamps its samples with its own time. Prometheus does not mark explicitly stamped series stale,
+    # so a stopped leader would still show "Leader" for the 5-minute lookback; with the scrape time instead, its
+    # series go stale at the first failed scrape and the no-leader alert sees the gap.
+    honor_timestamps: false
+    static_configs:
+      - targets: ["eventstore:2113"]
+        labels:
+          node: eventstore
+      - targets: ["eventstore-2:2113"]
+        labels:
+          node: eventstore-2
+      - targets: ["eventstore-3:2113"]
+        labels:
+          node: eventstore-3

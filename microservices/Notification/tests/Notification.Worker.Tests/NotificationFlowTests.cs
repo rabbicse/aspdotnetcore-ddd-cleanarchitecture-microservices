@@ -105,7 +105,7 @@ public class NotificationFlowTests(NotificationWorkerFactory factory) : IClassFi
         Assert.Single(factory.Email.SentTo(AddressOf(sender)));
         Assert.Single(factory.Email.SentTo(AddressOf(recipient)));
         Assert.Single(await InboxRowsAsync(duplicate.EventId)); // handled (acknowledged), not re-sent
-        Assert.Equal(2, factory.Notifications.All.Count(n => n.DeduplicationKey.EndsWith(@event.TransferId.ToString("D"), StringComparison.Ordinal)));
+        Assert.Equal(2, factory.Notifications.All.Count(n => n.DeduplicationKey.Reference == @event.TransferId.ToString("D")));
     }
 
     [Fact]

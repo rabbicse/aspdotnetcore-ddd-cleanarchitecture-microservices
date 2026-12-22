@@ -10,14 +10,22 @@
 #   CONNECT_URL        (default http://kafka-connect:8083)
 #   CONNECTORS_DIR     (default /debezium)
 #   CONNECT_WAIT_SECS  (default 120) how long to wait for RUNNING
+#   CONNECTOR_EXTRA_CONFIG  (default empty) JSON members added to every connector config, e.g. '"slot.failover": "true"'
+#                      (the ha overlay, compose.screening.ha.yml: a PostgreSQL 17+ failover slot that the standby keeps
+#                      in sync). Each <name>.json must open with "{" alone on its first line.
 set -eu
 
 url="${CONNECT_URL:-http://kafka-connect:8083}"
 dir="${CONNECTORS_DIR:-/debezium}"
 wait_secs="${CONNECT_WAIT_SECS:-120}"
+extra="${CONNECTOR_EXTRA_CONFIG:-}"
 
 for file in "$dir"/*.json; do
   name="$(basename "$file" .json)"
+  if [ -n "$extra" ]; then
+    { printf '{\n  %s,\n' "$extra"; sed '1d' "$file"; } > "/tmp/$name.json"
+    file="/tmp/$name.json"
+  fi
   code="$(curl -sS -o /tmp/put.out -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \
     --data-binary "@$file" "$url/connectors/$name/config")"
   case "$code" in

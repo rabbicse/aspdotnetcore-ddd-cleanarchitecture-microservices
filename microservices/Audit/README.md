@@ -68,6 +68,19 @@ event twice.
   `occurred_on` range and the primary key prune most parts, and duplicates are rare, so background merges keep the
   number of parts low. It is the price of exact answers; `argMax`/`GROUP BY` would have to aggregate every matching
   row before `ORDER BY … LIMIT`, which costs more for the unfiltered "newest first" listing.
+- **A retried batch is dropped on insert** with the ha overlay. The consumer retries a failed store call with the same
+  events (and a new `recorded_on`); each insert carries `insert_deduplication_token` = a hash of its event ids, which a
+  `ReplicatedReplacingMergeTree` remembers (`replicated_deduplication_window`), so the retry of an insert that did
+  reach the server adds nothing. A single server's `ReplacingMergeTree` keeps no such window: there `FINAL` alone
+  hides the copy, as above.
+
+#### Replicated (the ha overlay)
+
+`audit-init` creates `audit` with the `Replicated` engine on both replicas (`CLICKHOUSE_REPLICATED=true`), and
+`Migrate` reads the database engine: in a `Replicated` database it creates `ReplicatedReplacingMergeTree` /
+`ReplicatedMergeTree` (default Keeper path), elsewhere the plain engines. `AUDIT_CLICKHOUSE_ADDR` takes a comma-separated
+list of replicas (`clickhouse:9000,clickhouse-2:9000`): connections go round robin and skip a replica that does not
+answer, so one stopped replica costs a retried batch at most. See devops/README.md, "High availability".
 - The consumer also drops duplicates within one batch (keeping the first), so one insert never carries two.
 - `GET /api/audit/{eventId}` orders by `recorded_on` before `LIMIT 1`, so even a publisher that reused an event id for
   a different time or name (a contract breach, kept visible on purpose: the audit trail does not hide conflicting
@@ -190,7 +203,7 @@ Environment variables. Passwords have no default: the process refuses to start w
 | `AUDIT_KAFKA_MAX_BACKOFF` | `30s` | consumer |
 | `AUDIT_HEALTH_ADDR` | `:8081` | consumer |
 | `AUDIT_HTTP_ADDR` | `:8080` | API |
-| `AUDIT_CLICKHOUSE_ADDR` | `localhost:19000` | both (native protocol) |
+| `AUDIT_CLICKHOUSE_ADDR` | `localhost:19000` | both (native protocol; a comma-separated list of replicas with ha) |
 | `AUDIT_CLICKHOUSE_DATABASE` | `audit` | both |
 | `AUDIT_CLICKHOUSE_WRITER_USER` / `_PASSWORD` | `audit_writer` / **required** | consumer |
 | `AUDIT_CLICKHOUSE_READER_USER` / `_PASSWORD` | `audit_reader` / **required** | API |

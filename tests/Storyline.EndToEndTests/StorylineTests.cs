@@ -76,7 +76,7 @@ public sealed class StorylineTests : IClassFixture<StorylineFixture>
         var before = await _api.GetWalletAsync(walletId);
         const long amount = 10_000_000;
         var key = Guid.NewGuid().ToString();
-        var path = $"/api/wallets/{walletId}/top-ups";
+        var path = $"api/wallets/{walletId}/top-ups";
 
         using var first = await _api.PostWithKeyAsync(path, new { amount }, key);
         await StorylineApi.ExpectStatusAsync(first, HttpStatusCode.Accepted, "top-up");
@@ -229,11 +229,11 @@ public sealed class StorylineTests : IClassFixture<StorylineFixture>
         var tooMuch = before.AvailableBalance + 1;
 
         using var transfer = await _api.PostWithKeyAsync(
-            "/api/transfers", new { fromWalletId = _story.BobWalletId, toWalletId = _story.AliceWalletId, amount = tooMuch });
+            "api/transfers", new { fromWalletId = _story.BobWalletId, toWalletId = _story.AliceWalletId, amount = tooMuch });
         await StorylineApi.ExpectStatusAsync(transfer, HttpStatusCode.Conflict, "transfer more than the balance");
 
         using var withdrawal = await _api.PostWithKeyAsync(
-            "/api/withdrawals", new { walletId = _story.BobWalletId, amount = tooMuch, bankAccountRef = $"OK-{_story.Run}" });
+            "api/withdrawals", new { walletId = _story.BobWalletId, amount = tooMuch, bankAccountRef = $"OK-{_story.Run}" });
         await StorylineApi.ExpectStatusAsync(withdrawal, HttpStatusCode.Conflict, "withdraw more than the balance");
 
         var after = await _api.GetWalletAsync(_story.BobWalletId);

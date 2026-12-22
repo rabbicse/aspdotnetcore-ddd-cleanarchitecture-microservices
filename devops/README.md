@@ -28,9 +28,13 @@ devops/
 │   ├── compose.realtime.observability.yml  traces from Realtime (added with realtime + observability)
 │   ├── compose.gateway.yml      the YARP API gateway (:18090): /kyc, /wallet, /screening, /payout, /analytics, /accounting, /realtime
 │   ├── compose.gateway.observability.yml  gateway traces, metrics and logs over OTLP (added with gateway + observability)
+│   ├── compose.scylla.yml       ScyllaDB (CQL :19042) + scylla-init: Wallet's activity feed store (opt-in, not in all)
+│   ├── compose.wallet.scylla.yml  turns Wallet's activity feed on (added with wallet + scylla)
+│   ├── compose.observability.scylla.yml  Scylla scrape + alerts (added with scylla + observability)
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
 │   ├── compose.identity.notification.yml  Chabi's emails to the message sandbox over SMTP (added with identity + notification)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
+│   ├── compose.clickhouse.ha.yml  ha: replica clickhouse-2 + 3 ClickHouse Keepers (added with analytics or audit + ha)
 │   ├── compose.analytics.yml    KYC analytics (database "kyc") + the Analytics service: analytics-init, -consumer, -api (Go; :18085)
 │   ├── compose.analytics.observability.yml  analytics traces, Grafana ClickHouse plugin (added with analytics + observability)
 │   ├── compose.analytics.identity.yml       Analytics API requires analytics:read (added with analytics + identity)
@@ -38,22 +42,36 @@ devops/
 │   ├── compose.observability.yml  OpenTelemetry Collector, Jaeger v2, Prometheus, Loki 3, Grafana
 │   ├── compose.audit.observability.yml  traces from the audit services (added with audit + observability)
 │   ├── compose.<svc>.observability.yml  wallet, screening, payout, partners, notification, accounting: OTLP export on (added with <svc> + observability)
+│   ├── compose.ha.yml           ha overlay: 3 Kafka brokers (RF 3, min ISR 2), MongoDB replica set rs0 (+ mongo-keyfile, mongo-init)
+│   ├── compose.<overlay>.ha.yml postgres (hot standby, failover slots, pgbouncer-2, <db>_ro), redis (replica + 3 Sentinels),
+│   │                            screening (Connect RF 3, slot.failover), observability (PostgreSQL exporters, ha alerts),
+│   │                            minio (4 erasure-coded nodes behind HAProxy, still named minio),
+│   │                            scylla (3 nodes, RF 3; wallet.scylla.ha, observability.scylla.ha with it),
+│   │                            and every service's connection strings (both bouncers, all brokers); added with ha
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
 ├── clickhouse/analytics-init.sh creates databases "analytics", "analytics_daily" and users analytics_writer / analytics_reader
+├── clickhouse/ha/               ha: keeper.xml (Keeper ensemble), replication.xml (Keeper, macros, :9363), profile.xml
 ├── identity/identity-init.sh    Chabi tenant "wallet", role operator, application wallet-app (every start)
 ├── kafka/
 │   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
 │   └── kafka-init.sh            creates the missing ones (every start)
 ├── minio/minio-init.sh          bucket kyc-documents and its least-privilege user (every start)
+├── minio/haproxy.cfg            ha: the load balancer in front of minio-1..4; minio-heal.sh heals a returning node
+├── mongo/rs-init.js             ha: replica set rs0 (initiate / add members) and user kyc (mongo-init, every start)
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC, Wallet services and Wallet business
-│                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests
+│                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests;
+│                                ha: alerts-ha/ (replication rules + tests), scrape.d.ha/, postgres-exporter/queries.yaml
+├── scylla/                      wallet-activity.cql (the feed's tables), scylla-init.sh (keyspace + tables, every start),
+│                                rackdc/ (one rack per node)
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
 │   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, partners, identity, and the
 │   │                            replication role screening_cdc (first and every start)
-│   └── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
+│   ├── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
+│   └── ha/                      ha: pg_hba.conf, replication.sh (postgres-init), standby-entrypoint.sh (pg_basebackup -R),
+│                                maintenance.sh (pg-maintenance: per-table autovacuum, REPACK (CONCURRENTLY))
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
 ```
 
@@ -84,6 +102,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Default (PostgreSQL write store) | `up.sh` or `up.sh postgres` |
 | Everything | `up.sh all` (= `postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability`; add `identity` for auth: `up.sh all identity`) |
 | Wallet services | `up.sh postgres wallet screening payout notification` (`wallet` and `payout` bring `partners`; Wallet API on <http://localhost:18081>, Screening <http://localhost:18082>, Payout <http://localhost:18083>, message sandbox <http://localhost:18099>; `screening` brings Elasticsearch and Kafka Connect on <http://localhost:18084>) |
+| Every API and worker as 2 replicas | `up.sh all scale` (see *Scale mode* below; only the gateway, the web client and the dev tools keep host ports; `SCALE_REPLICAS=3` for three) |
 | Storyline E2E (the six core cases) | `up.sh postgres wallet screening payout partners notification accounting`, then `STORYLINE_KYC_URL=http://localhost:8080 dotnet test tests/Storyline.EndToEndTests` ([README](../tests/Storyline.EndToEndTests/README.md); CI: `storyline-e2e.yml`) |
 | General ledger | `up.sh postgres wallet screening payout accounting` (Accounting API on <http://localhost:18087/api/trial-balance> and `/api/reconciliation`) |
 | Web client | `up.sh postgres minio wallet notification realtime web` (<http://localhost:13080>; adds `gateway`) |
@@ -97,6 +116,8 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka kafka-init eventstore postgres postgres-init pgbouncer elasticsearch minio minio-init clickhouse otel-collector jaeger loki prometheus grafana` |
 | k6 smoke against a running stack | `up.sh all loadtest -- --profile loadtest run --rm k6` |
 | k6 other scenario | `K6_SCENARIO=load up.sh all loadtest -- --profile loadtest run --rm k6` (`smoke`, `load`, `stress`, `spike`) |
+| Wallet activity feed (ScyllaDB) | `up.sh postgres wallet gateway scylla` (<http://localhost:18090/wallet/api/wallets/{id}/activity>; `scylla ha` for three nodes) |
+| Replicated infrastructure | `up.sh all ha` (add `redis` for Redis + Sentinel, `scale` for API/worker replicas: `up.sh all redis scale ha`); see [High availability](#high-availability-the-ha-overlay) |
 | Show the merged configuration | `up.sh all -- config` |
 | Logs / status | `up.sh all -- logs -f api` · `up.sh all -- ps` |
 | Stop and delete data | `up.sh all -- down --volumes` |
@@ -187,7 +208,13 @@ to databases already installed on the machine. Every one can be changed in `devo
 | DistCache (Redis protocol) | 16379 | `KYC_DISTCACHE_PORT` | `distcache:6379` |
 | Redis (redis overlay) | 16380 | `KYC_REDIS_PORT` | `redis:6379` |
 | Kafka (host listener) | 29092 | `KYC_KAFKA_PORT` | `kafka:9092` |
+| Kafka brokers 2 and 3 (ha overlay) | 29093 / 29094 | `KYC_KAFKA_2_PORT` / `KYC_KAFKA_3_PORT` | `kafka-2:9092` / `kafka-3:9092` |
+| PostgreSQL hot standby (ha overlay) | 15433 | `KYC_POSTGRES_STANDBY_PORT` | `postgres-standby:5432` |
+| ScyllaDB CQL (scylla overlay) | 19042 | `SCYLLA_CQL_PORT` | `scylla:9042` (metrics `scylla:9180`, not published) |
+| Second PgBouncer (ha overlay) | 16433 | `KYC_PGBOUNCER_2_PORT` | `pgbouncer-2:6432` |
+| MongoDB members 2 and 3 (ha overlay) | 27118 / 27119 | `KYC_MONGO_2_PORT` / `KYC_MONGO_3_PORT` | `mongo-2:27017` / `mongo-3:27017` |
 | EventStoreDB UI / gRPC | 12113 | `KYC_EVENTSTORE_PORT` | `eventstore:2113` |
+| EventStoreDB nodes 2 and 3 (ha overlay) | 12114 / 12115 | `KYC_EVENTSTORE_2_PORT` / `KYC_EVENTSTORE_3_PORT` | `eventstore-2:2113` / `eventstore-3:2113` |
 | Elasticsearch | 19200 | `KYC_ELASTICSEARCH_PORT` | `elasticsearch:9200` |
 | ClickHouse HTTP / native | 18123 / 19000 | `KYC_CLICKHOUSE_HTTP_PORT` / `KYC_CLICKHOUSE_NATIVE_PORT` | `clickhouse:8123` / `:9000` |
 | OTLP gRPC / HTTP | 14317 / 14318 | `KYC_OTLP_GRPC_PORT` / `KYC_OTLP_HTTP_PORT` | `otel-collector:4317` / `:4318` |
@@ -229,7 +256,23 @@ service waits for it, which is why each has at least one dependant.
 | `postgres-init` | postgres | `postgres/init/02-services.sh` | the service roles and databases | `pgbouncer` |
 | `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
-| `analytics-init` | analytics | `clickhouse/analytics-init.sh` | databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` | `analytics-consumer` |
+| `analytics-init` | analytics | `clickhouse/analytics-init.sh` | databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` | `analytics-migrate` |
+| `scylla-init` | scylla | `scylla/scylla-init.sh` | keyspace `wallet_activity` (RF 1, 3 under `ha`; steps an existing RF one at a time) and its tables | `wallet-api`, `wallet-worker` (with `wallet`) |
+
+The schema is a one-shot too: **`<svc>-migrate`** runs the service's own image in migrate-only mode, applies its
+migrations once and exits 0, before any replica of the service starts. The apps run with
+`Database__MigrateOnStartup=false` (Go consumers: `*_MIGRATE_ON_START=false`), so however many replicas run (*Scale
+mode*), nothing migrates twice or concurrently.
+
+| Container | Overlay | Runs | Applies | Waited for by |
+|---|---|---|---|---|
+| `kyc-migrate` | base (+ postgres / mssql) | `kyc-api:local --migrate` | the write database (provider's own migrations) and the job store (schema `jobs`) | `api`, `worker` |
+| `wallet-migrate`, `screening-migrate`, `payout-migrate`, `accounting-migrate` | the service | `<svc>-api:local --migrate` | the service's EF migrations (Screening's create the publication `screening_cdc`; Accounting's the ledger guards) | the API and the worker (Screening: and `debezium-init`) |
+| `notification-migrate`, `partners-migrate` | the service | `<svc>-worker:local --migrate` | the service's EF migrations | the worker |
+| `audit-migrate`, `analytics-migrate` | audit / analytics | `<svc>-consumer:local migrate` | the ClickHouse tables (Analytics: and its refreshable views) | the consumer and the API (Analytics: and Grafana) |
+
+A migration that fails leaves its one-shot exited non-zero and the service's API and worker not started: read
+`up.sh … -- logs wallet-migrate`, fix, run `up` again (it retries).
 
 ### Secrets in devops/.env
 
@@ -291,6 +334,9 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `ANALYTICS_REFRESH_INTERVAL` | analytics | `30s` | how often ClickHouse rewrites the recent days of the daily aggregates |
 | `ANALYTICS_RECENT_DAYS` | analytics | `7` | days before today the recent refresh rewrites (it reads twice that many days of facts) |
 | `ANALYTICS_REBUILD_INTERVAL` | analytics | `24h` | how often (and on every consumer start) the daily aggregates are rebuilt from all facts |
+| `SCYLLA_CQL_PORT` | scylla | 19042 | host port of the first node's CQL (loopback only) |
+| `SCYLLA_MEMORY`, `SCYLLA_MEM_LIMIT`, `SCYLLA_RESERVE_MEMORY` | scylla | `750M`, `1200m`, `200M` | memory Scylla gives itself per node (`--memory`), the container's limit, and what Seastar leaves outside its own memory (`--reserve-memory`; its default, 1.5 GB, does not fit the limit and Scylla refuses to start) |
+| `SCYLLA_IMAGE` | scylla | `scylladb/scylla:2026.1.18` | the ScyllaDB image (2026.1 LTS) |
 
 ### PostgreSQL and PgBouncer
 
@@ -377,7 +423,8 @@ docker run --rm --network kyc-net apache/kafka:3.9.0 /opt/kafka/bin/kafka-topics
 - Overlay `minio`: `pgsty/minio` server (S3 API on <http://localhost:19900>, web console on <http://localhost:19901>,
   log in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`) and the `pgsty/mc` client for `minio-init`. The official
   `minio/minio` images are no longer published; these are the Pigsty community build of the same server. Data lives in
-  volume `kyc-minio-data`.
+  volume `kyc-minio-data`; with `ha`, four erasure-coded nodes behind HAProxy instead, under the same name and ports
+  ([High availability](#high-availability-the-ha-overlay)).
 - `minio-init` creates bucket **`kyc-documents`**: private (no anonymous access), versioned (an overwritten or deleted
   document can be recovered). Multipart uploads left unfinished for a day are removed by the server
   (`MINIO_API_STALE_UPLOADS_EXPIRY=24h`): MinIO rejects the `AbortIncompleteMultipartUpload` bucket lifecycle rule.
@@ -433,15 +480,15 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
 ### Wallet services, message sandbox and web client
 
 - Overlays `wallet`, `screening`, `payout`: each runs `<svc>-api` and `<svc>-worker`, built from
-  `microservices/<Svc>`, on database `<svc>` through PgBouncer. The API applies the migrations at startup and runs the
-  outbox relay; the worker starts once the API is healthy and consumes behind the inbox (dead letters to `<svc>.dlq`).
+  `microservices/<Svc>`, on database `<svc>` through PgBouncer. `<svc>-migrate` applies the migrations first; the API runs
+  the outbox relay and the worker consumes behind the inbox (dead letters to `<svc>.dlq`).
   Auth is off unless the `identity` overlay is added, which layers `compose.<svc>.identity.yml` (`Auth__*`, audience
   `WALLET_APP_CLIENT_ID`).
 - Overlay `partners` (in `all`; `wallet` and `payout` imply it): `partners-worker`, the fake card gateway and the fake
   bank ([microservices/Partners](../microservices/Partners/README.md)), on database `partners`. No API and no host
   port: Wallet and Payout reach it only through Kafka (`partners.card-charge-requests/results`,
-  `partners.bank-payment-requests/results`), consumer group `partners`, dead letters `partners.dlq`. It applies its own
-  migrations and runs its own outbox relay. A `beneficiaryRef` starting `FAIL-` is always declined, `FLAKY-` is
+  `partners.bank-payment-requests/results`), consumer group `partners`, dead letters `partners.dlq`. `partners-migrate`
+  applies its migrations; it runs its own outbox relay. A `beneficiaryRef` starting `FAIL-` is always declined, `FLAKY-` is
   unavailable twice and then accepted, `OK-` is always accepted; anything else fails at `PARTNERS_BANK_FAILURE_RATE`
   (a lost answer costs Payout its `BankTimeout` before it asks again with the same key). Without the overlay, top-ups
   stay `Pending` and payouts are asked again forever.
@@ -451,7 +498,7 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   email and SMS provider that keeps messages in memory. Notification emails `customer-{customerId}@wallet.example`;
   read them at <http://localhost:18099/?to=customer-<id>@wallet.example> or
   `GET http://localhost:18099/api/messages?to=…`.
-- Overlay `accounting`: `accounting-api` (:18087; applies the migrations, publishes nothing) and `accounting-worker`
+- Overlay `accounting`: `accounting-api` (:18087; publishes nothing; `accounting-migrate` applies the migrations) and `accounting-worker`
   (group `accounting`, dead letters `accounting.dlq`), the general ledger posted from `wallet.events`,
   `screening.requests`, `payout.requests` and `payout.results`. It only reads events, so add it next to `wallet` and
   `payout`; with `identity` it requires `accounting:read` / `accounting:adjust` (`compose.accounting.identity.yml`). See
@@ -483,9 +530,40 @@ docker run --rm -it --network kyc-net -e PGPASSWORD=<POSTGRES_PASSWORD> postgres
   (alert `PayoutsStuckPending`, see *Alerts*). Wallet's own saga gauges (pending top-ups and withdrawals) feed
   `TopUpsStuckPending` and `WithdrawalsStuckPending`; see microservices/Wallet/README.md.
 - `tests/Storyline.EndToEndTests` drives all six core cases through these overlays from the outside (KYC on :8080,
-  the four services and the sandbox on their host ports); `.github/workflows/storyline-e2e.yml` runs it in CI on
+  the four services and the sandbox on their host ports; in scale mode through the gateway's routes, see its README); `.github/workflows/storyline-e2e.yml` runs it in CI on
   `postgres search wallet screening payout partners notification accounting`, the smallest set that covers the storyline (Screening matches
   names on Elasticsearch).
+
+### Scale mode (several replicas of every service)
+
+`up.sh <overlays> scale` adds `compose/compose.scale.yml` (KYC's `api` and `worker`) and, for each chosen overlay
+that has one, `compose/compose.<overlay>.scale.yml`. Every API and worker, the Go consumers and APIs, Realtime and the
+web client run `SCALE_REPLICAS` (default 2) replicas (`deploy.replicas`); the one-shots stay single, so the
+migrations run once before any replica starts. It replicates the services, not the infrastructure (that is the `ha`
+overlay): `up.sh all scale ha` for both.
+
+- **Host ports.** Two replicas cannot bind one host port, so the APIs lose theirs (`ports: !reset []`): reach them
+  through the gateway (<http://localhost:18090>/kyc, /wallet, /screening, /payout, /accounting, /analytics,
+  /realtime/ws). `audit-api` has no gateway route and is reached inside the network only. Kept: the gateway (18090),
+  the infrastructure's ports, Kafka Connect (18084; single, one connector task), the message sandbox (18099, 11025;
+  single: its inbox is in memory, two would split it), and the web client, whose port becomes a range, one per replica
+  (13080 and `WEB_SCALE_LAST_PORT`, default 13081; Realtime's allowed origins include both).
+- **What is safe with replicas** (no code relies on being alone): the outbox relays (each claim is a serializable
+  `UPDATE` with a per-row lease, and a row whose older same-key row is leased or backing off is not due, so two
+  relays never publish one key at once; a relay slower than its lease, 30 s, can publish a row twice, which the
+  consumers' inbox drops), KYC's event publisher (one lease holder), KYC's job workers and Payout's processors
+  (`SKIP LOCKED` + leases), Wallet's sweeps (version checks), Screening's name purge (concurrency token), the
+  idempotency-key cleanups (plain deletes), the consumers (fixed group ids behind the inbox), Realtime (every replica
+  reads every event; no sticky sessions) and Analytics (ClickHouse refreshes its views itself).
+- **Limits.** A consumer group gives each partition to one replica: the domain topics have 3 partitions
+  (`kafka/topics.txt`), so a fourth worker replica only stands by, and `screening.cdc.sanctions_entries` (1 partition)
+  is indexed by one screening-worker. Realtime's `REALTIME_MAX_CONNECTIONS_PER_USER` counts per replica. A worker
+  replica stopped mid-message hands its partition to another, which processes the message again: the inbox makes that
+  harmless, except Notification's SMTP window (an email accepted but not yet recorded `Sent` is sent again, with the
+  same `Message-ID`). Per-replica gauges (stuck sagas, outbox backlog) are exported by each replica; the alerts take
+  `max`.
+- **Storyline in scale mode:** `STORYLINE_KYC_URL=http://localhost:18090/kyc` and so on for each API, the sandbox on
+  :18099 ([README](../tests/Storyline.EndToEndTests/README.md)).
 
 ### Change data capture (Screening)
 
@@ -498,7 +576,7 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
   by Screening's migration; the slot `screening_cdc` by Debezium on its first start. Debezium connects to
   `postgres:5432` directly (replication does not work through PgBouncer).
 - `debezium-init` (one-shot, every start) `PUT`s [`debezium/screening-cdc.json`](debezium/screening-cdc.json) to
-  `/connectors/screening-cdc/config` once `screening-api` has migrated, and waits until connector and task run.
+  `/connectors/screening-cdc/config` once `screening-migrate` has migrated, and waits until connector and task run.
 - Topics (all from `kafka-init`, `topics.txt`): `screening.cdc.sanctions_entries` (compacted),
   `screening.cdc.screening_checks` (7 days), `__debezium-heartbeat.screening.cdc`, and Connect's compacted
   `screening-connect.{configs,offsets,status}` (`kafka-init.sh` reads an optional `cleanup.policy` column). They are
@@ -512,11 +590,35 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
 - The slot holds WAL while the connector is down. Removing the screening overlay for good on a long-lived volume:
   `SELECT pg_drop_replication_slot('screening_cdc');` as `postgres`.
 
+### ScyllaDB (Wallet's activity feed)
+
+- Overlay `scylla` (opt-in, not in `all`: about 1 GB of memory for one node, 3 GB under `ha`, for a feature the
+  storyline does not need): `scylla` (`scylladb/scylla:2026.1.18`, one shard, `--memory 750M`, `--overprovisioned`,
+  `--developer-mode`; CQL on `127.0.0.1:19042`) and the one-shot `scylla-init`, which creates the keyspace
+  `wallet_activity` (`NetworkTopologyStrategy`, `datacenter1: 1`) and the tables of `scylla/wallet-activity.cql`.
+- Each node runs with `--reserve-memory 200M` (Seastar's default reserve, 1.5 GB, does not fit the container limit)
+  and `--max-networking-io-control-blocks 1000` (about 2000 Linux AIO contexts a node instead of more than 20000; with
+  the default three nodes exceed the usual `fs.aio-max-nr` of 65536 and the third refuses to start).
+- With `wallet`, `compose.wallet.scylla.yml` sets `WalletActivity__Enabled=true` and the contact points on
+  `wallet-api` and `wallet-worker`; the worker then runs the projection in the consumer group `wallet-activity`.
+  Without the overlay the feed is off and `GET /api/wallets/{id}/activity` answers `503` "The activity feed is turned
+  off."; nothing else in Wallet depends on it.
+- The feed is a projection of `wallet.events`, so it can be rebuilt: stop `wallet-worker`, reset the group
+  (`kafka-consumer-groups.sh --group wallet-activity --reset-offsets --to-earliest --topic wallet.events --execute`),
+  start it again. The rows are upserts by event id; a replay writes no duplicates. It only reaches back as far as the
+  topic's retention (7 days).
+- With `observability`, Prometheus scrapes Scylla's own metrics (`scylla:9180`, job `scylla`) and loads
+  `observability/alerts-scylla/` (`ScyllaNodeDown`, `ScyllaPeerUnreachable`, `ScyllaNodeNotNormal`,
+  `WalletActivityStoreUnavailable`; promtool tests in `scylla.rules.test.yml`).
+- ScyllaDB 2026.1 is released under the ScyllaDB Source Available License (free to use up to its size limits, which a
+  dev stack is far below); swap the image for Apache Cassandra 5 if that matters: the driver and the CQL are the same,
+  only shard-awareness is lost.
+
 ### Elasticsearch and ClickHouse
 
 - Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled. Used by KYC
   (customer search) and by Screening (sanctions matching, check search); the helper scripts add `search` whenever
-  `screening` is on.
+  `screening` is on. With `ha`: three nodes, one replica per index (see High availability).
 - ClickHouse 25.8 with user `kyc` / database `kyc` created from the environment; `curl -u kyc:<pwd> 'http://localhost:18123/?query=SELECT%201'`.
   `kyc` is the server's administrator.
 - The audit overlay's one-shot `audit-init` runs `devops/clickhouse/audit-init.sh` on every start: it creates database
@@ -536,6 +638,7 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
 API --OTLP/gRPC--> otel-collector --+--> Jaeger v2 (traces)
                                     +--> Prometheus exporter :8889 <-- Prometheus scrape (metrics)
                                     +--> Loki /otlp (logs, native OTLP)
+Kafka <-- kafka-exporter :9308 <-- Prometheus scrape (topic offsets, consumer-group lag)
 Grafana: Prometheus + Jaeger + Loki datasources, dashboards "KYC API overview" and "Wallet services";
          with analytics: ClickHouse datasource "Analytics", dashboard "Wallet business"
 Prometheus: alerting rules from observability/alerts/*.rules.yml (no Alertmanager)
@@ -548,6 +651,11 @@ Prometheus: alerting rules from observability/alerts/*.rules.yml (no Alertmanage
   Elasticsearch (Screening), SMTP (Notification, MailKit) and one `payout attempt` span per bank attempt (payout-worker);
   database calls outside any span (the relay's and processor's polling) are dropped. Metrics: ASP.NET Core,
   HttpClient, runtime, Npgsql, the outbox relay (`outbox_*`), MailKit SMTP and Payout's `payout_pending_*`.
+
+- `kafka-exporter` (`danielqsj/kafka-exporter:v1.12.0`, job `kafka-exporter`, no host port) reads the broker
+  (`kafka:9092`) for every topic partition's end offset (`kafka_topic_partition_current_offset`) and each consumer
+  group's committed offset and lag per topic (`kafka_consumergroup_current_offset_sum`, `kafka_consumergroup_lag_sum`);
+  the messaging alerts use them. It restarts until Kafka is reachable.
 
 - Collector pipelines: `memory_limiter` on every signal, batching in the exporters' sending queue (the `batch` processor
   is deprecated in current collectors). Config: `observability/otel-collector.yaml`.
@@ -586,14 +694,174 @@ Grafana state, and are unit-tested with `promtool`. Reload after editing:
 | `CustomersStuckPending` | `max(kyc_customers_pending_stuck_count) > 0` | 5m | A customer has been Pending (no screening result) longer than `KYC_PENDING_STUCK_AFTER` (`Monitoring:PendingCustomers:StuckAfter`, default 15 min), counted by kyc-worker from the MongoDB read model. Nothing verifies or rejects on a timer; look at screening-worker, `screening.results` and kyc-worker's `kyc-screening` group. See `microservices/KYC/docs/observability.md`. |
 | `VerifiedCustomersWithoutWallet` | `max(analytics_onboarding_verified_without_wallet_count) > 0` | 5m | A customer was verified longer ago than `ANALYTICS_ONBOARDING_STUCK_AFTER` (15 min) and no `wallet.opened.v1` followed. Computed by analytics-api from the event facts (Wallet cannot see a verification that never reached it); needs the `analytics` overlay. See `microservices/Analytics/README.md`, *Onboarding check*. |
 | `PayoutsStuckPending` | `max(payout_pending_stuck_count) > 0` | 2m | A payout has been pending longer than `PAYOUT_STUCK_AFTER` (`Payout:Monitoring:StuckAfter`, default 15 min): usually the bank keeps timing out (outcome unknown, asked again forever) or payout-worker is not processing. Its Wallet hold stays open. See `microservices/Payout/README.md`, *Stuck payouts*. |
+| `WalletClearingMismatch` (critical) | `max by (shard) (abs(wallet_clearing_mismatch)) > 0` | 2m | A Wallet shard's clearing account does not equal the transfers settling through it (`wallet-sharding.rules.yml`): money lost or doubled between the two legs of a transfer. Find the transfer before touching the ledger. See `microservices/Wallet/README.md`, *Sharding and two-leg transfers*. |
+| `TransfersStuckSettling` | `max by (shard) (wallet_transfers_settling_stuck_count) > 0` | 2m | A transfer debited its sender but the recipient's credit leg has not answered within `WALLET_TRANSFER_SETTLING_STUCK_AFTER` (10 min); never reversed on a timer. Look at wallet-worker's group on `wallet.transfer-legs` and `wallet.dlq`. |
+| `MessagesDeadLettered` (critical) | `sum by (topic) (delta(kafka_topic_partition_current_offset{topic=~".+[.]dlq"}[15m])) > 0` | - | A consumer gave up on a message and published it to its dead-letter topic (`wallet.dlq`, `kyc.customers.dlq`, ...); fires at once, clears 15 minutes after the last one. Nothing reads a DLQ: inspect, fix, replay (`docs/manual/11-operations.md`, *Dead letters and replay*). |
+| `ConsumerGroupStalled` | lag `> 0` on a topic `unless` the group's committed offset moved in 10m (`kafka_consumergroup_lag_sum`, `kafka_consumergroup_current_offset_sum`) | 5m | A service's group has unread messages and commits nothing: worker down, out of the group, or stuck retrying one message. Groups: `kyc-projections`, `kyc-screening`, `screening`, `screening-indexer`, `wallet`, `payout`, `partners`, `notification`, `accounting`, `audit-trail`, `analytics`. |
+| `ConsumerGroupLagHigh` | `max by (consumergroup, topic) (kafka_consumergroup_lag_sum{...}) > 1000` | 10m | The group consumes but stays far behind its producers; check its processing time, or scale it (up to 3 replicas per domain topic). |
+| `OutboxRelayStuck` | `max by (job) (outbox_messages_pending) > 0 unless on (job) sum by (job) (increase(outbox_messages_published_total[10m])) > 0` | 5m | Messages wait in a service's outbox (`kyc-api`, `wallet-api`, `screening-api`, `payout-api`, `partners-worker`) and nothing was published for 10 minutes: Kafka unreachable, the relay off, or every row failing. |
+| `OutboxBacklogGrowing` | `max by (job) (outbox_messages_pending) > 100 and on (job) max by (job) (delta(outbox_messages_pending[10m])) > 0` | 10m | The relay publishes, but slower than the service stages events. |
+| `OutboxMessagesDeadLettered` (critical) | `max by (job) (outbox_messages_dead_lettered_current) > 0` | - | The relay gave up on rows after `Messaging:Outbox:MaxAttempts`; they stay in `outbox_messages` until an operator re-arms them. |
 
 Test the rules:
 
 ```bash
 cd devops/observability/alerts
 docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules \
-  analytics.rules.test.yml kyc.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
+  analytics.rules.test.yml kyc.rules.test.yml messaging.rules.test.yml payout.rules.test.yml wallet.rules.test.yml \
+  wallet-sharding.rules.test.yml
 ```
+
+The messaging alerts (`messaging.rules.yml`) carry a `service` label taken from the topic (`wallet.dlq` -> `wallet`),
+the consumer group (`kyc-screening` -> `kyc`) or the job (`wallet/wallet-api` -> `wallet`); the others set it in the rule.
+
+### High availability (the ha overlay)
+
+`devops/scripts/up.sh all ha` replicates the infrastructure (`compose.ha.yml`, `compose.eventstore.ha.yml`, then
+`compose.<overlay>.ha.yml` for every chosen overlay that has one); `up.sh all redis scale ha` also runs Redis with
+Sentinel and several replicas of every API and worker. Start it on **fresh volumes** (`down --volumes` first): a single-node Kafka volume has one
+KRaft voter and RF 1 topics, and a MongoDB volume without users cannot take a keyfile. Operations, failover and the
+runbooks: [manual 11.10](../docs/manual/11-operations.md#1110-high-availability-the-ha-overlay).
+
+```text
+Kafka       kafka, kafka-2, kafka-3            KRaft, each broker + controller; every topic RF 3, min.insync.replicas=2
+PostgreSQL  postgres ──WAL──▶ postgres-standby  streaming hot standby (slot standby_1, async, hot_standby_feedback)
+            pgbouncer, pgbouncer-2             <db> -> primary, <db>_ro -> standby; clients: Host=pgbouncer,pgbouncer-2
+            Debezium slot screening_cdc        failover slot, synced to the standby (sync_replication_slots)
+MongoDB     mongo, mongo-2, mongo-3            replica set rs0, keyfile + users; KYC writes w=majority
+Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis overlay only); KYC connects through the Sentinels
+EventStore  eventstore, eventstore-2, -3       EventStoreDB 24.10 cluster (gossip, quorum 2 of 3, insecure); KYC: leader
+Search      elasticsearch, -2, -3              cluster kyc-search, all master-eligible; 1 replica per index (search overlay)
+Connect     kafka-connect, kafka-connect-2     one group screening-connect; the CDC task moves to the survivor (screening)
+ClickHouse  clickhouse ◀──▶ clickhouse-2        one shard, two replicas (Replicated databases, ReplicatedReplacingMergeTree);
+            clickhouse-keeper-1..3             Keeper quorum 2 of 3 (analytics / audit overlays only)
+MinIO       minio (HAProxy) ─▶ minio-1..4      one erasure set, EC:2 (minio overlay only); same name and ports
+ScyllaDB    scylla, scylla-2, scylla-3         one rack each, keyspace wallet_activity RF 3, LOCAL_QUORUM (scylla overlay only)
+```
+
+- **Kafka**: `kafka-init` waits for all three brokers (`KAFKA_EXPECTED_BROKERS=3`), creates every topic with RF 3 and
+  `min.insync.replicas=2` (`KAFKA_REPLICATION_FACTOR`, `KAFKA_MIN_INSYNC_REPLICAS`) and re-applies the min ISR to
+  existing topics whose RF allows it; consumer offsets and transaction state are RF 3 too, Kafka Connect's topics
+  likewise, unclean leader election is off. Producers: `acks=all` with idempotence (Mehedi.EventBus.Kafka hard-codes
+  both; franz-go defaults to both). Every client lists the three brokers.
+- **PostgreSQL 19**: the standby clones itself with `pg_basebackup -R` on an empty volume
+  (`postgres/ha/standby-entrypoint.sh`); `postgres-init` also creates the `replicator` role, the physical slot
+  `standby_1` and the exporter role (`postgres/ha/replication.sh`); both nodes use `postgres/ha/pg_hba.conf`. The
+  primary sets `synchronized_standby_slots=standby_1` (logical decoding never runs ahead of the standby),
+  `max_slot_wal_keep_size=4GB`, `autovacuum_max_parallel_workers=2`, `max_repack_replication_slots=2`; the standby
+  `hot_standby_feedback=on` and `sync_replication_slots=on`. Debezium registers with `slot.failover=true`
+  (`CONNECTOR_EXTRA_CONFIG` of `debezium/register.sh`). No automatic failover yet: promote by hand
+  (`pg_promote()`); Patroni + etcd + HAProxy is the next step.
+- **PgBouncer**: two identical bouncers. Per bouncer `kyc` may open 24 server connections and each service database
+  9 (`PGBOUNCER_HA_MAX_DB_CONNECTIONS`, `PGBOUNCER_HA_SERVICE_MAX_DB_CONNECTIONS`): 2 x (24 + 7 x 9) = 174 of the
+  primary's 200, leaving room for KYC's job store, Debezium, the exporters and the superuser reserve. Read-only routes
+  `<db>_ro` (kyc, wallet, screening, payout, notification, accounting, partners) go to the standby, 9 each
+  (`PGBOUNCER_HA_READONLY_MAX_DB_CONNECTIONS`). Services connect with
+  `Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;...`; Wallet's API also gets
+  `ConnectionStrings__WalletReadConnection` on `wallet_ro`. KYC's job store stays on `postgres:5432` (LISTEN/NOTIFY).
+- **MongoDB**: `mongo-keyfile` writes a random keyfile to a volume once; the image creates `root` on the first
+  member's first start; `mongo-init` (`mongo/rs-init.js`) initiates `rs0` (or adds missing members), waits for a
+  primary and creates or updates user `kyc` (readWrite on `KYC`). KYC: `w=majority`; the API reads
+  `secondaryPreferred` (the worker's projections are blind whole-document upserts, so a stale read never feeds a write).
+- **Redis** (with `redis`): `redis-2` replicates `redis`; `redis-sentinel-1..3` watch them as `kyc-cache` (quorum 2,
+  down after 5 s). KYC's cache string names the Sentinels and `serviceName=kyc-cache`; StackExchange.Redis follows the
+  primary through them (no code change). The Sentinels track the nodes by IP address (resolved once at their first
+  start): resolving a stopped container's name through Docker's DNS stalls Sentinel into TILT mode and blocks the
+  failover. Recreate the Sentinels when `redis` or `redis-2` is recreated.
+- **EventStoreDB** (`compose.eventstore.ha.yml`, added with `ha` whatever the overlays, since the event store is in
+  the base stack): three nodes, cluster size 3, gossip seeds instead of DNS discovery, each advertising its compose
+  name (a restarted container with a new IP rejoins). Insecure like the single node (24.10 supports insecure clusters
+  for development; no certificates). An append is acknowledged once two nodes have it. Small per-node memory: stream
+  existence filter 8 MB and stream info cache 10 000 entries (`EVENTSTORE_HA_*`), about 240 MiB per node against
+  about 490 MiB for the default single node. A node's health check passes only as leader or follower.
+  KYC (API, worker, kyc-migrate) gets `esdb://eventstore:2113,eventstore-2:2113,eventstore-3:2113?tls=false&nodePreference=leader&maxDiscoverAttempts=20&discoveryInterval=500&gossipTimeout=3000`:
+  gossip discovery, every call on the leader (the client sends `requires-leader`, so a follower never answers a
+  read with older data), 10 s of rediscovery while an election runs. `KurrentEventStreamStore` retries a read or
+  append that failed on the leader change (twice, after 250 ms and 1 s; `EventStoreRetry`); a repeated append with
+  the same event ids at the same expected revision is idempotent in EventStoreDB, so a retried write never doubles,
+  and a `WrongExpectedVersion` (optimistic concurrency) is never retried. The publisher's `$all` subscription ends
+  with the old leader and resubscribes from its checkpoint (staged in one transaction with the outbox rows; the
+  outbox id is the event id), so nothing is lost or staged twice. `eventstore-ha-guard` (one-shot) refuses to start
+  the cluster on an existing single-node volume (`kyc-eventstore-data` with data, nodes 2 and 3 empty): the two
+  empty nodes would elect each other and `eventstore` would leave the cluster with its customers.
+- **Elasticsearch** (with `search`, `compose.search.ha.yml`): three nodes of 256 MB heap (`ES_HA_JAVA_OPTS`), every
+  one master-eligible and data, security off; the first keeps the name `elasticsearch`, its host port and volume.
+  KYC (api, worker) and Screening (api, worker) get `ConnectionStrings__Elasticsearch` with the three URLs, comma
+  separated: the .NET client then uses a static node pool (round robin, a failed node is marked dead and the request
+  retried on the next, no sniffing); one URL keeps the single-node client. `Search__NumberOfReplicas=1`: every index
+  they create has one replica (and an existing index is set to it at startup); without ha it stays 0, because a
+  replica is never allocated next to its primary and a single node would stay yellow. The node healthcheck asks for
+  yellow (green would fail every node while one is down; the alerts watch green). The host needs
+  `vm.max_map_count >= 262144` (bootstrap checks of a multi-node cluster).
+- **Kafka Connect** (with `screening`, `compose.screening.ha.yml`): `kafka-connect-2` joins `kafka-connect` in group
+  `screening-connect` (same image and settings, no host port; `debezium-init` waits for both). When the worker that
+  runs the `screening-cdc` task stops cleanly, the other one starts it within seconds (measured 4 s); a worker that
+  crashes is waited for `scheduled.rebalance.max.delay.ms` = 30 s (5 min by default) first. The task resumes from the
+  offsets topic and the slot.
+- **ClickHouse** (with `analytics` or `audit`; `compose.clickhouse.ha.yml`, added by the scripts): replicas
+  `clickhouse` and `clickhouse-2` of one shard, coordinated by three standalone ClickHouse Keepers (Raft, quorum 2 of
+  3; 40-150 MiB each, measured, against about 330 MiB for a third server that would only host an embedded keeper,
+  and a keeper stop never takes a replica with it). `analytics-init` / `audit-init` run with
+  `CLICKHOUSE_REPLICATED=true` on both replicas: databases `kyc`, `analytics`, `analytics_daily` and `audit` use the
+  `Replicated` engine, so their DDL replicates through Keeper, and the users and grants exist on both. The services
+  read the database engine and create `ReplicatedReplacingMergeTree` tables (default path
+  `/clickhouse/tables/{uuid}/{shard}`); without ha the databases stay `Atomic` and the tables plain
+  `ReplacingMergeTree`, exactly as before. The ha profile (`clickhouse/ha/profile.xml`) refuses a non-replicated
+  MergeTree in a Replicated database and lets DDL wait only for live replicas (`throw_only_active`), so a migration
+  returns at once while a replica is down. The Go services list both replicas
+  (`*_CLICKHOUSE_ADDR=clickhouse:9000,clickhouse-2:9000`, round robin, a dead replica is skipped) and send an
+  `insert_deduplication_token` per batch (a hash of its event ids), so a retried batch is dropped whole by the
+  replicated table; KYC connects to `clickhouse-replicas`, a network alias both replicas carry (ClickHouse.Client
+  takes one host; Docker's DNS returns the replicas that run, and KYC retries a failed insert, whose identical block
+  replicated deduplication drops). The refreshable views of `analytics_daily` refresh on one replica at a time and
+  append to replicated tables, so both replicas answer the same aggregates. Fresh volumes `kyc-clickhouse-ha-1/2-data`
+  and `kyc-clickhouse-keeper-1..3-data`: the single-node volume `kyc-clickhouse-data` is left alone (its databases
+  are Atomic and do not convert in place; replay history into ha by resetting the `audit-trail` and `analytics`
+  consumer groups to the earliest offset). Grafana's ClickHouse datasource still reads `clickhouse` only.
+- **MinIO** (with `minio`, `compose.minio.ha.yml`): four nodes, one drive each (`kyc-minio-1-data` .. `4`), started
+  as `minio server http://minio-{1...4}:9000/data`. One erasure set of 4 drives with MinIO's default parity EC:2:
+  2 data + 2 parity shards per object, read quorum 2, write quorum 3, so one node can be down for uploads and two for
+  downloads; storage costs 2x the object size. The service `minio` becomes HAProxy (`minio/haproxy.cfg`: least
+  connections, `/minio/health/live` every 2 s, out after 2 failures) and keeps the host ports 19900/19901, so KYC
+  (`http://minio:9000`), its presigned URLs (`http://localhost:19900`, the signed host is the same on every node) and
+  `minio-init` (bucket `kyc-documents`, versioned, least-privilege user) do not change. Objects written while a node
+  was down lack its shard until read; `minio-heal` (`minio/minio-heal.sh`) runs `mc admin heal -r` on the bucket as
+  soon as every drive is online again. Metrics are public on kyc-net (`MINIO_PROMETHEUS_AUTH_TYPE=public`); the
+  single-node volume `kyc-minio-data` stays untouched and is used again without `ha`
+  ([manual 11.10.7](../docs/manual/11-operations.md#11107-minio-object-storage)).
+- **ScyllaDB** (with `scylla`): `compose.scylla.ha.yml` adds `scylla-2` and `scylla-3` (seed `scylla`, one rack
+  each through `GossipingPropertyFileSnitch` and `scylla/rackdc/`, so an RF 3 keyspace is rack-valid); they join one
+  after the other. `scylla-init` runs with `SCYLLA_RF=3` and raises an existing RF 1 keyspace one step at a time.
+  Wallet lists the three nodes (`compose.wallet.scylla.ha.yml`) and reads and writes at `LOCAL_QUORUM`: with one node
+  down two replicas still answer, and every read sees every acknowledged write. A node that comes back catches up
+  through hinted handoff and read repair; run `nodetool repair` after a long outage (manual 11.10).
+- **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
+  (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
+  `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
+  PostgreSQL 19's `pg_stat_recovery` and `pg_stat_lock`. Rules in `observability/alerts-ha/ha.rules.yml` (tests:
+  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`. EventStoreDB's
+  own `/metrics` (job `eventstore`, `scrape.d.ha/eventstore.yml`, `honor_timestamps: false` so a stopped node's
+  series go stale at once) feed `alerts-ha/eventstore.rules.yml` (tests: `eventstore.rules.test.yml`):
+  `EventStoreNodeDown`, `EventStoreNoLeader`, `EventStoreMultipleLeaders`, `EventStoreNodeNotInCluster`,
+  `EventStoreFollowerBehind`. Per overlay,
+  `compose.<overlay>.observability.ha.yml` (added by the scripts when that overlay, `observability` and `ha` are all
+  on) mounts the files of `observability/ha-overlays/<overlay>` (rules, scrape jobs) into Prometheus'
+  `/etc/prometheus/ha-overlays/` as `<overlay>.rules.yml` / `<overlay>.scrape.yml`:
+  `elasticsearch-exporter` probes each Elasticsearch node (job `elasticsearch`; alerts `ElasticsearchClusterRed`,
+  `ElasticsearchClusterNotGreen`, `ElasticsearchNodesMissing`, `ElasticsearchNodeUnreachable`), and
+  `kafka-connect-exporter` (json_exporter) reads `/connectors/screening-cdc/status` on both workers (job
+  `kafka-connect`; `KafkaConnectWorkerDown`, `KafkaConnectNoWorker`, `KafkaConnectConnectorNotRunning`,
+  `KafkaConnectTaskNotRunning`, `KafkaConnectConnectorWithoutTask`). ClickHouse:
+  jobs `clickhouse` and `clickhouse-keeper` (`scrape.d.ha/clickhouse.yml`, each server's own endpoint on :9363) and
+  `alerts-ha/clickhouse.rules.yml` (tests: `clickhouse.rules.test.yml`): replica read only, Keeper session lost,
+  replication queue or delay high, replica down, keeper down, no keeper leader.
+  With `minio`, the job `minio` (`scrape.d.ha/minio.yml`, DNS-discovered, so it has no target without the overlay) and
+  `alerts-ha/minio.rules.yml` (node or drive offline, write or read quorum lost; tests `minio.rules.test.yml`).
+- **Maintenance**: `up.sh all ha -- --profile maintenance run --rm pg-maintenance` tunes autovacuum on every
+  `outbox_messages` / `inbox_messages` (`autovacuum_parallel_workers`) and `REPACK (CONCURRENTLY)`s the bloated ones.
+- **Not replicated yet**: DistCache, Chabi's database URL (still `pgbouncer` only).
+- New secrets in `.env`: `POSTGRES_REPLICATION_PASSWORD`, `POSTGRES_EXPORTER_PASSWORD`, `MONGO_ROOT_PASSWORD`,
+  `KYC_MONGO_PASSWORD` (the last two URL-safe).
 
 ## Troubleshooting
 

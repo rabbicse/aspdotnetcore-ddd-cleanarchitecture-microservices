@@ -32,10 +32,15 @@ public static class StorylineEnvironment
 
     public static Uri Accounting => Url(AccountingVariable, "http://localhost:18087");
 
+    /// <summary>
+    /// The base address always ends with "/" and the tests use relative paths ("api/..."), so a base with a path works
+    /// too: through the gateway, as in scale mode where the APIs have no host port (http://localhost:18090/wallet).
+    /// </summary>
     private static Uri Url(string variable, string fallback)
     {
         var value = Environment.GetEnvironmentVariable(variable);
-        return new Uri(string.IsNullOrWhiteSpace(value) ? fallback : value);
+        var url = string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+        return new Uri(url.EndsWith('/') ? url : url + "/");
     }
 }
 

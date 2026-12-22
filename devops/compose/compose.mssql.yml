@@ -17,6 +17,14 @@ services:
       mssql:
         condition: service_healthy
 
+  kyc-migrate:
+    environment:
+      Database__Provider: SqlServer
+      ConnectionStrings__SqlConnection: "Server=mssql;Database=Kyc;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set MSSQL_SA_PASSWORD in devops/.env};TrustServerCertificate=True;"
+    depends_on:
+      mssql:
+        condition: service_healthy
+
   worker:
     environment:
       Database__Provider: SqlServer

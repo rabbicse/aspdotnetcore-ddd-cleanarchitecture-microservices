@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Application.UseCases.Screenings.Retention;
 using Screening.Domain.ScreeningChecks;
 using Screening.Infrastructure.Persistence;
@@ -11,8 +10,8 @@ using Screening.Infrastructure.Persistence;
 namespace Screening.Infrastructure.IntegrationTests;
 
 /// <summary>
-/// The 30-day name purge on a real PostgreSQL: the batched UPDATE, its partial index, and two replicas purging at once
-/// (each name erased exactly once, so Debezium sees one change per check).
+/// The 30-day name purge on a real PostgreSQL: the batches (loaded through the partial index, erased by the aggregate),
+/// and two replicas purging at once (each name erased exactly once, so Debezium sees one change per check).
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class ScreenedNamePurgeTests(PostgresFixture postgres) : IClassFixture<PostgresFixture>
@@ -108,16 +107,12 @@ public sealed class ScreenedNamePurgeTests(PostgresFixture postgres) : IClassFix
         await SaveAsync(due);
         var expected = await DueCountAsync(erasableBefore); // 200, plus other tests' old rows
 
-        // Both pick the same rows; the loser waits for the winner's row locks and then skips them, because the UPDATE
-        // re-checks "screened_name IS NOT NULL" on the committed row. A double write would count a row twice.
-        async Task<int> ReplicaAsync(DateTime erasedOn)
-        {
-            await using var scope = postgres.Services.CreateAsyncScope();
-            return await scope.ServiceProvider.GetRequiredService<IScreeningCheckRepository>()
-                .ForgetNamesScreenedBeforeAsync(erasableBefore, erasedOn, batchSize: 1_000);
-        }
-
-        var counts = await Task.WhenAll(ReplicaAsync(now), ReplicaAsync(now.AddSeconds(1)));
+        // Both load the same rows; the loser's UPDATEs wait for the winner's row locks, then match nothing (PostgreSQL
+        // re-checks the screened_name concurrency token on the committed row), its batch rolls back and it loads the
+        // next candidates. A double write would count a row twice.
+        var counts = await Task.WhenAll(
+            Service(now, batchSize: 1_000).RunOnceAsync(CancellationToken.None),
+            Service(now.AddSeconds(1), batchSize: 1_000).RunOnceAsync(CancellationToken.None));
 
         Assert.Equal(expected, counts.Sum());
         await using var context = postgres.CreateContext();

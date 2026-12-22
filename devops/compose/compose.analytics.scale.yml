@@ -1,0 +1,12 @@
+# Scale overlay for analytics (see compose.scale.yml): consumer and API replicas; analytics-api only through the gateway
+# (/analytics). ClickHouse refreshes the views itself, so no replica schedules anything.
+
+services:
+  analytics-consumer:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+
+  analytics-api:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !reset []

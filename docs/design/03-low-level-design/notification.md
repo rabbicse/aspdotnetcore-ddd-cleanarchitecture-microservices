@@ -21,8 +21,8 @@ Slim KYC layout; dependencies point inward:
 
 | Project | Contents |
 |---|---|
-| `src/Core/Notification.Domain` | `Notifications/` (`CustomerNotification`, `NotificationTemplate`, `NotificationStatus`, `NotificationChannel`), `SeedWork/` (`AggregateRoot`, `DomainException`). Only dependency: `Mehedi.Core.SharedKernel`. |
-| `src/Application/Notification.Application` | `Abstractions/Email` (`IEmailSender`, `EmailMessage`), `IntegrationEvents/Consumed` (consumed event copies, `NotificationFanOut`), `IntegrationEvents/NotificationTopics`, `UseCases/Notifications` (`SendNotificationCommand` + handler + validator, `INotificationRepository`, `Templates/` with `NotificationTemplates` and `MoneyFormatter`), `Behaviors/ValidationBehavior` |
+| `src/Core/Notification.Domain` | `Notifications/` (`CustomerNotification`, `DeduplicationKey`, `AttemptStart`, `NotificationTemplate`, `NotificationStatus`, `NotificationChannel`, the port `INotificationRepository`), `SeedWork/` (`AggregateRoot`, `DomainException`, `ConcurrencyConflictException`). Only dependency: `Mehedi.Core.SharedKernel`. |
+| `src/Application/Notification.Application` | `Abstractions/Email` (`IEmailSender`, `EmailMessage`), `IntegrationEvents/Consumed` (consumed event copies, `NotificationFanOut`), `IntegrationEvents/NotificationTopics`, `UseCases/Notifications` (`SendNotificationCommand` + handler + validator, `Templates/` with `NotificationTemplates` and `MoneyFormatter`), `Behaviors/ValidationBehavior` |
 | `src/Infrastructures/Notification.Infrastructure` | `Email/` (MailKit `SmtpEmailSender`, `SmtpOptions`, `MimeMessageFactory`), `Messaging/ConsumerSettings`, `Persistence/` (`NotificationDbContext`, configuration, `NotificationRepository`, migrations), `Observability/` |
 | `src/Presentation/Notification.Worker` | the only host: Kafka consumer behind the inbox, `/health/live` and `/health/ready` |
 | `tests/` | Domain, Application, Infrastructure unit tests, Worker tests, Infrastructure integration tests |
@@ -33,13 +33,14 @@ Slim KYC layout; dependencies point inward:
 
 | Member | Meaning |
 |---|---|
-| `DeduplicationKey` | business identity, unique: `{Template}:{fact id}` (see the table below); built by `KeyFor` |
+| `DeduplicationKey` | business identity, unique: `{Template}:{reference}` (see the table below), a value object built by `DeduplicationKey.Create(template, reference)`; `Create` takes the template from the key, so the two cannot disagree |
 | `SourceEventId`, `SourceEventName` | the event that caused it (tracing only) |
 | `CustomerId`, `Recipient` | the customer and the derived address `EmailAddressFor(customerId)` |
 | `Template`, `Channel` | `NotificationTemplate`; `NotificationChannel.Email` (the only channel) |
 | `Status`, `Attempts`, `LastError` | state, attempt count, last failure (truncated) |
 | `CreatedOnUtc`, `LastAttemptOnUtc`, `SentOnUtc` | times |
 | `MessageId` | `notification-{id:N}@wallet.example`, the same for every attempt |
+| `Version` | optimistic-concurrency token, bumped by every change (a column, not `xmin`, so SQLite tests use it too) |
 
 Templates: `Welcome`, `KycRejected`, `ToppedUp`, `TransferSent`, `TransferReceived`, `TransferRejected`,
 `WithdrawalCompleted`, `WithdrawalFailed`.
@@ -55,17 +56,24 @@ Templates: `Welcome`, `KycRejected`, `ToppedUp`, `TransferSent`, `TransferReceiv
 ```mermaid
 stateDiagram-v2
     [*] --> Pending: Create
-    Pending --> Sending: BeginAttempt
+    Pending --> Sending: TryBeginAttempt (Started)
     Sending --> Sent: RecordSent
     Sending --> Failed: RecordFailure
-    Failed --> Sending: BeginAttempt (retry)
-    Sending --> Sending: BeginAttempt (previous attempt unfinished)
+    Failed --> Sending: TryBeginAttempt (Started, retry)
+    Sending --> Sending: TryBeginAttempt (Resending, previous attempt unfinished)
+    Sent --> Sent: TryBeginAttempt (NotNeeded, nothing changes)
     Sent --> [*]
 ```
 
-Invariants: a `Sent` notification is never sent again (`BeginAttempt`, `RecordSent` and `RecordFailure` throw
-`DomainException` on `Sent`); `RecordSent` and `RecordFailure` need a started attempt (`Sending`). `BeginAttempt`
-returns `true` when it finds the notification still `Sending`, which means a previous attempt's outcome is unknown.
+Invariants: a `Sent` notification is never sent again: `TryBeginAttempt` returns `NotNeeded` and changes nothing
+(idempotent by state), while `RecordSent` and `RecordFailure` throw `DomainException` on `Sent` and need a started
+attempt (`Sending`). `TryBeginAttempt` returns `Resending` when it finds the notification still `Sending`, which
+means a previous attempt's outcome is unknown. Two workers racing on one notification: the loser's save fails on
+`Version` (or on the unique key, for two inserts) with `ConcurrencyConflictException` before it sends anything, and
+the consumer's retry finds the row `Sent`. A worker whose email already went out does not lose that way: if its
+`Sent` save conflicts (the other worker found the row `Sending` and began a resend), it reloads the row and
+`ConfirmSent` marks it `Sent` from `Sending` or `Failed`, so the email is not sent a third time. The aggregate raises no domain events, on purpose: nothing consumes a
+sent email.
 
 ## 4. Application layer
 
@@ -73,17 +81,19 @@ returns `true` when it finds the notification still `Sending`, which means a pre
   `WalletOpenedIntegrationEvent`, `WalletToppedUpIntegrationEvent`, `TransferCompletedIntegrationEvent`,
   `TransferRejectedIntegrationEvent`, `WithdrawalCompletedIntegrationEvent` and `WithdrawalFailedIntegrationEvent`.
   It maps each event to one `SendNotificationCommand`, or two for a completed transfer (sender and recipient).
-- **`SendNotificationCommand`** (`DeduplicationKey`, `SourceEventId`, `SourceEventName`, `CustomerId`, `Template`,
+- **`SendNotificationCommand`** (`Reference`, `SourceEventId`, `SourceEventName`, `CustomerId`, `Template`,
   `TemplateData`) returns `SendNotificationOutcome` (`Sent` or `AlreadySent`). Pipeline: Mehedi.Mediator with
   `LoggingBehavior` (from `Mehedi.Application.SharedKernel`) and the local `ValidationBehavior`.
-- **`SendNotificationCommandValidator`**: key and event name non-empty and at most 200 characters, ids non-empty,
+- **`SendNotificationCommandValidator`**: reference non-empty and at most `DeduplicationKey.MaxReferenceLength` (160),
+  event name non-empty and at most 200 characters, ids non-empty,
   template a defined enum value, data present, amount not negative.
 - **`SendNotificationCommandHandler`**: renders the template (`NotificationTemplates`; amounts in minor units shown as
   `BDT 1,234.50` by `MoneyFormatter`; reason codes turned into plain sentences; HTML values encoded), finds the
-  notification by key, returns `AlreadySent` if it is `Sent`, otherwise records `Sending` (commit), sends over
+  notification by key and switches on `TryBeginAttempt`: `NotNeeded` returns `AlreadySent`, otherwise it records `Sending` (commit), sends over
   `IEmailSender`, then records `Sent` or `Failed` (commit) and rethrows the failure. A resend of an unfinished attempt
   is logged as a warning.
-- **`INotificationRepository`**: `FindAsync(deduplicationKey)`, `AddAsync`, `UpdateAsync`.
+- **`INotificationRepository`** (in the Domain): `FindAsync(DeduplicationKey)`, `AddAsync`, `UpdateAsync`; a stale
+  `Version` or a duplicate key becomes `ConcurrencyConflictException`.
 
 ## 5. API
 
@@ -181,7 +191,7 @@ sequenceDiagram
 ## 9. Background processing
 
 The only processing is the Kafka consumer hosted by `Notification.Worker` (Mehedi.EventBus.Kafka consumer, inbox
-filter, retries in place). `Database:MigrateOnStartup` applies migrations at start (`true` in compose). No scheduled
+filter, retries in place). `notification-migrate` (the worker image with `--migrate`) applies the migrations once in compose. No scheduled
 jobs.
 
 ## 10. Configuration
@@ -200,7 +210,7 @@ jobs.
 | `Smtp:From` | `Wallet <no-reply@wallet.example>` |
 | `Smtp:Username`, `Smtp:Password` | unset; the password is a secret (user-secrets or `Smtp__Password`) |
 | `Smtp:Timeout` | `00:00:15` per attempt |
-| `Database:MigrateOnStartup` | `false` (`true` in compose) |
+| `Database:MigrateOnStartup` | `false` (compose: `notification-migrate`, `--migrate`) |
 | `Observability:*`, `OTEL_EXPORTER_OTLP_*` | OTLP export |
 
 The message sandbox can inject SMTP failures with `MESSAGE_SANDBOX_SMTP_FAILURE_RATE` (for example `0.5` or `1`) to

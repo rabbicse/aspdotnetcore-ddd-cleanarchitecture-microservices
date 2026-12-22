@@ -46,7 +46,8 @@ export interface TopUp {
   updatedOn: string;
 }
 
-export type TransferStatus = "Screening" | "Completed" | "Rejected";
+/** `Settling`: cleared and debited, the credit to the recipient on its way (two legs through the clearing account). */
+export type TransferStatus = "Screening" | "Settling" | "Completed" | "Rejected";
 export type WithdrawalStatus = "PayoutPending" | "Completed" | "Failed";
 
 export interface Transfer {
@@ -73,7 +74,7 @@ export interface Withdrawal {
 }
 
 export const isFinalTopUp = (status: TopUpStatus) => status !== "Pending";
-export const isFinalTransfer = (status: TransferStatus) => status !== "Screening";
+export const isFinalTransfer = (status: TransferStatus) => status === "Completed" || status === "Rejected";
 export const isFinalWithdrawal = (status: WithdrawalStatus) => status !== "PayoutPending";
 
 /** One page of a history list: `limit` 1..500 (default 50), `offset` >= 0 (default 0). */

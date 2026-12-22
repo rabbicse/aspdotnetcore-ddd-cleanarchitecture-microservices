@@ -18,6 +18,9 @@ public class NotificationFanOutTests
 
     private NotificationFanOut FanOut() => new(_sender);
 
+    private static string KeyOf(SendNotificationCommand command) =>
+        DeduplicationKey.Create(command.Template, command.Reference).Value;
+
     private static ConsumeContext Context(IntegrationEvent @event, string eventName) => new()
     {
         Message = new IncomingMessage("wallet.events", "key", ReadOnlyMemory<byte>.Empty, new Dictionary<string, string>()),
@@ -168,7 +171,7 @@ public class NotificationFanOutTests
                 $"WithdrawalCompleted:{completed.WithdrawalId:D}",
                 $"WithdrawalFailed:{failed.WithdrawalId:D}",
             ],
-            _sent.Select(command => command.DeduplicationKey));
+            _sent.Select(KeyOf));
     }
 
     [Fact]
@@ -180,8 +183,8 @@ public class NotificationFanOutTests
         await FanOut().HandleAsync(first, Context(first, "wallet.transfer-completed.v1"), CancellationToken.None);
         await FanOut().HandleAsync(again, Context(again, "wallet.transfer-completed.v1"), CancellationToken.None);
 
-        Assert.Equal(_sent[0].DeduplicationKey, _sent[2].DeduplicationKey);
-        Assert.Equal(_sent[1].DeduplicationKey, _sent[3].DeduplicationKey);
+        Assert.Equal(KeyOf(_sent[0]), KeyOf(_sent[2]));
+        Assert.Equal(KeyOf(_sent[1]), KeyOf(_sent[3]));
         Assert.NotEqual(_sent[0].SourceEventId, _sent[2].SourceEventId);
     }
 
@@ -199,8 +202,8 @@ public class NotificationFanOutTests
             await FanOut().HandleAsync(@event, Context(@event, "kyc.customer-rejected.v1"), CancellationToken.None);
         }
 
-        Assert.Equal($"KycRejected:{customerId:D}:{at.Ticks}", _sent[0].DeduplicationKey);
-        Assert.Equal(_sent[0].DeduplicationKey, _sent[1].DeduplicationKey); // the same rejection, published twice
-        Assert.NotEqual(_sent[0].DeduplicationKey, _sent[2].DeduplicationKey); // rejected again later: a new message
+        Assert.Equal($"KycRejected:{customerId:D}:{at.Ticks}", KeyOf(_sent[0]));
+        Assert.Equal(KeyOf(_sent[0]), KeyOf(_sent[1])); // the same rejection, published twice
+        Assert.NotEqual(KeyOf(_sent[0]), KeyOf(_sent[2])); // rejected again later: a new message
     }
 }

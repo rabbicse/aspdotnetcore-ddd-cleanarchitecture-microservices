@@ -15,6 +15,7 @@ public class ReportTests
         Assert.True(trial.Balanced);
         Assert.Equal(All.Count, trial.Accounts.Count);
         Assert.All(trial.Accounts, account => Assert.Equal((0L, 0L, 0L), (account.Debits, account.Credits, account.Balance)));
+        Assert.All(trial.Accounts, account => Assert.Equal(FunctionalCurrency.Code, account.Currency));
     }
 
     [Fact]

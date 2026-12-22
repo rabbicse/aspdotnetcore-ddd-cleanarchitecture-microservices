@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Notification.Application.Abstractions.Email;
 using Notification.Application.IntegrationEvents;
-using Notification.Application.UseCases.Notifications.Repositories;
+using Notification.Domain.Notifications;
 using Notification.Infrastructure.Email;
 using Notification.Infrastructure.Messaging;
 using Notification.Infrastructure.Persistence;

@@ -123,8 +123,11 @@ straight to it instead (a service run on its own). The message sandbox is a dev 
 gateway has no route for it, so `/backend/sandbox` stays direct.
 
 The browser only calls its own origin, so neither the gateway nor the services need CORS for it. The proxy forwards a
-short allow-list of headers (`Content-Type`, `Accept`, `Idempotency-Key`, `If-Match`, `X-Correlation-Id`) and passes
-back `Location`, `Idempotency-Replayed`, `Retry-After`, `ETag` and the gateway's `X-Correlation-Id`. A `Location` on
+short allow-list of headers (`Content-Type`, `Accept`, `Idempotency-Key`, `If-Match`, `X-Correlation-Id`,
+`X-Read-After`), adds `X-Forwarded-For` with the browser's address (the gateway trusts the web container, so each
+browser has its own rate-limit bucket; `WEB_TRUSTED_PROXY_HOPS` counts proxies in front of this app, default 0), and
+passes back `Location`, `Idempotency-Replayed`, `Retry-After`, `ETag`, `X-Read-After` and the gateway's
+`X-Correlation-Id`. A `Location` on
 the upstream (the gateway answers `/wallet/api/transfers/9`, a service reached directly `/api/transfers/9`) comes back
 as this app's own path, `/backend/wallet/api/transfers/9`; Locations on other hosts are passed on as they are. A
 service that is not running is the gateway's `502` problem, shown as "service could not be reached"; `429` from the

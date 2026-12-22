@@ -134,6 +134,19 @@ public class TopUpHandlerTests
     }
 
     [Fact]
+    public async Task A_wallet_that_is_not_active_cannot_be_topped_up()
+    {
+        var wallet = _ports.Wallet();
+        wallet.Suspend(WalletAccount.KycPendingReason, _ports.Clock);
+
+        var result = await RequestHandler().Handle(new TopUpWalletCommand(wallet.Id, 5_000, "key-1"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Conflict, result.Status);
+        _ports.TopUps.DidNotReceiveWithAnyArgs().Add(default!);
+        Assert.Empty(_ports.Idempotency.Added);
+    }
+
+    [Fact]
     public async Task A_racing_request_with_the_same_key_is_a_conflict()
     {
         var wallet = _ports.Wallet();
@@ -246,6 +259,19 @@ public class TopUpHandlerTests
 
         Assert.Equal(ResultStatus.NotFound, approved.Status);
         Assert.Equal(ResultStatus.NotFound, declined.Status);
+    }
+
+    [Fact]
+    public async Task An_approval_for_a_pending_top_up_still_credits_a_wallet_suspended_meanwhile()
+    {
+        var (wallet, topUp) = Pending(5_000);
+        wallet.Suspend(WalletAccount.KycPendingReason, _ports.Clock);
+
+        var result = await ResultHandlers().Handle(new CompleteTopUpCommand(topUp.Id, 5_000, "BDT", "ref"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Ok, result.Status);
+        Assert.Equal(Money.Of(5_000), wallet.Balance);
+        Assert.Equal(WalletStatus.Suspended, wallet.Status);
     }
 
     [Fact]

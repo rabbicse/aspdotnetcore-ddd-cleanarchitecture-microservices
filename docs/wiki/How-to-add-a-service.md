@@ -56,6 +56,13 @@ Add `devops/compose/compose.<service>.yml` with the API and worker:
 - Network `kyc-net`, a host port bound to `127.0.0.1` from a `<SERVICE>_API_PORT` variable with a non-default
   default, a TCP health check like KYC's.
 - `depends_on`: `pgbouncer` (healthy), `postgres-init` and `kafka-init` (`service_completed_successfully`), `kafka`.
+- A one-shot `<service>-migrate` with the API's image and `command: ["--migrate"]` (the Program applies the
+  migrations and returns when `DatabaseMigrationExtensions.IsMigrateOnly` sees the switch; copy Wallet's), with
+  `healthcheck: disable: true` and `restart: "no"`. API and worker depend on it (`service_completed_successfully`) and
+  set `Database__MigrateOnStartup: "false"`, so replicas never migrate.
+- A `devops/compose/compose.<service>.scale.yml` with `deploy.replicas: ${SCALE_REPLICAS:-2}` for the API and the
+  worker and `ports: !reset []` for the API (scale mode: clients go through the gateway), and the service in the
+  scale loop of both scripts' overlay lists.
 - Add the overlay name to **both** `devops/scripts/up.sh` and `devops/scripts/up.ps1` (same order in both), and to
   `all` if it should start with everything. Check with `devops/scripts/up.sh <overlays> -- config --quiet`.
 - Document the overlay, port and variables in `devops/README.md`.

@@ -54,6 +54,11 @@ stages mapped domain events through `IOutbox`, the relay in the API, and the Wor
 inbox (dead letters to `<s>.dlq`). `Testing` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`)
 and the test factories use SQLite.
 
+The DDD rules all .NET services follow (KYC is the model: the aggregate decides, transitions are idempotent by state,
+self-validating value objects, write ports in the Domain, a `Version` concurrency token on every aggregate, consumers
+that turn bad input into a terminal domain outcome instead of a dead letter) are the project skill
+`.claude/skills/kyc-ddd-patterns/SKILL.md`; read it before adding or changing an aggregate, command or consumer.
+
 Cross-service rules:
 
 - Personal data in events. Integration events carry ids, statuses and times only, with one deliberate exception:
@@ -64,6 +69,10 @@ Cross-service rules:
   the owner id. A consumer that stores the name (Screening) owns its retention; the Audit service reads
   only the envelope (key and `event-*` headers), never the payload.
 - Every service follows `docs/idempotency.md` (`Idempotency-Key` on creating POSTs, inbox on consumers).
+- Migrations never run in an app replica: compose's one-shot `<svc>-migrate` runs the service's image with `--migrate`
+  (Go consumers: `migrate`) once, and the apps run with `Database__MigrateOnStartup=false` (`*_MIGRATE_ON_START=false`).
+  The `scale` overlay (`compose.scale.yml` + `compose.<overlay>.scale.yml`) then runs every API and worker as
+  `SCALE_REPLICAS` (2) replicas without host ports (through the gateway); see `devops/README.md` *Scale mode*.
 - Postgres is reached through PgBouncer in transaction mode: no session state, no `LISTEN` through it, and never
   `EnableRetryOnFailure` in KYC's write side.
 
@@ -106,13 +115,14 @@ dotnet ef migrations add <Name> \
   `analytics` (KYC's ClickHouse analytics plus the Go Analytics service, API :18085), `audit` (Go audit trail; it and
   `analytics` share `compose.clickhouse.yml`, added by the scripts), `observability` (with it the scripts add
   `compose.<svc>.observability.yml` for wallet/screening/payout/partners/notification/accounting/audit/analytics),
-  `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user),
+  `minio` (S3 object storage for documents and photos: private bucket `kyc-documents`, a least-privilege user; with `ha` four erasure-coded nodes behind HAProxy, still `minio:9000`),
   `identity` (Chabi, built from source; database `identity`; `identity-init` creates tenant, `operator` role, app `wallet-app` and PATCHes its WebAuthn/`track_devices` settings and the tenant's `mfa_remember_days` every run; MFA (`CHABI_MFA_KEY`, required), passkeys, reset/verification links to the web app; with `notification` Chabi mails the sandbox: `compose.identity.notification.yml`), `gateway` (YARP, :18090),
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `partners` (partners-worker, no port; `wallet` and `payout` imply it), `notification`
   (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `accounting` (:18087 + accounting-worker), `web` (Next.js on :13080, implies `gateway`; Grafana keeps :13000),
-  `realtime` (WebSocket push, :18086), `loadtest`. `all` = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability;
+  `realtime` (WebSocket push, :18086), `scylla` (opt-in, not in `all`: ScyllaDB CQL `127.0.0.1:19042` + `scylla-init`,
+  Wallet's activity feed read model, `WalletActivity__*`; with `ha` three nodes, RF 3, `LOCAL_QUORUM`), `loadtest`. `all` = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability;
   `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout/accounting/realtime/gateway and
-  switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`) run on every start and are
+  switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`, `scylla-init`) run on every start and are
   idempotent. Pass the same overlay list to every compose command; host ports are non-default.
 
 Other .NET services, from `microservices/<S>` (startup project is `<S>.Worker` for Notification and Partners; Gateway has no database):

@@ -8,10 +8,11 @@ public class CustomerNotificationTests
     private static readonly DateTimeOffset Now = new(2026, 12, 16, 9, 30, 0, TimeSpan.Zero);
     private static readonly Guid EventId = Guid.Parse("0193c1a2-7f3e-7c41-9d0a-5b2e8f1c4a77");
     private static readonly Guid CustomerId = Guid.Parse("6B1D2C8E-0F4A-4C3E-9A51-2F7D1E0B9C44");
-    private const string Key = "Welcome:2f1e0c3a-7d4b-4c55-8e9a-0b1c2d3e4f50";
+    private static readonly DeduplicationKey Key =
+        DeduplicationKey.Create(NotificationTemplate.Welcome, "2f1e0c3a-7d4b-4c55-8e9a-0b1c2d3e4f50");
 
     private static CustomerNotification Create() =>
-        CustomerNotification.Create(Key, EventId, "wallet.opened.v1", CustomerId, NotificationTemplate.Welcome, Now);
+        CustomerNotification.Create(Key, EventId, "wallet.opened.v1", CustomerId, Now);
 
     [Fact]
     public void A_new_notification_is_pending_by_email_to_the_customers_synthetic_address()
@@ -33,6 +34,18 @@ public class CustomerNotificationTests
         Assert.Equal(DateTimeKind.Utc, notification.CreatedOnUtc.Kind);
         Assert.Null(notification.SentOnUtc);
         Assert.Null(notification.LastAttemptOnUtc);
+        Assert.Equal(0, notification.Version);
+    }
+
+    [Fact]
+    public void The_template_is_the_one_of_the_key()
+    {
+        var key = DeduplicationKey.Create(NotificationTemplate.TransferReceived, "abc");
+
+        var notification = CustomerNotification.Create(key, EventId, "wallet.transfer-completed.v1", CustomerId, Now);
+
+        Assert.Equal(NotificationTemplate.TransferReceived, notification.Template);
+        Assert.Equal("TransferReceived:abc", notification.DeduplicationKey.Value);
     }
 
     [Fact]
@@ -42,22 +55,12 @@ public class CustomerNotificationTests
             CustomerNotification.EmailAddressFor(Guid.Parse("00000000-0000-0000-0000-000000000001")));
 
     [Fact]
-    public void The_key_is_the_template_and_the_business_fact()
-    {
-        Assert.Equal("TransferSent:abc", CustomerNotification.KeyFor(NotificationTemplate.TransferSent, "abc"));
-        Assert.NotEqual(
-            CustomerNotification.KeyFor(NotificationTemplate.TransferSent, "abc"),
-            CustomerNotification.KeyFor(NotificationTemplate.TransferReceived, "abc"));
-        Assert.Throws<DomainException>(() => CustomerNotification.KeyFor(NotificationTemplate.Welcome, " "));
-    }
-
-    [Fact]
     public void The_message_id_is_stable_and_derived_from_the_notification()
     {
         var notification = Create();
 
         Assert.Equal($"notification-{notification.Id:N}@wallet.example", notification.MessageId);
-        notification.BeginAttempt(Now);
+        notification.TryBeginAttempt(Now);
         Assert.Equal($"notification-{notification.Id:N}@wallet.example", notification.MessageId);
     }
 
@@ -66,7 +69,7 @@ public class CustomerNotificationTests
     {
         var notification = Create();
 
-        Assert.False(notification.BeginAttempt(Now.AddSeconds(1)));
+        Assert.Equal(AttemptStart.Started, notification.TryBeginAttempt(Now.AddSeconds(1)));
 
         Assert.Equal(NotificationStatus.Sending, notification.Status);
         Assert.Equal(1, notification.Attempts);
@@ -80,13 +83,27 @@ public class CustomerNotificationTests
     }
 
     [Fact]
+    public void Every_change_moves_the_version_on()
+    {
+        var notification = Create();
+
+        notification.TryBeginAttempt(Now);
+        Assert.Equal(1, notification.Version);
+        notification.RecordFailure("SmtpCommandException: 451 try later", Now);
+        Assert.Equal(2, notification.Version);
+        notification.TryBeginAttempt(Now);
+        notification.RecordSent(Now);
+        Assert.Equal(4, notification.Version);
+    }
+
+    [Fact]
     public void Failures_are_counted_until_a_send_succeeds()
     {
         var notification = Create();
 
-        notification.BeginAttempt(Now.AddSeconds(1));
+        notification.TryBeginAttempt(Now.AddSeconds(1));
         notification.RecordFailure("SmtpCommandException: 451 try later", Now.AddSeconds(1));
-        Assert.False(notification.BeginAttempt(Now.AddSeconds(3)));
+        Assert.Equal(AttemptStart.Started, notification.TryBeginAttempt(Now.AddSeconds(3)));
         notification.RecordFailure("TimeoutException: no answer", Now.AddSeconds(3));
 
         Assert.Equal(NotificationStatus.Failed, notification.Status);
@@ -94,7 +111,7 @@ public class CustomerNotificationTests
         Assert.Equal("TimeoutException: no answer", notification.LastError);
         Assert.Equal(Now.AddSeconds(3).UtcDateTime, notification.LastAttemptOnUtc);
 
-        notification.BeginAttempt(Now.AddSeconds(7));
+        notification.TryBeginAttempt(Now.AddSeconds(7));
         notification.RecordSent(Now.AddSeconds(7));
 
         Assert.Equal(NotificationStatus.Sent, notification.Status);
@@ -106,10 +123,10 @@ public class CustomerNotificationTests
     public void An_attempt_that_never_finished_is_reported_as_uncertain()
     {
         var notification = Create();
-        notification.BeginAttempt(Now);
+        notification.TryBeginAttempt(Now);
         // The process died here: still Sending.
 
-        Assert.True(notification.BeginAttempt(Now.AddSeconds(5)));
+        Assert.Equal(AttemptStart.Resending, notification.TryBeginAttempt(Now.AddSeconds(5)));
 
         Assert.Equal(NotificationStatus.Sending, notification.Status);
         Assert.Equal(2, notification.Attempts);
@@ -119,7 +136,7 @@ public class CustomerNotificationTests
     public void A_long_error_is_truncated()
     {
         var notification = Create();
-        notification.BeginAttempt(Now);
+        notification.TryBeginAttempt(Now);
 
         notification.RecordFailure(new string('x', 5000), Now);
 
@@ -136,34 +153,56 @@ public class CustomerNotificationTests
     }
 
     [Fact]
-    public void A_sent_notification_cannot_be_sent_or_fail_again()
+    public void A_send_that_went_out_is_confirmed_whatever_another_worker_recorded_meanwhile()
     {
-        var notification = Create();
-        notification.BeginAttempt(Now);
-        notification.RecordSent(Now);
+        var resent = Create();
+        resent.TryBeginAttempt(Now);
+        resent.TryBeginAttempt(Now.AddSeconds(5)); // another worker began a resend
+        var failed = Create();
+        failed.TryBeginAttempt(Now);
+        failed.RecordFailure("SmtpCommandException: 451 try again", Now); // the other worker's resend failed
 
-        Assert.Throws<DomainException>(() => notification.BeginAttempt(Now));
-        Assert.Throws<DomainException>(() => notification.RecordSent(Now));
-        Assert.Throws<DomainException>(() => notification.RecordFailure("late", Now));
-        Assert.Equal(1, notification.Attempts);
+        Assert.True(resent.ConfirmSent(Now.AddSeconds(6)));
+        Assert.True(failed.ConfirmSent(Now.AddSeconds(6)));
+
+        Assert.Equal(NotificationStatus.Sent, resent.Status);
+        Assert.Equal(NotificationStatus.Sent, failed.Status);
+        Assert.Null(failed.LastError);
+        var version = failed.Version;
+        Assert.False(failed.ConfirmSent(Now.AddSeconds(7))); // already sent: nothing changes
+        Assert.Equal(version, failed.Version);
+        Assert.Throws<DomainException>(() => Create().ConfirmSent(Now)); // never attempted
     }
 
     [Fact]
-    public void It_needs_a_key_an_event_a_customer_an_event_name_and_a_known_template()
+    public void A_sent_notification_needs_no_attempt_and_cannot_be_sent_or_fail_again()
+    {
+        var notification = Create();
+        notification.TryBeginAttempt(Now);
+        notification.RecordSent(Now);
+        var version = notification.Version;
+
+        Assert.Equal(AttemptStart.NotNeeded, notification.TryBeginAttempt(Now.AddSeconds(1)));
+
+        Assert.Equal(NotificationStatus.Sent, notification.Status);
+        Assert.Equal(1, notification.Attempts);
+        Assert.Equal(version, notification.Version); // nothing changed
+        Assert.Throws<DomainException>(() => notification.RecordSent(Now));
+        Assert.Throws<DomainException>(() => notification.RecordFailure("late", Now));
+    }
+
+    [Fact]
+    public void It_needs_a_key_an_event_a_customer_and_an_event_name()
     {
         Assert.Throws<DomainException>(() =>
-            CustomerNotification.Create(" ", EventId, "wallet.opened.v1", CustomerId, NotificationTemplate.Welcome, Now));
+            CustomerNotification.Create(null!, EventId, "wallet.opened.v1", CustomerId, Now));
         Assert.Throws<DomainException>(() =>
-            CustomerNotification.Create(new string('k', 201), EventId, "wallet.opened.v1", CustomerId, NotificationTemplate.Welcome, Now));
+            CustomerNotification.Create(Key, Guid.Empty, "wallet.opened.v1", CustomerId, Now));
         Assert.Throws<DomainException>(() =>
-            CustomerNotification.Create(Key, Guid.Empty, "wallet.opened.v1", CustomerId, NotificationTemplate.Welcome, Now));
+            CustomerNotification.Create(Key, EventId, "wallet.opened.v1", Guid.Empty, Now));
         Assert.Throws<DomainException>(() =>
-            CustomerNotification.Create(Key, EventId, "wallet.opened.v1", Guid.Empty, NotificationTemplate.Welcome, Now));
+            CustomerNotification.Create(Key, EventId, " ", CustomerId, Now));
         Assert.Throws<DomainException>(() =>
-            CustomerNotification.Create(Key, EventId, " ", CustomerId, NotificationTemplate.Welcome, Now));
-        Assert.Throws<DomainException>(() =>
-            CustomerNotification.Create(Key, EventId, new string('a', 201), CustomerId, NotificationTemplate.Welcome, Now));
-        Assert.Throws<DomainException>(() =>
-            CustomerNotification.Create(Key, EventId, "wallet.opened.v1", CustomerId, (NotificationTemplate)99, Now));
+            CustomerNotification.Create(Key, EventId, new string('a', 201), CustomerId, Now));
     }
 }

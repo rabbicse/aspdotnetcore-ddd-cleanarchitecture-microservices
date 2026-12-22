@@ -6,7 +6,8 @@
 kyc.customers            3           604800000      # in use: KYC
 screening.requests       3           604800000      # in use: Wallet -> Screening
 screening.results        3           604800000      # in use: Screening -> KYC (group kyc-screening), Wallet
-wallet.events            3           604800000      # in use: Wallet -> Notification, Accounting
+wallet.events            3           604800000      # in use: Wallet -> Notification, Accounting, Wallet (activity feed, group wallet-activity)
+wallet.transfer-legs     3           604800000      # in use: Wallet -> Wallet (two-leg transfers: credit request keyed by recipient customer, answers by sender customer)
 payout.requests          3           604800000      # in use: Wallet -> Payout
 payout.results           3           604800000      # in use: Payout -> Wallet
 partners.card-charge-requests  3     604800000      # in use: Wallet -> Partners (fake card gateway)

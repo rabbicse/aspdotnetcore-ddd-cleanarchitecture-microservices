@@ -14,10 +14,17 @@ public class ScreeningCheckTests
             Guid.CreateVersion7(), customerId ?? Guid.NewGuid(), ScreenedName.From(firstName, lastName),
             DemoSanctions.Candidates, Guid.NewGuid(), Requested, Now);
 
-    private static ScreeningCheck Transfer(long amount, bool senderFlagged = false, bool recipientFlagged = false, string currency = "BDT") =>
-        ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), amount, currency,
-            senderFlagged, recipientFlagged, Guid.NewGuid(), Requested, Now);
+    // A flagged party is one whose latest customer check is flagged: Boris Blacklist and Olga Embargo are on the demo list.
+    private static ScreeningCheck Transfer(long amount, bool senderFlagged = false, bool recipientFlagged = false, string currency = "BDT")
+    {
+        var sender = Guid.NewGuid();
+        var recipient = Guid.NewGuid();
+        return ScreeningCheck.ScreenTransfer(
+            Guid.CreateVersion7(), Guid.NewGuid(), sender, recipient, Money.Create(amount, currency),
+            senderFlagged ? Customer("Boris", "Blacklist", sender) : null,
+            recipientFlagged ? Customer("Olga", "Embargo", recipient) : null,
+            Guid.NewGuid(), Requested, Now);
+    }
 
     [Fact]
     public void A_customer_whose_name_matches_nothing_is_cleared()
@@ -70,7 +77,7 @@ public class ScreeningCheckTests
 
     [Theory]
     [InlineData(1L)]
-    [InlineData(TransferRules.SingleTransferLimit)]
+    [InlineData(TransferScreeningPolicy.SingleTransferLimit)]
     public void A_transfer_within_the_limit_between_clean_customers_is_cleared(long amount)
     {
         var check = Transfer(amount);
@@ -90,13 +97,13 @@ public class ScreeningCheckTests
     [Fact]
     public void The_limit_is_50000_BDT_in_poisha()
     {
-        Assert.Equal(5_000_000L, TransferRules.SingleTransferLimit);
+        Assert.Equal(5_000_000L, TransferScreeningPolicy.SingleTransferLimit);
     }
 
     [Fact]
     public void A_transfer_over_the_limit_is_flagged()
     {
-        var check = Transfer(TransferRules.SingleTransferLimit + 1);
+        var check = Transfer(TransferScreeningPolicy.SingleTransferLimit + 1);
 
         Assert.Equal(ScreeningStatus.Flagged, check.Status);
         Assert.Equal(ReasonCodes.AmountOverLimit, check.ReasonCode);
@@ -119,13 +126,55 @@ public class ScreeningCheckTests
     }
 
     [Theory]
-    [InlineData(TransferRules.SingleTransferLimit + 1, true, true, ReasonCodes.AmountOverLimit)]
+    [InlineData(TransferScreeningPolicy.SingleTransferLimit + 1, true, true, ReasonCodes.AmountOverLimit)]
     [InlineData(100L, true, true, ReasonCodes.RecipientFlagged)]
     [InlineData(100L, true, false, ReasonCodes.SenderFlagged)]
     [InlineData(100L, false, false, null)]
     public void The_first_rule_broken_names_the_reason(long amount, bool senderFlagged, bool recipientFlagged, string? expected)
     {
-        Assert.Equal(expected, TransferRules.Evaluate(amount, senderFlagged, recipientFlagged));
+        var sender = senderFlagged ? Customer("Boris", "Blacklist") : Customer("Rahim", "Uddin");
+        var recipient = recipientFlagged ? Customer("Olga", "Embargo") : Customer("Karim", "Ahmed");
+
+        Assert.Equal(expected, TransferScreeningPolicy.Evaluate(Money.Create(amount, "BDT"), sender, recipient));
+    }
+
+    [Fact]
+    public void A_party_is_flagged_only_by_a_flagged_latest_customer_check()
+    {
+        var flagged = Customer("Olga", "Embargo");
+        var erased = Customer("Olga", "Embargo");
+        erased.ForgetName(Now.AddDays(31)); // retention keeps the outcome
+
+        Assert.True(TransferScreeningPolicy.IsFlaggedParty(flagged));
+        Assert.True(TransferScreeningPolicy.IsFlaggedParty(erased));
+        Assert.False(TransferScreeningPolicy.IsFlaggedParty(Customer("Rahim", "Uddin")));
+        Assert.False(TransferScreeningPolicy.IsFlaggedParty(null)); // never screened
+        Assert.False(TransferScreeningPolicy.IsFlaggedParty(Transfer(TransferScreeningPolicy.SingleTransferLimit + 1)));
+        Assert.Null(TransferScreeningPolicy.Evaluate(Money.Create(100, "BDT"), null, null));
+    }
+
+    [Fact]
+    public void A_transfer_takes_only_the_parties_own_customer_checks()
+    {
+        var sender = Guid.NewGuid();
+        var recipient = Guid.NewGuid();
+        var someoneElses = Customer("Olga", "Embargo");
+
+        Assert.Throws<ArgumentException>(() => ScreeningCheck.ScreenTransfer(
+            Guid.NewGuid(), Guid.NewGuid(), sender, recipient, Money.Create(100, "BDT"), null, someoneElses, Guid.NewGuid(), Requested, Now));
+        Assert.Throws<ArgumentException>(() => ScreeningCheck.ScreenTransfer(
+            Guid.NewGuid(), Guid.NewGuid(), sender, recipient, Money.Create(100, "BDT"), Transfer(100), null, Guid.NewGuid(), Requested, Now));
+    }
+
+    [Fact]
+    public void A_transfer_check_keeps_its_amount_as_money()
+    {
+        var check = Transfer(1_234);
+
+        Assert.Equal(Money.Create(1_234, "BDT"), check.TransferAmount);
+        Assert.Equal(1_234L, check.Amount);
+        Assert.Equal(Money.Bdt, check.Currency);
+        Assert.Null(Customer("Rahim", "Uddin").TransferAmount);
     }
 
     [Theory]
@@ -142,11 +191,11 @@ public class ScreeningCheckTests
     public void A_transfer_check_needs_its_ids()
     {
         Assert.Throws<DomainException>(() => ScreeningCheck.ScreenTransfer(
-            Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), Requested, Now));
+            Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), Requested, Now));
         Assert.Throws<DomainException>(() => ScreeningCheck.ScreenTransfer(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), Requested, Now));
+            Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), Requested, Now));
         Assert.Throws<DomainException>(() => ScreeningCheck.ScreenTransfer(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, 100, "BDT", false, false, Guid.NewGuid(), Requested, Now));
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Money.Create(100, "BDT"), null, null, Guid.NewGuid(), Requested, Now));
     }
 
     [Fact]
@@ -155,7 +204,7 @@ public class ScreeningCheckTests
         var unspecified = DateTime.SpecifyKind(Requested, DateTimeKind.Unspecified);
 
         var check = ScreeningCheck.ScreenTransfer(
-            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), unspecified, Now);
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), unspecified, Now);
 
         Assert.Equal(DateTimeKind.Utc, check.RequestedOnUtc.Kind);
         Assert.Equal(Requested, check.RequestedOnUtc);

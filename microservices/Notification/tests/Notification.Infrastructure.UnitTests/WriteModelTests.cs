@@ -63,6 +63,8 @@ public class WriteModelTests
         Assert.Equal(typeof(string), entity.FindProperty(nameof(CustomerNotification.Template))!.GetProviderClrType());
         Assert.Equal(CustomerNotification.MaxErrorLength, entity.FindProperty(nameof(CustomerNotification.LastError))!.GetMaxLength());
         Assert.Null(entity.FindProperty("DomainEvents"));
+        Assert.Equal(typeof(string), entity.FindProperty(nameof(CustomerNotification.DeduplicationKey))!.GetValueConverter()!.ProviderClrType);
+        Assert.True(entity.FindProperty(nameof(CustomerNotification.Version))!.IsConcurrencyToken);
     }
 
     [Fact]

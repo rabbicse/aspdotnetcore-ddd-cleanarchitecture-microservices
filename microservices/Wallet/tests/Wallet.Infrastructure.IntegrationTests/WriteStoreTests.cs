@@ -9,11 +9,13 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents.Consumed;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Application.UseCases.Withdrawals.Commands;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Domain.Withdrawals;
@@ -34,13 +36,13 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         await using var second = db.CreateScope();
         var a = await Wallets(first).GetAsync(walletId, CancellationToken.None);
         var b = await Wallets(second).GetAsync(walletId, CancellationToken.None);
-        a!.Credit(Money.Of(100));
-        b!.Credit(Money.Of(200));
+        a!.Suspend(WalletAccount.KycPendingReason, TimeProvider.System);
+        b!.Close(TimeProvider.System);
 
         Assert.True(await UnitOfWork(first).SaveChangesAsync());
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(second).SaveChangesAsync());
 
-        Assert.Equal(100L, await db.ScalarAsync<long>("SELECT balance_minor FROM wallets WHERE id = @id", ("id", walletId)));
+        Assert.Equal("Suspended", await db.ScalarAsync<string>("SELECT status FROM wallets WHERE id = @id", ("id", walletId)));
         Assert.Equal(1, await db.ScalarAsync<int>("SELECT version FROM wallets WHERE id = @id", ("id", walletId)));
     }
 
@@ -50,8 +52,8 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         var key = $"top-up:{Guid.NewGuid()}:k";
         await using var first = db.CreateScope();
         await using var second = db.CreateScope();
-        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "a", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
-        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "b", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "a", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed(key, "b", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
 
         Assert.True(await UnitOfWork(first).SaveChangesAsync());
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(second).SaveChangesAsync());
@@ -113,7 +115,9 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         // Someone changes the wallet between the load and the save of a top-up.
         await using var scope = db.CreateScope();
         var wallet = await Wallets(scope).GetAsync(walletId, CancellationToken.None);
-        scope.ServiceProvider.GetRequiredService<ILedger>().Append(wallet!.TopUp(Guid.NewGuid(), Money.Of(1), TimeProvider.System));
+        var topUp = TopUp.Request(Guid.NewGuid(), wallet!, Money.Of(1), TimeProvider.System);
+        scope.ServiceProvider.GetRequiredService<ILedger>().Append(
+            topUp.Complete(wallet!, Money.Of(1), "meanwhile", TimeProvider.System).Posting!);
         await db.FundAsync(walletId, 7, "key-2");
 
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(scope).SaveChangesAsync());
@@ -158,7 +162,7 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         var transfer = await scope.ServiceProvider.GetRequiredService<ITransferRepository>().GetAsync(transferId, CancellationToken.None);
         var senderWallet = await Wallets(scope).GetAsync(sender, CancellationToken.None);
         var recipientWallet = await Wallets(scope).GetAsync(recipient, CancellationToken.None);
-        scope.ServiceProvider.GetRequiredService<ILedger>().Append(transfer!.Complete(senderWallet!, recipientWallet!, TimeProvider.System));
+        scope.ServiceProvider.GetRequiredService<ILedger>().Append(transfer!.Complete(senderWallet!, recipientWallet!, TimeProvider.System).Posting!);
         await db.FundAsync(recipient, 1, "meanwhile");
 
         await Assert.ThrowsAsync<ConcurrencyConflictException>(() => UnitOfWork(scope).SaveChangesAsync());
@@ -261,11 +265,10 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
         await db.ScalarAsync<int>("UPDATE transfers SET created_on = now() - interval '1 hour' WHERE id = @t RETURNING 1", ("t", sent));
 
         await using var scope = db.CreateScope();
-        var transfers = scope.ServiceProvider.GetRequiredService<ITransferRepository>();
-        var page1 = await transfers.ListByWalletAsync(mine, 0, 1, CancellationToken.None);
-        var page2 = await transfers.ListByWalletAsync(mine, 1, 1, CancellationToken.None);
-        var withdrawals = await scope.ServiceProvider.GetRequiredService<IWithdrawalRepository>()
-            .ListByWalletAsync(mine, 0, 10, CancellationToken.None);
+        var reads = scope.ServiceProvider.GetRequiredService<IWalletReadStore>();
+        var page1 = await reads.GetTransfersAsync(mine, 0, 1, CancellationToken.None);
+        var page2 = await reads.GetTransfersAsync(mine, 1, 1, CancellationToken.None);
+        var withdrawals = await reads.GetWithdrawalsAsync(mine, 0, 10, CancellationToken.None);
 
         Assert.Equal([received], page1.Select(transfer => transfer.Id));
         Assert.Equal([sent], page2.Select(transfer => transfer.Id));
@@ -285,10 +288,10 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
             var keys = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
             for (var i = 0; i < 3; i++)
             {
-                keys.Add(IdempotencyRecord.Completed($"{prefix}-old-{i}", "h", null, 201, "{}", DateTime.UtcNow.AddDays(-2), TimeSpan.FromHours(24)));
+                keys.Add(IdempotencyRecord.Completed($"{prefix}-old-{i}", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow.AddDays(-2), TimeSpan.FromHours(24)));
             }
 
-            keys.Add(IdempotencyRecord.Completed($"{prefix}-fresh", "h", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+            keys.Add(IdempotencyRecord.Completed($"{prefix}-fresh", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 

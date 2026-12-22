@@ -1,0 +1,270 @@
+# The ha overlay's PostgreSQL (after compose.postgres.yml and compose.ha.yml):
+#
+#   clients -> pgbouncer | pgbouncer-2 :6432 (Npgsql multi-host, load balanced; transaction pooling)
+#                <db>    -> postgres:5432          primary (read-write)
+#                <db>_ro -> postgres-standby:5432  hot standby (read-only; Wallet's queries use wallet_ro)
+#   KYC JobWorker -> postgres:5432 directly (LISTEN/NOTIFY needs a session and the primary)
+#   Debezium      -> postgres:5432 directly (logical replication; its slot is a failover slot, synced to the standby)
+#   postgres -> postgres-standby: physical streaming replication (role "replicator", slot "standby_1", asynchronous)
+#
+# PostgreSQL 19 features in use (docs/design/05-data-design.md, "High availability"):
+#   - failover slots (17+): the primary names the standby's slot in synchronized_standby_slots, the standby copies the
+#     logical slots marked failover (sync_replication_slots=on), so after a promotion Debezium resumes on the new
+#     primary from the slot it had instead of re-snapshotting;
+#   - parallel autovacuum (19): autovacuum_max_parallel_workers here, autovacuum_parallel_workers per table on the
+#     outbox/inbox tables (devops/postgres/ha/maintenance.sh);
+#   - REPACK (CONCURRENTLY) (19) for the same tables (maintenance.sh), max_repack_replication_slots for its slots;
+#   - WAIT FOR LSN (19) on the standby: Wallet's read-your-writes on wallet_ro;
+#   - log_lock_waits on by default (19), pg_stat_lock and pg_stat_recovery (19) scraped by the exporters
+#     (compose.observability.ha.yml);
+#   - JIT off by default (19): the OLTP queries here never benefited; compose.postgres.yml already set jit=off.
+#
+# No automatic failover yet: promotion is manual (docs/manual/11-operations.md, "Promote the standby"). The next step is
+# Patroni (with etcd) managing both nodes and HAProxy in front of PgBouncer's backends.
+#
+# Connections: PostgreSQL allows 200 on each node. Each PgBouncer may open at most 24 to "kyc" and 9 to every other
+# service database on the primary: 2 x (24 + 7 x 9) = 174, which leaves room for the job worker, Debezium, the
+# exporters, postgres-init and superuser_reserved_connections (3). The read-only routes use the standby's own 200.
+
+x-ha-primary-args: &primary-args
+  # compose.postgres.yml's settings (a command list is replaced, not merged, so they are repeated here) ...
+  - postgres
+  - -c
+  - max_connections=200
+  - -c
+  - shared_buffers=256MB
+  - -c
+  - effective_cache_size=1GB
+  - -c
+  - work_mem=8MB
+  - -c
+  - maintenance_work_mem=128MB
+  - -c
+  - wal_compression=zstd
+  - -c
+  - io_method=worker
+  - -c
+  - jit=off
+  - -c
+  - random_page_cost=1.1
+  - -c
+  - shared_preload_libraries=pg_stat_statements
+  - -c
+  - pg_stat_statements.track=all
+  - -c
+  - track_io_timing=on
+  - -c
+  - log_min_duration_statement=500ms
+  - -c
+  - wal_level=logical
+  - -c
+  - max_replication_slots=10
+  - -c
+  - max_wal_senders=10
+  # ... and the ha settings.
+  - -c
+  - hba_file=/etc/postgresql/ha/pg_hba.conf
+  # A standby that is down keeps WAL on the primary through its slot; past this the slot is invalidated (the standby
+  # must be re-cloned) instead of filling the disk.
+  - -c
+  - max_slot_wal_keep_size=4GB
+  # Logical walsenders (Debezium) wait until the standby has the WAL too, so a failover slot on the standby is never
+  # behind what Debezium already consumed. The flip side: while the standby is down, CDC pauses (alert
+  # PostgresStandbyNotStreaming); remove the slot name here to let CDC run ahead without the standby.
+  - -c
+  - synchronized_standby_slots=standby_1
+  # PostgreSQL 19 parallel autovacuum (0 by default). Parallel workers come from max_parallel_workers (8) within
+  # max_worker_processes, raised for them, the logical replication launchers and REPACK's decoding.
+  - -c
+  - autovacuum_max_parallel_workers=2
+  - -c
+  - max_worker_processes=16
+  # PostgreSQL 19 REPACK (CONCURRENTLY): its temporary logical slots come from this pool, not max_replication_slots.
+  - -c
+  - max_repack_replication_slots=2
+  # On by default in PostgreSQL 19; stated so the lock-wait log lines (deadlock_timeout, 1s) are expected.
+  - -c
+  - log_lock_waits=on
+  # Lets a failed-over old primary rejoin with pg_rewind (data checksums, the default since 18, also allow it).
+  - -c
+  - wal_log_hints=on
+
+x-ha-standby-args: &standby-args
+  - -c
+  - max_connections=200
+  - -c
+  - shared_buffers=256MB
+  - -c
+  - effective_cache_size=1GB
+  - -c
+  - work_mem=8MB
+  - -c
+  - maintenance_work_mem=128MB
+  - -c
+  - io_method=worker
+  - -c
+  - jit=off
+  - -c
+  - random_page_cost=1.1
+  - -c
+  - shared_preload_libraries=pg_stat_statements
+  - -c
+  - pg_stat_statements.track=all
+  - -c
+  - track_io_timing=on
+  - -c
+  - log_min_duration_statement=500ms
+  # Same as the primary (a hot standby refuses lower max_connections, max_wal_senders, max_worker_processes, ...),
+  # and wal_level=logical so it can hold the synced logical slots and become the primary as is.
+  - -c
+  - wal_level=logical
+  - -c
+  - max_replication_slots=10
+  - -c
+  - max_wal_senders=10
+  - -c
+  - max_worker_processes=16
+  - -c
+  - autovacuum_max_parallel_workers=2
+  - -c
+  - max_repack_replication_slots=2
+  - -c
+  - hba_file=/etc/postgresql/ha/pg_hba.conf
+  - -c
+  - max_slot_wal_keep_size=4GB
+  - -c
+  - wal_log_hints=on
+  # Standby only. Feedback keeps the primary from vacuuming rows a standby query still reads (no "canceling
+  # statement due to conflict with recovery" on wallet_ro), and is required for slot synchronisation.
+  - -c
+  - hot_standby=on
+  - -c
+  - hot_standby_feedback=on
+  # Copy the primary's failover logical slots (Debezium's "screening_cdc"), so they exist here after a promotion.
+  - -c
+  - sync_replication_slots=on
+
+x-pgbouncer-ha-env: &pgbouncer-ha-env
+  PGBOUNCER_MAX_DB_CONNECTIONS: "${PGBOUNCER_HA_MAX_DB_CONNECTIONS:-24}"
+  PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS: "${PGBOUNCER_HA_SERVICE_MAX_DB_CONNECTIONS:-9}"
+  # <db>_ro on the standby, same roles. Wallet reads through wallet_ro (ConnectionStrings__WalletReadConnection).
+  PGBOUNCER_READONLY_DATABASES: "kyc wallet screening payout notification accounting partners"
+  PGBOUNCER_READONLY_HOST: postgres-standby
+  PGBOUNCER_READONLY_PORT: "5432"
+  PGBOUNCER_READONLY_MAX_DB_CONNECTIONS: "${PGBOUNCER_HA_READONLY_MAX_DB_CONNECTIONS:-9}"
+
+x-ha-kyc-postgres: &kyc-postgres "Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;Database=kyc;Username=kyc;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+
+services:
+  api:
+    environment:
+      # Both PgBouncers: Npgsql spreads new connections over them and skips one that is down. JobsConnection stays on
+      # postgres:5432 (compose.postgres.yml): LISTEN/NOTIFY needs a session on the primary.
+      ConnectionStrings__PostgresConnection: *kyc-postgres
+    depends_on:
+      pgbouncer-2:
+        condition: service_healthy
+
+  worker:
+    environment:
+      ConnectionStrings__PostgresConnection: *kyc-postgres
+    depends_on:
+      pgbouncer-2:
+        condition: service_healthy
+
+  postgres:
+    command: *primary-args
+    volumes:
+      - ../postgres/ha:/etc/postgresql/ha:ro
+    restart: unless-stopped
+
+  postgres-init:
+    # 02-services.sh as before, then the replication role, the standby's slot and the exporter role.
+    entrypoint: ["/bin/sh", "-c", "/bin/sh /docker-entrypoint-initdb.d/02-services.sh && /bin/sh /etc/postgresql/ha/replication.sh"]
+    environment:
+      REPLICATION_PASSWORD: "${POSTGRES_REPLICATION_PASSWORD:?Set POSTGRES_REPLICATION_PASSWORD in devops/.env}"
+      POSTGRES_EXPORTER_PASSWORD: "${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in devops/.env}"
+      STANDBY_SLOT: standby_1
+    volumes:
+      - ../postgres/ha:/etc/postgresql/ha:ro
+
+  # Hot standby: cloned from the primary on the first start (devops/postgres/ha/standby-entrypoint.sh), then streaming.
+  postgres-standby:
+    image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
+    networks: [kyc-net]
+    user: postgres
+    entrypoint: ["/bin/sh", "/etc/postgresql/ha/standby-entrypoint.sh"]
+    command: *standby-args
+    shm_size: 256mb
+    environment:
+      PRIMARY_HOST: postgres
+      PRIMARY_PORT: "5432"
+      STANDBY_SLOT: standby_1
+      REPLICATION_PASSWORD: "${POSTGRES_REPLICATION_PASSWORD:?Set POSTGRES_REPLICATION_PASSWORD in devops/.env}"
+    ports:
+      - "127.0.0.1:${KYC_POSTGRES_STANDBY_PORT:-15433}:5432"
+    volumes:
+      - kyc-postgres-standby-data:/var/lib/postgresql
+      - ../postgres/ha:/etc/postgresql/ha:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # The replication role and the slot exist once this has run.
+      postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # Healthy once it accepts connections and its WAL receiver streams from the primary.
+      test: ["CMD-SHELL", "psql -X -At -U postgres -d postgres -c \"SELECT status FROM pg_stat_wal_receiver\" | grep -qx streaming"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 20s
+    restart: unless-stopped
+
+  # No dependency on postgres-standby: PgBouncer connects to a backend only when a client asks for it, and the primary
+  # routes must not wait for (or fail with) the standby. A <db>_ro client gets an error while the standby is down.
+  pgbouncer:
+    environment:
+      <<: *pgbouncer-ha-env
+    restart: unless-stopped
+
+  # The second PgBouncer: the same configuration as the first (compose.postgres.yml), its own host port.
+  pgbouncer-2:
+    extends:
+      file: compose.postgres.yml
+      service: pgbouncer
+    environment:
+      <<: *pgbouncer-ha-env
+    ports: !override
+      - "127.0.0.1:${KYC_PGBOUNCER_2_PORT:-16433}:6432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # One-shot maintenance of the outbox/inbox tables (devops/postgres/ha/maintenance.sh): per-table parallel autovacuum
+  # settings and REPACK (CONCURRENTLY). Not started by "up"; run it:
+  #   devops/scripts/up.sh all ha -- --profile maintenance run --rm pg-maintenance
+  pg-maintenance:
+    image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
+    profiles: [maintenance]
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/etc/postgresql/ha/maintenance.sh"]
+    command: []
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: "${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in devops/.env}"
+    volumes:
+      - ../postgres/ha:/etc/postgresql/ha:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  kyc-postgres-standby-data:
+    name: kyc-postgres-standby-data

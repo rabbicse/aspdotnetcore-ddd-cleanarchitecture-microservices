@@ -1,0 +1,27 @@
+# The ha overlay's Audit (after compose.audit.yml, compose.ha.yml and compose.clickhouse.ha.yml): all three Kafka
+# brokers, and both ClickHouse replicas.
+#   audit-init     creates database audit with the Replicated engine, and the users, on each replica
+#                  (CLICKHOUSE_HOSTS); audit-migrate then creates ReplicatedReplacingMergeTree tables
+#   Go services    AUDIT_CLICKHOUSE_ADDR lists both replicas: round robin, a stopped replica is skipped
+x-ha-audit-clickhouse: &ha-audit-clickhouse
+  AUDIT_CLICKHOUSE_ADDR: "clickhouse:9000,clickhouse-2:9000"
+
+services:
+  audit-init:
+    environment:
+      CLICKHOUSE_HOSTS: "clickhouse clickhouse-2"
+      CLICKHOUSE_REPLICATED: "true"
+    depends_on:
+      clickhouse-2:
+        condition: service_healthy
+
+  audit-migrate:
+    environment: *ha-audit-clickhouse
+
+  audit-consumer:
+    environment:
+      <<: *ha-audit-clickhouse
+      AUDIT_KAFKA_BROKERS: "kafka:9092,kafka-2:9092,kafka-3:9092"
+
+  audit-api:
+    environment: *ha-audit-clickhouse

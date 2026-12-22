@@ -1,0 +1,225 @@
+# promtool unit tests for messaging.rules.yml. Run (from devops/observability/alerts):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules messaging.rules.test.yml
+rule_files:
+  - messaging.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # dead letters: wallet.dlq's end offset moves once at 11m; the alert fires at once and clears 15 minutes later. Old
+  # dead letters (kyc.customers.dlq, constant) and a busy domain topic (wallet.events) never fire.
+  - interval: 1m
+    input_series:
+      - series: 'kafka_topic_partition_current_offset{job="kafka-exporter", instance="kafka-exporter:9308", topic="wallet.dlq", partition="0"}'
+        values: '3x10 4x20'
+      - series: 'kafka_topic_partition_current_offset{job="kafka-exporter", instance="kafka-exporter:9308", topic="kyc.customers.dlq", partition="0"}'
+        values: '7x30'
+      - series: 'kafka_topic_partition_current_offset{job="kafka-exporter", instance="kafka-exporter:9308", topic="wallet.events", partition="0"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MessagesDeadLettered
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: MessagesDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: wallet
+              topic: wallet.dlq
+            exp_annotations:
+              summary: "Message(s) dead-lettered on wallet.dlq in the last 15 minutes"
+              description: >-
+                A wallet consumer gave up on a message after its retries and published it to
+                wallet.dlq; the partition moved on, so what that message should have done has not happened. Nothing
+                reads a dead-letter topic: read it with its headers (dlq-error, dlq-source-topic, dlq-consumer, dlq-attempts),
+                fix the cause and replay it to dlq-source-topic with its original key and headers
+                (docs/manual/11-operations.md, "Dead letters and replay").
+      - eval_time: 30m
+        alertname: MessagesDeadLettered
+        exp_alerts: []
+
+  # stalled group: payout has lag from 6m and never commits, so it fires after 5 minutes and clears when the lag is
+  # gone. wallet has lag but keeps committing; realtime is not a watched group.
+  - interval: 1m
+    input_series:
+      - series: 'kafka_consumergroup_lag_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="payout", topic="payout.requests"}'
+        values: '0x5 4x15 0x10'
+      - series: 'kafka_consumergroup_current_offset_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="payout", topic="payout.requests"}'
+        values: '10x30'
+      - series: 'kafka_consumergroup_lag_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="wallet", topic="payout.results"}'
+        values: '2x30'
+      - series: 'kafka_consumergroup_current_offset_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="wallet", topic="payout.results"}'
+        values: '0+3x30'
+      - series: 'kafka_consumergroup_lag_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="realtime", topic="kyc.customers"}'
+        values: '5x30'
+      - series: 'kafka_consumergroup_current_offset_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="realtime", topic="kyc.customers"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ConsumerGroupStalled
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 12m
+        alertname: ConsumerGroupStalled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: payout
+              consumergroup: payout
+              topic: payout.requests
+            exp_annotations:
+              summary: "Consumer group payout has 4 unread message(s) on payout.requests and is not committing"
+              description: >-
+                Group payout has had lag on payout.requests with no committed progress for 15 minutes.
+                Check that the payout worker is running and in the group (kafka-consumer-groups.sh --describe
+                --group payout), its logs for a message it keeps retrying, and its dependencies (database,
+                Elasticsearch, SMTP).
+      - eval_time: 25m
+        alertname: ConsumerGroupStalled
+        exp_alerts: []
+
+  # high lag: notification stays above 1000 from 3m to 22m and fires after 10 minutes; kyc-projections' 5-minute spike
+  # never fires; screening-connect (Kafka Connect) is not a watched group.
+  - interval: 1m
+    input_series:
+      - series: 'kafka_consumergroup_lag_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="notification", topic="wallet.events"}'
+        values: '0x2 5000x19 10x10'
+      - series: 'kafka_consumergroup_lag_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="kyc-projections", topic="kyc.customers"}'
+        values: '0 2000x5 0x25'
+      - series: 'kafka_consumergroup_lag_sum{job="kafka-exporter", instance="kafka-exporter:9308", consumergroup="screening-connect", topic="screening-connect.offsets"}'
+        values: '9999x30'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ConsumerGroupLagHigh
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ConsumerGroupLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: notification
+              consumergroup: notification
+              topic: wallet.events
+            exp_annotations:
+              summary: "Consumer group notification is 5000 message(s) behind on wallet.events"
+              description: >-
+                Group notification has kept more than 1000 unread messages on wallet.events for 10 minutes.
+                The notification worker is slower than its producers: check its processing time and dependencies, and
+                run more replicas (up to the topic's partition count, 3 for domain topics).
+      - eval_time: 26m
+        alertname: ConsumerGroupLagHigh
+        exp_alerts: []
+
+  # outbox relay stuck: wallet-api (two replicas, one alert) stops publishing at 5m with 3 pending from 6m; it fires
+  # once nothing was published for 10 minutes plus the 5-minute "for". screening-api has pending rows and never
+  # published anything (no counter series): it fires too. payout-api always has a few pending but keeps publishing.
+  - interval: 1m
+    input_series:
+      - series: 'outbox_messages_pending{job="wallet/wallet-api", instance="a"}'
+        values: '0x5 3x25'
+      - series: 'outbox_messages_pending{job="wallet/wallet-api", instance="b"}'
+        values: '0x5 3x25'
+      - series: 'outbox_messages_published_total{job="wallet/wallet-api", instance="a", event_name="wallet.opened.v1", messaging_destination_name="wallet.events"}'
+        values: '5+1x5 10x25'
+      - series: 'outbox_messages_pending{job="screening/screening-api", instance="a"}'
+        values: '1x30'
+      - series: 'outbox_messages_pending{job="payout/payout-api", instance="a"}'
+        values: '2x30'
+      - series: 'outbox_messages_published_total{job="payout/payout-api", instance="a", event_name="payout.completed.v1", messaging_destination_name="payout.results"}'
+        values: '0+2x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OutboxRelayStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: screening
+              job: screening/screening-api
+            exp_annotations:
+              summary: "1 message(s) waiting in the screening outbox and none published"
+              description: >-
+                screening/screening-api reports pending outbox messages but has published none for 15 minutes, so its events are
+                not reaching Kafka. Check its logs for publish errors (outbox_messages_failed_total), that it reaches
+                kafka:9092, and that the relay is enabled (Messaging:Outbox); the rows are in outbox_messages in the
+                screening database.
+      - eval_time: 20m
+        alertname: OutboxRelayStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: screening
+              job: screening/screening-api
+            exp_annotations:
+              summary: "1 message(s) waiting in the screening outbox and none published"
+              description: >-
+                screening/screening-api reports pending outbox messages but has published none for 15 minutes, so its events are
+                not reaching Kafka. Check its logs for publish errors (outbox_messages_failed_total), that it reaches
+                kafka:9092, and that the relay is enabled (Messaging:Outbox); the rows are in outbox_messages in the
+                screening database.
+          - exp_labels:
+              severity: warning
+              service: wallet
+              job: wallet/wallet-api
+            exp_annotations:
+              summary: "3 message(s) waiting in the wallet outbox and none published"
+              description: >-
+                wallet/wallet-api reports pending outbox messages but has published none for 15 minutes, so its events are
+                not reaching Kafka. Check its logs for publish errors (outbox_messages_failed_total), that it reaches
+                kafka:9092, and that the relay is enabled (Messaging:Outbox); the rows are in outbox_messages in the
+                wallet database.
+
+  # outbox backlog growing: kyc-api's backlog passes 100 at 6m and keeps rising, so it fires after 10 minutes. A large
+  # but steady backlog (payout-api) does not fire.
+  - interval: 1m
+    input_series:
+      - series: 'outbox_messages_pending{job="kyc/kyc-api", instance="a"}'
+        values: '0+20x30'
+      - series: 'outbox_messages_pending{job="payout/payout-api", instance="a"}'
+        values: '500x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OutboxBacklogGrowing
+        exp_alerts: []   # pending, not firing yet
+      - eval_time: 17m
+        alertname: OutboxBacklogGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: kyc
+              job: kyc/kyc-api
+            exp_annotations:
+              summary: "340 message(s) pending in the kyc outbox and growing"
+              description: >-
+                The kyc/kyc-api outbox has held more than 100 pending messages, still growing, for 10 minutes: its events
+                reach Kafka late. Check the relay's publish duration and failures (outbox_publish_duration_seconds,
+                outbox_messages_failed_total) and the broker's health.
+
+  # outbox dead letters: partners-worker (two replicas, one alert) reports 2 dead-lettered rows from 3m to 7m; the alert
+  # fires at once and clears when an operator has re-armed them.
+  - interval: 1m
+    input_series:
+      - series: 'outbox_messages_dead_lettered_current{job="partners/partners-worker", instance="a"}'
+        values: '0x2 2x4 0x10'
+      - series: 'outbox_messages_dead_lettered_current{job="partners/partners-worker", instance="b"}'
+        values: '0x2 2x4 0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OutboxMessagesDeadLettered
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: OutboxMessagesDeadLettered
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: partners
+              job: partners/partners-worker
+            exp_annotations:
+              summary: "2 dead-lettered message(s) in the partners outbox"
+              description: >-
+                partners/partners-worker stopped trying to publish some outbox rows after Messaging:Outbox:MaxAttempts failures; the
+                events they carry never reach their consumers. Find them in outbox_messages in the partners
+                database, read the error in the service's logs, fix it and re-arm the rows (docs/manual/11-operations.md,
+                "Dead letters and replay").
+      - eval_time: 10m
+        alertname: OutboxMessagesDeadLettered
+        exp_alerts: []

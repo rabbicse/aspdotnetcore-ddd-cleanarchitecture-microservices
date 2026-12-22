@@ -1,9 +1,9 @@
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Notification.Application.Abstractions.Email;
-using Notification.Application.UseCases.Notifications.Repositories;
 using Notification.Application.UseCases.Notifications.Templates;
 using Notification.Domain.Notifications;
+using Notification.Domain.SeedWork;
 
 namespace Notification.Application.UseCases.Notifications.Commands;
 
@@ -13,13 +13,18 @@ namespace Notification.Application.UseCases.Notifications.Commands;
 /// <remarks>
 /// <list type="number">
 /// <item>Render first: a template that cannot be rendered fails before anything is recorded.</item>
-/// <item>Look the message up by its deduplication key (template and business fact, not the event id). Already
-/// <see cref="NotificationStatus.Sent"/>: not sent again, even if the fact came under a new event id.</item>
-/// <item>Otherwise start an attempt and record it <c>Sending</c> (commit) <b>before</b> the SMTP call, send with the
+/// <item>Look the message up by its <see cref="DeduplicationKey"/> (template and business fact, not the event id), or
+/// create it. The aggregate decides whether an attempt is needed (<see cref="CustomerNotification.TryBeginAttempt"/>):
+/// already <see cref="NotificationStatus.Sent"/> is not sent again, even if the fact came under a new event id.</item>
+/// <item>Otherwise record the attempt <c>Sending</c> (commit) <b>before</b> the SMTP call, send with the
 /// notification's stable <c>Message-ID</c>, then record <c>Sent</c> or the failure. Each record commits on its own
 /// (<see cref="INotificationRepository"/>), so a failure later in the event's handling does not erase it.</item>
 /// <item>A failed send is rethrown: the Kafka consumer retries the event with backoff and, after its last attempt,
 /// dead-letters it to <c>notification.dlq</c>.</item>
+/// <item>Two workers that start an attempt on the same notification at once (both loaded it <c>Failed</c>): the
+/// notification's version lets only the first record <c>Sending</c>. The other gets a
+/// <see cref="ConcurrencyConflictException"/> <b>before</b> it sends and rethrows it; the consumer's retry loads the
+/// notification again and finds it <c>Sent</c>.</item>
 /// </list>
 /// <para>
 /// The crash window: the mail server accepted the message and the process died before <c>Sent</c> was committed.
@@ -42,33 +47,39 @@ public sealed partial class SendNotificationCommandHandler(
         ArgumentNullException.ThrowIfNull(request);
 
         var content = NotificationTemplates.Render(request.Template, request.Data);
+        var key = DeduplicationKey.Create(request.Template, request.Reference);
 
-        var notification = await notifications
-            .FindAsync(request.DeduplicationKey, cancellationToken)
-            .ConfigureAwait(false);
+        var notification = await notifications.FindAsync(key, cancellationToken).ConfigureAwait(false);
+        var isNew = notification is null;
+        notification ??= CustomerNotification.Create(
+            key, request.SourceEventId, request.SourceEventName, request.CustomerId, timeProvider.GetUtcNow());
 
-        if (notification is { Status: NotificationStatus.Sent })
+        switch (notification.TryBeginAttempt(timeProvider.GetUtcNow()))
         {
-            LogAlreadySent(logger, request.Template, request.SourceEventId, notification.Id);
-            return SendNotificationOutcome.AlreadySent;
-        }
-
-        if (notification is null)
-        {
-            notification = CustomerNotification.Create(
-                request.DeduplicationKey, request.SourceEventId, request.SourceEventName, request.CustomerId,
-                request.Template, timeProvider.GetUtcNow());
-            notification.BeginAttempt(timeProvider.GetUtcNow());
-            await notifications.AddAsync(notification, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            if (notification.BeginAttempt(timeProvider.GetUtcNow()))
-            {
+            case AttemptStart.NotNeeded:
+                LogAlreadySent(logger, request.Template, request.SourceEventId, notification.Id);
+                return SendNotificationOutcome.AlreadySent;
+            case AttemptStart.Resending:
                 LogResendingUncertain(logger, request.Template, request.SourceEventId, notification.Id, notification.Attempts);
-            }
+                break;
+        }
 
-            await notifications.UpdateAsync(notification, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (isNew)
+            {
+                await notifications.AddAsync(notification, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await notifications.UpdateAsync(notification, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // Nothing was sent: the consumer retries the event and finds what the other worker recorded.
+            LogLostRace(logger, request.Template, request.SourceEventId);
+            throw;
         }
 
         try
@@ -90,9 +101,38 @@ public sealed partial class SendNotificationCommandHandler(
 
         notification.RecordSent(timeProvider.GetUtcNow());
         // The email is out: record it even if the consumer is stopping, or a retry would send it again.
-        await notifications.UpdateAsync(notification, CancellationToken.None).ConfigureAwait(false);
+        await RecordSentAsync(notification, key, CancellationToken.None).ConfigureAwait(false);
         LogSent(logger, request.Template, request.SourceEventId, notification.Id, notification.Attempts);
         return SendNotificationOutcome.Sent;
+    }
+
+    /// <summary>
+    /// Saves <c>Sent</c>. If another worker changed the row while this email was on its way (it began a resend of an
+    /// attempt it found unfinished), the version check refuses the save; the email is out all the same, so the row is
+    /// read again and confirmed sent (<see cref="CustomerNotification.ConfirmSent"/>), or the retry would send it again.
+    /// </summary>
+    private async Task RecordSentAsync(CustomerNotification notification, DeduplicationKey key, CancellationToken cancellationToken)
+    {
+        const int maxConfirmations = 3;
+        for (var confirmation = 0; ; confirmation++)
+        {
+            try
+            {
+                await notifications.UpdateAsync(notification, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (ConcurrencyConflictException) when (confirmation < maxConfirmations)
+            {
+                var current = await notifications.FindAsync(key, cancellationToken).ConfigureAwait(false);
+                if (current is null || !current.ConfirmSent(timeProvider.GetUtcNow()))
+                {
+                    return;
+                }
+
+                LogConfirmedAfterRace(logger, current.Id);
+                notification = current;
+            }
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Sent {Template} for event {EventId} (notification {NotificationId}, attempt {Attempts})")]
@@ -106,4 +146,10 @@ public sealed partial class SendNotificationCommandHandler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sending {Template} for event {EventId} failed (notification {NotificationId}, attempt {Attempts})")]
     private static partial void LogSendFailed(ILogger logger, NotificationTemplate template, Guid eventId, Guid notificationId, int attempts);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notification {NotificationId} changed while its email was on its way; recorded it as sent")]
+    private static partial void LogConfirmedAfterRace(ILogger logger, Guid notificationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Not sending {Template} for event {EventId}: another worker started the same notification first; the consumer retries")]
+    private static partial void LogLostRace(ILogger logger, NotificationTemplate template, Guid eventId);
 }

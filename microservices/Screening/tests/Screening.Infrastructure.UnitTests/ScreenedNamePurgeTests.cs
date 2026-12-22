@@ -4,14 +4,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Screening.Application.IntegrationEvents;
-using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Application.UseCases.Screenings.Retention;
 using Screening.Domain.ScreeningChecks;
+using Screening.Domain.SeedWork;
 using Screening.Infrastructure.Persistence;
 
 namespace Screening.Infrastructure.UnitTests;
 
-/// <summary>The name purge (repository statement and background service) on the write model on SQLite.</summary>
+/// <summary>The name purge (repository candidates, aggregate transition and background service) on the write model on SQLite.</summary>
 public class ScreenedNamePurgeTests
 {
     private static readonly DateTime Now = new(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
@@ -67,7 +67,7 @@ public class ScreenedNamePurgeTests
         var old = Customer("Ivan", "Sanctioned", Now.AddDays(-31));
         var young = Customer("Rahim", "Uddin", Now.AddDays(-29));
         var transfer = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(),
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(),
             Now.AddDays(-40), Now.AddDays(-40));
         await SaveAsync(store, old, young, transfer);
 
@@ -107,7 +107,7 @@ public class ScreenedNamePurgeTests
     }
 
     [Fact]
-    public async Task One_statement_erases_at_most_a_batch_oldest_first()
+    public async Task The_candidates_are_at_most_a_batch_oldest_first()
     {
         await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
         var oldest = Customer("Rahim", "Uddin", Now.AddDays(-50));
@@ -117,10 +117,61 @@ public class ScreenedNamePurgeTests
 
         await using var scope = store.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IScreeningCheckRepository>();
-        Assert.Equal(2, await repository.ForgetNamesScreenedBeforeAsync(Now.AddDays(-30), Now, batchSize: 2));
+        var candidates = await repository.ListHoldingNameScreenedBeforeAsync(Now.AddDays(-30), batchSize: 2);
 
-        Assert.Null((await LoadAsync(store, oldest.Id)).ScreenedName);
-        Assert.Null((await LoadAsync(store, older.Id)).ScreenedName);
-        Assert.NotNull((await LoadAsync(store, old.Id)).ScreenedName);
+        Assert.Equal(new[] { oldest.Id, older.Id }, candidates.Select(check => check.Id).ToArray());
+    }
+
+    [Fact]
+    public async Task The_candidate_filter_selects_exactly_the_checks_the_policy_finds_due()
+    {
+        // The SQL filter and NameRetentionPolicy.IsDue on the same rows, edges included: exactly 30 days (not due), a
+        // tick past (due), a name already erased and a transfer check (never due).
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var policy = NameRetentionPolicy.Default;
+        var erased = Customer("Ivan", "Sanctioned", Now.AddDays(-45));
+        erased.ForgetName(Now.AddDays(-10));
+        var checks = new[]
+        {
+            Customer("Rahim", "Uddin", Now.AddDays(-90)),
+            Customer("Rahim", "Uddin", Now.AddDays(-30).AddTicks(-10)),
+            Customer("Rahim", "Uddin", Now.AddDays(-30)),
+            Customer("Rahim", "Uddin", Now.AddDays(-29)),
+            Customer("Rahim", "Uddin", Now.AddDays(1)),
+            erased,
+            ScreeningCheck.ScreenTransfer(
+                Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null,
+                Guid.NewGuid(), Now.AddDays(-60), Now.AddDays(-60)),
+        };
+        await SaveAsync(store, checks);
+
+        await using var scope = store.CreateScope();
+        var candidates = await scope.ServiceProvider.GetRequiredService<IScreeningCheckRepository>()
+            .ListHoldingNameScreenedBeforeAsync(policy.ErasableBefore(Now), batchSize: 100);
+
+        var due = checks.Where(check => policy.IsDue(check, Now)).Select(check => check.Id).Order().ToList();
+        Assert.Equal(2, due.Count);
+        Assert.Equal(due, candidates.Select(check => check.Id).Order().ToList());
+    }
+
+    [Fact]
+    public async Task A_name_erased_by_someone_else_first_cannot_be_erased_again()
+    {
+        // Another replica (or a customer deletion) loaded the same check before this run erased it: its save matches
+        // nothing (screened_name is the concurrency token), so the first erasure and its time stand.
+        await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
+        var check = Customer("Ivan", "Sanctioned", Now.AddDays(-31));
+        await SaveAsync(store, check);
+
+        await using var other = store.CreateScope();
+        var stale = await other.ServiceProvider.GetRequiredService<IScreeningCheckRepository>()
+            .ListHoldingNameScreenedBeforeAsync(Now.AddDays(-30), batchSize: 10);
+
+        Assert.Equal(1, await Service(store, batchSize: 10).RunOnceAsync(CancellationToken.None));
+
+        Assert.True(Assert.Single(stale).ForgetNameIfDue(NameRetentionPolicy.Default, Now.AddMinutes(5)));
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => other.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync());
+        Assert.Equal(Now, (await LoadAsync(store, check.Id)).NameErasedOnUtc);
     }
 }

@@ -7,4 +7,10 @@
     <PackageReference Include="Mehedi.Core.SharedKernel" />
   </ItemGroup>
 
+  <!-- WalletAccount.TopUp and ReceiveTransfer are internal: only TopUp.Complete and Transfer.Complete credit a wallet.
+       The domain's own tests check their rules directly; every other test goes through the owning aggregate. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wallet.Domain.UnitTests" />
+  </ItemGroup>
+
 </Project>

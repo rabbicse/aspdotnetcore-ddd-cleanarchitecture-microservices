@@ -1,0 +1,141 @@
+# Prometheus alerting rules for the messaging backbone, every service (loaded through rule_files in ../prometheus.yml;
+# mounted at /etc/prometheus/alerts). No Alertmanager: firing alerts show in Prometheus (/alerts) and Grafana only.
+#
+# Two sources:
+# - kafka-exporter (danielqsj/kafka-exporter, compose.observability.yml, job "kafka-exporter"): the end offset of every
+#   topic partition (kafka_topic_partition_current_offset) and each consumer group's committed offset and lag per topic
+#   (kafka_consumergroup_current_offset_sum, kafka_consumergroup_lag_sum).
+# - the outbox relay of Mehedi.EventBus.Outbox (meter "Mehedi.EventBus.Outbox", exported over OTLP by kyc-api,
+#   wallet-api, screening-api, payout-api and partners-worker; job "<namespace>/<service>"): outbox_messages_pending,
+#   outbox_messages_published_total, outbox_messages_dead_lettered_current. Notification and Accounting publish nothing
+#   (no outbox), so they have no outbox series.
+#
+# The `service` label is derived from the topic (wallet.dlq -> wallet), the consumer group (kyc-screening -> kyc) or the
+# job (wallet/wallet-api -> wallet). Dead letters are critical: nothing reads a dead-letter topic, so the message's
+# effect never happens until a person replays it (docs/manual/11-operations.md, "Dead letters and replay").
+#
+# Consumer groups watched (docs/events.md): kyc-projections, kyc-screening, screening, screening-indexer, wallet, payout,
+# partners, notification, accounting, audit-trail, analytics. Not realtime (it commits nothing) nor Kafka Connect's
+# screening-connect.
+#
+# Unit tests: messaging.rules.test.yml (promtool test rules; see devops/README.md "Alerts").
+
+groups:
+  - name: messaging
+    rules:
+      # A consumer gave up on a message after its retries and published it to its <service>.dlq topic (or
+      # kyc.customers.dlq). The end offset of a dead-letter topic only moves when that happens. Fires at once and
+      # resolves 15 minutes after the last dead letter; the message itself stays on the topic for 30 days.
+      - alert: MessagesDeadLettered
+        expr: >-
+          label_replace(
+            sum by (topic) (delta(kafka_topic_partition_current_offset{topic=~".+[.]dlq"}[15m])) > 0,
+            "service", "$1", "topic", "([^.]+)[.].*"
+          )
+        labels:
+          severity: critical
+        annotations:
+          summary: "Message(s) dead-lettered on {{ $labels.topic }} in the last 15 minutes"
+          description: >-
+            A {{ $labels.service }} consumer gave up on a message after its retries and published it to
+            {{ $labels.topic }}; the partition moved on, so what that message should have done has not happened. Nothing
+            reads a dead-letter topic: read it with its headers (dlq-error, dlq-source-topic, dlq-consumer, dlq-attempts),
+            fix the cause and replay it to dlq-source-topic with its original key and headers
+            (docs/manual/11-operations.md, "Dead letters and replay").
+
+      # A group has lag on a topic and its committed offsets have not moved for 10 minutes: the worker is down, stuck in
+      # a retry loop, or no longer in the group.
+      - alert: ConsumerGroupStalled
+        expr: >-
+          label_replace(
+            max by (consumergroup, topic) (kafka_consumergroup_lag_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|wallet-activity|payout|partners|notification|accounting|audit-trail|analytics"}) > 0
+            unless on (consumergroup, topic)
+            max by (consumergroup, topic) (delta(kafka_consumergroup_current_offset_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|wallet-activity|payout|partners|notification|accounting|audit-trail|analytics"}[10m])) > 0,
+            "service", "$1", "consumergroup", "([^-]+).*"
+          )
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer group {{ $labels.consumergroup }} has {{ $value }} unread message(s) on {{ $labels.topic }} and is not committing"
+          description: >-
+            Group {{ $labels.consumergroup }} has had lag on {{ $labels.topic }} with no committed progress for 15 minutes.
+            Check that the {{ $labels.service }} worker is running and in the group (kafka-consumer-groups.sh --describe
+            --group {{ $labels.consumergroup }}), its logs for a message it keeps retrying, and its dependencies (database,
+            Elasticsearch, SMTP).
+
+      # A group is consuming but stays far behind: more than 1000 unread messages on a topic for 10 minutes.
+      - alert: ConsumerGroupLagHigh
+        expr: >-
+          label_replace(
+            max by (consumergroup, topic) (kafka_consumergroup_lag_sum{consumergroup=~"kyc-projections|kyc-screening|screening|screening-indexer|wallet|wallet-activity|payout|partners|notification|accounting|audit-trail|analytics"}) > 1000,
+            "service", "$1", "consumergroup", "([^-]+).*"
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Consumer group {{ $labels.consumergroup }} is {{ $value }} message(s) behind on {{ $labels.topic }}"
+          description: >-
+            Group {{ $labels.consumergroup }} has kept more than 1000 unread messages on {{ $labels.topic }} for 10 minutes.
+            The {{ $labels.service }} worker is slower than its producers: check its processing time and dependencies, and
+            run more replicas (up to the topic's partition count, 3 for domain topics).
+
+      # Messages are waiting in a service's outbox and the relay has published nothing for 10 minutes: Kafka is
+      # unreachable from the service, the relay is off or crashed, or every pending row is failing.
+      - alert: OutboxRelayStuck
+        expr: >-
+          label_replace(
+            max by (job) (outbox_messages_pending) > 0
+            unless on (job)
+            sum by (job) (increase(outbox_messages_published_total[10m])) > 0,
+            "service", "$1", "job", "([^/]+)/.*"
+          )
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} message(s) waiting in the {{ $labels.service }} outbox and none published"
+          description: >-
+            {{ $labels.job }} reports pending outbox messages but has published none for 15 minutes, so its events are
+            not reaching Kafka. Check its logs for publish errors (outbox_messages_failed_total), that it reaches
+            kafka:9092, and that the relay is enabled (Messaging:Outbox); the rows are in outbox_messages in the
+            {{ $labels.service }} database.
+
+      # The outbox keeps growing: more than 100 pending and still rising. The relay publishes, but slower than the
+      # service stages events (a slow broker, a backlog after an outage).
+      - alert: OutboxBacklogGrowing
+        expr: >-
+          label_replace(
+            max by (job) (outbox_messages_pending) > 100
+            and on (job)
+            max by (job) (delta(outbox_messages_pending[10m])) > 0,
+            "service", "$1", "job", "([^/]+)/.*"
+          )
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} message(s) pending in the {{ $labels.service }} outbox and growing"
+          description: >-
+            The {{ $labels.job }} outbox has held more than 100 pending messages, still growing, for 10 minutes: its events
+            reach Kafka late. Check the relay's publish duration and failures (outbox_publish_duration_seconds,
+            outbox_messages_failed_total) and the broker's health.
+
+      # The relay gave up on outbox rows after Messaging:Outbox:MaxAttempts failed publishes; they stay in
+      # outbox_messages, marked dead-lettered, and are never published without an operator.
+      - alert: OutboxMessagesDeadLettered
+        expr: >-
+          label_replace(
+            max by (job) (outbox_messages_dead_lettered_current) > 0,
+            "service", "$1", "job", "([^/]+)/.*"
+          )
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} dead-lettered message(s) in the {{ $labels.service }} outbox"
+          description: >-
+            {{ $labels.job }} stopped trying to publish some outbox rows after Messaging:Outbox:MaxAttempts failures; the
+            events they carry never reach their consumers. Find them in outbox_messages in the {{ $labels.service }}
+            database, read the error in the service's logs, fix it and re-arm the rows (docs/manual/11-operations.md,
+            "Dead letters and replay").

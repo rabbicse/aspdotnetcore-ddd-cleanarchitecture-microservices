@@ -26,10 +26,11 @@ Never:
 
 ```text
 src/
-├── Core/Partners.Domain                     CardCharges/ (CardCharge, CardChargeOutcome, CardDeclineReasons, events,
-│                                            ICardChargeRepository), BankPayments/ (BankPayment, BankPaymentOutcome,
-│                                            BankBehaviour, BankCodes, FakeBankRules, events, IBankPaymentRepository),
-│                                            SeedWork (AggregateRoot, DomainException, MoneyRules)
+├── Core/Partners.Domain                     CardCharges/ (CardCharge, CardChargeOutcome, CardRepeat, CardDeclineReasons,
+│                                            FakeCardRules, events, ICardChargeRepository), BankPayments/ (BankPayment,
+│                                            BankPaymentOutcome, BankBehaviour, BankCall, BankCodes, FakeBankRules,
+│                                            events, IBankPaymentRepository), SeedWork (AggregateRoot, DomainException,
+│                                            ConcurrencyConflictException, Money)
 ├── Application/Partners.Application         UseCases/CardCharges (ChargeCardCommand, CardGatewayOptions),
 │                                            UseCases/BankPayments (PayToBankCommand, FakeBankOptions), Randomness
 │                                            (BankRandomSource, CardRandomSource), IntegrationEvents (contract,
@@ -46,8 +47,8 @@ src/
 
 | Aggregate | Key | State | Behaviour |
 |---|---|---|---|
-| `CardCharge` | `TopUpId` (= `Id`) | `WalletId`, `Amount`, `Currency`, `Outcome` (`Approved` / `Declined`), `Reference` (`fake-card-{topUpId:N}`), `ReasonCode`, `Requests`, `FirstRequestedAt`, `AnsweredAt` | `Charge(topUpId, walletId, amount, currency, decline, now)` decides once and raises the answer; `Repeat(amount, currency, now)` re-raises the stored answer with its original time, or raises a not-stored decline `idempotency-key-mismatch` for another amount or currency |
-| `BankPayment` | `IdempotencyKey` (= `Id`, the payout id) | `Amount`, `Currency`, `Calls`, `Outcome` (`Accepted` / `Declined`, or none yet), `BankReference` (`FB-` + 16 hex), `Code`, `AnsweredAttempt`, `FirstCallAt`, `AnsweredAt` | `Open(payoutId, amount, currency, now)`; `Call(attempt, amount, currency, decide, now)` counts the call, then answers (below) |
+| `CardCharge` | `TopUpId` (= `Id`) | `WalletId`, `Amount` (`Money`), `Outcome` (`Approved` / `Declined`), `Reference` (`fake-card-{topUpId:N}`), `ReasonCode`, `Requests`, `FirstRequestedAt`, `AnsweredAt`, `Version` | `Charge(topUpId, walletId, Money amount, decline, now)` decides once and raises the answer; `Repeat(Money amount, now)` returns a `CardRepeat` (`Repeated` / `KeyMismatch`, outcome, reason): it re-raises the stored answer with its original time, or raises a not-stored decline `idempotency-key-mismatch` for another amount or currency |
+| `BankPayment` | `IdempotencyKey` (= `Id`, the payout id) | `Amount` (`Money`), `Calls`, `Outcome` (`Accepted` / `Declined`, or none yet), `BankReference` (`FB-` + 16 hex), `Code`, `AnsweredAttempt`, `FirstCallAt`, `AnsweredAt`, `Version` | `Open(payoutId, Money amount, now)`; `Call(attempt, Money amount, decide, now)` counts the call, then answers (below) and returns a `BankCall` (`Decided` / `Repeated` / `KeyReused`, the behaviour when decided) |
 
 `BankPayment.Call`:
 
@@ -79,14 +80,20 @@ stateDiagram-v2
 
 A `CardCharge` is final from its first request: `Approved` or `Declined`, re-sent for every repeat.
 
+`Money` (`SeedWork`) is a value object (`Create` checks a positive amount and an upper-case ISO 4217 code; the
+validators reuse `Money.IsCurrencyCode`), mapped as an EF complex property on the same `amount` / `currency` columns.
+Both aggregates carry a `version` concurrency token bumped by every change (`Repeat` and `Call` are read-modify-write
+too); the unit of work turns a stale version or a duplicate key into `ConcurrencyConflictException`, and the
+consumer's retry reloads.
+
 ## 4. Application layer
 
 Pipeline: `LoggingBehavior` (Mehedi.Application.SharedKernel) → `ValidationBehavior` (local) → handler.
 
 | Request | Validator | Handler | Result |
 |---|---|---|---|
-| `ChargeCardCommand(TopUpId, WalletId, Amount, Currency)` | ids not empty, amount > 0, currency 3 letters | `ChargeCardCommandHandler`: first request → `CardCharge.Charge` (declined when a `CardRandomSource` sample falls under `DeclineRate`); a known id → `Repeat` | `CardChargeResult(Outcome, ReasonCode, Repeated)` |
-| `PayToBankCommand(PayoutId, Attempt, Amount, Currency, BeneficiaryRef)` | id not empty, attempt > 0, amount > 0, currency 3 letters, beneficiary 1-128 characters | `PayToBankCommandHandler`: finds or opens the `BankPayment`, `Call` with `FakeBankRules.Decide` and two `BankRandomSource` samples | `BankPaymentResult(Behaviour, Calls)` (`Behaviour` null for a re-sent or refused answer) |
+| `ChargeCardCommand(TopUpId, WalletId, Amount, Currency)` | ids not empty, amount > 0, currency 3 letters | `ChargeCardCommandHandler`: first request → `CardCharge.Charge` (declined when `FakeCardRules.Declines(DeclineRate, sample)` for a `CardRandomSource` sample); a known id → `Repeat` | `CardChargeResult(Outcome, ReasonCode, Repeated)` |
+| `PayToBankCommand(PayoutId, Attempt, Amount, Currency, BeneficiaryRef)` | id not empty, attempt > 0, amount > 0, currency 3 letters, beneficiary 1-128 characters | `PayToBankCommandHandler`: finds or opens the `BankPayment`, `Call` with `FakeBankRules.Decide` and two `BankRandomSource` samples | `BankPaymentResult(Result, Behaviour, Calls)` (`Result` from `BankCall`; `Behaviour` null for a re-sent or refused answer) |
 
 A failed validation throws: the consumer retries, then dead-letters to `partners.dlq`. Ports: `ICardChargeRepository`,
 `IBankPaymentRepository`, `IUnitOfWork`, `IIntegrationEventMapper`, `TimeProvider`.
@@ -145,7 +152,7 @@ sequenceDiagram
     participant R as Outbox relay (Partners.Worker)
     W->>K: wallet.card-charge-requested.v1 on partners.card-charge-requests (key topUpId)
     K->>C: group partners
-    C->>DB: fake_card.charges row for topUpId? Repeat : Charge (approve, or decline at DeclineRate)
+    C->>DB: fake_card.charges row for topUpId? Repeat : Charge (approve, or decline by FakeCardRules at DeclineRate)
     C->>DB: answer staged in outbox_messages (stable id) + inbox row, one SaveChanges
     R->>K: partners.card-charge-approved.v1 / -declined.v1 on partners.card-charge-results
     K-->>W: Wallet.Worker credits or declines the top-up
@@ -183,7 +190,7 @@ A `FLAKY-` payout gets `partners.bank-payment-unavailable.v1` for attempts 1 and
 |---|---|---|
 | Kafka consumers (Mehedi.EventBus) | group `partners` on the two request topics | 5 attempts, then `partners.dlq` |
 | Outbox relay (Mehedi.EventBus.Outbox) | publishes the answers; here in the worker (`Messaging:Outbox:RelayEnabled`), as there is no API | leases, batch 50, ordered per key |
-| Migrations | applied at start when `Database:MigrateOnStartup` (on in `Docker`) | |
+| Migrations | applied once by `partners-migrate` (`--migrate`) in compose; on start when `Database:MigrateOnStartup` | |
 
 ## 10. Configuration
 

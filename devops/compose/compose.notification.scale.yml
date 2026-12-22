@@ -1,0 +1,7 @@
+# Scale overlay for notification (see compose.scale.yml): worker replicas. The message sandbox stays single (an in-memory
+# inbox) with its host ports.
+
+services:
+  notification-worker:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}

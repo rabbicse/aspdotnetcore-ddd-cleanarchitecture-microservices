@@ -88,7 +88,7 @@ Facts (`analytics`, `ReplacingMergeTree`, `ORDER BY (event_name, occurred_on, ev
 | Table | From | Columns besides `event_id`, `event_name`, `occurred_on`, `recorded_on` |
 |---|---|---|
 | `customer_events` | `kyc.customer-*.v1` | `customer_id`, `status` (created/updated), `document_kind` (document uploaded) |
-| `wallet_operations` | `wallet.events` | `operation` (`wallet-opened`, `top-up`, `transfer-completed`, `transfer-rejected`, `withdrawal-completed`, `withdrawal-failed`), `wallet_id`, `customer_id`, `operation_id` (the wallet, top-up, transfer or withdrawal id), `counterparty_wallet_id`, `counterparty_customer_id`, `amount`, `currency`, `reason_code` |
+| `wallet_operations` | `wallet.events` | `operation` (`wallet-opened`, `top-up`, `top-up-declined`, `transfer-completed`, `transfer-rejected`, `withdrawal-completed`, `withdrawal-failed`), `wallet_id`, `customer_id`, `operation_id` (the wallet, top-up, transfer or withdrawal id), `counterparty_wallet_id`, `counterparty_customer_id`, `amount`, `currency`, `reason_code` |
 | `transfer_requests` | `wallet.transfer-screening-requested.v1` | `transfer_id`, sender and recipient wallet and customer ids, `amount`, `currency` |
 | `payout_requests` | `wallet.payout-requested.v1` | `withdrawal_id`, `wallet_id`, `amount`, `currency` |
 | `payout_results` | `payout.succeeded/failed.v1` | `payout_id`, `withdrawal_id`, `outcome`, `attempts`, `reason_code` |
@@ -192,7 +192,24 @@ Delivery is at least once (outbox relays, rebalances, a crash before the offset 
    event id (a re-sent screening request, a replayed outbox row) still counts once. This is the "idempotent on
    business state" rule of the other services, applied to analytics.
 
+With the ha overlay a fourth layer works on insert: each insert carries `insert_deduplication_token` = a hash of its
+table and event ids, so the retry of a batch that did reach ClickHouse (the consumer retries with a new
+`recorded_on`) is dropped whole by the `ReplicatedReplacingMergeTree` instead of adding copies for `FINAL` to hide.
+
 The integration tests insert the same batch twice and then again under new event ids, and the numbers do not move.
+They run once on a plain server and once on `Replicated` databases (one replica with an embedded Keeper), where they
+also check the engines and that a retried insert adds no rows.
+
+### Replicated (the ha overlay)
+
+`analytics-init` creates `analytics`, `analytics_daily` (and KYC's `kyc`) with the `Replicated` engine on both
+replicas (`CLICKHOUSE_REPLICATED=true`). `Migrate` reads each database's engine and creates `ReplicatedReplacingMergeTree`
+tables in a `Replicated` one (default Keeper path), the plain engines elsewhere; every statement, the dropped and
+recreated refreshable views included, reaches the other replica through the database's DDL log. In a `Replicated`
+database ClickHouse runs each refresh on one replica at a time, appending to a replicated versions table, so both
+replicas answer the same aggregates. `ANALYTICS_CLICKHOUSE_ADDR` takes a comma-separated list of replicas
+(`clickhouse:9000,clickhouse-2:9000`; round robin, a replica that does not answer is skipped). A replica that was
+down answers from its own copy while it catches up (`ClickHouseReplicationDelayHigh` if that takes long).
 
 ### Least privilege
 
@@ -352,7 +369,7 @@ internal/testsupport       Testcontainers ClickHouse (runs the real init script)
 
 | Variable | Default | |
 |---|---|---|
-| `ANALYTICS_CLICKHOUSE_ADDR` | `localhost:19000` | native protocol |
+| `ANALYTICS_CLICKHOUSE_ADDR` | `localhost:19000` | native protocol; a comma-separated list of replicas with ha |
 | `ANALYTICS_CLICKHOUSE_DATABASE` / `_DAILY_DATABASE` | `analytics` / `analytics_daily` | |
 | `ANALYTICS_CLICKHOUSE_WRITER_USER` / `_PASSWORD` | `analytics_writer` / required | consumer |
 | `ANALYTICS_CLICKHOUSE_READER_USER` / `_PASSWORD` | `analytics_reader` / required | API |

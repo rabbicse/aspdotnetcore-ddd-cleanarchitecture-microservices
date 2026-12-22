@@ -5,6 +5,8 @@ using NSubstitute;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
+using Wallet.Application.Sagas;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.TopUps;
@@ -41,6 +43,21 @@ internal sealed class Ports
 
     public ILedger Ledger { get; } = Substitute.For<ILedger>();
 
+    public ITransferReceiptRepository Receipts { get; } = Substitute.For<ITransferReceiptRepository>();
+
+    /// <summary>Where customers live: one physical shard unless a test says otherwise.</summary>
+    public IShardTopology Topology { get; } = Substitute.For<IShardTopology>();
+
+    public ShardingOptions Sharding { get; } = new();
+
+    /// <summary>Every wallet on the scope's shard: the wallet repository.</summary>
+    public IWalletDirectory Directory => new LocalWalletDirectory(Wallets);
+
+    public SagaOptions Sagas { get; } = new();
+
+    /// <summary>The query side's port (the read connection): what every query handler reads.</summary>
+    public IWalletReadStore Reads { get; } = Substitute.For<IWalletReadStore>();
+
     public InMemoryIdempotencyStore Idempotency { get; } = new();
 
     public IdempotencyOptions IdempotencySettings { get; } = new();
@@ -55,20 +72,25 @@ internal sealed class Ports
     public Ports()
     {
         SaveSucceeds();
+        Topology.ShareAPhysicalShard(Arg.Any<Guid>(), Arg.Any<Guid>()).Returns(true);
     }
 
-    /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository.</summary>
+    /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository and the read store.</summary>
     public WalletAccount Wallet(long balance = 0, string? ownerId = null)
     {
-        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), Clock, ownerId);
+        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), Clock, ownerId, Clock.GetUtcNow().UtcDateTime);
         if (balance > 0)
         {
-            wallet.TopUp(Guid.NewGuid(), Money.Of(balance), Clock);
+            // Funded the public way: an approved card top-up (WalletAccount.TopUp is internal to the domain).
+            TopUp.Request(Guid.NewGuid(), wallet, Money.Of(balance), Clock)
+                .Complete(wallet, Money.Of(balance), "seed", Clock);
         }
 
         wallet.ClearDomainEvents();
         Wallets.GetAsync(wallet.Id, Arg.Any<CancellationToken>()).Returns(wallet);
         Wallets.GetByCustomerIdAsync(wallet.CustomerId, Arg.Any<CancellationToken>()).Returns(wallet);
+        Reads.GetWalletAsync(wallet.Id, Arg.Any<CancellationToken>()).Returns(wallet);
+        Reads.GetWalletByCustomerAsync(wallet.CustomerId, Arg.Any<CancellationToken>()).Returns(wallet);
         return wallet;
     }
 

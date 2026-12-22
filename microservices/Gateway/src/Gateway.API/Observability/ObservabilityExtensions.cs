@@ -62,6 +62,7 @@ public static class ObservabilityExtensions
                 .AddHttpClientInstrumentation())
             .WithMetrics(metrics => metrics
                 .AddMeter(RateLimitingMeterName)
+                .AddMeter(RateLimiting.TokenBucketStore.MeterName) // shared-store fallbacks
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation())

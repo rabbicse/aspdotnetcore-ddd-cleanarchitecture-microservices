@@ -30,7 +30,7 @@ internal sealed class AccountingQueries(AccountingDbContext dbContext) : IAccoun
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return [.. rows.Select(row => new AccountTotals(row.AccountCode, row.Currency, row.Debits, row.Credits))];
+        return [.. rows.Select(row => new AccountTotals(row.AccountCode, row.Currency.Code, row.Debits, row.Credits))];
     }
 
     public async Task<JournalEntryDto?> GetEntryAsync(Guid entryId, CancellationToken cancellationToken)
@@ -55,7 +55,12 @@ internal sealed class AccountingQueries(AccountingDbContext dbContext) : IAccoun
         var entries = dbContext.JournalEntries.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(filter.Kind))
         {
-            entries = entries.Where(entry => entry.Kind == filter.Kind);
+            if (!EntryKind.TryParse(filter.Kind, out var kind))
+            {
+                return new PagedDto<JournalEntryDto>([], page, pageSize, 0); // no entry has an unknown kind
+            }
+
+            entries = entries.Where(entry => entry.Kind == kind);
         }
 
         if (filter.SourceId is { } sourceId)
@@ -121,7 +126,7 @@ internal sealed class AccountingQueries(AccountingDbContext dbContext) : IAccoun
                 .GroupBy(row => row.WalletId)
                 .Select(group => group.First())
                 .OrderBy(row => row.WalletId)
-                .Select(row => new WalletBalanceComparison(row.WalletId, row.Id, row.AsOf, row.Currency, row.Balance, row.Ledger)),
+                .Select(row => new WalletBalanceComparison(row.WalletId, row.Id, row.AsOf, row.Currency.Code, row.Balance, row.Ledger)),
         ];
     }
 
@@ -153,7 +158,7 @@ internal sealed class AccountingQueries(AccountingDbContext dbContext) : IAccoun
             .. rows.Select(row => new OpenItem(
                 row.SourceId,
                 wallets.FirstOrDefault(wallet => wallet.SourceId == row.SourceId)?.WalletId,
-                row.Currency,
+                row.Currency.Code,
                 row.Net,
                 row.Since)),
         ];
@@ -209,11 +214,11 @@ internal sealed class AccountingQueries(AccountingDbContext dbContext) : IAccoun
 
     private static JournalEntryDto ToDto(JournalEntry entry, Dictionary<Guid, Guid> reversals) => new(
         entry.Id,
-        entry.Kind,
+        entry.Kind.Code,
         entry.SourceId,
         entry.SourceEvent,
         entry.SourceEventId,
-        entry.Currency,
+        entry.Currency.Code,
         entry.Amount,
         entry.EffectiveAt,
         entry.RecordedAt,

@@ -85,6 +85,26 @@ public sealed class KurrentEventStreamStoreTests(EventStoreDbFixture eventStore)
     }
 
     [Fact]
+    public async Task An_append_repeated_at_its_expected_revision_after_it_was_written_succeeds_without_a_second_copy()
+    {
+        // What EventStoreRetry relies on: the first attempt was written, its answer lost on a leader change, and the
+        // same events are appended again at the same expected revision.
+        var stream = NewStream();
+        await Store.AppendAsync(stream, ExpectedRevision.NoStream, [Event()], default);
+        var change = new[] { Event("Second"), Event("Third") };
+
+        var first = await Store.AppendAsync(stream, 0, change, default);
+        var repeated = await Store.AppendAsync(stream, 0, change, default);
+
+        Assert.Equal(2, first);
+        Assert.Equal(first, repeated);
+        Assert.Equal(3, (await Store.ReadStreamAsync(stream, default)).Count);
+
+        // Other events at that revision are still a concurrency conflict.
+        await Assert.ThrowsAsync<WrongExpectedRevisionException>(() => Store.AppendAsync(stream, 0, [Event()], default));
+    }
+
+    [Fact]
     public async Task The_subscription_catches_up_after_a_position_then_follows_live_appends_of_its_prefix_only()
     {
         var before = NewStream();

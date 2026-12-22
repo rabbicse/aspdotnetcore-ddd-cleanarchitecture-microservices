@@ -53,7 +53,7 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Documents:S3:UploadUrlLifetime` / `DownloadUrlLifetime` | How long presigned URLs work | `00:15:00` / `00:05:00` |
 | `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
 | `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |
-| `Database:MigrateOnStartup` | Apply the selected provider's EF migrations at startup | `true` in Development/Docker, `false` otherwise |
+| `Database:MigrateOnStartup` | Apply the selected provider's EF migrations at startup | `true` in Development, `false` otherwise (compose migrates once in `kyc-migrate`, `--migrate`) |
 | `Observability:Enabled` | Collect and export OpenTelemetry traces, metrics and logs | `true`; `false` in `Testing` |
 | `Observability:ServiceName` | `service.name` resource attribute | `kyc-api` |
 | `Observability:Otlp:Endpoint` | Collector address; `OTEL_EXPORTER_OTLP_ENDPOINT` wins when set | `http://localhost:4317` (Docker: `http://otel-collector:4317`) |
@@ -101,6 +101,17 @@ the verifications and rejections that screening results cause. It does not use t
 the API's publisher stages those events from the store, and the API's relay sends them (the worker's relay stays off,
 `Messaging:Outbox:RelayEnabled=false`).
 
+Against an EventStoreDB cluster (the `ha` overlay, `devops/compose/compose.eventstore.ha.yml`) the connection string
+lists every node and asks for the leader:
+`esdb://eventstore:2113,eventstore-2:2113,eventstore-3:2113?tls=false&nodePreference=leader&maxDiscoverAttempts=20&discoveryInterval=500&gossipTimeout=3000`.
+With several hosts the client discovers the cluster by gossip and follows the leader after an election; one host
+(`esdb://eventstore:2113?tls=false`) is a single node, as before. `KurrentEventStreamStore` tries a read or append
+again (twice, after 250 ms and 1 s) when it failed because the leader changed (`NotLeaderException`,
+`DiscoveryException`, gRPC `Unavailable`, `DeadlineExceeded` with the outcome unknown, and the "Server Is Not Ready"
+answer of a leader that is shutting down; `EventStoreRetry`). An append keeps its expected revision and event ids
+on every attempt, which EventStoreDB treats as idempotent, so a write whose first answer was lost is not doubled; a
+wrong expected revision is never retried (`409` as before).
+
 A missing required setting fails fast at startup with a message that names the key.
 
 ## Write database
@@ -144,6 +155,6 @@ runs ClickHouse 25.8 with a `kyc` user and sets `Analytics__Enabled=true` and `C
 | Environment | Used by | Notes |
 |---|---|---|
 | `Development` | IDE runs | Migrates on startup; OpenAPI enabled |
-| `Docker` | `devops/compose` stack | Container hostnames, migrates on startup, no HTTPS redirect |
+| `Docker` | `devops/compose` stack | Container hostnames, no HTTPS redirect (migrations: the `kyc-migrate` one-shot) |
 | `Testing` | `KYC.API.Tests` | Dummy connection strings; job workers (`BackgroundJobs:Enabled=false`), OpenTelemetry, analytics and auth disabled (`AuthTests` turns auth on); infrastructure replaced by fakes |
 | anything else | production | Nothing migrated automatically |

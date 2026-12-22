@@ -1,0 +1,22 @@
+# The MinIO cluster of the ha overlay (devops/compose/compose.minio.ha.yml), scraped through its load balancer: any node
+# answers the cluster metrics for all four (nodes and drives on- and offline, read and write quorum per erasure set).
+# DNS discovery instead of a static target: without the minio overlay the name does not resolve and there is no
+# target, so no alert fires for storage that is not there. MINIO_PROMETHEUS_AUTH_TYPE=public: no bearer token.
+# Rules: alerts-ha/minio.rules.yml.
+scrape_configs:
+  - job_name: minio
+    metrics_path: /minio/v2/metrics/cluster
+    dns_sd_configs:
+      - names: [minio]
+        type: A
+        port: 9000
+        refresh_interval: 15s
+    relabel_configs:
+      # The load balancer's name, not the address it resolved to.
+      - source_labels: [__meta_dns_name]
+        target_label: instance
+    metric_relabel_configs:
+      # "server" names the node that happened to answer this scrape; it changes from scrape to scrape behind the
+      # load balancer and would split every series.
+      - regex: server
+        action: labeldrop

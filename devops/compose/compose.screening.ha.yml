@@ -1,0 +1,77 @@
+# The ha overlay's Screening (after compose.screening.yml, compose.ha.yml and compose.postgres.ha.yml):
+#   - screening-api / screening-worker through both PgBouncers and all three Kafka brokers;
+#   - Kafka Connect's internal topics (screening-connect.*) at RF 3, like every topic kafka-init creates in ha;
+#   - the Debezium connector registered with slot.failover=true: its logical slot "screening_cdc" becomes a PostgreSQL
+#     17+ failover slot, which the hot standby copies (sync_replication_slots=on). After a promotion, point
+#     database.hostname at the new primary and the connector resumes from the synced slot (no re-snapshot).
+#     slot.failover applies when the connector creates the slot: a slot made before the ha overlay keeps failover=false
+#     (drop it while the connector is stopped, or ALTER_REPLICATION_SLOT ... (FAILOVER true) on a replication
+#     connection).
+#   - Elasticsearch: the three nodes of compose.search.ha.yml, and one replica per index (Search__NumberOfReplicas);
+#   - Kafka Connect: two workers, kafka-connect and kafka-connect-2, in the one group "screening-connect" (distributed
+#     mode: the configs, offsets and status topics are the shared state). The connector and its single task run on one
+#     of them; when that worker stops, the other takes them over once scheduled.rebalance.max.delay.ms has passed
+#     (30 s here, 5 min by default: Connect waits that long for a lost worker to come back before it moves its tasks),
+#     and the task resumes from the offsets topic and the replication slot, so no change is lost or re-snapshotted.
+#     Either worker answers the REST API (a write is forwarded to the group's leader); only kafka-connect has the host
+#     port.
+
+x-screening-ha-es-nodes: &screening-ha-es-nodes "http://elasticsearch:9200,http://elasticsearch-2:9200,http://elasticsearch-3:9200"
+
+x-screening-ha-connect-env: &screening-ha-connect-env
+  BOOTSTRAP_SERVERS: "kafka:9092,kafka-2:9092,kafka-3:9092"
+  CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "3"
+  CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "3"
+  CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "3"
+  # How long the group waits for a lost worker before its connectors and tasks go to the others.
+  CONNECT_SCHEDULED_REBALANCE_MAX_DELAY_MS: "30000"
+
+x-screening-ha-connection: &screening-ha-connection "Host=pgbouncer,pgbouncer-2;Port=6432;Load Balance Hosts=true;Database=screening;Username=screening;Password=${SCREENING_DB_PASSWORD:?Set SCREENING_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+
+services:
+  screening-api:
+    environment:
+      ConnectionStrings__ScreeningConnection: *screening-ha-connection
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"
+      ConnectionStrings__Elasticsearch: *screening-ha-es-nodes
+      Search__NumberOfReplicas: "1"
+
+  screening-worker:
+    environment:
+      ConnectionStrings__ScreeningConnection: *screening-ha-connection
+      ConnectionStrings__Kafka: "kafka:9092,kafka-2:9092,kafka-3:9092"
+      ConnectionStrings__Elasticsearch: *screening-ha-es-nodes
+      Search__NumberOfReplicas: "1"
+
+  kafka-connect:
+    environment:
+      <<: *screening-ha-connect-env
+      # The name the other worker forwards REST writes to (the default is the container's address).
+      ADVERTISED_HOST_NAME: kafka-connect
+    depends_on:
+      # synchronized_standby_slots names the standby's slot: logical decoding waits for the standby, so start CDC
+      # once it streams.
+      postgres-standby:
+        condition: service_healthy
+
+  # The second worker: kafka-connect's definition (image, group, topics, config provider, healthcheck, dependencies)
+  # without the host port.
+  kafka-connect-2:
+    extends:
+      file: compose.screening.yml
+      service: kafka-connect
+    ports: !reset []
+    environment:
+      <<: *screening-ha-connect-env
+      ADVERTISED_HOST_NAME: kafka-connect-2
+    depends_on:
+      postgres-standby:
+        condition: service_healthy
+
+  debezium-init:
+    environment:
+      CONNECTOR_EXTRA_CONFIG: '"slot.failover": "true"'
+    depends_on:
+      # Register once both workers are in the group: the connector lands on one of them without a second rebalance.
+      kafka-connect-2:
+        condition: service_healthy

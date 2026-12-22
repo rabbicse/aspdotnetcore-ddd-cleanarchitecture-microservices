@@ -300,6 +300,8 @@ Alternate flows:
 - 3a. Transient failure (`partners.bank-payment-unavailable.v1`, a 503): retried with exponential backoff and jitter, up to 5 attempts; exhausted:
   `payout.failed.v1` (`attempts-exhausted`).
 - 3b. Decline: not retried; `payout.failed.v1` (`bank-declined`).
+- 3d. A request Payout cannot carry out (amount, currency, wallet id or beneficiary reference invalid): failed at once,
+  `payout.failed.v1` (`invalid-request`, 0 attempts), never dead-lettered, so the withdrawal saga releases the hold.
 - 3c. No answer within `BankTimeout` (30 s; the fake bank sometimes pays and sends nothing): unknown outcome; asked
   again with the same key, never failed. A payout pending longer
   than 15 minutes raises the `PayoutsStuckPending` alert.
@@ -381,7 +383,7 @@ Alternate flows:
 | FR-PAY-01 | On `wallet.payout-requested.v1`, Payout stores one `Payout` per withdrawal id (`Pending`); a duplicate request is ignored. Malformed requests (non-positive amount, other currency, empty or over-long `beneficiaryRef`) are dead-lettered. |
 | FR-PAY-02 | The processor claims due payouts with `FOR UPDATE SKIP LOCKED` and a lease and, in one transaction, saves the attempt (`outcome_unknown = true`, `answer_due_at`) and stages `payout.bank-payment-requested.v1` on `partners.bank-payment-requests` with the payout id as idempotency key; it waits `BankTimeout` (30 s) for the answer on `partners.bank-payment-results`. |
 | FR-PAY-03 | Transient failures are retried after `min(MaxDelay, BaseDelay · 2^(n-1))` times a jitter factor, up to `MaxAttempts` (5); a decline is final; no answer by the deadline is an unknown outcome, asked again with the same key, and never fails the payout. |
-| FR-PAY-04 | Payout publishes `payout.succeeded.v1` or `payout.failed.v1` (`bank-declined`, `attempts-exhausted`) on `payout.results`, keyed by withdrawal id, with event ids derived from the payout id. |
+| FR-PAY-04 | Payout publishes `payout.succeeded.v1` or `payout.failed.v1` (`bank-declined`, `attempts-exhausted`, `invalid-request`) on `payout.results`, keyed by withdrawal id, with event ids derived from the payout id. |
 | FR-PAY-05 | `GET /api/payouts/{payoutId}` and `GET /api/payouts?withdrawalId=` (`payout:read`) return the payout with a masked `beneficiaryRef`. |
 | FR-PAY-06 | Payout.Worker reports `payout.pending.*` gauges; the Prometheus alert `PayoutsStuckPending` fires when a payout is pending longer than `StuckAfter` (15 minutes). |
 | FR-PAR-01 | Partners (worker only, database `partners`) consumes `partners.card-charge-requests` and `partners.bank-payment-requests` (group `partners`, behind the inbox, dead letters `partners.dlq`) and answers on `partners.card-charge-results` and `partners.bank-payment-results` through its outbox. |

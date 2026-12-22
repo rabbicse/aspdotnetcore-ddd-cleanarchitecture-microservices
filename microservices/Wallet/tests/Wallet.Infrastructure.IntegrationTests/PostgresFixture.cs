@@ -31,23 +31,7 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        // WALLET_TEST_POSTGRES_IMAGE picks an image explicitly (for example one that is already pulled).
-        var configured = Environment.GetEnvironmentVariable("WALLET_TEST_POSTGRES_IMAGE");
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            _container = await StartAsync(configured);
-        }
-        else
-        {
-            try
-            {
-                _container = await StartAsync(DefaultImage);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                _container = await StartAsync(FallbackImage);
-            }
-        }
+        _container = await StartContainerAsync();
 
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -124,6 +108,28 @@ public sealed class PostgresFixture : IAsyncLifetime
 
         var result = await command.ExecuteScalarAsync();
         return result is null or DBNull ? default : (T)result;
+    }
+
+    /// <summary>
+    /// Starts a PostgreSQL container: <c>WALLET_TEST_POSTGRES_IMAGE</c> when set (for example an image that is already
+    /// pulled), else the default image, else the fallback.
+    /// </summary>
+    internal static async Task<PostgreSqlContainer> StartContainerAsync()
+    {
+        var configured = Environment.GetEnvironmentVariable("WALLET_TEST_POSTGRES_IMAGE");
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            return await StartAsync(configured);
+        }
+
+        try
+        {
+            return await StartAsync(DefaultImage);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return await StartAsync(FallbackImage);
+        }
     }
 
     private static async Task<PostgreSqlContainer> StartAsync(string image)

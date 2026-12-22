@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.Transfers.DTOs;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.Transfers;
@@ -22,8 +23,11 @@ namespace Wallet.Application.UseCases.Transfers.Commands;
 /// may send from it (403); the recipient can be anyone's wallet.
 /// </summary>
 public sealed record RequestTransferCommand(Guid FromWalletId, Guid ToWalletId, long Amount, string IdempotencyKey)
-    : IRequest<Result<IdempotentResponse<TransferAcceptedResponse>>>
+    : IRequest<Result<IdempotentResponse<TransferAcceptedResponse>>>, IShardRouted
 {
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(FromWalletId);
+
     /// <summary>The scope of a transfer's idempotency key (with the sender's wallet).</summary>
     public const string Operation = "transfer";
 }
@@ -42,6 +46,7 @@ public sealed class RequestTransferCommandValidator : AbstractValidator<RequestT
 
 public sealed partial class RequestTransferCommandHandler(
     IWalletRepository wallets,
+    IWalletDirectory directory,
     ITransferRepository transfers,
     IIdempotencyStore idempotency,
     IUnitOfWork unitOfWork,
@@ -78,8 +83,9 @@ public sealed partial class RequestTransferCommandHandler(
             return Result<IdempotentResponse<TransferAcceptedResponse>>.Success(check.Answer);
         }
 
-        var recipient = await wallets.GetAsync(request.ToWalletId, cancellationToken).ConfigureAwait(false);
-        if (recipient is null)
+        // The recipient may live on another shard: there it is only read (is it active?); the credit leg decides.
+        var found = await directory.FindAsync(request.ToWalletId, cancellationToken).ConfigureAwait(false);
+        if (found is not { Wallet: var recipient })
         {
             return Result<IdempotentResponse<TransferAcceptedResponse>>.NotFound($"No wallet found by Id: {request.ToWalletId}");
         }
@@ -87,7 +93,7 @@ public sealed partial class RequestTransferCommandHandler(
         Transfer transfer;
         try
         {
-            transfer = Transfer.Request(Guid.CreateVersion7(clock.GetUtcNow()), sender, recipient, Money.Of(request.Amount), clock);
+            transfer = Transfer.Request(ShardedId.New(VirtualShard.Of(sender.CustomerId), clock), sender, recipient, Money.Of(request.Amount), clock);
         }
         catch (DomainException rejected)
         {
@@ -95,6 +101,10 @@ public sealed partial class RequestTransferCommandHandler(
         }
 
         transfers.Add(transfer);
+        if (found.IsLocal)
+        {
+            wallets.ConfirmUnchanged(recipient); // accepted on its status: a closure committing meanwhile fails this save
+        }
 
         var response = new TransferAcceptedResponse(transfer.Id, transfer.Status.ToString());
         check.Remember(idempotency, transfer.Id, 202, response, now, options.Value.KeyLifetime);

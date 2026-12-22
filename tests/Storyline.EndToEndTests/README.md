@@ -22,7 +22,10 @@ A class fixture runs onboarding once per run (three new customers, names unique 
 wallets it opened. The tests of the class run one after another in no fixed order, so each money-moving test funds its
 own operations and asserts balance changes, not absolute balances. Reruns against a stack that already holds data pass.
 Everything that crosses a service is awaited by polling with a timeout (onboarding 120 s, transfers 60 s, withdrawals
-180 s, emails 90 s), never by a fixed sleep.
+180 s, emails 90 s), never by a fixed sleep. The Wallet client sends back the newest `X-Read-After` a write answered
+on every `GET` (`ReadYourWritesHandler`, as microservices/Wallet/docs/api.md asks), so with the `ha` overlay a read
+after the suite's own write waits for the standby instead of reading it behind; `ReadYourWritesHandlerTests` check
+that handler without a stack (they run even when the storyline is skipped).
 
 ## Running
 
@@ -48,6 +51,17 @@ devops/scripts/up.sh postgres wallet screening payout partners notification acco
 ```
 
 Run it on a stack without the `identity` overlay: with auth on, every API answers `401`.
+
+In scale mode (`up.sh ... gateway scale`) the APIs have no host ports; point the variables at the gateway's routes
+instead (a base URL may carry a path; the tests use relative paths). The message sandbox keeps its own port:
+
+```bash
+devops/scripts/up.sh postgres wallet screening payout partners notification accounting gateway scale
+G=http://localhost:18090
+STORYLINE_KYC_URL=$G/kyc STORYLINE_WALLET_URL=$G/wallet STORYLINE_SCREENING_URL=$G/screening \
+  STORYLINE_PAYOUT_URL=$G/payout STORYLINE_ACCOUNTING_URL=$G/accounting STORYLINE_SANDBOX_URL=http://localhost:18099 \
+  dotnet test tests/Storyline.EndToEndTests
+```
 
 ## CI
 

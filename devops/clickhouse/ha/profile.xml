@@ -1,0 +1,16 @@
+<!-- users.d of the ha overlay's ClickHouse replicas (compose.clickhouse.ha.yml). Settings of profile "default", which
+     every user has (kyc from the image's entrypoint, and the users the init scripts create with SQL):
+       - DDL in a Replicated database waits only for the replicas that are up: with one replica stopped, a migration
+         (analytics-migrate recreates its views on every start, KYC runs CREATE TABLE IF NOT EXISTS) returns at once
+         instead of after distributed_ddl_task_timeout (180 s), and the stopped replica applies it from the
+         database's log when it is back.
+       - A MergeTree table without Replicated is refused in a Replicated database (it would keep different rows on
+         each replica); views, materialized views with TO, and Replicated*MergeTree are allowed. -->
+<clickhouse>
+    <profiles>
+        <default>
+            <distributed_ddl_output_mode>throw_only_active</distributed_ddl_output_mode>
+            <database_replicated_allow_only_replicated_engine>1</database_replicated_allow_only_replicated_engine>
+        </default>
+    </profiles>
+</clickhouse>

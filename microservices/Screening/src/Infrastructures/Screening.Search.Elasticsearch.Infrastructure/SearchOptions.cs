@@ -21,6 +21,14 @@ public sealed class SearchOptions
     [Range(1, int.MaxValue)]
     public int IndexVersion { get; set; } = 1;
 
+    /// <summary>
+    /// Replica shards of both indices: 0 on a single node (a replica is never allocated on the node that holds its
+    /// primary, so a 1 there would keep the cluster yellow), 1 on a cluster of three (the ha overlay), so every shard
+    /// survives the loss of one node. A dynamic setting: it is applied to existing indices at startup too.
+    /// </summary>
+    [Range(0, 5)]
+    public int NumberOfReplicas { get; set; }
+
     /// <summary>How long one request to Elasticsearch may take.</summary>
     [Range(typeof(TimeSpan), "00:00:01", "00:05:00")]
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(10);

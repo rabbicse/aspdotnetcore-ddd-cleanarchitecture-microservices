@@ -20,6 +20,7 @@ public class FakeBankTests
 
         var result = await harness.SendAsync(Attempt(payoutId, 1, "OK-1"));
 
+        Assert.Equal(BankCallResult.Decided, result.Result);
         Assert.Equal(BankBehaviour.Accept, result.Behaviour);
         var message = Assert.Single(await harness.OutboxAsync());
         Assert.Equal((PartnersTopics.BankPaymentResults, payoutId.ToString(), Names.BankPaymentAccepted),
@@ -82,6 +83,7 @@ public class FakeBankTests
 
         var retry = await harness.SendAsync(Attempt(payoutId, 2, "acct-1"));
 
+        Assert.Equal(BankCallResult.Repeated, retry.Result);
         Assert.Null(retry.Behaviour); // the stored answer, not a new decision
         var message = Assert.Single(await harness.OutboxAsync());
         Assert.Equal(Names.BankPaymentAccepted, message.EventName);
@@ -95,13 +97,15 @@ public class FakeBankTests
         var payoutId = Guid.NewGuid();
         await harness.SendAsync(Attempt(payoutId, 1, "FLAKY-1")); // unavailable: no answer kept
 
-        await harness.SendAsync(Attempt(payoutId, 2, "FLAKY-1", amount: 99));
+        var result = await harness.SendAsync(Attempt(payoutId, 2, "FLAKY-1", amount: 99));
+
+        Assert.Equal(BankCallResult.KeyReused, result.Result);
 
         var reused = Assert.Single(await harness.OutboxAsync(), m => m.EventName == Names.BankPaymentDeclined);
         Assert.Contains(BankCodes.IdempotencyKeyReused, reused.Payload, StringComparison.Ordinal);
         var payment = await harness.QueryAsync(db => db.BankPayments.AsNoTracking().SingleAsync(p => p.Id == payoutId));
         Assert.Null(payment.Outcome);
-        Assert.Equal(25_000, payment.Amount);
+        Assert.Equal(25_000, payment.Amount.MinorUnits);
     }
 
     [Fact]

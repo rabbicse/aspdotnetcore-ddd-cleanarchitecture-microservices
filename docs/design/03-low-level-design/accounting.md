@@ -21,8 +21,8 @@ Slim KYC layout; dependencies point inward: API / Worker → Infrastructure → 
 
 | Project | Contents |
 |---|---|
-| `src/Core/Accounting.Domain` | `Accounts/` (`Account`, `AccountType`, `EntrySide`, `ChartOfAccounts`), `Journal/` (`JournalEntry`, `JournalLine`, `LineDraft`, `EntryKind`, `IJournalRepository`), `Settlements/` (`PayoutOutcome`, `WalletBalanceReport`, `ISettlementRepository`), `SeedWork/`. Only dependency: `Mehedi.Core.SharedKernel`. |
-| `src/Application/Accounting.Application` | `IntegrationEvents/` (`AccountingTopics`, consumed events, `AccountingConsumer`), `UseCases/Posting` (`PostingRules`, `RecordAccountingEventCommand`), `UseCases/Journal` (`ReverseEntryCommand`), `UseCases/Reports` (queries, DTOs, `IAccountingQueries`, `LedgerReports`), `Abstractions/DuplicateEntryException`, `Behaviors/ValidationBehavior` |
+| `src/Core/Accounting.Domain` | `Accounts/` (`Account`, `AccountType`, `EntrySide`, `ChartOfAccounts`), `Journal/` (`JournalEntry`, `JournalLine`, `EntryKind`, `PostingPolicy`, `PostingDraft`, `IJournalRepository`), `Settlements/` (`PayoutOutcome`, `WalletBalanceReport`, `SettlementPolicy`, `ISettlementRepository`), `Monetary/` (`Currency`, `Money`), `SeedWork/`. Only dependency: `Mehedi.Core.SharedKernel`. |
+| `src/Application/Accounting.Application` | `IntegrationEvents/` (`AccountingTopics`, consumed events, `AccountingConsumer`, `AccountingEventTranslator`), `UseCases/Posting` (`RecordAccountingEventCommand`), `UseCases/Journal` (`ReverseEntryCommand`), `UseCases/Reports` (queries, DTOs, `IAccountingQueries`, `LedgerReports`), `Abstractions/DuplicateEntryException`, `Behaviors/ValidationBehavior` |
 | `src/Infrastructures/Accounting.Infrastructure` | `Persistence/` (`AccountingDbContext`, `LedgerConfigurations`, repositories, `UnitOfWork`, `AccountingQueries`, `LedgerGuards`, migrations), `Messaging/ConsumerSettings`, `Authentication/`, `Observability/` |
 | `src/Presentation/Accounting.API` | `LedgerController`, `/api/me` (`MeEndpoints`), `GlobalExceptionHandler`, `ResultExtensions`, health; applies migrations in Docker |
 | `src/Presentation/Accounting.Worker` | the Kafka consumer host |
@@ -89,8 +89,16 @@ Chart of accounts (`ChartOfAccounts`, seeded into `accounts`): `card-clearing` (
 (1200, asset), `customer-wallets` (2100, liability), `customer-holds` (2110, liability), `payout-clearing` (2200,
 liability). The two customer accounts are sub-ledgers: every line on them names the wallet.
 
-Entry kinds (`EntryKind`): `top-up`, `transfer-hold`, `transfer-completed`, `transfer-released`, `withdrawal-hold`,
+Entry kinds (`EntryKind`, a value object; `Currency` and `Money` are value objects too, stored in the same columns
+through converters): `top-up`, `transfer-hold`, `transfer-completed`, `transfer-released`, `withdrawal-hold`,
 `withdrawal-completed`, `withdrawal-released`, `payout-settled`, `reversal`.
+
+**`PostingPolicy`** drafts each kind's lines from ids and `Money`, and owns the exclusive outcomes
+(`ExclusiveOutcomes`: `transfer-completed` / `transfer-released`, `withdrawal-completed` / `withdrawal-released`):
+`Decide` returns post, already posted, or contradicted. The database backs it with the partial unique indexes
+`ux_journal_entries_transfer_outcome` and `ux_journal_entries_withdrawal_outcome` (one outcome per source id), so two
+consumers racing with opposite outcomes cannot both post. **`SettlementPolicy`** decides the bank leg: unconfirmed,
+already settled, waiting for the amount, or due.
 
 Invariants enforced by `JournalEntry.Post` and `Reverse` (`DomainException`):
 
@@ -108,7 +116,9 @@ reversed entry's id.
 - **`AccountingConsumer`** handles `WalletToppedUpIntegrationEvent`, `TransferScreeningRequestedIntegrationEvent`,
   `TransferCompletedIntegrationEvent`, `TransferRejectedIntegrationEvent`, `PayoutRequestedIntegrationEvent`,
   `WithdrawalCompletedIntegrationEvent`, `WithdrawalFailedIntegrationEvent`, `PayoutSucceededIntegrationEvent` and
-  `PayoutFailedIntegrationEvent`, maps each through **`PostingRules`** and sends one `RecordAccountingEventCommand`.
+  `PayoutFailedIntegrationEvent`, maps each through **`AccountingEventTranslator`** (payload to policy inputs only) and sends one
+  `RecordAccountingEventCommand`; the handler loads the entries for the source id, asks `PostingPolicy` and
+  `SettlementPolicy`, and saves.
 - **`RecordAccountingEventCommand`** (`EventName`, `EventId`, `OccurredOn`, optional `PostingDraft`,
   `WalletBalanceReportDraft`, `PayoutOutcomeDraft`, `SettleWithdrawalId`) is handled in one transaction (the inbox's):
   - posts the draft unless its business key exists or a conflicting kind (`ConflictsWith`) already finished the same
@@ -249,8 +259,8 @@ sequenceDiagram
 
 ## 9. Background processing
 
-`Accounting.Worker` runs the Kafka consumer behind the inbox. Accounting.API applies migrations at start in Docker
-(`Database:MigrateOnStartup`); the worker starts after the API is healthy. No scheduled jobs; reconciliation is
+`Accounting.Worker` runs the Kafka consumer behind the inbox. The one-shot `accounting-migrate` (Accounting.API
+with `--migrate`) applies the migrations; API and worker start after it. No scheduled jobs; reconciliation is
 computed on request.
 
 ## 10. Configuration
@@ -261,7 +271,7 @@ computed on request.
 | `ConnectionStrings:Kafka` | the broker |
 | `Messaging:Consumer:Enabled` / `GroupId` / `DeadLetterTopic` / `MaxAttempts` | `true` / `accounting` / `accounting.dlq` / `5` (`Enabled=false` in Testing) |
 | `Auth:*` | Chabi token verification (`Enabled`, `Authority`, `Issuer`, `Audiences`, ...); off in Development, Docker, Testing |
-| `Database:MigrateOnStartup` | `true` in Docker |
+| `Database:MigrateOnStartup` | `false` (compose: `accounting-migrate`, `--migrate`) |
 | `Observability:*`, `OTEL_EXPORTER_OTLP_*` | OTLP export |
 
 ## 11. Error handling and resilience

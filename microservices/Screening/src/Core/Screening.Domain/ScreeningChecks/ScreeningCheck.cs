@@ -76,10 +76,14 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
 
     public Guid? RecipientCustomerId { get; private set; }
 
-    /// <summary>The transfer's amount in minor units (transfer checks only).</summary>
+    /// <summary>The transfer's amount in minor units (transfer checks only): the stored half of <see cref="TransferAmount"/>.</summary>
     public long? Amount { get; private set; }
 
+    /// <summary>The transfer's currency (transfer checks only): the stored half of <see cref="TransferAmount"/>.</summary>
     public string? Currency { get; private set; }
+
+    /// <summary>The transfer's amount as a value (transfer checks only; <see langword="null"/> on a customer check). Not mapped.</summary>
+    public Money? TransferAmount => Amount is { } amount && Currency is not null ? Money.Restore(amount, Currency) : null;
 
     /// <summary>The <c>event-id</c> of the message that asked for this check.</summary>
     public Guid SourceEventId { get; private set; }
@@ -135,47 +139,43 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// Screens a transfer (cases 4–5) with <see cref="TransferRules"/>. Whether the sender and the recipient were flagged
-    /// at onboarding comes from their latest customer checks, which the caller looks up.
+    /// Screens a transfer (cases 4–5) with <see cref="TransferScreeningPolicy"/>: the amount, then whether the
+    /// recipient or the sender is flagged, judged from their latest customer checks, which the caller looks up
+    /// (<see cref="IScreeningCheckRepository.FindLatestForCustomerAsync"/>; <see langword="null"/> for a customer
+    /// Screening never screened).
     /// </summary>
-    /// <exception cref="DomainException">An id is empty, the amount is not positive or the currency is not BDT.</exception>
+    /// <exception cref="DomainException">An id is empty.</exception>
+    /// <exception cref="ArgumentException">A latest check is not a customer check of that party.</exception>
     public static ScreeningCheck ScreenTransfer(
         Guid id,
         Guid transferId,
         Guid senderCustomerId,
         Guid recipientCustomerId,
-        long amount,
-        string currency,
-        bool senderFlagged,
-        bool recipientFlagged,
+        Money amount,
+        ScreeningCheck? latestSenderCheck,
+        ScreeningCheck? latestRecipientCheck,
         Guid sourceEventId,
         DateTime requestedOnUtc,
         DateTime now)
     {
+        ArgumentNullException.ThrowIfNull(amount);
         if (transferId == Guid.Empty || senderCustomerId == Guid.Empty || recipientCustomerId == Guid.Empty)
         {
             throw new DomainException("A transfer screening needs the transfer's, the sender's and the recipient's ids.");
         }
 
-        if (amount <= 0)
-        {
-            throw new DomainException("A transfer's amount must be positive.");
-        }
-
-        if (!string.Equals(currency, TransferRules.Currency, StringComparison.Ordinal))
-        {
-            throw new DomainException($"Only {TransferRules.Currency} transfers can be screened.");
-        }
+        EnsureLatestCheckOf(latestSenderCheck, senderCustomerId, nameof(latestSenderCheck));
+        EnsureLatestCheckOf(latestRecipientCheck, recipientCustomerId, nameof(latestRecipientCheck));
 
         var check = new ScreeningCheck(id, ScreeningKind.Transfer, sourceEventId, requestedOnUtc, now)
         {
             TransferId = transferId,
             SenderCustomerId = senderCustomerId,
             RecipientCustomerId = recipientCustomerId,
-            Amount = amount,
-            Currency = currency,
+            Amount = amount.MinorUnits,
+            Currency = amount.Currency,
         };
-        check.Decide(TransferRules.Evaluate(amount, senderFlagged, recipientFlagged));
+        check.Decide(TransferScreeningPolicy.Evaluate(amount, latestSenderCheck, latestRecipientCheck));
         check.AddDomainEvent(new TransferScreenedDomainEvent(check.Id, transferId, check.Status, check.ReasonCode, now));
         return check;
     }
@@ -215,6 +215,8 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
     /// and <see cref="NameErasedOnUtc"/> records when. The outcome, reason code, ids, times, matched entry and score stay,
     /// so transfer screening still knows a customer was flagged. Does nothing on a transfer check or a name already
     /// erased. Raises no event (nothing outside Screening holds the name; the search index follows the row through CDC).
+    /// This is the check's only change after it is created, so <see cref="ScreenedName"/> is its concurrency token: two
+    /// erasures of the same name (two purge replicas, or the purge and a customer deletion) cannot both commit.
     /// </summary>
     public void ForgetName(DateTime now)
     {
@@ -227,6 +229,23 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
         NameErasedOnUtc = now;
     }
 
+    /// <summary>
+    /// The 30-day purge's transition: erases the screened name (<see cref="ForgetName"/>) if <paramref name="policy"/>
+    /// says it is due (<see cref="NameRetentionPolicy.IsDue"/>). Returns whether it erased it; a check not due yet, a
+    /// transfer check or a name already erased is left as it is.
+    /// </summary>
+    public bool ForgetNameIfDue(NameRetentionPolicy policy, DateTime now)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if (!policy.IsDue(this, now))
+        {
+            return false;
+        }
+
+        ForgetName(now);
+        return true;
+    }
+
     protected override Guid GenerateNewId() => Guid.CreateVersion7();
 
     // Times from another service's payload may arrive without a kind; the database stores UTC only.
@@ -236,6 +255,15 @@ public sealed class ScreeningCheck : AggregateRoot<Guid>
         DateTimeKind.Local => time.ToUniversalTime(),
         _ => DateTime.SpecifyKind(time, DateTimeKind.Utc),
     };
+
+    // The latest check of a party, if there is one, must be a customer check of that very customer.
+    private static void EnsureLatestCheckOf(ScreeningCheck? latestCheck, Guid customerId, string parameterName)
+    {
+        if (latestCheck is not null && (latestCheck.Kind != ScreeningKind.Customer || latestCheck.CustomerId != customerId))
+        {
+            throw new ArgumentException("The latest check of a party must be a customer check of that customer.", parameterName);
+        }
+    }
 
     private void Decide(string? reasonCode)
     {

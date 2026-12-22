@@ -27,10 +27,12 @@ Never:
 
 ```text
 src/
-├── Core/Screening.Domain                ScreeningChecks/ (ScreeningCheck, ScreenedName, TransferRules, NameRetentionPolicy,
-│                                        enums, ReasonCodes, events), Sanctions/ (SanctionsEntry, SanctionsMatchRule), SeedWork
-├── Application/Screening.Application    UseCases/Screenings (ScreenCustomer/ScreenTransfer, queries, ports, Retention),
-│                                        UseCases/Sanctions (commands, queries, SanctionsIndexReadiness, ports),
+├── Core/Screening.Domain                ScreeningChecks/ (ScreeningCheck, ScreenedName, Money, TransferScreeningPolicy,
+│                                        NameRetentionPolicy, enums, ReasonCodes, events, IScreeningCheckRepository),
+│                                        Sanctions/ (SanctionsEntry, SanctionsMatchRule, ISanctionsEntryRepository),
+│                                        SeedWork (incl. ConcurrencyConflictException)
+├── Application/Screening.Application    UseCases/Screenings (ScreenCustomer/ScreenTransfer, queries, read ports, Retention),
+│                                        UseCases/Sanctions (commands, queries, SanctionsIndexReadiness, read ports),
 │                                        Idempotency/, IntegrationEvents/ (contract, Consumed/, mapper, topics)
 ├── Infrastructures/
 │   ├── Screening.Infrastructure         EF Core (ScreeningDbContext, configurations, repositories, UnitOfWork),
@@ -91,10 +93,10 @@ classDiagram
     }
     class ScreenedName { <<value object>> }
     class SanctionsMatchRule { <<domain service>> }
-    class TransferRules { <<domain service>> }
+    class TransferScreeningPolicy { <<domain service>> }
     ScreeningCheck ..> ScreenedName : stores its normalised value
     ScreeningCheck ..> SanctionsMatchRule : customer checks
-    ScreeningCheck ..> TransferRules : transfer checks
+    ScreeningCheck ..> TransferScreeningPolicy : transfer checks
     SanctionsMatchRule ..> SanctionsEntry : candidates
 ```
 
@@ -105,9 +107,11 @@ classDiagram
   by one edit (`MaxEditsPerWord`), shorter ones must be exact; the mean score must reach `MinimumScore` 0.9; aliases
   count like the full name; ties go to the highest score, then the lowest entry id. Result: `SanctionsMatch(EntryId,
   Score)` or none.
-- **`TransferRules.Evaluate(amount, senderFlagged, recipientFlagged)`**, first match wins: `amount-over-limit`
-  (above `SingleTransferLimit` = 5,000,000 minor units), `recipient-flagged`, `sender-flagged`; only `BDT` and
-  positive amounts are accepted.
+- **`TransferScreeningPolicy.Evaluate(Money amount, latestSenderCheck, latestRecipientCheck)`**, first match wins:
+  `amount-over-limit` (above `SingleTransferLimit` = 5,000,000 minor units), `recipient-flagged`, `sender-flagged`.
+  A party is flagged when its latest customer check is `Flagged` (`IsFlaggedParty`). `Money.Create` accepts only `BDT`
+  and positive amounts. `ScreeningCheck.ScreenTransfer` takes the two latest checks and applies the policy itself, so
+  no caller can hand it a reason code.
 - **`ScreeningCheck`**: `ScreeningKind` `Customer` | `Transfer`, `ScreeningStatus` `Cleared` | `Flagged`, reason
   codes in `ReasonCodes` (`sanctions-match`, `amount-over-limit`, `recipient-flagged`, `sender-flagged`). A check is
   final when created: it has exactly one result. `CoversDetailsOf` compares details versions (`RequestedOnUtc`, the
@@ -138,9 +142,11 @@ Pipeline: `LoggingBehavior` (Mehedi.Application.SharedKernel) → `ValidationBeh
 | `SearchScreeningChecksQuery` | `SearchScreeningChecksQueryHandler` | `SearchScreeningChecksQueryValidator` | `IScreeningCheckSearch` on `screening-checks` |
 
 `SanctionsIndexReadiness.CheckAsync` compares the table with the index (row count and sum of row versions, index read
-first) and returns a `SanctionsIndexSync`. Ports: `IScreeningCheckRepository` (`FindBySourceEventAsync`,
-`FindLatestForCustomerAsync`, `FindByTransferAsync`, `Add`), `ISanctionsEntryRepository`, `ISanctionsMatcher`
-(`FindCandidatesAsync`, at most `Search:CandidateLimit` 25), `IScreeningCheckReader`, `IScreeningCheckSearch`.
+first) and returns a `SanctionsIndexSync`. Write ports live in the Domain next to their aggregate: `IScreeningCheckRepository` (`FindBySourceEventAsync`,
+`FindLatestForCustomerAsync`, `FindByTransferAsync`, `ListHoldingNameScreenedBeforeAsync`, `Add`) and
+`ISanctionsEntryRepository` (`Add`, `FindAsync`). Read ports stay in the Application: `ISanctionsEntryReader`,
+`ISanctionsMatcher` (`FindCandidatesAsync`, at most `Search:CandidateLimit` 25), `IScreeningCheckReader`,
+`IScreeningCheckSearch`.
 
 ## 5. API
 
@@ -248,8 +254,8 @@ sequenceDiagram
     alt already screened
         H->>DB: ResendResult: re-arm the outbox row with the same event id
     else new
-        H->>DB: latest check of sender and of recipient flagged?
-        H->>H: TransferRules.Evaluate(amount, senderFlagged, recipientFlagged)
+        H->>DB: latest check of sender and of recipient
+        H->>H: ScreeningCheck.ScreenTransfer(..., senderCheck, recipientCheck) → TransferScreeningPolicy.Evaluate
         H->>DB: check + outbox row + inbox row, COMMIT
     end
     DB-->>O: relay publishes screening.transfer-cleared/flagged.v1 (key transferId)

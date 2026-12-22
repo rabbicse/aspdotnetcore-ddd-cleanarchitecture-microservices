@@ -21,14 +21,21 @@ internal sealed class ScreeningCheckConfiguration : IEntityTypeConfiguration<Scr
         builder.Property(check => check.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Ignore(check => check.DomainEvents);
         builder.Ignore(check => check.IsFlagged);
+        builder.Ignore(check => check.TransferAmount); // Money, computed from amount and currency
 
         builder.Property(check => check.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(check => check.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(check => check.ReasonCode).HasColumnName("reason_code").HasMaxLength(64);
 
         builder.Property(check => check.CustomerId).HasColumnName("customer_id");
-        // Personal data (customer checks only): see the retention policy in the README.
-        builder.Property(check => check.ScreenedName).HasColumnName("screened_name").HasMaxLength(ScreenedName.MaxLength);
+        // Personal data (customer checks only): see the retention policy in the README. Erasing it (ForgetName) is the
+        // only change a check ever gets, so it is the aggregate's concurrency token: UPDATE ... WHERE screened_name =
+        // <as loaded>, and a second erasure of the same name (two purge replicas, or the purge racing a customer
+        // deletion) writes nothing and fails with ConcurrencyConflictException instead of a second CDC change.
+        builder.Property(check => check.ScreenedName)
+            .HasColumnName("screened_name")
+            .HasMaxLength(ScreenedName.MaxLength)
+            .IsConcurrencyToken();
         builder.Property(check => check.NameErasedOnUtc).HasColumnName("name_erased_on_utc");
 
         // Flagged customer checks: the sanctions entry matched (an id of the list) and the rule's score.

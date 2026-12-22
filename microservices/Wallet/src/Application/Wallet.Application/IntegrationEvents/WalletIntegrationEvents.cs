@@ -56,8 +56,42 @@ public sealed record PayoutRequestedIntegrationEvent(
 
 /// <summary>
 /// A top-up was accepted; the card gateway (Partners) must charge it. Topic <c>partners.card-charge-requests</c>, key
-/// topUpId, which is also the gateway's idempotency key.
+/// topUpId, which is also the gateway's idempotency key. Sent again (a new event id, the same payload) for a top-up the
+/// gateway has not answered within <c>Sagas:TopUpResendAfter</c>.
 /// </summary>
 [EventName("wallet.card-charge-requested.v1")]
 public sealed record CardChargeRequestedIntegrationEvent(Guid TopUpId, Guid WalletId, long Amount, string Currency)
     : IntegrationEvent;
+
+// The two legs of a transfer that settles across shards (docs/design/11-postgres-sharding-plan.md, section 4), on
+// wallet.transfer-legs. Wallet is both producer and consumer: the sender's shard asks, the recipient's shard answers.
+// Other services may read them (ids, amounts and reason codes only) but need not: wallet.transfer-completed.v1 and
+// wallet.transfer-rejected.v1 stay the outcome.
+
+/// <summary>
+/// The sender was debited into the sender's shard's clearing account; the recipient's shard must credit the recipient.
+/// Topic <c>wallet.transfer-legs</c>, key recipientCustomerId (the recipient's shard). Sent again (a new event id, the
+/// same payload) while no answer arrives within <c>Sagas:TransferCreditResendAfter</c>.
+/// </summary>
+[EventName("wallet.transfer-credit-requested.v1")]
+public sealed record TransferCreditRequestedIntegrationEvent(
+    Guid TransferId, Guid SenderWalletId, Guid SenderCustomerId, Guid RecipientWalletId, Guid RecipientCustomerId,
+    long Amount, string Currency) : IntegrationEvent;
+
+/// <summary>
+/// The recipient's shard credited the recipient from its clearing account. Topic <c>wallet.transfer-legs</c>, key
+/// senderCustomerId (the sender's shard completes the transfer).
+/// </summary>
+[EventName("wallet.transfer-credited.v1")]
+public sealed record TransferCreditedIntegrationEvent(
+    Guid TransferId, Guid SenderWalletId, Guid SenderCustomerId, Guid RecipientWalletId, Guid RecipientCustomerId,
+    long Amount, string Currency) : IntegrationEvent;
+
+/// <summary>
+/// The recipient's wallet could not receive the transfer (suspended or closed since it was accepted): nothing was
+/// credited. Topic <c>wallet.transfer-legs</c>, key senderCustomerId (the sender's shard refunds the sender).
+/// </summary>
+[EventName("wallet.transfer-credit-refused.v1")]
+public sealed record TransferCreditRefusedIntegrationEvent(
+    Guid TransferId, Guid SenderWalletId, Guid SenderCustomerId, Guid RecipientWalletId, Guid RecipientCustomerId,
+    long Amount, string Currency, string ReasonCode) : IntegrationEvent;

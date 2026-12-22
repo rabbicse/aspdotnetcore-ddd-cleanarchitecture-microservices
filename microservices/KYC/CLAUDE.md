@@ -36,7 +36,8 @@ KYC.Worker is a web host only for that (port 8080 in the image).
   extension that `Program.cs` composes. **The customer is event sourced** (ADR 0006): its stream `customer-{id}` in
   EventStoreDB is the source of truth. `KYC.Write.Infrastructure/EventSourcing` holds `IEventStreamStore` (in-memory
   implementation for tests; `KurrentEventStreamStore` on KurrentDB.Client in `KYC.EventStore.EventStoreDB.Infrastructure`,
-  required by both hosts), the event serializer, repository, unit of work, owner reservations, idempotency store and
+  required by both hosts; it retries reads and appends that failed on a leader change, `EventStoreRetry`, so it
+  follows the `ha` overlay's three-node cluster), the event serializer, repository, unit of work, owner reservations, idempotency store and
   index, snapshot reader, the publisher and the legacy import. The relational write database (provider-agnostic
   `ApplicationDbContext`) keeps only `idempotency_keys`, `event_subscription_checkpoints` and the
   `outbox_messages`/`inbox_messages` tables of Mehedi.EventBus.Outbox (plus the renamed `legacy_customers` /
@@ -98,10 +99,14 @@ KYC.Worker is a web host only for that (port 8080 in the image).
 - Documents: `Customer` owns its `CustomerDocument`s (table `CustomerDocument`, metadata only). Files go straight
   between client and MinIO with presigned URLs (`IDocumentStorage`, `KYC.Documents.S3.Infrastructure`, `Documents:S3:*`;
   unset = `503`); `.../complete` checks the stored size/type and raises `kyc.customer-document-uploaded.v1` (ids + kind).
-  Object keys are ids only. In tests `KycApiFactory.Documents` (`FakeDocumentStorage`) stands in for storage.
+  Object keys are ids only. In tests `KycApiFactory.Documents` (`FakeDocumentStorage`) stands in for storage. Under `ha`
+  MinIO is a 4-node erasure-coded cluster behind HAProxy named `minio`: same `ServiceUrl`/`PublicUrl`, no code change.
 - Search: `KYC.Search.Elasticsearch.Infrastructure` indexes customers (alias `kyc-customers`) from the domain events;
-  `GET /api/customers/search`. Analytics: `KYC.Analytics.ClickHouse.Infrastructure` (`/api/analytics/*`, off unless
-  `Analytics:Enabled`). Telemetry: `KYC.Observability.Infrastructure` (OpenTelemetry over OTLP; keep OTel packages on
+  `GET /api/customers/search`. `ConnectionStrings:Elasticsearch` takes one URL or several, comma separated (a node pool
+  that fails over; the ha overlay lists three nodes); `Search:NumberOfReplicas` (default 0, 1 under ha) is applied at
+  creation and to an existing index at startup. Analytics: `KYC.Analytics.ClickHouse.Infrastructure` (`/api/analytics/*`, off unless
+  `Analytics:Enabled`; in a `Replicated` database, the ha overlay's, `ClickHouseSchema` creates the table as
+  `ReplicatedReplacingMergeTree`). Telemetry: `KYC.Observability.Infrastructure` (OpenTelemetry over OTLP; keep OTel packages on
   1.20.x, newer ones pull a .NET 11 `DiagnosticSource`).
 
 ## Environments and testing seams
@@ -111,7 +116,10 @@ KYC.Worker is a web host only for that (port 8080 in the image).
 - Auth: `KYC.API` verifies Chabi tokens (`KYC.Identity.Infrastructure`, `Auth:*`; policies `kyc:read`, `kyc:review`; table in
   `docs/api.md`). Off in `Development`, `Docker` and `Testing`; the `identity` overlay (opt-in, not in `all`) turns it on, so run
   E2E and k6 on a stack without it. `AuthTests` turns it on in-process with a test RSA key.
-- `Database:MigrateOnStartup=true` only in `Docker`; otherwise apply migrations explicitly.
+- Migrations: compose applies them once in the one-shot `kyc-migrate` (`kyc-api:local --migrate`: write database, then
+  job store; `DatabaseMigrations` in KYC.API) before `api` and `worker`, which run with `Database__MigrateOnStartup=false`
+  so replicas (`scale` overlay) never migrate. `Database:MigrateOnStartup=true` only in `Development`; otherwise apply
+  migrations explicitly.
 - `KYC.Infrastructure.UnitTests` contains a test that fails if the EF model changes without a new migration.
 - Code takes `TimeProvider`; use `FixedTimeProvider` in tests. Tests use xUnit + NSubstitute.
 - Secrets come from `.env` / user-secrets / env vars, never `appsettings*.json`. Don't log personal data.

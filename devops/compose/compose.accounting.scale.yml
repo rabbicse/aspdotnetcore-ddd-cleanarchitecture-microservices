@@ -1,0 +1,12 @@
+# Scale overlay for accounting (see compose.scale.yml): API and worker replicas; accounting-api only through the gateway
+# (/accounting).
+
+services:
+  accounting-api:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}
+    ports: !reset []
+
+  accounting-worker:
+    deploy:
+      replicas: ${SCALE_REPLICAS:-2}

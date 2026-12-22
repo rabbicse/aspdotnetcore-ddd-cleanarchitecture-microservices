@@ -31,7 +31,12 @@ public sealed class StorylineApi : IDisposable
     public StorylineApi()
     {
         Kyc = Client(StorylineEnvironment.Kyc);
-        Wallet = Client(StorylineEnvironment.Wallet);
+        // Wallet may read a standby (ha overlay): send back the newest X-Read-After so reads see this client's writes.
+        Wallet = new HttpClient(new ReadYourWritesHandler(new HttpClientHandler()))
+        {
+            BaseAddress = StorylineEnvironment.Wallet,
+            Timeout = TimeSpan.FromSeconds(30),
+        };
         Screening = Client(StorylineEnvironment.Screening);
         Payout = Client(StorylineEnvironment.Payout);
         Sandbox = Client(StorylineEnvironment.Sandbox);
@@ -66,7 +71,7 @@ public sealed class StorylineApi : IDisposable
 
     public async Task<Guid> RegisterAsync(string firstName, string lastName)
     {
-        var response = await Kyc.PostAsJsonAsync("/api/customers", new
+        var response = await Kyc.PostAsJsonAsync("api/customers", new
         {
             firstName,
             lastName,
@@ -84,7 +89,7 @@ public sealed class StorylineApi : IDisposable
         EventuallyAsync(
             async () =>
             {
-                var customer = await GetOrNullAsync<CustomerDto>(Kyc, $"/api/customers/{customerId}");
+                var customer = await GetOrNullAsync<CustomerDto>(Kyc, $"api/customers/{customerId}");
                 return customer?.Status is "Verified" or "Rejected" ? customer : null;
             },
             OnboardingPatience,
@@ -94,21 +99,21 @@ public sealed class StorylineApi : IDisposable
 
     public Task<WalletDto> WaitForWalletAsync(Guid customerId) =>
         EventuallyAsync(
-            () => GetOrNullAsync<WalletDto>(Wallet, $"/api/wallets?customerId={customerId}"),
+            () => GetOrNullAsync<WalletDto>(Wallet, $"api/wallets?customerId={customerId}"),
             OnboardingPatience,
             $"a wallet to be opened for customer {customerId}");
 
     public async Task<HttpStatusCode> WalletLookupStatusAsync(Guid customerId)
     {
-        using var response = await Wallet.GetAsync($"/api/wallets?customerId={customerId}");
+        using var response = await Wallet.GetAsync($"api/wallets?customerId={customerId}");
         return response.StatusCode;
     }
 
     public async Task<WalletDto> GetWalletAsync(Guid walletId) =>
-        await GetAsync<WalletDto>(Wallet, $"/api/wallets/{walletId}");
+        await GetAsync<WalletDto>(Wallet, $"api/wallets/{walletId}");
 
     public async Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid walletId) =>
-        await GetAsync<List<LedgerEntryDto>>(Wallet, $"/api/wallets/{walletId}/ledger?limit=500");
+        await GetAsync<List<LedgerEntryDto>>(Wallet, $"api/wallets/{walletId}/ledger?limit=500");
 
     /// <summary>A money-moving POST with an <c>Idempotency-Key</c> (a new one unless <paramref name="key"/> is given).</summary>
     public async Task<HttpResponseMessage> PostWithKeyAsync(string path, object body, string? key = null)
@@ -124,7 +129,7 @@ public sealed class StorylineApi : IDisposable
     /// </summary>
     public async Task<TopUpDto> TopUpAsync(Guid walletId, long amount)
     {
-        using var response = await PostWithKeyAsync($"/api/wallets/{walletId}/top-ups", new { amount });
+        using var response = await PostWithKeyAsync($"api/wallets/{walletId}/top-ups", new { amount });
         await ExpectStatusAsync(response, HttpStatusCode.Accepted, $"top up wallet {walletId}");
         var accepted = await ReadAsync<TopUpAcceptedDto>(response);
         Assert.Equal("Pending", accepted.Status);
@@ -137,7 +142,7 @@ public sealed class StorylineApi : IDisposable
         EventuallyAsync(
             async () =>
             {
-                var topUp = await GetAsync<TopUpDto>(Wallet, $"/api/top-ups/{topUpId}");
+                var topUp = await GetAsync<TopUpDto>(Wallet, $"api/top-ups/{topUpId}");
                 return topUp.Status == "Pending" ? null : topUp;
             },
             SagaPatience,
@@ -146,7 +151,7 @@ public sealed class StorylineApi : IDisposable
     /// <summary>Starts a transfer and checks the <c>202 Screening</c> answer; the outcome comes later.</summary>
     public async Task<Guid> StartTransferAsync(Guid fromWalletId, Guid toWalletId, long amount)
     {
-        using var response = await PostWithKeyAsync("/api/transfers", new { fromWalletId, toWalletId, amount });
+        using var response = await PostWithKeyAsync("api/transfers", new { fromWalletId, toWalletId, amount });
         await ExpectStatusAsync(response, HttpStatusCode.Accepted, $"transfer {amount} from {fromWalletId}");
         var accepted = await ReadAsync<TransferDto>(response);
         Assert.Equal("Screening", accepted.Status);
@@ -154,14 +159,15 @@ public sealed class StorylineApi : IDisposable
     }
 
     public async Task<TransferDto> GetTransferAsync(Guid transferId) =>
-        await GetAsync<TransferDto>(Wallet, $"/api/transfers/{transferId}");
+        await GetAsync<TransferDto>(Wallet, $"api/transfers/{transferId}");
 
     public Task<TransferDto> WaitForTransferAsync(Guid transferId) =>
         EventuallyAsync(
             async () =>
             {
+                // Settling: cleared and debited, the credit leg (wallet.transfer-legs) not answered yet.
                 var transfer = await GetTransferAsync(transferId);
-                return transfer.Status == "Screening" ? null : transfer;
+                return transfer.Status is "Screening" or "Settling" ? null : transfer;
             },
             SagaPatience,
             $"transfer {transferId} to be completed or rejected");
@@ -169,7 +175,7 @@ public sealed class StorylineApi : IDisposable
     /// <summary>Starts a withdrawal and checks the <c>202 PayoutPending</c> answer; the outcome comes later.</summary>
     public async Task<Guid> StartWithdrawalAsync(Guid walletId, long amount, string bankAccountRef)
     {
-        using var response = await PostWithKeyAsync("/api/withdrawals", new { walletId, amount, bankAccountRef });
+        using var response = await PostWithKeyAsync("api/withdrawals", new { walletId, amount, bankAccountRef });
         await ExpectStatusAsync(response, HttpStatusCode.Accepted, $"withdraw {amount} from {walletId}");
         var accepted = await ReadAsync<WithdrawalDto>(response);
         Assert.Equal("PayoutPending", accepted.Status);
@@ -180,7 +186,7 @@ public sealed class StorylineApi : IDisposable
         EventuallyAsync(
             async () =>
             {
-                var withdrawal = await GetAsync<WithdrawalDto>(Wallet, $"/api/withdrawals/{withdrawalId}");
+                var withdrawal = await GetAsync<WithdrawalDto>(Wallet, $"api/withdrawals/{withdrawalId}");
                 return withdrawal.Status == "PayoutPending" ? null : withdrawal;
             },
             PayoutPatience,
@@ -190,12 +196,12 @@ public sealed class StorylineApi : IDisposable
 
     public Task<ScreeningCheckDto> WaitForScreeningAsync(string query, Func<ScreeningCheckDto, bool> match, string description) =>
         EventuallyAsync(
-            async () => (await GetOrNullAsync<List<ScreeningCheckDto>>(Screening, $"/api/screenings?{query}"))?.FirstOrDefault(match),
+            async () => (await GetOrNullAsync<List<ScreeningCheckDto>>(Screening, $"api/screenings?{query}"))?.FirstOrDefault(match),
             SagaPatience,
             description);
 
     public async Task<PayoutDto> GetPayoutAsync(Guid withdrawalId) =>
-        await GetAsync<PayoutDto>(Payout, $"/api/payouts?withdrawalId={withdrawalId}");
+        await GetAsync<PayoutDto>(Payout, $"api/payouts?withdrawalId={withdrawalId}");
 
     // ---- Message sandbox (the customers' inboxes) ----
 
@@ -207,7 +213,7 @@ public sealed class StorylineApi : IDisposable
             async () =>
             {
                 var inbox = await GetOrNullAsync<MessageListDto>(
-                    Sandbox, $"/api/messages?to={Uri.EscapeDataString(EmailOf(customerId))}&channel=email");
+                    Sandbox, $"api/messages?to={Uri.EscapeDataString(EmailOf(customerId))}&channel=email");
                 return inbox?.Items.FirstOrDefault(match);
             },
             EmailPatience,
@@ -225,7 +231,7 @@ public sealed class StorylineApi : IDisposable
 
     /// <summary>The journal entries posted for one business id (top-up, transfer or withdrawal id).</summary>
     public async Task<IReadOnlyList<JournalEntryDto>> GetJournalEntriesAsync(Guid sourceId) =>
-        (await GetAsync<JournalEntryPageDto>(Accounting, $"/api/journal-entries?sourceId={sourceId}&pageSize=200")).Items;
+        (await GetAsync<JournalEntryPageDto>(Accounting, $"api/journal-entries?sourceId={sourceId}&pageSize=200")).Items;
 
     /// <summary>Waits until the entries posted for <paramref name="sourceId"/> include every one of <paramref name="kinds"/>.</summary>
     public Task<IReadOnlyList<JournalEntryDto>> WaitForJournalEntriesAsync(Guid sourceId, params string[] kinds) =>
@@ -238,9 +244,9 @@ public sealed class StorylineApi : IDisposable
             SagaPatience,
             $"journal entries {string.Join(", ", kinds)} for {sourceId}");
 
-    public Task<TrialBalanceDto> GetTrialBalanceAsync() => GetAsync<TrialBalanceDto>(Accounting, "/api/trial-balance");
+    public Task<TrialBalanceDto> GetTrialBalanceAsync() => GetAsync<TrialBalanceDto>(Accounting, "api/trial-balance");
 
-    public Task<ReconciliationDto> GetReconciliationAsync() => GetAsync<ReconciliationDto>(Accounting, "/api/reconciliation");
+    public Task<ReconciliationDto> GetReconciliationAsync() => GetAsync<ReconciliationDto>(Accounting, "api/reconciliation");
 
     // ---- Plumbing ----
 

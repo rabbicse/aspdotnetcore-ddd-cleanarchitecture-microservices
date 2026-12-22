@@ -36,7 +36,7 @@ public class NameRetentionPolicyTests
         var erased = Customer("Rahim", "Uddin");
         erased.ForgetName(Screened.AddDays(31));
         var transfer = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), Screened, Screened);
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), Screened, Screened);
 
         Assert.False(NameRetentionPolicy.Default.IsDue(erased, Screened.AddDays(60)));
         Assert.False(NameRetentionPolicy.Default.IsDue(transfer, Screened.AddDays(60)));
@@ -59,6 +59,24 @@ public class NameRetentionPolicyTests
             (check.Status, check.ReasonCode, check.MatchedSanctionsEntryId, check.MatchScore, check.RequestedOnUtc, check.ScreenedOnUtc));
         Assert.NotNull(check.MatchedSanctionsEntryId);
         Assert.False(NameRetentionPolicy.Default.IsDue(check, now));
+    }
+
+    [Fact]
+    public void The_purge_erases_a_name_only_when_the_policy_says_it_is_due()
+    {
+        var check = Customer("Ivan", "Sanctioned");
+        var policy = NameRetentionPolicy.Default;
+
+        Assert.False(check.ForgetNameIfDue(policy, Screened.AddDays(30))); // not yet
+        Assert.Equal("ivan sanctioned", check.ScreenedName);
+
+        var now = Screened.AddDays(31);
+        Assert.True(check.ForgetNameIfDue(policy, now));
+        Assert.Null(check.ScreenedName);
+        Assert.Equal(now, check.NameErasedOnUtc);
+
+        Assert.False(check.ForgetNameIfDue(policy, now.AddDays(1))); // already erased: nothing changes
+        Assert.Equal(now, check.NameErasedOnUtc);
     }
 
     [Fact]

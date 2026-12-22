@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Screening.Application.UseCases.Sanctions.Queries;
 using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.DTOs;
-using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.ScreeningChecks;
 
 namespace Screening.Application.UseCases.Screenings.Commands;

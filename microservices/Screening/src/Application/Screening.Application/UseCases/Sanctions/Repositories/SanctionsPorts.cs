@@ -4,13 +4,15 @@ using Screening.Domain.ScreeningChecks;
 
 namespace Screening.Application.UseCases.Sanctions.Repositories;
 
-/// <summary>The write side's port for <see cref="SanctionsEntry"/> (table <c>sanctions_entries</c>, the source of truth).</summary>
-public interface ISanctionsEntryRepository
+/// <summary>
+/// The read side's port for the sanctions list (table <c>sanctions_entries</c>): entries as <see cref="SanctionsEntryDto"/>s,
+/// never tracked, and the table's fingerprint. The aggregate's write port is the domain's
+/// <see cref="ISanctionsEntryRepository"/>.
+/// </summary>
+public interface ISanctionsEntryReader
 {
-    void Add(SanctionsEntry entry);
-
-    /// <summary>The entry, tracked, or null.</summary>
-    Task<SanctionsEntry?> FindAsync(Guid id, CancellationToken cancellationToken = default);
+    /// <summary>One entry (active or removed), or null.</summary>
+    Task<SanctionsEntryDto?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Entries by full name, at most <paramref name="limit"/>; removed ones only when asked.</summary>
     Task<IReadOnlyList<SanctionsEntryDto>> ListAsync(bool includeRemoved, int limit, CancellationToken cancellationToken = default);
@@ -32,7 +34,7 @@ public interface ISanctionsMatcher
     /// <exception cref="SearchUnavailableException">The index cannot be reached or answered with an error.</exception>
     Task<IReadOnlyList<SanctionsCandidate>> FindCandidatesAsync(ScreenedName name, CancellationToken cancellationToken = default);
 
-    /// <summary>The index's fingerprint, comparable with <see cref="ISanctionsEntryRepository.GetChecksumAsync"/>.</summary>
+    /// <summary>The index's fingerprint, comparable with <see cref="ISanctionsEntryReader.GetChecksumAsync"/>.</summary>
     /// <exception cref="SearchUnavailableException">The index cannot be reached.</exception>
     Task<SanctionsListChecksum> GetChecksumAsync(CancellationToken cancellationToken = default);
 

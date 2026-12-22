@@ -22,6 +22,14 @@ public static class EdgeAuthenticationExtensions
 
     public const string JwksHttpClientName = "chabi-jwks";
 
+    /// <summary>
+    /// Route policy for the back-office routes (screening, payout, analytics, accounting): a verified token with Chabi's
+    /// <c>operator</c> role. With <c>Auth:Enabled=false</c> it allows everyone, like every other route.
+    /// </summary>
+    public const string OperatorPolicy = "operator";
+
+    public const string OperatorRole = "operator";
+
     /// <summary>Registers authentication and authorization. With <c>Auth:Enabled=false</c> every route is anonymous.</summary>
     public static TBuilder AddEdgeAuthentication<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
@@ -33,6 +41,8 @@ public static class EdgeAuthenticationExtensions
         var authorization = builder.Services.AddAuthorizationBuilder();
         if (!options.Enabled)
         {
+            // Registered anyway: YARP refuses a route whose AuthorizationPolicy does not exist.
+            authorization.AddPolicy(OperatorPolicy, policy => policy.RequireAssertion(_ => true));
             builder.Services.AddAuthentication();
             return builder;
         }
@@ -93,8 +103,10 @@ public static class EdgeAuthenticationExtensions
                 };
             });
 
-        // Routes without an AuthorizationPolicy (every API route) need an authenticated caller.
+        // Routes without an AuthorizationPolicy (every API route) need an authenticated caller; the back office an operator
+        // (the token's "roles" claim, RoleClaimType above). Finer permissions and ownership stay with the services.
         authorization.SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        authorization.AddPolicy(OperatorPolicy, policy => policy.RequireAuthenticatedUser().RequireRole(OperatorRole));
         return builder;
     }
 

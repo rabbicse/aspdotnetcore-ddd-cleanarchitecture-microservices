@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Payout.Application.UseCases.Payouts.Processing;
+using Payout.Domain.SeedWork;
 
 namespace Payout.Infrastructure.Processing;
 
@@ -145,10 +146,10 @@ public sealed partial class PayoutProcessor : BackgroundService
             var runner = scope.ServiceProvider.GetRequiredService<PayoutAttemptRunner>();
             return await runner.RunAsync(claim, cancellationToken).ConfigureAwait(false);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (ConcurrencyConflictException)
         {
-            // The lease ended and another processor claimed the payout, or a bank answer ended the lease first: this
-            // round's change is dropped; the other side's stands.
+            // The lease ended and another processor claimed the payout, or a bank answer changed it (and ended the lease)
+            // first: this round's change is dropped; the other side's stands.
             LogLeaseLost(_logger, claim.PayoutId);
             return PayoutAttemptOutcome.LeaseLost;
         }

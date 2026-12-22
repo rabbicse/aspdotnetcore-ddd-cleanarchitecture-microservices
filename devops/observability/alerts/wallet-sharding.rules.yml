@@ -1,0 +1,51 @@
+# Prometheus alerting rules for Wallet's two-leg transfers (sharding S1, docs/design/11-postgres-sharding-plan.md
+# section 4). Loaded through rule_files in ../prometheus.yml like wallet.rules.yml.
+#
+# A transfer that settles in two legs debits the sender into the sender shard's clearing account, then the recipient's
+# shard credits the recipient out of its own clearing account (wallet.transfer-legs). wallet-worker reconciles every
+# shard every 30 s (Sagas:Monitoring:Interval): the clearing balance against what the shard's transfers and receipts
+# say it should be (wallet_clearing_mismatch, tagged shard), and the transfers still settling.
+#
+# Neither failure is fixed automatically. A mismatch means a clearing line was lost, doubled or edited: a person
+# compares the ledger with the transfers. A transfer stuck in Settling is never reversed on a timer (the credit may
+# have happened and only its answer be late); wallet-worker asks for the credit again (Sagas:TransferCreditResendAfter,
+# at most Sagas:TransferCreditMaxResends times) and this alert tells a person when that did not help.
+# max by (shard), not sum: every worker replica reports the same tables.
+#
+# Unit tests: wallet-sharding.rules.test.yml (promtool test rules; see devops/README.md "Alerts").
+
+groups:
+  - name: wallet-sharding
+    rules:
+      # The two statements of a reading are not one snapshot, so a leg committing between them can show for one
+      # interval; a real difference stays.
+      - alert: WalletClearingMismatch
+        expr: max by (shard) (abs(wallet_clearing_mismatch)) > 0
+        for: 2m
+        labels:
+          severity: critical
+          service: wallet
+        annotations:
+          summary: "Wallet shard {{ $labels.shard }}: the clearing account is off by {{ $value }} minor units"
+          description: >-
+            The sum of the shard's Clearing ledger lines differs from what its transfers settling or completed through
+            the clearing accounts, less the credits it received, say it should be. A clearing line was lost, doubled or
+            changed by hand. Compare SELECT posting_id, sum(amount_minor) FROM ledger_entries WHERE account = 'Clearing'
+            GROUP BY posting_id with the transfers (via_clearing) and transfer_receipts (via_clearing) of that shard.
+
+      # A transfer settling longer than the threshold (10 minutes by default): the credit leg never answered. Usually
+      # wallet-worker is not consuming wallet.transfer-legs, the recipient's shard is down, or the answer is in wallet.dlq.
+      - alert: TransfersStuckSettling
+        expr: max by (shard) (wallet_transfers_settling_stuck_count) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: wallet
+        annotations:
+          summary: "Wallet shard {{ $labels.shard }}: {{ $value }} transfer(s) settling longer than the stuck threshold"
+          description: >-
+            The sender was debited into the clearing account but the recipient's shard has not answered after
+            Sagas:Monitoring:TransferSettlingStuckAfter, although the credit was asked for again. Check that
+            wallet-worker consumes wallet.transfer-legs (lag, wallet.dlq) and that every shard is up; list them with
+            SELECT id, to_wallet_id, amount_minor, updated_on, credit_resends FROM transfers WHERE status = 'Settling'
+            ORDER BY updated_on. Never reverse one by hand before checking the recipient shard's transfer_receipts.

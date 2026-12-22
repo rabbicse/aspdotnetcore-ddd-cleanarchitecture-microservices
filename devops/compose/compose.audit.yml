@@ -1,5 +1,6 @@
 # Audit trail (Go, microservices/Audit): records every integration event on the bus into ClickHouse database "audit".
 #   audit-init      one-shot: creates database "audit" and users audit_writer / audit_reader (devops/clickhouse/audit-init.sh)
+#   audit-migrate   one-shot: the consumer image with "migrate" creates the table (and copies version 1 once), exits
 #   audit-consumer  reads the topics in AUDIT_KAFKA_TOPICS (group "audit-trail") and appends one row per event
 #   audit-api       read-only HTTP API on http://localhost:${AUDIT_API_PORT:-8090}/api/audit
 # Needs compose.clickhouse.yml (the helper scripts add it). With the observability overlay the scripts also add
@@ -23,6 +24,21 @@ services:
         condition: service_healthy
     restart: "no"
 
+  audit-migrate:
+    image: audit-consumer:local
+    networks: [kyc-net]
+    command: ["migrate"]
+    environment:
+      AUDIT_CLICKHOUSE_ADDR: "clickhouse:9000"
+      AUDIT_CLICKHOUSE_DATABASE: "audit"
+      AUDIT_CLICKHOUSE_WRITER_PASSWORD: "${AUDIT_CLICKHOUSE_WRITER_PASSWORD:?Set AUDIT_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+    depends_on:
+      audit-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: "no"
+
   audit-consumer:
     build:
       context: ../../microservices/Audit
@@ -38,8 +54,10 @@ services:
       AUDIT_CLICKHOUSE_ADDR: "clickhouse:9000"
       AUDIT_CLICKHOUSE_DATABASE: "audit"
       AUDIT_CLICKHOUSE_WRITER_PASSWORD: "${AUDIT_CLICKHOUSE_WRITER_PASSWORD:?Set AUDIT_CLICKHOUSE_WRITER_PASSWORD in devops/.env}"
+      # audit-migrate created the table; a replica never migrates (compose.audit.scale.yml runs several).
+      AUDIT_MIGRATE_ON_START: "false"
     depends_on:
-      audit-init:
+      audit-migrate:
         condition: service_completed_successfully
       kafka:
         condition: service_started
@@ -61,7 +79,7 @@ services:
       AUDIT_CLICKHOUSE_DATABASE: "audit"
       AUDIT_CLICKHOUSE_READER_PASSWORD: "${AUDIT_CLICKHOUSE_READER_PASSWORD:?Set AUDIT_CLICKHOUSE_READER_PASSWORD in devops/.env}"
     depends_on:
-      # The consumer creates the table; the API's user may only read.
-      audit-consumer:
-        condition: service_healthy
+      # audit-migrate creates the table; the API's user may only read.
+      audit-migrate:
+        condition: service_completed_successfully
     restart: unless-stopped

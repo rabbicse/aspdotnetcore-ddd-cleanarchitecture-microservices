@@ -1,13 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- These tests start PostgreSQL in Docker (Testcontainers). Docker must be running. Every class is
-       [Trait("Category", "Integration")], so the fast filter (Category!=Integration) skips them. -->
+  <!-- These tests start PostgreSQL (and, for the activity feed, ScyllaDB) in Docker (Testcontainers). Docker must be running. Every class is
+       [Trait("Category", "Integration")], so the fast filter (Category!=Integration) skips them.
+       ReadConsistencyTests also hosts Wallet.API (WebApplicationFactory) on a primary and a streaming standby. -->
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers" />
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Infrastructures\Wallet.Infrastructure\Wallet.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Presentation\Wallet.API\Wallet.API.csproj" />
   </ItemGroup>
 
 </Project>

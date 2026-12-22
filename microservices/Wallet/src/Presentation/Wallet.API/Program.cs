@@ -8,7 +8,9 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Wallet.API: the HTTP composition root. Wallets, top-ups, transfers and withdrawals (Controllers/), and the outbox
 // relay that publishes Wallet's events to Kafka.
-var builder = WebApplication.CreateBuilder(args);
+// --migrate: apply the migrations and exit (compose's one-shot wallet-migrate); the switch never reaches the host.
+var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(args, out var hostArgs);
+var builder = WebApplication.CreateBuilder(hostArgs);
 
 // ---- HTTP ------------------------------------------------------------------------------------
 builder.Services.AddControllers();
@@ -33,7 +35,15 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in: Database:MigrateOnStartup) ----------------------------------
+// ---- Database migrations --------------------------------------------------------------------
+// Compose applies them once, in wallet-migrate (--migrate), before any replica starts, and turns MigrateOnStartup off;
+// MigrateOnStartup stays for local runs with a single instance.
+if (migrateOnly)
+{
+    await app.Services.MigrateWalletDatabaseAsync().ConfigureAwait(false);
+    return;
+}
+
 await app.Services.MigrateWalletDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // ---- Pipeline --------------------------------------------------------------------------------
@@ -50,6 +60,9 @@ if (!app.Environment.IsProduction())
 
 app.UseAuthentication();
 app.UseAuthorization();
+
+// Read-your-writes: X-Read-After on every successful write; a GET that sends it back waits for the standby first.
+app.UseReadAfterWrites();
 
 app.MapControllers();
 app.MapMe();

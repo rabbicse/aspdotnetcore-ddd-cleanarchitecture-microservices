@@ -1,9 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
-using Payout.Application.Abstractions.Bank;
 using Payout.Application.IntegrationEvents;
 using Payout.Application.UseCases.Payouts.Answers;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Domain.Payouts;
+using Payout.Domain.SeedWork;
 
 namespace Payout.Infrastructure.UnitTests;
 
@@ -68,7 +68,7 @@ public class PayoutIdempotencyTests
         harness.Clock.Advance(TimeSpan.FromSeconds(2));
         await harness.RoundAsync(); // attempt 2 out
 
-        Assert.Equal(BankAnswerResult.Ignored, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Unavailable));
+        Assert.Equal(BankAnswerResult.Stale, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Unavailable));
 
         var payout = await harness.LoadAsync(requested.PayoutId);
         Assert.Equal((PayoutStatus.Pending, 2, true, true),
@@ -97,7 +97,7 @@ public class PayoutIdempotencyTests
         await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted, "FB-1");
 
         Assert.Equal(BankAnswerResult.Ignored, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted, "FB-1"));
-        Assert.Equal(BankAnswerResult.Ignored, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Declined));
+        Assert.Equal(BankAnswerResult.Contradicting, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Declined));
 
         var payout = await harness.LoadAsync(requested.PayoutId);
         Assert.Equal((PayoutStatus.Succeeded, "FB-1"), (payout.Status, payout.BankReference));
@@ -129,11 +129,11 @@ public class PayoutIdempotencyTests
 
             Assert.Equal(BankAnswerResult.Applied, await harness.AnswerAsync(requested.PayoutId, 1, BankOutcome.Accepted));
 
-            // The processor's save, made with the lease it read, is refused: the answer ended the lease.
-            loaded.RecordUnknownOutcome(BankErrorCodes.Timeout, harness.Clock.GetUtcNow().UtcDateTime,
-                PayoutRetryPolicy.Default, 0);
+            // The processor's save, made from what it read, is refused: the answer changed the payout and ended the lease.
+            Assert.Equal(PayoutAdvance.TimedOut, loaded.Advance(harness.Clock.GetUtcNow().UtcDateTime,
+                PayoutRetryPolicy.Default, TimeSpan.FromSeconds(5), 0));
             claims.Release(loaded);
-            await Assert.ThrowsAnyAsync<Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException>(() =>
+            await Assert.ThrowsAsync<ConcurrencyConflictException>(() =>
                 processorScope.ServiceProvider.GetRequiredService<Mehedi.Core.SharedKernel.IUnitOfWork>().SaveChangesAsync());
         }
 
@@ -165,5 +165,73 @@ public class PayoutIdempotencyTests
         Assert.Empty(await harness.Processor().ProcessDueAsync(CancellationToken.None));
         Assert.Single(await harness.BankRequestsAsync());
         Assert.Single(await harness.ResultsAsync());
+    }
+
+    [Fact]
+    public async Task An_invalid_request_fails_at_once_and_tells_wallet_through_payout_failed()
+    {
+        await using var harness = new ProcessorHarness();
+        var withdrawalId = Guid.NewGuid();
+
+        var requested = await harness.RequestAsync("OK-0001", withdrawalId, amount: 0);
+
+        Assert.True(requested.Created);
+        var payout = await harness.LoadAsync(requested.PayoutId);
+        Assert.Equal((PayoutStatus.Failed, PayoutFailureReasons.InvalidRequest, PayoutErrorCodes.InvalidAmount, 0),
+            (payout.Status, payout.FailureReason, payout.LastError, payout.Attempts));
+        var result = Assert.Single(await harness.ResultsAsync());
+        Assert.Equal((withdrawalId.ToString(), "payout.failed.v1", StableEventId.For("payout.failed.v1", requested.PayoutId)),
+            (result.Key, result.EventName, result.Id));
+        using (var payload = System.Text.Json.JsonDocument.Parse(result.Payload))
+        {
+            Assert.Equal(("invalid-request", 0),
+                (payload.RootElement.GetProperty("reasonCode").GetString(), payload.RootElement.GetProperty("attempts").GetInt32()));
+        }
+
+        // The bank is never asked, and the same request again is the usual no-op.
+        Assert.Empty(await harness.Processor().ProcessDueAsync(CancellationToken.None));
+        Assert.Empty(await harness.BankRequestsAsync());
+        var again = await harness.RequestAsync("OK-0001", withdrawalId, amount: 0);
+        Assert.Equal((requested.PayoutId, false), (again.PayoutId, again.Created));
+        Assert.Single(await harness.ResultsAsync());
+    }
+
+    [Fact]
+    public async Task A_request_without_a_withdrawal_id_is_refused_by_validation()
+    {
+        await using var harness = new ProcessorHarness();
+
+        var refused = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() =>
+            harness.RequestAsync(withdrawalId: Guid.Empty));
+
+        Assert.Contains(refused.Errors, failure => failure.PropertyName == "WithdrawalId");
+        Assert.Empty(await harness.OutboxAsync());
+    }
+
+    [Fact]
+    public async Task Two_changes_from_the_same_read_cannot_both_be_saved()
+    {
+        await using var harness = new ProcessorHarness();
+        var requested = await harness.RequestAsync();
+        await harness.RoundAsync();
+        var now = harness.Clock.GetUtcNow().UtcDateTime;
+
+        await using var first = harness.Services.CreateAsyncScope();
+        await using var second = harness.Services.CreateAsyncScope();
+        var a = await first.ServiceProvider.GetRequiredService<IPayoutRepository>().GetAsync(requested.PayoutId);
+        var b = await second.ServiceProvider.GetRequiredService<IPayoutRepository>().GetAsync(requested.PayoutId);
+        Assert.NotNull(a);
+        Assert.NotNull(b);
+
+        // No fencing here: only the aggregate's Version tells the two saves apart.
+        Assert.Equal(BankAnswerOutcome.Applied, a.ApplyBankAnswer(1, BankOutcome.Accepted, "FB-A", now, PayoutRetryPolicy.Default, 0));
+        Assert.Equal(BankAnswerOutcome.Applied, b.ApplyBankAnswer(1, BankOutcome.Declined, "account-closed", now, PayoutRetryPolicy.Default, 0));
+        await first.ServiceProvider.GetRequiredService<Mehedi.Core.SharedKernel.IUnitOfWork>().SaveChangesAsync();
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() =>
+            second.ServiceProvider.GetRequiredService<Mehedi.Core.SharedKernel.IUnitOfWork>().SaveChangesAsync());
+
+        var payout = await harness.LoadAsync(requested.PayoutId);
+        Assert.Equal((PayoutStatus.Succeeded, "FB-A", 3), (payout.Status, payout.BankReference, payout.Version));
+        Assert.Equal("payout.succeeded.v1", Assert.Single(await harness.ResultsAsync()).EventName);
     }
 }

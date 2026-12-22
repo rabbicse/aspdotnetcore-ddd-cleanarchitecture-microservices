@@ -8,7 +8,9 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Accounting.API: the HTTP composition root. The general ledger's reads (chart, balances, journal, trial balance,
 // reconciliation) and one correction: reversing an entry. It applies the migrations in Docker; it publishes nothing.
-var builder = WebApplication.CreateBuilder(args);
+// --migrate: apply the migrations and exit (compose's one-shot accounting-migrate); the switch never reaches the host.
+var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(args, out var hostArgs);
+var builder = WebApplication.CreateBuilder(hostArgs);
 
 // ---- HTTP ------------------------------------------------------------------------------------
 builder.Services.AddControllers();
@@ -32,7 +34,15 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-// ---- Database migrations (opt-in: Database:MigrateOnStartup) ----------------------------------
+// ---- Database migrations --------------------------------------------------------------------
+// Compose applies them once, in accounting-migrate (--migrate), before any replica starts, and turns MigrateOnStartup off;
+// MigrateOnStartup stays for local runs with a single instance.
+if (migrateOnly)
+{
+    await app.Services.MigrateAccountingDatabaseAsync().ConfigureAwait(false);
+    return;
+}
+
 await app.Services.MigrateAccountingDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
 
 // ---- Pipeline --------------------------------------------------------------------------------

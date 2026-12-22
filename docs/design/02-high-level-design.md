@@ -68,7 +68,7 @@ Both draw the clients behind the gateway, as built: every client call to KYC, Wa
 | Partners (.NET) | `Partners.Worker` only | The fake card gateway and fake bank, answering requests from Wallet and Payout over Kafka | `CardCharge`, `BankPayment` | PostgreSQL `partners` (`fake_card.charges`, `fake_bank.payments`) |
 | Notification (.NET) | `Notification.Worker` only | Emails about onboarding and money | `CustomerNotification` | PostgreSQL `notification` |
 | Accounting (.NET) | `Accounting.API`, `Accounting.Worker` | General ledger from events: journal, balances, trial balance, reconciliation, reversals | `JournalEntry` (with `JournalLine`s), chart of accounts | PostgreSQL `accounting` |
-| Gateway (.NET, YARP) | `Gateway.API` | Single entry point: routing, correlation ids, rate limits, CORS, health, optional edge auth | none (stateless) | none |
+| Gateway (.NET, YARP) | `Gateway.API` | Single entry point: routing over each service's replicas, safe retries, timeouts, correlation ids, rate limits shared by its replicas, `Idempotency-Key` on money movements, CORS, health, optional edge auth | Valkey (`gateway-limits`, rate-limit buckets only) | none |
 | Audit (Go) | `audit-consumer`, `audit-api` | Append-only trail of every event envelope | `AuditEntry` | ClickHouse `audit` |
 | Analytics (Go) | `analytics-consumer`, `analytics-api` | Business facts and daily aggregates; Grafana dashboard *Wallet business* | read model only | ClickHouse `analytics`, `analytics_daily` |
 | Realtime (Go) | `realtime` | WebSocket pushes of a user's own KYC and wallet events | none | compacted Kafka topic `realtime.owners` (no database) |
@@ -210,7 +210,8 @@ Details are in [07-security-design.md](07-security-design.md) and [docs/identity
   the pseudonymous `ownerId` for Wallet), logs or search indexes beyond what is needed; Screening erases names after
   30 days; documents in a private bucket behind short-lived presigned URLs; secrets only from `devops/.env` or the
   environment.
-- **Edge.** Rate limits, body size limit and CORS at the gateway; compose host ports bound to `127.0.0.1`.
+- **Edge.** Rate limits (shared by the gateway replicas), the `Idempotency-Key` requirement on money movements,
+  body size limit, security headers and CORS at the gateway; compose host ports bound to `127.0.0.1`.
 
 ## 9. Deployment overview
 
@@ -226,7 +227,8 @@ Details are in [09-deployment-and-release.md](09-deployment-and-release.md) and 
 - One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `analytics-init`,
   `identity-init`, `debezium-init`) prepare roles, databases, topics, buckets and the CDC connector on every start and
   are idempotent.
-- The APIs apply EF migrations at startup only in the `Docker` environment; elsewhere migrations are a deployment step.
+- In compose each service's migrations run once, in its `<svc>-migrate` one-shot (the image with `--migrate`), before
+  its replicas start; elsewhere migrations are a deployment step.
 - The stack has been run on a single Linux Docker host (a lab server) as well as on developer machines; there is no
   deployment pipeline in the repository and no orchestrator (Kubernetes) configuration.
 - CI: one GitHub Actions workflow per deployable plus `storyline-e2e.yml`, which runs the six cases against the stack.
@@ -272,7 +274,7 @@ Details: [manual 8](../manual/08-observability.md), [10-operations-and-maintenan
 | Notification crash window | An email can be sent twice | Stable `Message-ID`; business-key log |
 | Single-node Kafka, replication factor 1 (data on the volume `kyc-kafka-data`) | Messages lost if that one disk or volume is lost (`down --volumes`); not production-grade | Outbox remains the source for unpublished events; a real cluster would use 3 replicas with `min.insync.replicas=2` |
 | Auth off by default in compose | Anyone on the host can call the APIs | Ports bound to `127.0.0.1`; `identity` overlay for real use |
-| Web traffic shares one rate-limit bucket without edge auth | The gateway sees the web server's address for every browser user | With the `identity` overlay buckets are per verified `sub`; trusted `X-Forwarded-For` from the web server is not wired |
+| A browser can choose its address bucket when it talks to the web app directly | Next.js keeps a client-sent `X-Forwarded-For` and the gateway trusts the web app's | Put a proxy that overwrites it in front of the web app (`WEB_TRUSTED_PROXY_HOPS`), or use the `identity` overlay (buckets per verified `sub`) |
 | Audit API without auth | Envelope data readable by anyone who reaches it | No payload or personal data stored; host port bound to `127.0.0.1` |
 | Dead letters are not replayed automatically | Needs an operator | Replay is safe by design (inbox and business-state idempotency); procedure in [manual 11.4](../manual/11-operations.md#114-dead-letters-and-replay) |
 

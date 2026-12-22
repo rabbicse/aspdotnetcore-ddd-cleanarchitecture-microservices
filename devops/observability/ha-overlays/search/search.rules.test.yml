@@ -1,0 +1,136 @@
+# promtool unit tests for search.rules.yml. Run (from devops/observability/ha-overlays/search):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules search.rules.test.yml
+rule_files:
+  - search.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # elasticsearch-3 stops at 5m: its probe brings no cluster health back (the scrape itself works: up 1), the other two
+  # see 2 nodes and yellow for 3 minutes (replicas being
+  # rebuilt), then green. NodesMissing and NodeUnreachable fire after 2 minutes; NotGreen never (yellow < 5m).
+  - interval: 1m
+    input_series:
+      - series: 'elasticsearch_cluster_health_number_of_nodes{job="elasticsearch", instance="elasticsearch", node="elasticsearch", cluster="kyc-search"}'
+        values: '3x4 2x15'
+      - series: 'elasticsearch_cluster_health_number_of_nodes{job="elasticsearch", instance="elasticsearch-2", node="elasticsearch-2", cluster="kyc-search"}'
+        values: '3x4 2x15'
+      - series: 'elasticsearch_cluster_health_status{job="elasticsearch", instance="elasticsearch", node="elasticsearch", cluster="kyc-search", color="green"}'
+        values: '1x4 0x2 1x12'
+      - series: 'elasticsearch_cluster_health_status{job="elasticsearch", instance="elasticsearch-2", node="elasticsearch-2", cluster="kyc-search", color="green"}'
+        values: '1x4 0x2 1x12'
+      - series: 'elasticsearch_cluster_health_status{job="elasticsearch", instance="elasticsearch", node="elasticsearch", cluster="kyc-search", color="red"}'
+        values: '0x19'
+      - series: 'elasticsearch_cluster_health_number_of_nodes{job="elasticsearch", instance="elasticsearch-3", node="elasticsearch-3", cluster="kyc-search"}'
+        values: '3x4 stale'
+      - series: 'up{job="elasticsearch", instance="elasticsearch", node="elasticsearch"}'
+        values: '1x19'
+      - series: 'up{job="elasticsearch", instance="elasticsearch-2", node="elasticsearch-2"}'
+        values: '1x19'
+      - series: 'up{job="elasticsearch", instance="elasticsearch-3", node="elasticsearch-3"}'
+        values: '1x19'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ElasticsearchNodesMissing
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ElasticsearchNodesMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: kyc-search
+            exp_annotations:
+              summary: "Elasticsearch cluster kyc-search has 2 of 3 nodes"
+              description: >-
+                A node left the cluster. Search keeps working (the clients fail over, every shard has a replica) and a
+                master is still elected with 2 of 3, but losing one more node stops the cluster. Start the missing node
+                (ElasticsearchNodeUnreachable names it); it rejoins and the shards rebalance.
+      - eval_time: 8m
+        alertname: ElasticsearchNodeUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: elasticsearch
+              instance: elasticsearch-3
+              node: elasticsearch-3
+            exp_annotations:
+              summary: "Elasticsearch node elasticsearch-3 does not answer"
+              description: >-
+                elasticsearch-exporter cannot read elasticsearch-3:9200. The .NET clients have marked it dead and use the
+                other nodes. Check it: docker compose ps elasticsearch-3, its logs; start it and it rejoins. If every node
+                shows this, look at elasticsearch-exporter.
+      - eval_time: 12m
+        alertname: ElasticsearchClusterNotGreen
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ElasticsearchClusterRed
+        exp_alerts: []
+
+  # Yellow from 2m on, and it stays: NotGreen after 5 minutes. One node seeing yellow is enough (min over the nodes).
+  - interval: 1m
+    input_series:
+      - series: 'elasticsearch_cluster_health_status{job="elasticsearch", instance="elasticsearch", node="elasticsearch", cluster="kyc-search", color="green"}'
+        values: '1 1 0x10'
+      - series: 'elasticsearch_cluster_health_status{job="elasticsearch", instance="elasticsearch-2", node="elasticsearch-2", cluster="kyc-search", color="green"}'
+        values: '1x12'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ElasticsearchClusterNotGreen
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ElasticsearchClusterNotGreen
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: kyc-search
+            exp_annotations:
+              summary: "Elasticsearch cluster kyc-search has not been green for 5 minutes"
+              description: >-
+                Some replica shard is unassigned for 5 minutes: one more lost node would lose data. With two nodes left a
+                replica fits, so look at GET _cluster/allocation/explain (disk, shard limits) or
+                _cat/shards?h=index,shard,prirep,state,unassigned.reason; an index created with more replicas than
+                nodes - 1 never gets green (Search:NumberOfReplicas).
+
+  # Red from 2m: critical after 1 minute.
+  - interval: 30s
+    input_series:
+      - series: 'elasticsearch_cluster_health_status{job="elasticsearch", instance="elasticsearch", node="elasticsearch", cluster="kyc-search", color="red"}'
+        values: '0x3 1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ElasticsearchClusterRed
+        exp_alerts: []
+      - eval_time: 3m30s
+        alertname: ElasticsearchClusterRed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: kyc-search
+            exp_annotations:
+              summary: "Elasticsearch cluster kyc-search is red"
+              description: >-
+                A primary shard of some index has no copy on any node. KYC's customer search and Screening's sanctions
+                matching fail for that index (Screening.Worker turns not ready and customer screening waits). Find it with
+                GET _cluster/allocation/explain; a lost node must come back, or the index be rebuilt (Screening: bump
+                Search:IndexVersion and re-snapshot; KYC: rebuild the projection).
+
+  # The exporter is down: every node's probe fails (up 0, and no cluster health).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="elasticsearch", instance="elasticsearch", node="elasticsearch"}'
+        values: '1 0x5'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ElasticsearchNodeUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: elasticsearch
+              instance: elasticsearch
+              node: elasticsearch
+            exp_annotations:
+              summary: "Elasticsearch node elasticsearch does not answer"
+              description: >-
+                elasticsearch-exporter cannot read elasticsearch:9200. The .NET clients have marked it dead and use the
+                other nodes. Check it: docker compose ps elasticsearch, its logs; start it and it rejoins. If every node
+                shows this, look at elasticsearch-exporter.

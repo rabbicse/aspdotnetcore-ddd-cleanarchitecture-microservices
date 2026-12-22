@@ -1,7 +1,8 @@
 # Payout (microservices/Payout): pays withdrawals out to the bank, which it reaches only through Kafka: the fake bank
 # runs in the Partners service (compose.partners.yml, which the scripts add with this overlay).
-#   payout-api     read-only HTTP API on http://localhost:${PAYOUT_API_PORT:-18083}/api/payouts (applies the migrations at
-#                  startup and runs the outbox relay that publishes payout.results and partners.bank-payment-requests)
+#   payout-migrate one-shot: the API image with --migrate applies the migrations once and exits; API and worker wait for it
+#   payout-api     read-only HTTP API on http://localhost:${PAYOUT_API_PORT:-18083}/api/payouts (runs the outbox relay that
+#                  publishes payout.results and partners.bank-payment-requests)
 #   payout-worker  consumes payout.requests and partners.bank-payment-results (group "payout"), and runs the durable
 #                  processor: claims due payouts (FOR UPDATE SKIP LOCKED + lease), stages one bank request per attempt
 #                  (same idempotency key: the payout id), waits PAYOUT_BANK_TIMEOUT for the answer, retries with backoff
@@ -15,6 +16,24 @@
 # the Partners bank's failure rate.
 
 services:
+  payout-migrate:
+    image: payout-api:local
+    networks: [kyc-net]
+    command: ["--migrate"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      ConnectionStrings__PayoutConnection: "Host=pgbouncer;Port=6432;Database=payout;Username=payout;Password=${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Observability__Enabled: "false"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: "no"
+
   payout-api:
     build:
       context: ../../microservices/Payout
@@ -29,15 +48,16 @@ services:
       # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions.
       ConnectionStrings__PayoutConnection: "Host=pgbouncer;Port=6432;Database=payout;Username=payout;Password=${PAYOUT_DB_PASSWORD:?Set PAYOUT_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
       ConnectionStrings__Kafka: "kafka:9092"
-      Database__MigrateOnStartup: "true"
+      # payout-migrate applied the migrations; a replica never migrates.
+      Database__MigrateOnStartup: "false"
       # Docker: no token needed (as KYC). Set Auth__Enabled=true and Auth__* (docs/identity.md) to require payout:read.
       Auth__Enabled: "false"
       Observability__Enabled: "false"
     depends_on:
+      payout-migrate:
+        condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy
-      postgres-init:
-        condition: service_completed_successfully
       kafka:
         condition: service_started
       # The relay publishes to payout.results: the topic must exist with its documented partitions first.
@@ -64,9 +84,9 @@ services:
       Payout__Monitoring__StuckAfter: "${PAYOUT_STUCK_AFTER:-00:15:00}"
       Observability__Enabled: "false"
     depends_on:
-      # The API applies the migrations (payouts, inbox and outbox tables) before the worker starts.
-      payout-api:
-        condition: service_healthy
+      # payout-migrate applies the migrations (payouts, inbox and outbox tables) before the worker starts.
+      payout-migrate:
+        condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy
       kafka:

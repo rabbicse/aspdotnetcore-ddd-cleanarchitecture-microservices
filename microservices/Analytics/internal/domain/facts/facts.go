@@ -73,6 +73,7 @@ type CustomerEvent struct {
 const (
 	OperationWalletOpened        = "wallet-opened"
 	OperationTopUp               = "top-up"
+	OperationTopUpDeclined       = "top-up-declined"
 	OperationTransferCompleted   = "transfer-completed"
 	OperationTransferRejected    = "transfer-rejected"
 	OperationWithdrawalCompleted = "withdrawal-completed"

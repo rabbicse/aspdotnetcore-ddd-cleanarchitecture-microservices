@@ -71,6 +71,113 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
     }
 
     [Fact]
+    public async Task Customer_updated_suspends_the_wallet_without_storing_the_name_and_verified_reactivates_it()
+    {
+        var customerId = Guid.NewGuid();
+        await DispatchAsync("kyc.customers", "kyc.customer-verified.v1", new CustomerVerifiedIntegrationEvent(customerId));
+        // As KYC publishes it: the payload also carries the name, which Wallet never reads.
+        var updated = new KycCustomerUpdated(customerId, "Ayesha", "Rahman", "Pending");
+
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("kyc.customers", "kyc.customer-updated.v1", updated));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+            var wallet = await db.Set<WalletAccount>().AsNoTracking().SingleAsync(w => w.CustomerId == customerId);
+            Assert.Equal(WalletStatus.Suspended, wallet.Status);
+            Assert.Equal(WalletAccount.KycPendingReason, wallet.StatusReason);
+            // Lifecycle changes stay internal: nothing about them, and never the name, reaches the outbox.
+            Assert.False(await db.Set<OutboxMessage>().AnyAsync(m => m.Key == wallet.Id.ToString() && m.EventName != "wallet.opened.v1"));
+            Assert.DoesNotContain(await db.Set<OutboxMessage>().Select(m => m.Payload).ToListAsync(),
+                payload => payload.Contains("Ayesha", StringComparison.Ordinal));
+        }
+
+        await DispatchAsync("kyc.customers", "kyc.customer-verified.v1", new CustomerVerifiedIntegrationEvent(customerId));
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var reactivated = await read.ServiceProvider.GetRequiredService<WalletDbContext>().Set<WalletAccount>()
+            .AsNoTracking().SingleAsync(w => w.CustomerId == customerId);
+        Assert.Equal(WalletStatus.Active, reactivated.Status);
+        Assert.Null(reactivated.StatusReason);
+    }
+
+    [Fact]
+    public async Task Customer_rejected_suspends_and_customer_deleted_closes_the_wallet()
+    {
+        var rejected = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
+        var deleted = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
+        await FundAsync(deleted.Value, 3_000);
+        var rejectedCustomer = await CustomerOfAsync(rejected.Value);
+        var deletedCustomer = await CustomerOfAsync(deleted.Value);
+
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("kyc.customers", "kyc.customer-rejected.v1",
+            new CustomerRejectedIntegrationEvent(rejectedCustomer)));
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("kyc.customers", "kyc.customer-deleted.v1",
+            new CustomerDeletedIntegrationEvent(deletedCustomer)));
+        await DispatchAsync("kyc.customers", "kyc.customer-deleted.v1",
+            new CustomerDeletedIntegrationEvent(deletedCustomer)); // a repeat under a new event id changes nothing
+        await DispatchAsync("kyc.customers", "kyc.customer-verified.v1",
+            new CustomerVerifiedIntegrationEvent(deletedCustomer)); // a closed wallet stays closed
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var suspended = await db.Set<WalletAccount>().AsNoTracking().SingleAsync(w => w.Id == rejected.Value);
+        var closed = await db.Set<WalletAccount>().AsNoTracking().SingleAsync(w => w.Id == deleted.Value);
+        Assert.Equal(WalletStatus.Suspended, suspended.Status);
+        Assert.Equal(WalletAccount.KycRejectedReason, suspended.StatusReason);
+        Assert.Equal(WalletStatus.Closed, closed.Status);
+        Assert.Equal(3_000, closed.Balance.MinorUnits); // the balance and the ledger stay
+        Assert.Equal(1, await db.Set<WalletAccount>().CountAsync(w => w.CustomerId == deletedCustomer));
+    }
+
+    [Fact]
+    public async Task A_lifecycle_event_for_a_customer_without_a_wallet_is_handled_and_changes_nothing()
+    {
+        var customerId = Guid.NewGuid();
+
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("kyc.customers", "kyc.customer-updated.v1",
+            new CustomerUpdatedIntegrationEvent(customerId)));
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync("kyc.customers", "kyc.customer-deleted.v1",
+            new CustomerDeletedIntegrationEvent(customerId)));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Set<WalletAccount>()
+            .AnyAsync(w => w.CustomerId == customerId));
+    }
+
+    [Fact]
+    public async Task A_transfer_in_flight_to_a_recipient_suspended_meanwhile_is_rejected_and_a_new_one_is_refused()
+    {
+        var transferId = await RequestTransferAsync();
+        Guid senderId, recipientId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var transfer = await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Set<Transfer>()
+                .AsNoTracking().SingleAsync(t => t.Id == transferId);
+            (senderId, recipientId) = (transfer.FromWalletId, transfer.ToWalletId);
+        }
+
+        await DispatchAsync("kyc.customers", "kyc.customer-rejected.v1",
+            new CustomerRejectedIntegrationEvent(await CustomerOfAsync(recipientId)));
+        await DispatchAsync("screening.results", "screening.transfer-cleared.v1", new TransferClearedIntegrationEvent(Guid.NewGuid(), transferId));
+        var refused = await SendAsync(new RequestTransferCommand(senderId, recipientId, 100, "after-suspension"));
+
+        Assert.Equal(Mehedi.Application.SharedKernel.Enums.ResultStatus.Conflict, refused.Status);
+        await using var read = factory.Services.CreateAsyncScope();
+        var db = read.ServiceProvider.GetRequiredService<WalletDbContext>();
+        var settled = await db.Set<Transfer>().AsNoTracking().SingleAsync(t => t.Id == transferId);
+        Assert.Equal(TransferStatus.Rejected, settled.Status);
+        Assert.Equal(Transfer.RecipientUnavailableReason, settled.RejectionReason);
+        var recipient = await db.Set<WalletAccount>().AsNoTracking().SingleAsync(w => w.Id == recipientId);
+        Assert.Equal(WalletStatus.Suspended, recipient.Status);
+        Assert.Equal(0, recipient.Balance.MinorUnits);
+        var sender = await db.Set<WalletAccount>().AsNoTracking().Include(w => w.Holds).SingleAsync(w => w.Id == senderId);
+        Assert.Equal(sender.Balance, sender.AvailableBalance); // the hold was released
+        var receipt = await db.Set<TransferReceipt>().AsNoTracking().SingleAsync(r => r.Id == transferId);
+        Assert.Equal(TransferReceiptStatus.Refused, receipt.Status);
+    }
+
+    [Fact]
     public async Task Transfer_cleared_completes_the_transfer_once()
     {
         var transferId = await RequestTransferAsync();
@@ -348,13 +455,69 @@ public class ConsumerTests(WalletWorkerFactory factory) : IClassFixture<WalletWo
     }
 
     [Fact]
+    public async Task The_resend_sweep_asks_again_for_a_charge_left_unanswered_and_never_fails_the_top_up()
+    {
+        var wallet = await SendAsync(new OpenWalletCommand(Guid.NewGuid(), DateTime.UtcNow));
+        var topUpId = await RequestTopUpAsync(wallet.Value, 5_000);
+        var fresh = await RequestTopUpAsync(wallet.Value, 1_000);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var longAgo = DateTime.UtcNow.AddMinutes(-6);
+            await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Set<TopUp>()
+                .Where(t => t.Id == topUpId)
+                .ExecuteUpdateAsync(set => set.SetProperty(t => t.CreatedOn, longAgo));
+        }
+
+        var resent = await factory.Services.GetRequiredService<TopUpResendService>().SweepAsync(CancellationToken.None);
+        await factory.Services.GetRequiredService<TopUpResendService>().SweepAsync(CancellationToken.None); // not due again yet
+
+        Assert.True(resent >= 1);
+        await using (var read = factory.Services.CreateAsyncScope())
+        {
+            var db = read.ServiceProvider.GetRequiredService<WalletDbContext>();
+            var requests = await db.Set<OutboxMessage>().AsNoTracking()
+                .Where(m => m.EventName == "wallet.card-charge-requested.v1" && m.Key == topUpId.ToString()).ToListAsync();
+            Assert.Equal(2, requests.Count);
+            Assert.All(requests, request => Assert.Equal("partners.card-charge-requests", request.Topic));
+            Assert.All(requests, request => Assert.Contains("\"amount\":5000", request.Payload, StringComparison.Ordinal));
+            var topUp = await db.Set<TopUp>().AsNoTracking().SingleAsync(t => t.Id == topUpId);
+            Assert.Equal(TopUpStatus.Pending, topUp.Status);
+            Assert.Equal(1, topUp.ChargeResends);
+            Assert.Equal(1, await db.Set<OutboxMessage>().CountAsync(m =>
+                m.EventName == "wallet.card-charge-requested.v1" && m.Key == fresh.ToString()));
+        }
+
+        // The gateway answers the repeated request with the answer it kept: the top-up is credited once.
+        await DispatchAsync("partners.card-charge-results", "partners.card-charge-approved.v1",
+            new CardChargeApprovedIntegrationEvent(topUpId, 5_000, "BDT", "card-ref-1"));
+        await DispatchAsync("partners.card-charge-results", "partners.card-charge-approved.v1",
+            new CardChargeApprovedIntegrationEvent(topUpId, 5_000, "BDT", "card-ref-1"));
+
+        await using var check = factory.Services.CreateAsyncScope();
+        var store = check.ServiceProvider.GetRequiredService<WalletDbContext>();
+        Assert.Equal(5_000, (await store.Set<WalletAccount>().AsNoTracking().SingleAsync(w => w.Id == wallet.Value)).Balance.MinorUnits);
+        Assert.Equal(2, await store.Set<LedgerEntry>().CountAsync(e => e.PostingId == topUpId));
+    }
+
+    [Fact]
     public void In_testing_the_timeout_sweep_and_the_monitor_do_not_run()
     {
         var hosted = factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().ToList();
 
         Assert.DoesNotContain(hosted, service => service is TransferTimeoutService);
+        Assert.DoesNotContain(hosted, service => service is TopUpResendService);
         Assert.DoesNotContain(hosted, service => service is Wallet.Infrastructure.Monitoring.PendingSagaMonitor);
     }
+
+    private async Task<Guid> CustomerOfAsync(Guid walletId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Set<WalletAccount>()
+            .AsNoTracking().SingleAsync(w => w.Id == walletId)).CustomerId;
+    }
+
+    /// <summary><c>kyc.customer-updated.v1</c> as KYC sends it, with the name Wallet's own record leaves out.</summary>
+    private sealed record KycCustomerUpdated(Guid CustomerId, string FirstName, string LastName, string Status) : IntegrationEvent;
 
     private async Task<Guid> RequestTopUpAsync(Guid walletId, long amount)
     {

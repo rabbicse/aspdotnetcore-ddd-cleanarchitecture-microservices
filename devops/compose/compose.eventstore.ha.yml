@@ -1,0 +1,127 @@
+# The ha overlay's event store: EventStoreDB as a three-node cluster (eventstore, eventstore-2, eventstore-3), layered
+# over compose.yml's single node. devops/scripts/up.sh adds this file whenever "ha" is chosen (the event store is part
+# of the base stack, not an overlay of its own).
+#
+#   Cluster   cluster size 3: a write is acknowledged once a majority (2 of 3) has it, so one node can be lost without
+#             losing an acknowledged event or stopping writes. The nodes find each other by gossip seeds (no DNS
+#             discovery) and advertise their compose names, so a restarted container with a new IP rejoins.
+#             Insecure mode (no TLS, no authentication), as the single node: EventStoreDB 24.10 supports insecure
+#             clusters for development; nothing here needs certificates.
+#   Clients   KYC's API, worker and kyc-migrate list the three nodes (gossip discovery) with nodePreference=leader:
+#             every call goes to the leader (the client sends requires-leader), and after an election the client
+#             rediscovers the new one. Appends keep their expected revision (optimistic concurrency); the API retries
+#             a call that failed on a leader change (KurrentEventStreamStore), which is safe because an append with the
+#             same event ids at the same expected revision is idempotent in EventStoreDB.
+#   Memory    the stream existence filter (256 MB by default, memory and disk) and the stream info cache (sized from
+#             the machine's RAM by default) are kept small: three nodes share one developer machine (about 240 MiB
+#             each, measured, against about 490 MiB for the default single node).
+#
+# Start it on fresh volumes (down --volumes first). An existing single-node volume does not convert in place: the two
+# empty nodes can elect each other before eventstore has loaded its data, and eventstore then leaves the cluster with
+# its customers (diverged epoch). eventstore-ha-guard refuses that combination before any node starts.
+
+x-ha-eventstore-node: &eventstore-node
+  image: eventstore/eventstore:24.10.17
+  networks: [kyc-net]
+  healthcheck:
+    # Healthy once the node is in the cluster (leader or follower), not merely up: depends_on: service_healthy then
+    # means a leader exists.
+    test: ["CMD-SHELL", "curl -sf http://localhost:2113/info | grep -Eq '\"state\": *\"(leader|follower)\"'"]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 20s
+  depends_on:
+    eventstore-ha-guard:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+x-ha-eventstore-cluster-env: &eventstore-cluster-env
+  EVENTSTORE_INSECURE: "true"
+  EVENTSTORE_CLUSTER_SIZE: 3
+  EVENTSTORE_DISCOVER_VIA_DNS: "false"
+  # Projections run on the leader only; the settings match the single node's.
+  EVENTSTORE_RUN_PROJECTIONS: All
+  EVENTSTORE_START_STANDARD_PROJECTIONS: "true"
+  EVENTSTORE_ENABLE_ATOM_PUB_OVER_HTTP: "true"
+  # Small: one machine runs all three (see "Memory" above). 8 MB covers about 8 million streams.
+  EVENTSTORE_STREAM_EXISTENCE_FILTER_SIZE: "${EVENTSTORE_HA_STREAM_EXISTENCE_FILTER_SIZE:-8000000}"
+  EVENTSTORE_STREAM_INFO_CACHE_CAPACITY: "${EVENTSTORE_HA_STREAM_INFO_CACHE_CAPACITY:-10000}"
+
+# Gossip discovery over the three nodes; every call goes to the leader. The discovery budget (20 x 500 ms) outlasts an
+# election (measured: 1-2 s after the leader stops), so a call made meanwhile waits for the new leader.
+x-ha-eventstore-connection: &eventstore-connection "esdb://eventstore:2113,eventstore-2:2113,eventstore-3:2113?tls=false&nodePreference=leader&maxDiscoverAttempts=20&discoveryInterval=500&gossipTimeout=3000"
+
+services:
+  api:
+    environment:
+      ConnectionStrings__EventStoreDbConnection: *eventstore-connection
+
+  worker:
+    environment:
+      ConnectionStrings__EventStoreDbConnection: *eventstore-connection
+
+  kyc-migrate:
+    environment:
+      ConnectionStrings__EventStoreDbConnection: *eventstore-connection
+
+  # One-shot: refuses to start the cluster on an existing single-node volume (eventstore has data, eventstore-2 and
+  # eventstore-3 have none: they would form a quorum of their own). Replacing one lost node (one empty volume) is fine:
+  # the two others hold the quorum and the new node copies the log from the leader.
+  eventstore-ha-guard:
+    image: eventstore/eventstore:24.10.17
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -e /data/1/writer.chk ] && [ ! -e /data/2/writer.chk ] && [ ! -e /data/3/writer.chk ]; then
+          echo "eventstore-ha-guard: kyc-eventstore-data holds a single-node event store; the ha cluster does not adopt it."
+          echo "Start the ha overlay on fresh volumes (down --volumes), see devops/README.md, High availability."
+          exit 1
+        fi
+        echo "eventstore-ha-guard: ok"
+    volumes:
+      - kyc-eventstore-data:/data/1:ro
+      - kyc-eventstore-2-data:/data/2:ro
+      - kyc-eventstore-3-data:/data/3:ro
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  eventstore:
+    <<: *eventstore-node
+    environment:
+      <<: *eventstore-cluster-env
+      EVENTSTORE_GOSSIP_SEED: "eventstore-2:2113,eventstore-3:2113"
+      EVENTSTORE_NODE_HOST_ADVERTISE_AS: eventstore
+      EVENTSTORE_REPLICATION_HOST_ADVERTISE_AS: eventstore
+
+  eventstore-2:
+    <<: *eventstore-node
+    environment:
+      <<: *eventstore-cluster-env
+      EVENTSTORE_GOSSIP_SEED: "eventstore:2113,eventstore-3:2113"
+      EVENTSTORE_NODE_HOST_ADVERTISE_AS: eventstore-2
+      EVENTSTORE_REPLICATION_HOST_ADVERTISE_AS: eventstore-2
+    ports:
+      - "127.0.0.1:${KYC_EVENTSTORE_2_PORT:-12114}:2113"
+    volumes:
+      - kyc-eventstore-2-data:/var/lib/eventstore
+
+  eventstore-3:
+    <<: *eventstore-node
+    environment:
+      <<: *eventstore-cluster-env
+      EVENTSTORE_GOSSIP_SEED: "eventstore:2113,eventstore-2:2113"
+      EVENTSTORE_NODE_HOST_ADVERTISE_AS: eventstore-3
+      EVENTSTORE_REPLICATION_HOST_ADVERTISE_AS: eventstore-3
+    ports:
+      - "127.0.0.1:${KYC_EVENTSTORE_3_PORT:-12115}:2113"
+    volumes:
+      - kyc-eventstore-3-data:/var/lib/eventstore
+
+volumes:
+  kyc-eventstore-2-data:
+    name: kyc-eventstore-2-data
+  kyc-eventstore-3-data:
+    name: kyc-eventstore-3-data

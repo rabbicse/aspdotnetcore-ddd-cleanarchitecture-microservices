@@ -46,7 +46,7 @@ public sealed record WithdrawalFailedIntegrationEvent(
     Guid WithdrawalId, Guid WalletId, Guid CustomerId, long Amount, string Currency, string? ReasonCode = null)
     : IntegrationEvent;
 
-/// <summary><c>payout.succeeded.v1</c> on <c>payout.results</c>: the bank paid. No amount: see PostingRules.</summary>
+/// <summary><c>payout.succeeded.v1</c> on <c>payout.results</c>: the bank paid. No amount: see SettlementPolicy.</summary>
 [EventName("payout.succeeded.v1")]
 public sealed record PayoutSucceededIntegrationEvent(Guid PayoutId, Guid WithdrawalId, int Attempts) : IntegrationEvent;
 

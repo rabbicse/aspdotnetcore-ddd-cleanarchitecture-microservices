@@ -2,10 +2,8 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Payout.Application.Abstractions.Bank;
 using Payout.Application.UseCases.Payouts.Processing;
 using Payout.Domain.Payouts;
-using PayoutAggregate = Payout.Domain.Payouts.Payout;
 
 namespace Payout.Application.UseCases.Payouts.Answers;
 
@@ -25,27 +23,31 @@ public enum BankAnswerResult
     /// <summary>The payout changed: succeeded, failed, or due again after the backoff (a 503).</summary>
     Applied,
 
-    /// <summary>Nothing changed: the payout is final already, or a 503 was about an older attempt.</summary>
+    /// <summary>Nothing changed: the payout is final already with the same outcome (a repeated answer).</summary>
     Ignored,
+
+    /// <summary>Nothing changed: the payout is final already with another outcome; the published one stands.</summary>
+    Contradicting,
+
+    /// <summary>Nothing changed: a 503 about an older attempt, or about one that has an answer already.</summary>
+    Stale,
 
     /// <summary>No payout has the id; the answer is ignored.</summary>
     UnknownPayout,
 }
 
 /// <summary>
-/// Applies the bank's answer to its payout. Accepted and declined are definitive for the idempotency key, so they
-/// finish a pending payout whatever attempt they name (an answer re-sent for a later attempt, or one that arrives after
-/// the processor gave up waiting); a 503 counts only for the latest attempt whose outcome is still unknown. An answer
-/// for a final payout changes nothing (logged; a contradicting one with a warning). An answer for an unknown payout is
-/// logged and ignored, not dead-lettered: Partners only answers what Payout asked, so it is a foreign or very old
-/// message, and retrying it would never help.
+/// Applies the bank's answer to its payout: the aggregate decides (<see cref="Payout.Domain.Payouts.Payout.ApplyBankAnswer"/>)
+/// whether it settles the payout, schedules a retry, or changes nothing (repeated, contradicting, stale); this handler
+/// loads, asks, logs and saves. An answer for an unknown payout is logged and ignored, not dead-lettered: Partners only
+/// answers what Payout asked, so it is a foreign or very old message, and retrying it would never help.
 /// </summary>
 /// <remarks>
-/// The change ends any lease a processor holds on the payout and replaces its concurrency token
-/// (<see cref="IPayoutClaimStore.Fence"/>). So a processor that claimed the payout before the answer arrived fails its
-/// own save (lease lost) and cannot overwrite the answer; if a processor claims it, or another answer changes it,
-/// between this handler's read and its save, this save fails instead and the consumer retries it (and then finds the
-/// payout final, or the answer stale).
+/// The change bumps the payout's <c>Version</c> (concurrency token), ends any lease a processor holds on it and replaces
+/// its lease token (<see cref="IPayoutClaimStore.Fence"/>). So a processor that claimed the payout before the answer
+/// arrived fails its own save and cannot overwrite the answer; if a processor or another answer changes it between this
+/// handler's read and its save, this save fails instead (<c>ConcurrencyConflictException</c>) and the consumer retries
+/// it (and then finds the payout final, or the answer stale).
 /// </remarks>
 public sealed partial class RecordBankAnswerCommandHandler(
     IPayoutRepository payouts,
@@ -67,51 +69,32 @@ public sealed partial class RecordBankAnswerCommandHandler(
             return BankAnswerResult.UnknownPayout;
         }
 
-        if (payout.IsFinal)
+        var outcome = payout.ApplyBankAnswer(
+            request.Attempt,
+            request.Outcome,
+            request.Detail,
+            timeProvider.GetUtcNow().UtcDateTime,
+            options.Value.RetryPolicy(),
+            jitter.NextSample());
+
+        switch (outcome)
         {
-            if (Agrees(payout, request.Outcome))
-            {
-                LogAlreadyFinal(logger, payout.Id, payout.Status, request.Outcome);
-            }
-            else
-            {
+            case BankAnswerOutcome.Applied:
+                claims.Fence(payout);
+                await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                LogApplied(logger, payout.Id, payout.WithdrawalId, request.Outcome, request.Attempt, payout.Status);
+                return BankAnswerResult.Applied;
+            case BankAnswerOutcome.Contradicting:
                 LogContradicting(logger, payout.Id, payout.Status, request.Outcome, request.Attempt);
-            }
-
-            return BankAnswerResult.Ignored;
-        }
-
-        var now = timeProvider.GetUtcNow().UtcDateTime;
-        switch (request.Outcome)
-        {
-            case BankOutcome.Accepted:
-                payout.Succeed(request.Detail, now);
-                break;
-            case BankOutcome.Declined:
-                payout.Decline(request.Detail, now);
-                break;
+                return BankAnswerResult.Contradicting;
+            case BankAnswerOutcome.Stale:
+                LogStale(logger, payout.Id, request.Outcome, request.Attempt, payout.Attempts);
+                return BankAnswerResult.Stale;
             default:
-                if (!payout.ApplyUnavailable(request.Attempt, request.Detail, now, options.Value.RetryPolicy(), jitter.NextSample()))
-                {
-                    LogStale(logger, payout.Id, request.Attempt, payout.Attempts);
-                    return BankAnswerResult.Ignored;
-                }
-
-                break;
+                LogAlreadyFinal(logger, payout.Id, payout.Status, request.Outcome);
+                return BankAnswerResult.Ignored;
         }
-
-        claims.Fence(payout);
-        await unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        LogApplied(logger, payout.Id, payout.WithdrawalId, request.Outcome, request.Attempt, payout.Status);
-        return BankAnswerResult.Applied;
     }
-
-    private static bool Agrees(PayoutAggregate payout, BankOutcome outcome) => outcome switch
-    {
-        BankOutcome.Accepted => payout.Status == PayoutStatus.Succeeded,
-        _ => payout.Status == PayoutStatus.Failed,
-    };
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Payout {PayoutId} for withdrawal {WithdrawalId}: bank answered {Outcome} for attempt {Attempt}; payout {Status}")]
     private static partial void LogApplied(ILogger logger, Guid payoutId, Guid withdrawalId, BankOutcome outcome, int attempt, PayoutStatus status);
@@ -122,8 +105,8 @@ public sealed partial class RecordBankAnswerCommandHandler(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Payout {PayoutId} is {Status} already; a contradicting bank answer {Outcome} (attempt {Attempt}) is ignored")]
     private static partial void LogContradicting(ILogger logger, Guid payoutId, PayoutStatus status, BankOutcome outcome, int attempt);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Payout {PayoutId}: a 503 for attempt {Attempt} is stale (latest attempt {Attempts}); ignored")]
-    private static partial void LogStale(ILogger logger, Guid payoutId, int attempt, int attempts);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Payout {PayoutId}: the bank's {Outcome} for attempt {Attempt} is stale (latest attempt {Attempts}); ignored")]
+    private static partial void LogStale(ILogger logger, Guid payoutId, BankOutcome outcome, int attempt, int attempts);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Bank answer {Outcome} for unknown payout {PayoutId} ignored")]
     private static partial void LogUnknownPayout(ILogger logger, Guid payoutId, BankOutcome outcome);

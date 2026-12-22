@@ -73,7 +73,7 @@ public class ScreeningCheckRepositoryTests
         await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
         var sender = Guid.NewGuid();
         var transfer = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), sender, Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+            Guid.CreateVersion7(), Guid.NewGuid(), sender, Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), At, At);
         await SaveAsync(store, transfer);
 
         await using var scope = store.CreateScope();
@@ -94,7 +94,7 @@ public class ScreeningCheckRepositoryTests
         erased.ForgetName(At.AddDays(1));
         var someoneElse = Customer(Guid.NewGuid(), "Rahim", "Uddin", At);
         var transfer = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), customerId, Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+            Guid.CreateVersion7(), Guid.NewGuid(), customerId, Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), At, At);
         await SaveAsync(store, holding, erased, someoneElse, transfer);
 
         await using var scope = store.CreateScope();
@@ -115,7 +115,7 @@ public class ScreeningCheckRepositoryTests
 
         var transferId = Guid.NewGuid();
         ScreeningCheck Transfer() => ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), transferId, Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+            Guid.CreateVersion7(), transferId, Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), At, At);
         await SaveAsync(store, Transfer());
         await Assert.ThrowsAsync<DbUpdateException>(() => SaveAsync(store, Transfer()));
     }
@@ -155,7 +155,7 @@ public class ScreeningCheckRepositoryTests
     {
         await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
         var check = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), At, At);
         await SaveAsync(store, check);
 
         await ResendAsync(store, check.Id);
@@ -171,7 +171,7 @@ public class ScreeningCheckRepositoryTests
     {
         await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
         var check = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 5_000_001, "BDT", false, false, Guid.NewGuid(), At, At);
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(5_000_001, "BDT"), null, null, Guid.NewGuid(), At, At);
         await SaveAsync(store, check);
         string payload;
         await using (var scope = store.CreateScope())
@@ -202,7 +202,7 @@ public class ScreeningCheckRepositoryTests
     {
         await using var store = new TestWriteStore(new ScreeningIntegrationEventMapper());
         var check = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 100, "BDT", false, false, Guid.NewGuid(), At, At);
+            Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Money.Create(100, "BDT"), null, null, Guid.NewGuid(), At, At);
         await SaveAsync(store, check);
         await using (var scope = store.CreateScope())
         {

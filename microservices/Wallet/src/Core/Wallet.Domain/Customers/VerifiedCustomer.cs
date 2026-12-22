@@ -5,7 +5,8 @@ namespace Wallet.Domain.Customers;
 /// <summary>
 /// Wallet's local copy of a customer KYC has verified (from <c>kyc.customer-verified.v1</c>): the id, when, and the
 /// owner (the Chabi subject that registered the customer, null when KYC ran with auth off). Only verified customers
-/// ever get a wallet; Wallet never asks KYC over HTTP.
+/// ever get a wallet; Wallet never asks KYC over HTTP. What KYC says later (details changed, rejected, deleted) is
+/// applied to the customer's wallet (<see cref="Wallets.WalletAccount.Suspend"/>, <c>Close</c>), not here.
 /// </summary>
 public sealed class VerifiedCustomer : AggregateRoot<Guid>
 {

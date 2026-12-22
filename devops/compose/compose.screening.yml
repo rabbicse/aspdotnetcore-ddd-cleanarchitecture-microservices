@@ -1,7 +1,9 @@
 # Screening (AML), microservices/Screening: screens customers' names (kyc.customers: created, updated) and transfers
 # (screening.requests) and answers on screening.results.
-#   screening-api     read API on http://localhost:${SCREENING_API_PORT:-18082}/api/screenings; applies the migrations at
-#                     startup (Docker environment) and runs the outbox relay that publishes to screening.results
+#   screening-migrate one-shot: the API image with --migrate applies the migrations once (tables, publication
+#                     screening_cdc) and exits; the API, the worker and debezium-init wait for it
+#   screening-api     read API on http://localhost:${SCREENING_API_PORT:-18082}/api/screenings; runs the outbox relay that
+#                     publishes to screening.results
 #   screening-worker  Kafka consumer group "screening" on kyc.customers and screening.requests, behind the inbox;
 #                     dead letters go to screening.dlq
 #
@@ -32,6 +34,24 @@ x-screening-connection: &screening-connection
   ConnectionStrings__Elasticsearch: "http://elasticsearch:9200"
 
 services:
+  screening-migrate:
+    image: screening-api:local
+    networks: [kyc-net]
+    command: ["--migrate"]
+    environment:
+      <<: *screening-connection
+      ASPNETCORE_ENVIRONMENT: Docker
+      Observability__Enabled: "false"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      # Role and database "screening" exist (with the current password) once this has run.
+      postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: "no"
+
   screening-api:
     build:
       context: ../../microservices/Screening
@@ -44,16 +64,15 @@ services:
     environment:
       <<: *screening-connection
       ASPNETCORE_ENVIRONMENT: Docker
-      # Database__MigrateOnStartup=true comes from appsettings.Docker.json; stated here too so the overlay reads whole.
-      Database__MigrateOnStartup: "true"
+      # screening-migrate applied the migrations; a replica never migrates (compose.screening.scale.yml runs several).
+      Database__MigrateOnStartup: "false"
       Messaging__Outbox__RelayEnabled: "true"
       Observability__Enabled: "false"
     depends_on:
+      screening-migrate:
+        condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy
-      # Role and database "screening" exist (with the current password) once this has run.
-      postgres-init:
-        condition: service_completed_successfully
       kafka:
         condition: service_started
       # screening.results must exist with its documented partitions before the relay publishes to it.
@@ -70,7 +89,7 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # Starts once the API is healthy, because the API applies the migrations (screening_checks, outbox and inbox tables).
+  # Starts once screening-migrate has applied the migrations (screening_checks, outbox and inbox tables).
   screening-worker:
     build:
       context: ../../microservices/Screening
@@ -88,8 +107,8 @@ services:
       Messaging__Outbox__RelayEnabled: "false"
       Observability__Enabled: "false"
     depends_on:
-      screening-api:
-        condition: service_healthy
+      screening-migrate:
+        condition: service_completed_successfully
       kafka:
         condition: service_started
       kafka-init:
@@ -143,8 +162,8 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # One-shot: registers the screening-cdc connector (devops/debezium/register.sh) once the API has migrated the
-  # database (tables and the publication "screening_cdc"), and waits until it runs. Idempotent, runs on every start.
+  # One-shot: registers the screening-cdc connector (devops/debezium/register.sh) once screening-migrate has migrated
+  # the database (tables and the publication "screening_cdc"), and waits until it runs. Idempotent, runs on every start.
   debezium-init:
     image: quay.io/debezium/connect:3.7.1.Final
     networks: [kyc-net]
@@ -158,6 +177,6 @@ services:
     depends_on:
       kafka-connect:
         condition: service_healthy
-      screening-api:
-        condition: service_healthy
+      screening-migrate:
+        condition: service_completed_successfully
     restart: "no"

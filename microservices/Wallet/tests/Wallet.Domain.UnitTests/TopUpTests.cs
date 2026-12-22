@@ -47,8 +47,10 @@ public class TopUpTests
         var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
         _clock.Now = _clock.Now.AddSeconds(3);
 
-        var posting = topUp.Complete(wallet, "fake-card-1", _clock);
+        var settlement = topUp.Complete(wallet, Money.Of(5_000), "fake-card-1", _clock);
+        var posting = settlement.Posting!;
 
+        Assert.Equal(TransitionOutcome.Applied, settlement.Outcome);
         Assert.Equal(TopUpStatus.Completed, topUp.Status);
         Assert.Equal("fake-card-1", topUp.CardReference);
         Assert.Equal(_clock.Now.UtcDateTime, topUp.UpdatedOn);
@@ -68,8 +70,9 @@ public class TopUpTests
         var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
         topUp.ClearDomainEvents();
 
-        topUp.Decline("card-declined", _clock);
+        var outcome = topUp.Decline("card-declined", _clock);
 
+        Assert.Equal(TransitionOutcome.Applied, outcome);
         Assert.Equal(TopUpStatus.Declined, topUp.Status);
         Assert.Equal("card-declined", topUp.DeclineReason);
         Assert.Equal(Money.Zero, wallet.Balance);
@@ -79,15 +82,41 @@ public class TopUpTests
     }
 
     [Fact]
-    public void A_finished_top_up_cannot_be_completed_or_declined_again()
+    public void A_completed_top_up_absorbs_the_same_answer_and_a_contradicting_one()
     {
         var wallet = Wallets.WithBalance(0, _clock);
         var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
-        topUp.Complete(wallet, "ref", _clock);
+        topUp.Complete(wallet, Money.Of(5_000), "ref", _clock);
+        wallet.ClearDomainEvents();
+        topUp.ClearDomainEvents();
+        var version = topUp.Version;
 
-        Assert.Throws<DomainException>(() => topUp.Complete(wallet, "ref", _clock));
-        Assert.Throws<DomainException>(() => topUp.Decline("card-declined", _clock));
+        var again = topUp.Complete(wallet, Money.Of(5_000), "ref", _clock);
+        var declined = topUp.Decline("card-declined", _clock);
+
+        Assert.Same(Settlement.AlreadyDone, again);
+        Assert.Null(again.Posting);
+        Assert.Equal(TransitionOutcome.Contradicted, declined);
+        Assert.Equal(TopUpStatus.Completed, topUp.Status);
         Assert.Equal(Money.Of(5_000), wallet.Balance);
+        Assert.Empty(wallet.DomainEvents);
+        Assert.Empty(topUp.DomainEvents);
+        Assert.Equal(version, topUp.Version);
+    }
+
+    [Fact]
+    public void A_declined_top_up_absorbs_the_same_answer_and_a_contradicting_one()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+        var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
+        topUp.Decline("card-declined", _clock);
+        topUp.ClearDomainEvents();
+
+        Assert.Equal(TransitionOutcome.AlreadyDone, topUp.Decline("card-declined", _clock));
+        Assert.Same(Settlement.Contradicted, topUp.Complete(wallet, Money.Of(5_000), "ref", _clock));
+        Assert.Equal(TopUpStatus.Declined, topUp.Status);
+        Assert.Equal(Money.Zero, wallet.Balance);
+        Assert.Empty(topUp.DomainEvents);
     }
 
     [Fact]
@@ -97,8 +126,114 @@ public class TopUpTests
         var other = Wallets.WithBalance(0, _clock);
         var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
 
-        Assert.Throws<DomainException>(() => topUp.Complete(other, "ref", _clock));
+        Assert.Throws<DomainException>(() => topUp.Complete(other, Money.Of(5_000), "ref", _clock));
         Assert.Equal(Money.Zero, other.Balance);
+    }
+
+    [Theory]
+    [InlineData(4_999, "BDT")]
+    [InlineData(5_001, "BDT")]
+    public void An_approval_for_another_amount_credits_nothing(long approved, string currency)
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+        var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
+
+        Assert.Throws<DomainException>(() => topUp.Complete(wallet, Money.Of(approved, currency), "ref", _clock));
+        Assert.Equal(TopUpStatus.Pending, topUp.Status);
+        Assert.Equal(Money.Zero, wallet.Balance);
+    }
+
+    [Fact]
+    public void A_wallet_that_is_not_active_cannot_be_topped_up_but_a_pending_top_up_still_credits_it()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+        var pending = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
+        wallet.Suspend(WalletAccount.KycPendingReason, _clock);
+
+        Assert.Throws<DomainException>(() => TopUp.Request(Guid.NewGuid(), wallet, Money.Of(1), _clock));
+
+        var settlement = pending.Complete(wallet, Money.Of(5_000), "ref", _clock);
+
+        Assert.NotNull(settlement.Posting);
+        Assert.Equal(Money.Of(5_000), wallet.Balance);
+    }
+
+    // ---- asking for the charge again -------------------------------------------------------------
+
+    [Fact]
+    public void The_charge_is_asked_for_again_once_due_with_the_same_amount()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+        var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
+        topUp.ClearDomainEvents();
+        var resendAfter = TimeSpan.FromMinutes(5);
+
+        Assert.Equal(ChargeResendOutcome.NotDue, topUp.RequestChargeAgain(resendAfter, 3, _clock));
+        Assert.Empty(topUp.DomainEvents);
+
+        _clock.Now = _clock.Now.Add(resendAfter);
+        var outcome = topUp.RequestChargeAgain(resendAfter, 3, _clock);
+
+        Assert.Equal(ChargeResendOutcome.Sent, outcome);
+        Assert.Equal(1, topUp.ChargeResends);
+        Assert.Equal(_clock.Now.UtcDateTime, topUp.ChargeResentOn);
+        Assert.Equal(TopUpStatus.Pending, topUp.Status);
+        Assert.Equal(1, topUp.Version);
+        var again = Assert.IsType<TopUpChargeRequestedAgainDomainEvent>(Assert.Single(topUp.DomainEvents));
+        Assert.Equal(topUp.Id, again.TopUpId);
+        Assert.Equal(5_000, again.Amount);
+        Assert.Equal("BDT", again.Currency);
+        Assert.Equal(1, again.Resends);
+
+        // The next ask counts from this one.
+        Assert.Equal(ChargeResendOutcome.NotDue, topUp.RequestChargeAgain(resendAfter, 3, _clock));
+        Assert.False(topUp.IsChargeRequestDue(_clock.Now.UtcDateTime.AddSeconds(-1)));
+        Assert.True(topUp.IsChargeRequestDue(_clock.Now.UtcDateTime));
+    }
+
+    [Fact]
+    public void The_charge_is_asked_for_again_a_bounded_number_of_times_and_the_top_up_stays_pending()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+        var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
+        var resendAfter = TimeSpan.FromMinutes(5);
+
+        for (var i = 0; i < 2; i++)
+        {
+            _clock.Now = _clock.Now.Add(resendAfter);
+            Assert.Equal(ChargeResendOutcome.Sent, topUp.RequestChargeAgain(resendAfter, 2, _clock));
+        }
+
+        topUp.ClearDomainEvents();
+        _clock.Now = _clock.Now.Add(resendAfter);
+
+        Assert.Equal(ChargeResendOutcome.LimitReached, topUp.RequestChargeAgain(resendAfter, 2, _clock));
+        Assert.Equal(2, topUp.ChargeResends);
+        Assert.Equal(TopUpStatus.Pending, topUp.Status);
+        Assert.Empty(topUp.DomainEvents);
+    }
+
+    [Fact]
+    public void A_finished_top_up_is_never_asked_for_again()
+    {
+        var wallet = Wallets.WithBalance(0, _clock);
+        var topUp = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(5_000), _clock);
+        topUp.Decline("card-declined", _clock);
+        topUp.ClearDomainEvents();
+        _clock.Now = _clock.Now.AddHours(1);
+
+        Assert.Equal(ChargeResendOutcome.Finished, topUp.RequestChargeAgain(TimeSpan.FromMinutes(5), 3, _clock));
+        Assert.False(topUp.IsChargeRequestDue(_clock.Now.UtcDateTime));
+        Assert.Empty(topUp.DomainEvents);
+    }
+
+    [Fact]
+    public void Asking_again_needs_a_positive_delay_and_a_non_negative_limit()
+    {
+        var topUp = TopUp.Request(Guid.NewGuid(), Wallets.WithBalance(0, _clock), Money.Of(5_000), _clock);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => topUp.RequestChargeAgain(TimeSpan.Zero, 3, _clock));
+        Assert.Throws<ArgumentOutOfRangeException>(() => topUp.RequestChargeAgain(TimeSpan.FromMinutes(5), -1, _clock));
     }
 
     [Fact]

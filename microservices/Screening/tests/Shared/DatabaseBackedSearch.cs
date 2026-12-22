@@ -36,7 +36,7 @@ public sealed class DatabaseSanctionsMatcher(IServiceScopeFactory scopes) : ISan
     {
         ThrowIfUnavailable();
         await using var scope = scopes.CreateAsyncScope();
-        var table = await scope.ServiceProvider.GetRequiredService<ISanctionsEntryRepository>().GetChecksumAsync(cancellationToken);
+        var table = await scope.ServiceProvider.GetRequiredService<ISanctionsEntryReader>().GetChecksumAsync(cancellationToken);
         return new SanctionsListChecksum(table.Count - Lag, table.VersionSum - Lag);
     }
 

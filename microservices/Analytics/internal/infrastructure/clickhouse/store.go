@@ -3,8 +3,10 @@ package clickhouse
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
@@ -32,7 +34,10 @@ var identifier = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 // Options locate the two databases. Both must exist (devops/clickhouse/analytics-init.sh); Migrate creates the
 // tables and views.
 type Options struct {
-	Addr          string // host:port of the native protocol, e.g. clickhouse:9000
+	// Addr is host:port of the native protocol, e.g. clickhouse:9000, or a comma-separated list of the replicas of
+	// one shard (clickhouse:9000,clickhouse-2:9000, the ha overlay): connections go round robin over the list and
+	// skip a replica that does not answer.
+	Addr          string
 	Database      string // facts, e.g. analytics
 	DailyDatabase string // aggregates, e.g. analytics_daily
 	Username      string
@@ -84,8 +89,9 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	}
 
 	conn, err := ch.Open(&ch.Options{
-		Addr: []string{o.Addr},
-		Auth: ch.Auth{Database: o.Database, Username: o.Username, Password: o.Password},
+		Addr:             Addrs(o.Addr),
+		ConnOpenStrategy: ch.ConnOpenRoundRobin,
+		Auth:             ch.Auth{Database: o.Database, Username: o.Username, Password: o.Password},
 		ClientInfo: ch.ClientInfo{
 			Products: []struct{ Name, Version string }{{Name: "analytics", Version: "1.0"}},
 		},
@@ -102,8 +108,41 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 		rebuild: rebuild}, nil
 }
 
+// Addrs splits a comma-separated address list (Options.Addr), dropping blanks.
+func Addrs(list string) []string {
+	var out []string
+	for _, a := range strings.Split(list, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // Close closes the connection pool.
 func (s *Store) Close() error { return s.conn.Close() }
+
+// mergeTreeEngine matches the engines facts.sql and daily.sql use.
+var mergeTreeEngine = regexp.MustCompile(`ENGINE = (Replacing)?MergeTree\b`)
+
+// Replicated rewrites a CREATE TABLE for a Replicated database: ReplacingMergeTree(v) becomes
+// ReplicatedReplacingMergeTree(v) (MergeTree ReplicatedMergeTree), with no path arguments (the server's default,
+// /clickhouse/tables/{uuid}/{shard} and {replica}, the same on every replica). A plain MergeTree in a Replicated
+// database would be created on every replica but each would keep its own rows. Other statements are unchanged.
+func Replicated(stmt string) string {
+	return mergeTreeEngine.ReplaceAllString(stmt, "ENGINE = Replicated${1}MergeTree")
+}
+
+// replicated reports whether database has the Replicated engine (the ha overlay's analytics-init.sh creates both
+// databases so on every replica; a single server keeps Atomic).
+func (s *Store) replicated(ctx context.Context, database string) (bool, error) {
+	var engine string
+	if err := s.conn.QueryRow(ctx, "SELECT engine FROM system.databases WHERE name = ?", database).
+		Scan(&engine); err != nil {
+		return false, fmt.Errorf("migrate: read the engine of database %s: %w", database, err)
+	}
+	return engine == "Replicated", nil
+}
 
 // Statements returns the migration statements with the database names, intervals and windows filled in. A daily.sql
 // statement with {mv} in it is emitted twice: as the recent refresh (suffix _mv) and as the full rebuild (_full_mv).
@@ -131,9 +170,28 @@ func (s *Store) Statements() []string {
 // cannot create anything. Safe to repeat: tables are created if missing, views are recreated. It also replaces the
 // first schema's objects (daily_X was an AggregatingMergeTree filled by daily_X_mv): those are dropped before the
 // reading views take their names. Only derived data goes; the facts are never touched.
+//
+// On Replicated databases (the ha overlay) the tables are created as their Replicated variants, and every statement
+// reaches the other replica through the database's DDL log in Keeper. The refreshable views then refresh on one
+// replica at a time (ClickHouse coordinates them in a Replicated database) and append to replicated tables, so
+// both replicas answer the same aggregates.
 func (s *Store) Migrate(ctx context.Context) error {
+	factsReplicated, err := s.replicated(ctx, s.facts)
+	if err != nil {
+		return err
+	}
+	dailyReplicated, err := s.replicated(ctx, s.daily)
+	if err != nil {
+		return err
+	}
+
 	stmts := s.Statements()
 	facts := len(split(factsSQL))
+	for i := range stmts {
+		if (i < facts && factsReplicated) || (i >= facts && dailyReplicated) {
+			stmts[i] = Replicated(stmts[i])
+		}
+	}
 	for _, stmt := range stmts[:facts] {
 		if err := s.conn.Exec(ctx, stmt); err != nil {
 			return fmt.Errorf("migrate: %w\n%s", err, firstLine(stmt))
@@ -220,6 +278,11 @@ func (s *Store) Ready(ctx context.Context) error {
 
 // Append inserts the batch, one insert per table. A failure part-way is retried as a whole by the caller; the
 // tables collapse what was already inserted (ReplacingMergeTree keyed by event id, read with FINAL).
+//
+// Each insert carries a deduplication token made from its table and event ids, so the retry of an insert that did
+// reach the server (the caller retries with a new recorded_on) is dropped whole by a ReplicatedReplacingMergeTree
+// instead of adding a second copy of every row. A single server's MergeTree keeps no deduplication window and
+// ignores the token; there FINAL alone hides the copies.
 func (s *Store) Append(ctx context.Context, b facts.Batch) error {
 	if err := insert(ctx, s, "customer_events",
 		"event_id, event_name, customer_id, status, document_kind, occurred_on, recorded_on",
@@ -275,6 +338,13 @@ func insert[T any](ctx context.Context, s *Store, table, columns string, rows []
 	if len(rows) == 0 {
 		return nil
 	}
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = fmt.Sprint(values(r)[0]) // every fact's first column is its event id
+	}
+	ctx = ch.Context(ctx, ch.WithSettings(ch.Settings{
+		"insert_deduplication_token": DeduplicationToken(s.facts+"."+table, ids)}))
+
 	batch, err := s.conn.PrepareBatch(ctx, "INSERT INTO "+s.facts+"."+table+" ("+columns+")")
 	if err != nil {
 		return fmt.Errorf("insert into %s: %w", table, err)
@@ -290,6 +360,19 @@ func insert[T any](ctx context.Context, s *Store, table, columns string, rows []
 		return fmt.Errorf("insert into %s: %w", table, err)
 	}
 	return nil
+}
+
+// DeduplicationToken identifies one insert of these event ids into table: the same ids in the same order give the
+// same token. ClickHouse remembers the tokens of the last inserts (replicated_deduplication_window) and skips an
+// insert whose token it has seen.
+func DeduplicationToken(table string, eventIDs []string) string {
+	h := sha256.New()
+	h.Write([]byte(table))
+	for _, id := range eventIDs {
+		h.Write([]byte{0})
+		h.Write([]byte(id))
+	}
+	return table + "-" + hex.EncodeToString(h.Sum(nil))
 }
 
 // u converts a validated UUID string (the domain only holds valid ones).

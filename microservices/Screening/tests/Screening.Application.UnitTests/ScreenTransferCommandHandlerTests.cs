@@ -1,7 +1,6 @@
 using Mehedi.Core.SharedKernel;
 using NSubstitute;
 using Screening.Application.UseCases.Screenings.Commands;
-using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Domain.ScreeningChecks;
 using Screening.Domain.ScreeningChecks.Events;
 
@@ -91,8 +90,8 @@ public class ScreenTransferCommandHandlerTests
     {
         var command = Command(amount: 5_000_001);
         var first = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), command.TransferId, command.SenderCustomerId, command.RecipientCustomerId, command.Amount,
-            "BDT", false, false, Guid.NewGuid(), command.RequestedOnUtc, command.RequestedOnUtc);
+            Guid.CreateVersion7(), command.TransferId, command.SenderCustomerId, command.RecipientCustomerId, Money.Create(command.Amount, "BDT"),
+            null, null, Guid.NewGuid(), command.RequestedOnUtc, command.RequestedOnUtc);
         first.ClearDomainEvents(); // as loaded from the database
         _checks.FindByTransferAsync(command.TransferId, Arg.Any<CancellationToken>()).Returns(first);
         _clock.Advance(TimeSpan.FromMinutes(5));
@@ -118,8 +117,8 @@ public class ScreenTransferCommandHandlerTests
     {
         var command = Command(amount: 100);
         var first = ScreeningCheck.ScreenTransfer(
-            Guid.CreateVersion7(), command.TransferId, command.SenderCustomerId, command.RecipientCustomerId, 100,
-            "BDT", false, false, Guid.NewGuid(), command.RequestedOnUtc, command.RequestedOnUtc);
+            Guid.CreateVersion7(), command.TransferId, command.SenderCustomerId, command.RecipientCustomerId, Money.Create(100, "BDT"),
+            null, null, Guid.NewGuid(), command.RequestedOnUtc, command.RequestedOnUtc);
         _checks.FindByTransferAsync(command.TransferId, Arg.Any<CancellationToken>()).Returns(first);
 
         var outcome = await Handler().Handle(command with { Amount = 9_000_000 }, CancellationToken.None);

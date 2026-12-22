@@ -1,4 +1,4 @@
-using Payout.Application.Abstractions.Bank;
+using Payout.Domain.Payouts;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Payout.Application.UseCases.Payouts.Monitoring;

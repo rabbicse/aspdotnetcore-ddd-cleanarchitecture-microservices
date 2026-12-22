@@ -3,8 +3,11 @@ package clickhouse
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -39,7 +42,10 @@ const createMigrationsTable = "CREATE TABLE IF NOT EXISTS " + migrationsTable +
 
 // Options locate the database. The database itself must exist; Migrate creates the table.
 type Options struct {
-	Addr     string // host:port of the native protocol, e.g. clickhouse:9000
+	// Addr is host:port of the native protocol, e.g. clickhouse:9000, or a comma-separated list of the replicas of
+	// one shard (clickhouse:9000,clickhouse-2:9000, the ha overlay): connections go round robin over the list and
+	// skip a replica that does not answer.
+	Addr     string
 	Database string
 	Username string
 	Password string
@@ -55,8 +61,9 @@ var _ application.Store = (*Store)(nil)
 // Open connects and pings.
 func Open(ctx context.Context, o Options) (*Store, error) {
 	conn, err := ch.Open(&ch.Options{
-		Addr: []string{o.Addr},
-		Auth: ch.Auth{Database: o.Database, Username: o.Username, Password: o.Password},
+		Addr:             Addrs(o.Addr),
+		ConnOpenStrategy: ch.ConnOpenRoundRobin,
+		Auth:             ch.Auth{Database: o.Database, Username: o.Username, Password: o.Password},
 		ClientInfo: ch.ClientInfo{
 			Products: []struct{ Name, Version string }{{Name: "audit-trail", Version: "1.0"}},
 		},
@@ -73,8 +80,41 @@ func Open(ctx context.Context, o Options) (*Store, error) {
 	return &Store{conn: conn}, nil
 }
 
+// Addrs splits a comma-separated address list (Options.Addr), dropping blanks.
+func Addrs(list string) []string {
+	var out []string
+	for _, a := range strings.Split(list, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // Close closes the connection pool.
 func (s *Store) Close() error { return s.conn.Close() }
+
+// mergeTreeEngine matches the engines schema.sql and createMigrationsTable use.
+var mergeTreeEngine = regexp.MustCompile(`ENGINE = (Replacing)?MergeTree\b`)
+
+// Replicated rewrites a CREATE TABLE for a Replicated database: MergeTree becomes ReplicatedMergeTree and
+// ReplacingMergeTree(v) ReplicatedReplacingMergeTree(v), with no path arguments (the server's default,
+// /clickhouse/tables/{uuid}/{shard} and {replica}, the same on every replica). A plain MergeTree in a Replicated
+// database would be created on every replica but each would keep its own rows.
+func Replicated(stmt string) string {
+	return mergeTreeEngine.ReplaceAllString(stmt, "ENGINE = Replicated${1}MergeTree")
+}
+
+// replicatedDatabase reports whether the connection's database has the Replicated engine (the ha overlay's
+// audit-init.sh creates it so on every replica; a single server keeps Atomic).
+func (s *Store) replicatedDatabase(ctx context.Context) (bool, error) {
+	var engine string
+	if err := s.conn.QueryRow(ctx, "SELECT engine FROM system.databases WHERE name = currentDatabase()").
+		Scan(&engine); err != nil {
+		return false, fmt.Errorf("read the database engine: %w", err)
+	}
+	return engine == "Replicated", nil
+}
 
 // Migrate creates the table if it does not exist and, the first time it runs on a database that still has the
 // version 1 table, copies its rows across. Only the consumer calls it; the API's user cannot create tables.
@@ -83,11 +123,23 @@ func (s *Store) Close() error { return s.conn.Close() }
 // copied row keeps its recorded_on). So a crash between the copy and its record just copies again on the next start.
 // Stop the version 1 consumer before starting this one (compose recreates the container, which does): a row it
 // wrote to audit_events after the copy would not reach audit_events_v2.
+//
+// On a Replicated database (the ha overlay) the tables are created as their Replicated variants, and the DDL reaches
+// the other replicas through the database's log in Keeper.
 func (s *Store) Migrate(ctx context.Context) error {
-	if err := s.conn.Exec(ctx, schema); err != nil {
+	replicated, err := s.replicatedDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	create, createMigrations := schema, createMigrationsTable
+	if replicated {
+		create, createMigrations = Replicated(create), Replicated(createMigrations)
+	}
+
+	if err := s.conn.Exec(ctx, create); err != nil {
 		return fmt.Errorf("create %s: %w", table, err)
 	}
-	if err := s.conn.Exec(ctx, createMigrationsTable); err != nil {
+	if err := s.conn.Exec(ctx, createMigrations); err != nil {
 		return fmt.Errorf("create %s: %w", migrationsTable, err)
 	}
 
@@ -141,7 +193,18 @@ func (s *Store) Ready(ctx context.Context) error {
 
 // Append inserts entries in one batch. A redelivered event collapses into one row, the first recording
 // (ReplacingMergeTree with first_recorded_rank as the version, and FINAL on every read).
+//
+// The insert carries a deduplication token made from the batch's event ids, so a retry of the same batch (the
+// consumer retries a failed store call, with a new recorded_on, after an insert that may have reached the server) is
+// dropped whole by a ReplicatedMergeTree instead of adding a second copy of every row. A single server's MergeTree
+// keeps no deduplication window and ignores the token; there FINAL alone hides the copies.
 func (s *Store) Append(ctx context.Context, entries []audit.Entry) error {
+	ids := make([]string, len(entries))
+	for i, e := range entries {
+		ids[i] = e.EventID()
+	}
+	ctx = ch.Context(ctx, ch.WithSettings(ch.Settings{"insert_deduplication_token": DeduplicationToken(table, ids)}))
+
 	batch, err := s.conn.PrepareBatch(ctx, "INSERT INTO "+table+" ("+columns+")")
 	if err != nil {
 		return err
@@ -161,6 +224,19 @@ func (s *Store) Append(ctx context.Context, entries []audit.Entry) error {
 		}
 	}
 	return batch.Send()
+}
+
+// DeduplicationToken identifies one insert of these event ids into table: the same ids in the same order give the
+// same token. ClickHouse remembers the tokens of the last inserts (replicated_deduplication_window) and skips an
+// insert whose token it has seen.
+func DeduplicationToken(table string, eventIDs []string) string {
+	h := sha256.New()
+	h.Write([]byte(table))
+	for _, id := range eventIDs {
+		h.Write([]byte{0})
+		h.Write([]byte(id))
+	}
+	return table + "-" + hex.EncodeToString(h.Sum(nil))
 }
 
 const selectColumns = "SELECT toString(event_id), event_name, subject_id, occurred_on, recorded_on, topic, " +

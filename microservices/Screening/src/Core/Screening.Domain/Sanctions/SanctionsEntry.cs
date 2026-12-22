@@ -121,6 +121,13 @@ public sealed class SanctionsEntry : AggregateRoot<Guid>
         return true;
     }
 
+    /// <summary>
+    /// Whether <paramref name="name"/> can be an entry's full name or alias: at most <see cref="MaxNameLength"/>
+    /// characters once trimmed and at least two words (letters or digits) once normalised (<see cref="ScreenedName"/>).
+    /// The single rule: <see cref="Create"/> and <see cref="Update"/> enforce it, and the API's validator asks it.
+    /// </summary>
+    public static bool IsListedName(string? name) => CheckListedName(name, "name").Problem is null;
+
     /// <summary>The entry as the matcher sees it.</summary>
     public SanctionsCandidate ToCandidate() => new(Id, FullName, Aliases);
 
@@ -167,21 +174,38 @@ public sealed class SanctionsEntry : AggregateRoot<Guid>
 
     private static (string Text, ScreenedName Normalised) ListedName(string? text, string what)
     {
-        var trimmed = (text ?? string.Empty).Trim();
-        if (trimmed.Length > MaxNameLength)
+        var (trimmed, normalised, problem) = CheckListedName(text, what);
+        if (problem is not null || normalised is null)
         {
-            throw new DomainException($"A sanctions entry's {what} may have at most {MaxNameLength} characters.");
-        }
-
-        var normalised = ScreenedName.Parse(trimmed);
-
-        // One word would flag everyone who shares it: an entry names a person by at least two words.
-        if (normalised.Tokens.Count < 2)
-        {
-            throw new DomainException($"A sanctions entry's {what} needs at least two words.");
+            throw new DomainException(problem ?? $"A sanctions entry's {what} is not a valid name.");
         }
 
         return (trimmed, normalised);
+    }
+
+    // The one rule for a full name or an alias (IsListedName, Create, Update): trimmed, at most MaxNameLength
+    // characters, and at least two words once normalised. Returns the problem instead of throwing, so a validator can ask.
+    private static (string Text, ScreenedName? Normalised, string? Problem) CheckListedName(string? text, string what)
+    {
+        var trimmed = (text ?? string.Empty).Trim();
+        if (trimmed.Length > MaxNameLength)
+        {
+            return (trimmed, null, $"A sanctions entry's {what} may have at most {MaxNameLength} characters.");
+        }
+
+        // One word would flag everyone who shares it: an entry names a person by at least two words.
+        var normalised = ScreenedName.Normalise(trimmed);
+        if (normalised.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length < 2)
+        {
+            return (trimmed, null, $"A sanctions entry's {what} needs at least two words.");
+        }
+
+        if (normalised.Length > ScreenedName.MaxLength)
+        {
+            return (trimmed, null, $"A sanctions entry's {what} may have at most {ScreenedName.MaxLength} characters once normalised.");
+        }
+
+        return (trimmed, ScreenedName.Parse(trimmed), null);
     }
 
     private static string? Code(string? value, string what, bool optional = false)

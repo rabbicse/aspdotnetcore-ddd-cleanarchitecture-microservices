@@ -5,11 +5,15 @@ using Notification.Domain.Notifications;
 namespace Notification.Application.UseCases.Notifications.Commands;
 
 /// <summary>
-/// Send <paramref name="Template"/> to a customer because of an event, once per <paramref name="DeduplicationKey"/>
-/// (the template and the business fact, <see cref="CustomerNotification.KeyFor"/>; not the event id).
+/// Send <paramref name="Template"/> to a customer because of an event, once per business fact: the template and
+/// <paramref name="Reference"/> make the notification's <see cref="DeduplicationKey"/> (not the event id).
 /// </summary>
+/// <param name="Reference">
+/// The business fact the message tells about (the wallet, top-up, transfer or withdrawal id; for a KYC rejection the
+/// customer and the time of the rejection).
+/// </param>
 public sealed record SendNotificationCommand(
-    string DeduplicationKey,
+    string Reference,
     Guid SourceEventId,
     string SourceEventName,
     Guid CustomerId,

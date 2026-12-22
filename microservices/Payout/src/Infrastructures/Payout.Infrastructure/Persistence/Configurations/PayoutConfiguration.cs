@@ -7,8 +7,10 @@ namespace Payout.Infrastructure.Persistence.Configurations;
 
 /// <summary>
 /// Table <c>payouts</c>: the aggregate plus the processor's lease (shadow properties <see cref="LockedBy"/>,
-/// <see cref="LockedUntil"/> and <see cref="LeaseToken"/>, which the domain never sees). The lease token is a
-/// concurrency token: a save by a processor whose lease has passed to another one updates no row and fails.
+/// <see cref="LockedUntil"/> and <see cref="LeaseToken"/>, which the domain never sees). Two concurrency tokens: the
+/// aggregate's <c>Version</c> (bumped by every change, so two changes from the same read cannot both be saved) and the
+/// lease token (a save by a processor whose lease has passed to another one, or was fenced by an answer, updates no
+/// row and fails).
 /// </summary>
 internal sealed class PayoutConfiguration : IEntityTypeConfiguration<PayoutAggregate>
 {
@@ -43,6 +45,7 @@ internal sealed class PayoutConfiguration : IEntityTypeConfiguration<PayoutAggre
         builder.Property(payout => payout.CreatedAt).HasColumnName("created_at");
         builder.Property(payout => payout.UpdatedAt).HasColumnName("updated_at");
         builder.Property(payout => payout.CompletedAt).HasColumnName("completed_at");
+        builder.Property(payout => payout.Version).HasColumnName("version").IsConcurrencyToken();
 
         builder.Property<string?>(LockedBy).HasColumnName("locked_by").HasMaxLength(128);
         builder.Property<DateTime?>(LockedUntil).HasColumnName("locked_until");

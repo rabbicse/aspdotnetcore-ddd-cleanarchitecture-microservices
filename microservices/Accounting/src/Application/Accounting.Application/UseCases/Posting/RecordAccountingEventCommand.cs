@@ -1,5 +1,5 @@
-using Accounting.Application.Abstractions;
 using Accounting.Domain.Journal;
+using Accounting.Domain.Monetary;
 using Accounting.Domain.Settlements;
 using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
@@ -7,14 +7,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Accounting.Application.UseCases.Posting;
 
-/// <summary>An entry to post from an event: its business key (kind + source id), currency, text and lines.</summary>
-/// <param name="ConflictsWith">Kinds that end the same transfer or withdrawal the other way: if one is posted, this
-/// event contradicts a finished fact and is ignored with a warning.</param>
-public sealed record PostingDraft(
-    string Kind, Guid SourceId, string Currency, string Description, IReadOnlyList<LineDraft> Lines,
-    IReadOnlyList<string>? ConflictsWith = null);
-
-public sealed record WalletBalanceReportDraft(Guid TopUpId, Guid WalletId, long Balance, string Currency);
+/// <param name="Balance">Wallet's balance after the top-up (holds included).</param>
+public sealed record WalletBalanceReportDraft(Guid TopUpId, Guid WalletId, Money Balance);
 
 public sealed record PayoutOutcomeDraft(Guid WithdrawalId, Guid PayoutId, bool Succeeded, string? ReasonCode);
 
@@ -26,6 +20,7 @@ public sealed record PayoutOutcomeDraft(Guid WithdrawalId, Guid PayoutId, bool S
 /// <remarks>Idempotent on business state, whatever the event id: an entry whose business key is posted, a balance
 /// report or an outcome already recorded is a no-op. Events can arrive in any order (four topics): every rule posts on
 /// its own, and the bank leg waits for whichever of the payout result or Wallet's withdrawal events comes last.</remarks>
+/// <param name="Posting">The entry <see cref="PostingPolicy"/> drafted for the event, if it posts one.</param>
 public sealed record RecordAccountingEventCommand(
     string EventName,
     Guid EventId,
@@ -38,6 +33,11 @@ public sealed record RecordAccountingEventCommand(
 /// <param name="Posted">The entries this event posted (none on a duplicate).</param>
 public sealed record RecordAccountingEventResult(IReadOnlyList<Guid> Posted);
 
+/// <summary>
+/// Loads what the domain decides on, asks it, saves the answer. <see cref="PostingPolicy.Decide"/> says whether the
+/// draft is posted (not a duplicate, not contradicting a finished transfer or withdrawal); <see cref="SettlementPolicy"/>
+/// says whether the withdrawal's bank leg is due. The handler makes no accounting decision of its own.
+/// </summary>
 public sealed partial class RecordAccountingEventCommandHandler(
     IJournalRepository journal,
     ISettlementRepository settlements,
@@ -46,6 +46,9 @@ public sealed partial class RecordAccountingEventCommandHandler(
     ILogger<RecordAccountingEventCommandHandler> logger)
     : IRequestHandler<RecordAccountingEventCommand, RecordAccountingEventResult>
 {
+    /// <summary>The event the bank leg is posted from: Payout's confirmation (its id and time).</summary>
+    public const string PayoutSucceededEvent = "payout.succeeded.v1";
+
     public async Task<RecordAccountingEventResult> Handle(RecordAccountingEventCommand request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -53,15 +56,30 @@ public sealed partial class RecordAccountingEventCommandHandler(
         var posted = new List<JournalEntry>();
         var changed = false;
 
-        if (request.Posting is { } draft && await ShouldPostAsync(draft, request, cancellationToken).ConfigureAwait(false))
+        // The saved entries about the posting's source; for a withdrawal event, also the entries the settlement needs.
+        IReadOnlyList<JournalEntry> sourceEntries = [];
+        if (request.Posting is { } draft)
         {
-            posted.Add(Post(draft, request.EventName, request.EventId, request.OccurredOn, now));
+            sourceEntries = await journal.FindBySourceAsync(draft.SourceId, cancellationToken).ConfigureAwait(false);
+            var decision = PostingPolicy.Decide(draft, sourceEntries);
+            switch (decision.Verdict)
+            {
+                case PostingVerdict.Post:
+                    posted.Add(Post(draft, request.EventName, request.EventId, request.OccurredOn, now));
+                    break;
+                case PostingVerdict.AlreadyPosted:
+                    LogDuplicate(logger, request.EventName, request.EventId, draft.Kind.Code, draft.SourceId);
+                    break;
+                case PostingVerdict.Contradicted:
+                    LogContradiction(logger, request.EventName, request.EventId, draft.SourceId, decision.FinishedAs?.Code);
+                    break;
+            }
         }
 
         if (request.BalanceReport is { } report
             && !await settlements.BalanceReportExistsAsync(report.TopUpId, cancellationToken).ConfigureAwait(false))
         {
-            settlements.Add(WalletBalanceReport.Record(report.TopUpId, report.WalletId, report.Balance, report.Currency, request.OccurredOn));
+            settlements.Add(WalletBalanceReport.Record(report.TopUpId, report.WalletId, report.Balance, request.OccurredOn));
             changed = true;
         }
 
@@ -76,7 +94,7 @@ public sealed partial class RecordAccountingEventCommandHandler(
                 settlements.Add(outcome);
                 changed = true;
             }
-            else if (outcome.Succeeded != result.Succeeded)
+            else if (outcome.Contradicts(result.Succeeded))
             {
                 LogContradictingOutcome(logger, result.WithdrawalId, outcome.Succeeded, result.Succeeded);
             }
@@ -84,10 +102,20 @@ public sealed partial class RecordAccountingEventCommandHandler(
 
         if (request.SettleWithdrawalId is { } withdrawalId)
         {
-            var settlement = await SettleAsync(withdrawalId, outcome, posted, now, cancellationToken).ConfigureAwait(false);
-            if (settlement is not null)
+            outcome ??= await settlements.FindPayoutOutcomeAsync(withdrawalId, cancellationToken).ConfigureAwait(false);
+            var saved = request.Posting?.SourceId == withdrawalId
+                ? sourceEntries
+                : await journal.FindBySourceAsync(withdrawalId, cancellationToken).ConfigureAwait(false);
+
+            // Entries posted by this event come first: they are not saved yet.
+            var settlement = SettlementPolicy.Decide(withdrawalId, outcome, [.. posted, .. saved]);
+            if (settlement.BankLeg is { } bankLeg)
             {
-                posted.Add(settlement);
+                posted.Add(Post(bankLeg.Draft, PayoutSucceededEvent, bankLeg.ConfirmationEventId, bankLeg.ConfirmedAt, now));
+            }
+            else if (settlement.Status == SettlementStatus.AwaitingAmount)
+            {
+                LogParked(logger, withdrawalId);
             }
         }
 
@@ -99,59 +127,12 @@ public sealed partial class RecordAccountingEventCommandHandler(
         return new RecordAccountingEventResult([.. posted.Select(entry => entry.Id)]);
     }
 
-    private async Task<bool> ShouldPostAsync(PostingDraft draft, RecordAccountingEventCommand request, CancellationToken cancellationToken)
-    {
-        if (await journal.ExistsAsync(draft.Kind, draft.SourceId, cancellationToken).ConfigureAwait(false))
-        {
-            LogDuplicate(logger, request.EventName, request.EventId, draft.Kind, draft.SourceId);
-            return false;
-        }
-
-        foreach (var other in draft.ConflictsWith ?? [])
-        {
-            if (await journal.ExistsAsync(other, draft.SourceId, cancellationToken).ConfigureAwait(false))
-            {
-                LogContradiction(logger, request.EventName, request.EventId, draft.SourceId, other);
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private JournalEntry Post(PostingDraft draft, string eventName, Guid? eventId, DateTime effectiveAt, DateTime now)
     {
-        var entry = JournalEntry.Post(draft.Kind, draft.SourceId, eventName, eventId, draft.Currency, effectiveAt, now,
-            draft.Description, draft.Lines);
+        var entry = JournalEntry.Post(draft, eventName, eventId, effectiveAt, now);
         journal.Add(entry);
-        LogPosted(logger, entry.Id, entry.Kind, entry.SourceId, entry.Amount, entry.Currency);
+        LogPosted(logger, entry.Id, entry.Kind.Code, entry.SourceId, entry.Amount, entry.Currency.Code);
         return entry;
-    }
-
-    /// <summary>
-    /// Posts the bank leg of a withdrawal once Payout confirmed it and the amount is known (from this event's entry or
-    /// an earlier one of the same withdrawal). Until then the confirmed outcome waits; the reconciliation lists it.
-    /// </summary>
-    private async Task<JournalEntry?> SettleAsync(
-        Guid withdrawalId, PayoutOutcome? outcome, List<JournalEntry> postedNow, DateTime now, CancellationToken cancellationToken)
-    {
-        outcome ??= await settlements.FindPayoutOutcomeAsync(withdrawalId, cancellationToken).ConfigureAwait(false);
-        if (outcome is not { Succeeded: true }
-            || await journal.ExistsAsync(EntryKind.PayoutSettled, withdrawalId, cancellationToken).ConfigureAwait(false))
-        {
-            return null;
-        }
-
-        var source = postedNow.FirstOrDefault(entry => entry.SourceId == withdrawalId && EntryKind.WithdrawalKinds.Contains(entry.Kind))
-            ?? await journal.FindBySourceAsync(withdrawalId, EntryKind.WithdrawalKinds, cancellationToken).ConfigureAwait(false);
-        if (source is null)
-        {
-            LogParked(logger, withdrawalId);
-            return null;
-        }
-
-        var draft = PostingRules.PayoutSettlement(withdrawalId, source.Amount, source.Currency);
-        return Post(draft, "payout.succeeded.v1", outcome.EventId, outcome.OccurredAt, now);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Posted entry {EntryId} ({Kind} {SourceId}): {Amount} {Currency}")]
@@ -161,7 +142,7 @@ public sealed partial class RecordAccountingEventCommandHandler(
     private static partial void LogDuplicate(ILogger logger, string eventName, Guid eventId, string kind, Guid sourceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{EventName} {EventId} contradicts {SourceId}, which is already finished as {OtherKind}; ignored")]
-    private static partial void LogContradiction(ILogger logger, string eventName, Guid eventId, Guid sourceId, string otherKind);
+    private static partial void LogContradiction(ILogger logger, string eventName, Guid eventId, Guid sourceId, string? otherKind);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Payout outcome for withdrawal {WithdrawalId} contradicts the recorded one (recorded succeeded: {Recorded}, new: {New}); ignored")]
     private static partial void LogContradictingOutcome(ILogger logger, Guid withdrawalId, bool recorded, bool @new);

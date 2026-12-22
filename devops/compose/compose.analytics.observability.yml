@@ -33,6 +33,6 @@ services:
       GF_PLUGINS_PREINSTALL_SYNC: "grafana-clickhouse-datasource"
       ANALYTICS_CLICKHOUSE_READER_PASSWORD: "${ANALYTICS_CLICKHOUSE_READER_PASSWORD:?Set ANALYTICS_CLICKHOUSE_READER_PASSWORD in devops/.env}"
     depends_on:
-      # The consumer creates the aggregate tables the dashboard reads.
-      analytics-consumer:
-        condition: service_healthy
+      # analytics-migrate creates the aggregate tables the dashboard reads.
+      analytics-migrate:
+        condition: service_completed_successfully

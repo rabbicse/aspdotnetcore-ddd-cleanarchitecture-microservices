@@ -63,8 +63,8 @@ kyc.customers ─┴─▶ consumer "notification" ─┤
 2. `NotificationFanOut` maps the event to the messages it causes and sends each with `SendNotificationCommand`
    (Mehedi.Mediator; logging and validation behaviors).
 3. `SendNotificationCommandHandler` renders the template, looks the message up in the **notifications log** by its
-   deduplication key, skips it if it is already `Sent`, otherwise records the attempt (`Sending`, attempts + 1) before
-   the SMTP call, sends it with MailKit under the notification's stable `Message-ID`, and records `Sent`, or records
+   deduplication key (or creates it), and asks the aggregate whether an attempt is needed (`TryBeginAttempt`: already
+   `Sent` is `NotNeeded` and skipped); otherwise it records the attempt (`Sending`, attempts + 1) before the SMTP call, sends it with MailKit under the notification's stable `Message-ID`, and records `Sent`, or records
    the failure (`Failed`, last error) and rethrows.
 4. A failed send fails the message. The Kafka consumer retries it in place with exponential backoff (per-key order is
    kept); after the last attempt it publishes it to **`notification.dlq`** with the `dlq-*` headers of
@@ -82,7 +82,9 @@ the rollback, and the retry sends only what is missing.
 ## Idempotency
 
 Kafka delivers at least once, and the inbox only drops a redelivered *event id*. **A sent email is never re-sent**
-because the notifications log is keyed by the **business fact**, not the event id:
+because the notifications log is keyed by the **business fact**, not the event id. The key is a value object of the
+domain (`DeduplicationKey.Create(template, reference)`), and a notification takes its template from its key, so the two
+cannot disagree:
 
 | Template | `DeduplicationKey` |
 |---|---|
@@ -99,8 +101,12 @@ The key is unique in `notifications` (`IX_notifications_DeduplicationKey`), so:
 - **Same fact under a new event id** (Wallet staging it twice, a replay): it passes the inbox, finds its key `Sent`
   and is acknowledged without an email.
 - **Half-done fan-out** (the sender's email went out, the recipient's failed): the retry skips the sender's key.
-- **Two consumers racing on one fact:** one inserts the key, the other hits the unique index and fails; its retry
-  finds the row.
+- **Two consumers racing on one fact:** one inserts the key, the other hits the unique index and fails (a
+  concurrency conflict); its retry finds the row.
+- **Two consumers retrying one failed notification at once:** each row has a `Version` the aggregate bumps on every
+  change, the optimistic-concurrency token. Only the first records `Sending`; the other gets a conflict *before* it
+  sends, rethrows, and the consumer's retry finds the notification `Sent` (a `Version` column rather than PostgreSQL's
+  `xmin`, so the same token works on SQLite in the tests).
 
 Out-of-order delivery does not matter here: each fact is its own message, and nothing depends on the order of two.
 
@@ -162,7 +168,7 @@ Wallet), and the emails it sends are visible in the message sandbox, whose API t
 | `Smtp:From` | `Wallet <no-reply@wallet.example>` | |
 | `Smtp:Username`, `Smtp:Password` | unset | authenticate only when set; the password is a secret (user-secrets or `Smtp__Password`) |
 | `Smtp:Timeout` | `00:00:15` | connect + send + quit, per attempt |
-| `Database:MigrateOnStartup` | `false` (`true` in compose) | |
+| `Database:MigrateOnStartup` | `false` | Compose migrates once in `notification-migrate` (`--migrate`) |
 
 In compose (overlay `notification`, `devops/compose/compose.notification.yml`), the worker sends to the sandbox at
 `message-sandbox:1025`; open <http://localhost:18099> to read what it sent. To watch the retries and the dead-letter
@@ -178,12 +184,13 @@ The slim KYC layout (see `microservices/KYC`): dependencies point inward,
 Notification/
 ├── Notification.slnx, global.json, Directory.*.props, Dockerfile, .dockerignore, README.md
 ├── src/
-│   ├── Core/Notification.Domain/                   # CustomerNotification (the Notification aggregate), template, status
+│   ├── Core/Notification.Domain/                   # CustomerNotification (the Notification aggregate), DeduplicationKey,
+│   │                                               # template, status, INotificationRepository (the port)
 │   ├── Application/Notification.Application/
 │   │   ├── Abstractions/Email/                     # IEmailSender port
 │   │   ├── IntegrationEvents/Consumed/             # consumed event copies, NotificationFanOut (the handlers)
 │   │   └── UseCases/Notifications/                 # SendNotificationCommand (+ handler, validator),
-│   │                                               # INotificationRepository, Templates (NotificationTemplates, MoneyFormatter)
+│   │                                               # Templates (NotificationTemplates, MoneyFormatter)
 │   ├── Infrastructures/Notification.Infrastructure/
 │   │   ├── Email/                                  # MailKit SmtpEmailSender, SmtpOptions, MimeMessageFactory
 │   │   ├── Messaging/                              # consumer settings (group, topics, notification.dlq)

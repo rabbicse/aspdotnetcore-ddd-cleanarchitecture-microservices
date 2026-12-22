@@ -1,12 +1,16 @@
 # Wallet service (microservices/Wallet): wallets, top-ups, P2P transfers and withdrawals (docs/wallet/README.md).
-#   wallet-api     REST on wallet-api:8080, host http://localhost:${WALLET_API_PORT:-18081}; applies the migrations at
-#                  startup (Docker environment) and runs the outbox relay that publishes Wallet's events to Kafka
-#                  (wallet.events, screening.requests, payout.requests, partners.card-charge-requests)
+#   wallet-migrate one-shot: the API image with --migrate applies the migrations once and exits; API and worker wait for it
+#   wallet-api     REST on wallet-api:8080, host http://localhost:${WALLET_API_PORT:-18081}; runs the outbox relay that
+#                  publishes Wallet's events to Kafka (wallet.events, screening.requests, payout.requests,
+#                  partners.card-charge-requests)
 #   wallet-worker  Kafka consumer group "wallet": kyc.customer-verified.v1 opens a wallet; partners.card-charge-results
 #                  completes or declines top-ups; screening.results and payout.results drive the transfer and
 #                  withdrawal sagas; failures are dead-lettered to wallet.dlq. It also rejects transfers left in
 #                  screening longer than WALLET_TRANSFER_TIMEOUT and reports stuck top-ups and withdrawals as metrics
-#                  (alerts TopUpsStuckPending / WithdrawalsStuckPending, devops/observability/alerts/wallet.rules.yml)
+#                  (alerts TopUpsStuckPending / WithdrawalsStuckPending, devops/observability/alerts/wallet.rules.yml).
+#                  With WALLET_FORCE_TWO_LEG_TRANSFERS (default true here) every cleared transfer settles in two legs
+#                  through the clearing account and wallet.transfer-legs, as across shards; it re-asks unanswered
+#                  credits and reconciles the clearing account (alerts in wallet-sharding.rules.yml)
 #
 # Storage: database "wallet" (role "wallet", WALLET_DB_PASSWORD) on the shared PostgreSQL, created by
 # postgres/init/02-services.sh and reached through PgBouncer in transaction mode like KYC. Needs compose.postgres.yml,
@@ -16,6 +20,25 @@
 # Auth__Enabled=true, Auth__Authority, Auth__Issuer and Auth__Audiences__0 on wallet-api (see compose.identity.yml).
 
 services:
+  wallet-migrate:
+    image: wallet-api:local
+    networks: [kyc-net]
+    command: ["--migrate"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Docker
+      ConnectionStrings__WalletConnection: "Host=pgbouncer;Port=6432;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Observability__Enabled: "false"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      # Role and database "wallet" exist (with the current password) once this has run.
+      postgres-init:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: "no"
+
   wallet-api:
     build:
       context: ../../microservices/Wallet
@@ -30,15 +53,15 @@ services:
       # No Reset On Close + Max Auto Prepare=0: PgBouncer in transaction mode multiplexes server sessions.
       ConnectionStrings__WalletConnection: "Host=pgbouncer;Port=6432;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
       ConnectionStrings__Kafka: "kafka:9092"
-      Database__MigrateOnStartup: "true"
+      # wallet-migrate applied the migrations; a replica never migrates (compose.wallet.scale.yml runs several).
+      Database__MigrateOnStartup: "false"
       # Switched on by an observability overlay, which also sets the OTLP endpoint.
       Observability__Enabled: "false"
     depends_on:
+      wallet-migrate:
+        condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy
-      # Role and database "wallet" exist (with the current password) once this has run.
-      postgres-init:
-        condition: service_completed_successfully
       kafka:
         condition: service_started
       # The relay publishes to wallet.events, screening.requests, payout.requests and partners.card-charge-requests:
@@ -54,8 +77,8 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # Same image build as the API, other target. Starts once the API is healthy, because the API applies the migrations
-  # (the inbox table among them). Its own outbox rows are published by the API's relay (same database).
+  # Same image build as the API, other target. Starts once wallet-migrate has applied the migrations (the inbox table
+  # among them). Its own outbox rows are published by the API's relay (same database).
   wallet-worker:
     build:
       context: ../../microservices/Wallet
@@ -74,9 +97,15 @@ services:
       # count as stuck in the wallet.*.pending.stuck.count gauges and the alerts fire.
       Sagas__Monitoring__TopUpStuckAfter: "${WALLET_TOPUP_STUCK_AFTER:-00:05:00}"
       Sagas__Monitoring__WithdrawalStuckAfter: "${WALLET_WITHDRAWAL_STUCK_AFTER:-00:30:00}"
+      # Sharding S1 (docs/design/11-postgres-sharding-plan.md): settle every cleared transfer in two legs (debit into
+      # the clearing account, credit through wallet.transfer-legs), as across shards, so the stack exercises the path.
+      Wallet__Sharding__ForceTwoLegTransfers: "${WALLET_FORCE_TWO_LEG_TRANSFERS:-true}"
+      # A settling transfer is never reversed on a timer: its credit is asked for again, then it counts as stuck.
+      Sagas__TransferCreditResendAfter: "${WALLET_TRANSFER_CREDIT_RESEND_AFTER:-00:02:00}"
+      Sagas__Monitoring__TransferSettlingStuckAfter: "${WALLET_TRANSFER_SETTLING_STUCK_AFTER:-00:10:00}"
     depends_on:
-      wallet-api:
-        condition: service_healthy
+      wallet-migrate:
+        condition: service_completed_successfully
       pgbouncer:
         condition: service_healthy
       kafka:

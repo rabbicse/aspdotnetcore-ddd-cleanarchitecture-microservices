@@ -10,12 +10,21 @@
 # and a route whose service is not running answers 502 with a problem body. YARP probes each service's /health/live
 # every 15 s; /health/ready lists them (200 while the gateway can serve, 503 only for Health__RequiredClusters__*).
 #
-# Edge concerns: X-Correlation-Id and W3C trace context, a token bucket per client (verified token sub, else client
-# address), 1 MiB request bodies, CORS for the web client, X-Forwarded-*. The web client (overlay web, whose
-# server-side proxy sends /backend/kyc and /backend/wallet here, and whose browser opens /realtime/ws) and the mobile
-# app reach the services only through it. Auth stays off here, as on the APIs;
-# compose.gateway.identity.yml (added with the identity overlay) checks Chabi tokens at the edge too. The services
-# always verify the token again: the gateway forwards Authorization (and Idempotency-Key) unchanged.
+# Each destination name is resolved through Docker DNS every 10 s into one destination per replica (scale overlay:
+# wallet-api x N), load balanced with power of two choices, probed on /health/ready, taken out by passive health on
+# transport failures, and a failed GET/HEAD (or POST with Idempotency-Key) is retried once on another replica.
+#
+# Edge concerns: X-Correlation-Id and W3C trace context; rate limits: an in-memory flood guard per address, then a
+# token bucket per client (verified token sub, else client address) shared by every gateway replica through
+# gateway-limits (Valkey), a strict bucket on money-moving POSTs, concurrent requests and WebSockets per client;
+# per-route timeouts (504), Idempotency-Key required on top-ups, transfers and withdrawals, security headers,
+# 1 MiB request bodies, CORS for the web client. X-Forwarded-For is believed only from the web container (and the
+# HAProxy of compose.gateway.scale.yml): the web proxy sends the browser's address, so each user has their own bucket.
+# The web client (overlay web, whose server-side proxy sends /backend/kyc and /backend/wallet here, and whose browser
+# opens /realtime/ws) and the mobile app reach the services only through it. Auth stays off here, as on the APIs;
+# compose.gateway.identity.yml (added with the identity overlay) checks Chabi tokens at the edge too (and the operator
+# role on /screening, /payout, /analytics, /accounting). The services always verify the token again: the gateway
+# forwards Authorization (and Idempotency-Key) unchanged.
 
 services:
   gateway:
@@ -35,7 +44,15 @@ services:
       Cors__AllowedOrigins__1: "http://127.0.0.1:${WEB_PORT:-13080}"
       RateLimiting__TokenLimit: "${GATEWAY_RATE_LIMIT_BURST:-100}"
       RateLimiting__TokensPerPeriod: "${GATEWAY_RATE_LIMIT_PER_SECOND:-50}"
+      # Money-moving POSTs (top-ups, transfers, withdrawals): a burst, then this many per minute.
+      RateLimiting__Strict__TokenLimit: "${GATEWAY_RATE_LIMIT_STRICT_BURST:-20}"
+      RateLimiting__Strict__TokensPerPeriod: "${GATEWAY_RATE_LIMIT_STRICT_PER_MINUTE:-10}"
+      # The buckets every gateway replica shares; without it (or while it is down) each limits locally.
+      RateLimiting__Redis__Configuration: "gateway-limits:6379,abortConnect=false"
       Limits__MaxRequestBodySize: "${GATEWAY_MAX_BODY_BYTES:-1048576}"
+      # X-Forwarded-For only from the web app's server-side proxy (it sends the browser's address).
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownProxyHosts__0: "web"
       # Switched on by compose.gateway.observability.yml.
       Observability__Enabled: "false"
     healthcheck:
@@ -45,4 +62,21 @@ services:
       timeout: 3s
       retries: 30
       start_period: 10s
+    depends_on:
+      gateway-limits:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # The gateway's rate-limit buckets (one small hash per client and tier, expiring when full again). In memory only,
+  # no host port; noeviction, so a full store refuses writes (the gateway then limits locally and says so) rather than
+  # silently dropping buckets.
+  gateway-limits:
+    image: ${GATEWAY_LIMITS_IMAGE:-valkey/valkey:9.2.2-alpine}
+    networks: [kyc-net]
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped

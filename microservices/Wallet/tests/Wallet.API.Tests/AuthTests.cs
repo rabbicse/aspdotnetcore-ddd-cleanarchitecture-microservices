@@ -115,7 +115,7 @@ public class AuthEnabledTests(AuthEnabledTests.Factory factory) : IClassFixture<
 
     private sealed record MeBody(bool Authenticated, string? Subject, string[] Roles, string[] Permissions);
 
-    public sealed class Factory : WalletAPIFactory
+    public class Factory : WalletAPIFactory
     {
         private readonly RSA _rsa = RSA.Create(2048);
         private readonly RsaSecurityKey _key;

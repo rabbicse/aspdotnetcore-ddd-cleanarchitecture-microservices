@@ -1,0 +1,27 @@
+# Screening's CDC monitoring under ha (screening + observability + ha; up.sh adds compose.<overlay>.observability.<mode>.yml):
+#   - kafka-connect-exporter (prometheus-community json_exporter) reads each Kafka Connect worker's
+#     /connectors/screening-cdc/status (Prometheus job "kafka-connect", observability/ha-overlays/screening/scrape.yml);
+#     the Debezium image ships no JMX exporter, and the REST status is what operators read anyway;
+#   - the alerts in observability/ha-overlays/screening/connect.rules.yml (tests: connect.rules.test.yml): a worker that
+#     does not answer, the connector or its task not RUNNING.
+
+services:
+  kafka-connect-exporter:
+    image: prometheuscommunity/json-exporter:v0.8.0
+    networks: [kyc-net]
+    command: ["--config.file=/etc/json-exporter/config.yml"]
+    volumes:
+      - ../observability/ha-overlays/screening/json-exporter.yml:/etc/json-exporter/config.yml:ro
+    healthcheck:
+      # Busybox wget; the exporter's own metrics answer without touching Kafka Connect.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7979/metrics"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  prometheus:
+    # File by file into one folder (prometheus.yml globs /etc/prometheus/ha-overlays/*.rules.yml and *.scrape.yml).
+    volumes:
+      - ../observability/ha-overlays/screening/connect.rules.yml:/etc/prometheus/ha-overlays/screening.rules.yml:ro
+      - ../observability/ha-overlays/screening/scrape.yml:/etc/prometheus/ha-overlays/screening.scrape.yml:ro

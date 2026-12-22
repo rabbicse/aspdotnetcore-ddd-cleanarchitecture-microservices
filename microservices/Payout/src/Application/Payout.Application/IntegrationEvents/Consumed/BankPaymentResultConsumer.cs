@@ -1,7 +1,7 @@
 using Mehedi.EventBus;
 using Mehedi.Mediator;
-using Payout.Application.Abstractions.Bank;
 using Payout.Application.UseCases.Payouts.Answers;
+using Payout.Domain.Payouts;
 
 namespace Payout.Application.IntegrationEvents.Consumed;
 

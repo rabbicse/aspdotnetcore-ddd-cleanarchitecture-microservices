@@ -6,6 +6,8 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Sagas;
 using Wallet.Infrastructure.Observability;
 
+using Wallet.Infrastructure.Sharding;
+
 namespace Wallet.Infrastructure.Monitoring;
 
 /// <summary>
@@ -82,11 +84,16 @@ public sealed partial class PendingSagaMonitor : BackgroundService
     public async Task<PendingSagaStatistics> RefreshAsync(CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        await using var scope = _scopes.CreateAsyncScope();
-        var reader = scope.ServiceProvider.GetRequiredService<IPendingSagaStatisticsReader>();
-        var statistics = await reader
-            .ReadAsync(now - _options.TopUpStuckAfter, now - _options.WithdrawalStuckAfter, cancellationToken)
-            .ConfigureAwait(false);
+        // Shard by shard, summed: the gauges and alerts are about Wallet as a whole.
+        var statistics = PendingSagaStatistics.None;
+        foreach (var shard in _scopes.Shards())
+        {
+            await using var scope = _scopes.CreateShardScope(shard);
+            var reader = scope.ServiceProvider.GetRequiredService<IPendingSagaStatisticsReader>();
+            statistics = Sum(statistics, await reader
+                .ReadAsync(now - _options.TopUpStuckAfter, now - _options.WithdrawalStuckAfter, cancellationToken)
+                .ConfigureAwait(false));
+        }
 
         var previous = Interlocked.Exchange(ref _snapshot, new Snapshot(statistics, now))?.Statistics;
         if (statistics.TopUpsStuck > 0 && statistics.TopUpsStuck != previous?.TopUpsStuck)
@@ -101,6 +108,16 @@ public sealed partial class PendingSagaMonitor : BackgroundService
 
         return statistics;
     }
+
+    private static PendingSagaStatistics Sum(PendingSagaStatistics a, PendingSagaStatistics b) => new(
+        a.TopUpsPending + b.TopUpsPending,
+        a.TopUpsStuck + b.TopUpsStuck,
+        Oldest(a.OldestTopUpRequestedAt, b.OldestTopUpRequestedAt),
+        a.WithdrawalsPending + b.WithdrawalsPending,
+        a.WithdrawalsStuck + b.WithdrawalsStuck,
+        Oldest(a.OldestWithdrawalRequestedAt, b.OldestWithdrawalRequestedAt));
+
+    private static DateTime? Oldest(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : a < b ? a : b;
 
     public override void Dispose()
     {

@@ -4,12 +4,9 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Screening.Application.Abstractions;
 using Screening.Application.Idempotency;
 using Screening.Application.UseCases.Sanctions.DTOs;
-using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Domain.Sanctions;
-using Screening.Domain.ScreeningChecks;
 using Screening.Domain.SeedWork;
 
 namespace Screening.Application.UseCases.Sanctions.Commands;
@@ -42,21 +39,6 @@ public sealed record UpdateSanctionsEntryCommand(
 /// <summary>Takes an entry off the list (<c>DELETE /api/sanctions/{id}</c>, a soft delete). Repeating it changes nothing.</summary>
 public sealed record RemoveSanctionsEntryCommand(Guid Id) : IRequest<Result<SanctionsEntryDto>>;
 
-/// <summary>The rules every entry's names and codes follow, shared by create and update (the domain checks them again).</summary>
-internal static class SanctionsEntryRules
-{
-    public static bool IsListedName(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > SanctionsEntry.MaxNameLength)
-        {
-            return false;
-        }
-
-        var normalised = ScreenedName.Normalise(name);
-        return normalised.Length <= ScreenedName.MaxLength && normalised.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 2;
-    }
-}
-
 /// <summary>An entry's names and codes, as create and update receive them.</summary>
 public interface ISanctionsEntryValues
 {
@@ -69,18 +51,22 @@ public interface ISanctionsEntryValues
     string? Program { get; }
 }
 
-/// <summary>The checks shared by create and update.</summary>
+/// <summary>
+/// The checks shared by create and update. The name rule is the domain's own (<see cref="SanctionsEntry.IsListedName"/>),
+/// so a 400 here and a refusal by <see cref="SanctionsEntry.Create"/> can never disagree.
+/// </summary>
 public sealed class SanctionsEntryValuesValidator : AbstractValidator<ISanctionsEntryValues>
 {
-    private const string NameMessage = "'{PropertyName}' needs at least two words (letters or digits) and at most 200 characters.";
+    private static readonly string NameMessage =
+        $"'{{PropertyName}}' needs at least two words (letters or digits) and at most {SanctionsEntry.MaxNameLength} characters.";
 
     public SanctionsEntryValuesValidator()
     {
-        RuleFor(values => values.FullName).Must(SanctionsEntryRules.IsListedName).WithMessage(NameMessage);
+        RuleFor(values => values.FullName).Must(SanctionsEntry.IsListedName).WithMessage(NameMessage);
         RuleFor(values => values.Aliases)
             .Must(list => list is null || list.Count <= SanctionsEntry.MaxAliases)
             .WithMessage($"At most {SanctionsEntry.MaxAliases} aliases.");
-        RuleForEach(values => values.Aliases ?? Array.Empty<string>()).Must(SanctionsEntryRules.IsListedName)
+        RuleForEach(values => values.Aliases ?? Array.Empty<string>()).Must(SanctionsEntry.IsListedName)
             .WithName("Aliases").WithMessage(NameMessage);
         RuleFor(values => values.ListSource).NotEmpty().MaximumLength(SanctionsEntry.MaxCodeLength);
         RuleFor(values => values.Program).MaximumLength(SanctionsEntry.MaxCodeLength);

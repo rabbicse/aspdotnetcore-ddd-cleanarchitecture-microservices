@@ -33,6 +33,23 @@ public class PayoutRequestedConsumerTests(PayoutWorkerFactory factory) : IClassF
     }
 
     [Fact]
+    public async Task An_invalid_payout_request_is_handled_as_a_failed_payout_not_dead_lettered()
+    {
+        // Wallet's saga waits for an outcome: a request that can never be paid must answer payout.failed.v1.
+        var requested = new PayoutRequestedIntegrationEvent(Guid.NewGuid(), Guid.NewGuid(), -1, "BDT", "OK-invalid");
+
+        Assert.Equal(DispatchOutcome.Handled, await DispatchAsync(requested));
+
+        var payout = await PayoutAsync(requested.WithdrawalId);
+        Assert.Equal((PayoutStatus.Failed, PayoutFailureReasons.InvalidRequest, PayoutErrorCodes.InvalidAmount),
+            (payout.Status, payout.FailureReason, payout.LastError));
+        using var scope = factory.Services.CreateScope();
+        var message = Assert.Single(await scope.ServiceProvider.GetRequiredService<PayoutDbContext>().Set<OutboxMessage>()
+            .AsNoTracking().Where(m => m.Key == requested.WithdrawalId.ToString()).ToListAsync());
+        Assert.Equal(("payout.results", "payout.failed.v1"), (message.Topic, message.EventName));
+    }
+
+    [Fact]
     public async Task A_second_request_for_the_same_withdrawal_is_ignored()
     {
         var withdrawalId = Guid.NewGuid();

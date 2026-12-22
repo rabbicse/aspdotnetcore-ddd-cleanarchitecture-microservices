@@ -10,6 +10,8 @@ using Screening.Application.IntegrationEvents;
 using Screening.Application.UseCases.Sanctions.Repositories;
 using Screening.Application.UseCases.Screenings.Repositories;
 using Screening.Application.UseCases.Screenings.Retention;
+using Screening.Domain.Sanctions;
+using Screening.Domain.ScreeningChecks;
 using Screening.Infrastructure.Messaging;
 using Screening.Infrastructure.Persistence;
 
@@ -70,8 +72,11 @@ public static class DependencyInjection
         services.AddScoped<IScreeningCheckRepository>(provider => provider.GetRequiredService<ScreeningCheckRepository>());
         services.AddScoped<IScreeningCheckReader>(provider => provider.GetRequiredService<ScreeningCheckRepository>());
 
-        // The sanctions list (source of truth; replicated to the search index by Debezium) and Idempotency-Keys.
-        services.AddScoped<ISanctionsEntryRepository, SanctionsEntryRepository>();
+        // The sanctions list (source of truth; replicated to the search index by Debezium): the aggregate's repository
+        // and the reader (lists, fingerprint), one class as for the checks; and Idempotency-Keys.
+        services.AddScoped<SanctionsEntryRepository>();
+        services.AddScoped<ISanctionsEntryRepository>(provider => provider.GetRequiredService<SanctionsEntryRepository>());
+        services.AddScoped<ISanctionsEntryReader>(provider => provider.GetRequiredService<SanctionsEntryRepository>());
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
         return services;
     }

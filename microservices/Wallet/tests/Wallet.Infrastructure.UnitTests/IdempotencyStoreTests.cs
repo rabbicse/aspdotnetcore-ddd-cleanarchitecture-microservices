@@ -8,8 +8,10 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
+using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
 using Wallet.Infrastructure.Persistence;
@@ -33,10 +35,10 @@ public class IdempotencyStoreTests
             var keys = Keys(scope);
             for (var i = 0; i < 5; i++)
             {
-                keys.Add(IdempotencyRecord.Completed($"old-{i}", "h", null, 201, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
+                keys.Add(IdempotencyRecord.Completed($"old-{i}", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
             }
 
-            keys.Add(IdempotencyRecord.Completed("fresh", "h", null, 201, "{}", Now.AddHours(-1), TimeSpan.FromHours(24)));
+            keys.Add(IdempotencyRecord.Completed("fresh", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", Now.AddHours(-1), TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
@@ -60,7 +62,7 @@ public class IdempotencyStoreTests
         await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
         await using (var scope = store.CreateScope())
         {
-            Keys(scope).Add(IdempotencyRecord.Completed("k", "old", Guid.NewGuid(), 201, "{\"old\":true}", Now.AddDays(-2), TimeSpan.FromHours(24)));
+            Keys(scope).Add(IdempotencyRecord.Completed("k", "old", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{\"old\":true}", Now.AddDays(-2), TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
@@ -87,7 +89,7 @@ public class IdempotencyStoreTests
         await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
         await using (var scope = store.CreateScope())
         {
-            Keys(scope).Add(IdempotencyRecord.Completed("k", "h", Guid.NewGuid(), 202, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
+            Keys(scope).Add(IdempotencyRecord.Completed("k", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 202, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
@@ -175,7 +177,7 @@ public class IdempotencyStoreTests
         var sender = await Wallets(scope).GetAsync(transfer!.FromWalletId, CancellationToken.None);
         var recipient = await Wallets(scope).GetAsync(transfer.ToWalletId, CancellationToken.None);
         Assert.False(transfer.IsFinished);
-        scope.ServiceProvider.GetRequiredService<ILedger>().Append(transfer.Complete(sender!, recipient!, TimeProvider.System));
+        scope.ServiceProvider.GetRequiredService<ILedger>().Append(transfer.Complete(sender!, recipient!, TimeProvider.System).Posting!);
     }
 
     private static async Task<Guid> OpenWalletAsync(TestWriteStore store, long balance = 0)
@@ -186,7 +188,10 @@ public class IdempotencyStoreTests
         var wallet = WalletAccount.Open(Guid.NewGuid(), customerId, TimeProvider.System);
         if (balance > 0)
         {
-            scope.ServiceProvider.GetRequiredService<ILedger>().Append(wallet.TopUp(Guid.NewGuid(), Money.Of(balance), TimeProvider.System));
+            // Funded the public way: an approved card top-up (WalletAccount.TopUp is internal to the domain).
+            var funding = TopUp.Request(Guid.NewGuid(), wallet, Money.Of(balance), TimeProvider.System);
+            scope.ServiceProvider.GetRequiredService<ILedger>().Append(
+                funding.Complete(wallet, Money.Of(balance), "seed", TimeProvider.System).Posting!);
         }
 
         Wallets(scope).Add(wallet);

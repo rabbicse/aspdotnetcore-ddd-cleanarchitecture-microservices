@@ -1,23 +1,26 @@
 using Mehedi.Application.SharedKernel.Responses;
 using Mehedi.Mediator;
+using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.Withdrawals.DTOs;
-using Wallet.Domain.Wallets;
-using Wallet.Domain.Withdrawals;
 
 namespace Wallet.Application.UseCases.Withdrawals.Queries;
 
 /// <summary>Where a withdrawal stands. The wallet's owner and operators only (403 otherwise).</summary>
-public sealed record GetWithdrawalQuery(Guid WithdrawalId) : IRequest<Result<WithdrawalResponse>>;
+public sealed record GetWithdrawalQuery(Guid WithdrawalId) : IRequest<Result<WithdrawalResponse>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WithdrawalId);
+}
 
-public sealed class GetWithdrawalQueryHandler(
-    IWithdrawalRepository withdrawals, IWalletRepository wallets, ICurrentCaller caller)
+public sealed class GetWithdrawalQueryHandler(IWalletReadStore reads, ICurrentCaller caller)
     : IRequestHandler<GetWithdrawalQuery, Result<WithdrawalResponse>>
 {
     public async Task<Result<WithdrawalResponse>> Handle(GetWithdrawalQuery request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var withdrawal = await withdrawals.GetAsync(request.WithdrawalId, cancellationToken).ConfigureAwait(false);
+        var withdrawal = await reads.GetWithdrawalAsync(request.WithdrawalId, cancellationToken).ConfigureAwait(false);
         if (withdrawal is null)
         {
             return Result<WithdrawalResponse>.NotFound($"No withdrawal found by Id: {request.WithdrawalId}");
@@ -25,7 +28,7 @@ public sealed class GetWithdrawalQueryHandler(
 
         if (!caller.IsOperator)
         {
-            var wallet = await wallets.GetAsync(withdrawal.WalletId, cancellationToken).ConfigureAwait(false);
+            var wallet = await reads.GetWalletAsync(withdrawal.WalletId, cancellationToken).ConfigureAwait(false);
             if (!caller.Owns(wallet?.OwnerId))
             {
                 return Result<WithdrawalResponse>.Forbidden();

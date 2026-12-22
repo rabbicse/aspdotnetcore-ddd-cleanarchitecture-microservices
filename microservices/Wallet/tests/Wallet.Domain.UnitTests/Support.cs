@@ -19,7 +19,7 @@ internal static class Wallets
     /// <summary>An open wallet with <paramref name="balance"/> topped up and its events cleared.</summary>
     public static WalletAccount WithBalance(long balance, TimeProvider clock)
     {
-        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), clock);
+        var wallet = WalletAccount.Open(Guid.NewGuid(), Guid.NewGuid(), clock, verifiedOn: clock.GetUtcNow().UtcDateTime);
         if (balance > 0)
         {
             wallet.TopUp(Guid.NewGuid(), Money.Of(balance), clock);

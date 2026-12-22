@@ -89,9 +89,11 @@ the other consumers' spans.
 The collector's Prometheus exporter turns dots into underscores and adds unit suffixes (`outbox.publish.duration` →
 `outbox_publish_duration_seconds_bucket`). Example query: `sum(rate(kyc_customers_registered_total[5m]))`.
 
-Worth alerting on beyond the built-in rule: `outbox.oldest_pending.age` above a minute,
-`outbox.messages.dead_lettered.current` above zero, a rising `outbox.messages.failed` rate, and any message on a
-`*.dlq` topic.
+The outbox backlog, the outbox's dead-lettered rows, dead-letter topics and consumer-group lag are alerted on
+(`messaging.rules.yml`, section 8.6); the Kafka side comes from `kafka-exporter` (`danielqsj/kafka-exporter`, job
+`kafka-exporter`: `kafka_topic_partition_current_offset`, `kafka_consumergroup_current_offset_sum`,
+`kafka_consumergroup_lag_sum`). Still worth adding: `outbox.oldest_pending.age` above a minute and a rising
+`outbox.messages.failed` rate.
 
 ## 8.4 Logs
 
@@ -112,7 +114,7 @@ The *Wallet business* dashboard needs the `grafana-clickhouse-datasource` plugin
 (`GF_PLUGINS_PREINSTALL_SYNC`, needs internet once) when both `analytics` and `observability` are on. Grafana runs
 with the `jaegerEnableGrpcEndpoint` feature toggle, because Jaeger 2 serves only its `api/v3` query API.
 
-## 8.6 Alerts: stuck sagas and onboarding
+## 8.6 Alerts: stuck sagas, onboarding and messaging
 
 Prometheus loads `devops/observability/alerts/*.rules.yml`. **There is no Alertmanager**: firing alerts show at
 <http://localhost:19090/alerts>, in Grafana (*Wallet services*, panel *Firing alerts*, and Alerting → Alert rules) and
@@ -126,6 +128,12 @@ as the `ALERTS` series, but are not sent anywhere. To route them, add an Alertma
 | `WithdrawalsStuckPending` (severity `warning`) | `max(wallet_withdrawals_pending_stuck_count) > 0` | 2m | A withdrawal has been `PayoutPending` longer than `WALLET_WITHDRAWAL_STUCK_AFTER` (`Sagas:Monitoring:WithdrawalStuckAfter`, 30 min); usually `PayoutsStuckPending` fires too. |
 | `CustomersStuckPending` (severity `warning`) | `max(kyc_customers_pending_stuck_count) > 0` | 5m | A customer has been Pending longer than `KYC_PENDING_STUCK_AFTER` (`Monitoring:PendingCustomers:StuckAfter`, 15 min), counted by kyc-worker from the MongoDB read model: Screening's result is not arriving. |
 | `VerifiedCustomersWithoutWallet` (severity `warning`) | `max(analytics_onboarding_verified_without_wallet_count) > 0` | 5m | A customer was verified longer ago than `ANALYTICS_ONBOARDING_STUCK_AFTER` (15 min) with no `wallet.opened.v1`. Computed by analytics-api from the event facts, because Wallet never sees a verification that did not reach it. |
+| `MessagesDeadLettered` (severity `critical`) | `sum by (topic) (delta(kafka_topic_partition_current_offset{topic=~".+[.]dlq"}[15m])) > 0` | - | A consumer dead-lettered a message to its `<service>.dlq` (or `kyc.customers.dlq`); fires at once and clears 15 minutes after the last one. Nothing reads a dead-letter topic: inspect, fix, replay (chapter 11.4). |
+| `ConsumerGroupStalled` (severity `warning`) | lag `> 0` on a topic `unless` the group's committed offset moved in 10m | 5m | A service's consumer group (`kyc-projections`, `kyc-screening`, `screening`, `screening-indexer`, `wallet`, `payout`, `partners`, `notification`, `accounting`, `audit-trail`, `analytics`) has unread messages and commits nothing: worker down or stuck retrying. |
+| `ConsumerGroupLagHigh` (severity `warning`) | `kafka_consumergroup_lag_sum > 1000` per group and topic | 10m | The group consumes but stays far behind its producers. |
+| `OutboxRelayStuck` (severity `warning`) | `outbox_messages_pending > 0` `unless` `increase(outbox_messages_published_total[10m]) > 0`, per job | 5m | Messages wait in a service's outbox and nothing was published for 10 minutes: Kafka unreachable, relay off, every row failing. |
+| `OutboxBacklogGrowing` (severity `warning`) | `outbox_messages_pending > 100` `and` `delta(outbox_messages_pending[10m]) > 0`, per job | 10m | The relay publishes, but slower than the service stages events. |
+| `OutboxMessagesDeadLettered` (severity `critical`) | `max by (job) (outbox_messages_dead_lettered_current) > 0` | - | The relay gave up on rows after `Messaging:Outbox:MaxAttempts`; they stay in `outbox_messages` until an operator re-arms them. |
 
 The threshold lives in the service (`StuckAfter`), not in the rule; `max`, not `sum`, because every worker replica
 reports the same table. The rules are unit-tested with promtool, and Prometheus reloads them through its lifecycle API:
@@ -133,7 +141,7 @@ reports the same table. The rules are unit-tested with promtool, and Prometheus 
 ```bash
 cd devops/observability/alerts
 docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules \
-  analytics.rules.test.yml kyc.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
+  analytics.rules.test.yml kyc.rules.test.yml messaging.rules.test.yml payout.rules.test.yml wallet.rules.test.yml
 curl -X POST http://localhost:19090/-/reload
 ```
 

@@ -14,12 +14,12 @@ public class TransferHandlerTests
     private readonly Ports _ports = new();
 
     private RequestTransferCommandHandler RequestHandler() => new(
-        _ports.Wallets, _ports.Transfers, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
+        _ports.Wallets, _ports.Directory, _ports.Transfers, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
         _ports.Caller, _ports.Options, Ports.Log<RequestTransferCommandHandler>());
 
     private TransferScreeningResultHandlers ResultHandlers() => new(
-        _ports.Transfers, _ports.Wallets, _ports.Ledger, _ports.UnitOfWork, _ports.Clock,
-        Ports.Log<TransferScreeningResultHandlers>());
+        _ports.Transfers, _ports.Wallets, _ports.Receipts, _ports.Ledger, _ports.UnitOfWork, _ports.Topology,
+        Microsoft.Extensions.Options.Options.Create(_ports.Sharding), _ports.Clock, Ports.Log<TransferScreeningResultHandlers>());
 
     [Fact]
     public async Task A_transfer_holds_the_senders_money_and_is_stored_in_screening()
@@ -78,6 +78,22 @@ public class TransferHandlerTests
         Assert.Equal(result.Value.Body!.TransferId, old.ResourceId);
         Assert.Equal(202, old.StatusCode);
         Assert.Equal(Money.Of(7_500), sender.AvailableBalance);
+    }
+
+    [Fact]
+    public async Task A_recipient_whose_wallet_is_not_active_is_a_conflict_and_nothing_is_held()
+    {
+        var sender = _ports.Wallet(10_000);
+        var recipient = _ports.Wallet();
+        recipient.Suspend(WalletAccount.KycRejectedReason, _ports.Clock);
+
+        var result = await RequestHandler().Handle(
+            new RequestTransferCommand(sender.Id, recipient.Id, 2_500, "key-1"), CancellationToken.None);
+
+        Assert.Equal(ResultStatus.Conflict, result.Status);
+        Assert.Empty(sender.Holds);
+        _ports.Transfers.DidNotReceiveWithAnyArgs().Add(default!);
+        Assert.Empty(_ports.Idempotency.Added);
     }
 
     [Fact]

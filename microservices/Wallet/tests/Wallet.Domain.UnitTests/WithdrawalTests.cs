@@ -58,7 +58,7 @@ public class WithdrawalTests
         var wallet = Wallets.WithBalance(10_000, _clock);
         var withdrawal = Withdrawal.Request(Guid.NewGuid(), wallet, Money.Of(4_000), "ref", _clock);
 
-        var posting = withdrawal.Complete(wallet, _clock);
+        var posting = withdrawal.Complete(wallet, _clock).Posting!;
 
         Assert.Equal(WithdrawalStatus.Completed, withdrawal.Status);
         Assert.Equal(Money.Of(6_000), wallet.Balance);
@@ -74,8 +74,9 @@ public class WithdrawalTests
         var wallet = Wallets.WithBalance(10_000, _clock);
         var withdrawal = Withdrawal.Request(Guid.NewGuid(), wallet, Money.Of(4_000), "ref", _clock);
 
-        withdrawal.Fail(wallet, "attempts-exhausted", _clock);
+        var outcome = withdrawal.Fail(wallet, "attempts-exhausted", _clock);
 
+        Assert.Equal(TransitionOutcome.Applied, outcome);
         Assert.Equal(WithdrawalStatus.Failed, withdrawal.Status);
         Assert.Equal("attempts-exhausted", withdrawal.FailureReason);
         Assert.Equal(Money.Of(10_000), wallet.Balance);
@@ -85,7 +86,7 @@ public class WithdrawalTests
     }
 
     [Fact]
-    public void A_finished_withdrawal_cannot_change_and_only_its_wallet_counts()
+    public void A_finished_withdrawal_absorbs_later_results_and_only_its_wallet_counts()
     {
         var wallet = Wallets.WithBalance(10_000, _clock);
         var withdrawal = Withdrawal.Request(Guid.NewGuid(), wallet, Money.Of(4_000), "ref", _clock);
@@ -93,8 +94,41 @@ public class WithdrawalTests
         Assert.Throws<DomainException>(() => withdrawal.Complete(Wallets.WithBalance(0, _clock), _clock));
 
         withdrawal.Fail(wallet, "bank-declined", _clock);
+        withdrawal.ClearDomainEvents();
+        var version = withdrawal.Version;
 
-        Assert.Throws<DomainException>(() => withdrawal.Complete(wallet, _clock));
-        Assert.Throws<DomainException>(() => withdrawal.Fail(wallet, "bank-declined", _clock));
+        Assert.Same(Settlement.Contradicted, withdrawal.Complete(wallet, _clock));
+        Assert.Equal(TransitionOutcome.AlreadyDone, withdrawal.Fail(wallet, "bank-declined", _clock));
+        Assert.Equal(WithdrawalStatus.Failed, withdrawal.Status);
+        Assert.Equal(Money.Of(10_000), wallet.AvailableBalance);
+        Assert.Empty(withdrawal.DomainEvents);
+        Assert.Equal(version, withdrawal.Version);
+    }
+
+    [Fact]
+    public void A_completed_withdrawal_absorbs_the_same_result_and_a_failure()
+    {
+        var wallet = Wallets.WithBalance(10_000, _clock);
+        var withdrawal = Withdrawal.Request(Guid.NewGuid(), wallet, Money.Of(4_000), "ref", _clock);
+        withdrawal.Complete(wallet, _clock);
+
+        Assert.Same(Settlement.AlreadyDone, withdrawal.Complete(wallet, _clock));
+        Assert.Equal(TransitionOutcome.Contradicted, withdrawal.Fail(wallet, "bank-declined", _clock));
+        Assert.Equal(Money.Of(6_000), wallet.Balance);
+    }
+
+    [Fact]
+    public void A_wallet_that_is_not_active_cannot_withdraw_but_a_pending_withdrawal_still_settles()
+    {
+        var wallet = Wallets.WithBalance(10_000, _clock);
+        var pending = Withdrawal.Request(Guid.NewGuid(), wallet, Money.Of(4_000), "ref", _clock);
+        wallet.Close(_clock);
+
+        Assert.Throws<DomainException>(() =>
+            Withdrawal.Request(Guid.NewGuid(), wallet, Money.Of(1_000), "ref", _clock));
+
+        Assert.NotNull(pending.Complete(wallet, _clock).Posting);
+        Assert.Equal(Money.Of(6_000), wallet.Balance);
+        Assert.Equal(Money.Of(6_000), wallet.AvailableBalance);
     }
 }

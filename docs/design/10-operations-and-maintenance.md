@@ -28,7 +28,9 @@ Host ports are bound to `127.0.0.1` and configurable in `devops/.env`. All .NET 
 | `audit-api`, `audit-consumer` | audit | 8090 (API); consumer health on `:8081` in network | `/health/live`, `/health/ready` (ClickHouse, tables) | `healthcheck` subcommand |
 | `analytics-api`, `analytics-consumer` | analytics | 18085 (API); consumer health on `:8081` in network | same | `healthcheck` subcommand |
 | `realtime` | realtime | 18086 (`/ws`) | `/health/live`, `/health/ready` (owner index loaded, broker answers) | `healthcheck` subcommand |
-| `gateway` | gateway | 18090 | `/health/live`, `/health/ready` (YARP active checks) | `/health/live` |
+| `gateway` | gateway | 18090 (with `scale`: none, 2 replicas) | `/health/live`, `/health/ready` (YARP active checks) | `/health/live` |
+| `gateway-limits` | gateway | none | Valkey `PING` | `valkey-cli ping` |
+| `gateway-lb` (HAProxy) | gateway + scale | 18090 | `/lb/health` (200 while a gateway replica passes `/health/ready`) | `/lb/health` |
 | `web` | web | 13080 | `/api/health` | `/api/health` |
 | `chabi` | identity | 18080 | Chabi's own | `chabi healthcheck` |
 
@@ -51,7 +53,7 @@ and logs to Loki (13100); Grafana (13000) has all three as datasources, plus Cli
 | What | Where |
 |---|---|
 | Dashboards (provisioned from `devops/observability/grafana/dashboards`) | *KYC API overview* (`kyc-overview`), *Wallet services* (`wallet-services`), *Wallet business* (`wallet-business`, ClickHouse) |
-| Alerting rules | `devops/observability/alerts/*.rules.yml`, unit-tested by `payout.rules.test.yml` and `wallet.rules.test.yml` with `promtool` |
+| Alerting rules | `devops/observability/alerts/*.rules.yml`, unit-tested by their `*.rules.test.yml` files with `promtool`; `messaging.rules.yml` covers dead-letter topics, consumer-group lag (from `kafka-exporter`) and the outbox backlog |
 | The alerts | `PayoutsStuckPending`: `max(payout_pending_stuck_count) > 0` for 2m, severity `warning`; threshold `Payout:Monitoring:StuckAfter` (`PAYOUT_STUCK_AFTER`, 15 min) applied in payout-worker. `TopUpsStuckPending` and `WithdrawalsStuckPending`: `max(wallet_topups_pending_stuck_count) > 0` / `max(wallet_withdrawals_pending_stuck_count) > 0` for 2m; thresholds `Sagas:Monitoring:TopUpStuckAfter` (5 min) and `WithdrawalStuckAfter` (30 min) applied in wallet-worker |
 | Routing | None: no Alertmanager, so alerts show in Prometheus `/alerts` and Grafana only |
 | Retention | Prometheus 7 days (`--storage.tsdb.retention.time=7d`), Loki 168 h, Jaeger in-memory storage (lost with its container) |
@@ -169,6 +171,9 @@ a timer.
   but adds waiting clients.
 - **Act**: find and fix the slow query or the long transaction; raise `PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS` /
   `PGBOUNCER_MAX_DB_CONNECTIONS` only together with `max_connections`.
+- **With the `ha` overlay** there are two bouncers, so each gets half: `kyc` 24 and 9 per service database
+  (`PGBOUNCER_HA_*`), 2 x (24 + 7 x 9) = 174 of 200 on the primary; the `<db>_ro` routes use the standby's own 200.
+  Check both bouncers' `SHOW POOLS;` (`pgbouncer`, `pgbouncer-2`).
 
 ### 10.4.7 Kafka down
 
@@ -182,6 +187,30 @@ a timer.
   starts empty and `kafka-init` recreates the topics; a Debezium connector without offsets then behaves as new
   (`snapshot.mode: initial`), and Realtime rebuilds its owner index from the retained `kyc.customers`.
 - Watch for outbox rows reaching `MaxAttempts` (10) during a long outage: they become dead-lettered rows (10.4.2).
+- **With the `ha` overlay** one broker down is not an outage: partitions keep two in-sync replicas, which meets
+  `min.insync.replicas=2`, so `acks=all` producers and the consumers carry on (`KafkaBrokerMissing`,
+  `KafkaUnderReplicatedPartitions` warn). Two brokers down is this runbook again (`KafkaPartitionBelowMinIsr`).
+
+### 10.4.10 PostgreSQL standby or primary lost (ha overlay)
+
+- **Standby lost** (`PostgresStandbyNotStreaming`): the primary keeps serving; reads on `<db>_ro` fail; Debezium
+  pauses because `synchronized_standby_slots` waits for the standby, so Screening's index stops following. The primary
+  keeps WAL for the standby up to `max_slot_wal_keep_size` (4 GB, `PostgresSlotRetainingWal` at 2 GB). Restart it;
+  past 4 GB re-clone it ([manual 11.10.3](../manual/11-operations.md#11103-re-clone-the-standby)).
+- **Primary lost**: writes fail (the outboxes are in the same database, so nothing is half-published); reads on
+  `<db>_ro` continue. Promote the standby by hand with `pg_promote()` and repoint PgBouncer, KYC's job store and
+  Debezium ([manual 11.10.2](../manual/11-operations.md#11102-promote-the-standby-manual-failover)). Debezium resumes
+  from its synced failover slot. Replication is asynchronous: the last commits before the crash can be missing
+  (`PostgresReplicationLagHigh` bounds them); producers re-send from their outbox, consumers deduplicate.
+- **Next step**: Patroni + etcd for automatic promotion and HAProxy for a stable primary address.
+
+### 10.4.11 MongoDB member or Redis primary lost (ha overlay)
+
+- **MongoDB**: a secondary down changes nothing; the primary down triggers an election (seconds) and the driver
+  retries writes once (`retryWrites`), so KYC.Worker's projections continue and the API reads from a secondary meanwhile.
+  Restart the member; it resyncs from the oplog.
+- **Redis** (`redis` overlay): Sentinel promotes `redis-2` once `redis` has been unreachable for 5 s; KYC follows
+  through the Sentinels. The old primary rejoins as a replica when started.
 
 ### 10.4.8 ClickHouse down
 
@@ -286,9 +315,13 @@ Scaling rules are in [manual 11.9](../manual/11-operations.md#119-scaling). Cons
 - **Outbox relays** run in every API replica with leases, so a second replica adds failover, not parallel publish of
   one key.
 - **SKIP LOCKED workers**: payout processors (lease 30 s) and KYC job workers scale freely across replicas.
-- **Single-node infrastructure**: Kafka (replication factor 1), EventStoreDB (`EVENTSTORE_CLUSTER_SIZE: 1`),
+- **Single-node infrastructure** by default: Kafka (replication factor 1), EventStoreDB (`EVENTSTORE_CLUSTER_SIZE: 1`),
   Elasticsearch, ClickHouse and PostgreSQL are single nodes; they are the real limit and the single points of
-  failure.
+  failure. The `ha` overlay replicates Kafka (3 brokers, RF 3, min ISR 2), PostgreSQL (hot standby, manual
+  promotion), PgBouncer (2), MongoDB (replica set of 3) and Redis (replica + Sentinel); EventStoreDB, Elasticsearch,
+  ClickHouse and MinIO are the next phase.
+- **Read scaling**: the standby serves read-only routes (`<db>_ro` on both bouncers). Wallet's queries use
+  `wallet_ro` and wait for their own last write with PostgreSQL 19's `WAIT FOR LSN` (read-your-writes).
 - **Connection budget**: 10.4.6.
 - **Host resources**: Elasticsearch needs `vm.max_map_count=262144` on Linux; Kafka Connect's heap is
   `SCREENING_CONNECT_HEAP_OPTS` (512 MB max by default); PostgreSQL is tuned for a developer machine
@@ -310,7 +343,7 @@ Scaling rules are in [manual 11.9](../manual/11-operations.md#119-scaling). Cons
 - **Infrastructure images** are pinned in the compose files. Upgrade one at a time and check data compatibility:
   PostgreSQL major versions need `pg_upgrade` or dump/restore (the image is 19; `io_method` needs 18+);
   EventStoreDB is 24.10 with KurrentDB.Client 1.6.1; Elasticsearch stays on the 8.x client line for the 8.15 server.
-- **Go toolchain**: modules declare `go 1.26.0`; images build with `golang:1.27`.
+- **Go toolchain**: modules declare `go 1.27.0`; images build with `golang:1.27`.
 
 ## 10.10 Housekeeping
 

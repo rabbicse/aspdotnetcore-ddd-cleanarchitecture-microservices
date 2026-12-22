@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Notification.Application.UseCases.Notifications.Repositories;
 using Notification.Domain.Notifications;
 
 namespace Notification.Worker.Tests.Fakes;
@@ -10,12 +9,12 @@ namespace Notification.Worker.Tests.Fakes;
 /// </summary>
 public sealed class InMemoryNotificationRepository : INotificationRepository
 {
-    private readonly ConcurrentDictionary<string, CustomerNotification> _rows = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<DeduplicationKey, CustomerNotification> _rows = new();
 
     public IReadOnlyCollection<CustomerNotification> All => [.. _rows.Values];
 
-    public Task<CustomerNotification?> FindAsync(string deduplicationKey, CancellationToken cancellationToken) =>
-        Task.FromResult(_rows.GetValueOrDefault(deduplicationKey));
+    public Task<CustomerNotification?> FindAsync(DeduplicationKey key, CancellationToken cancellationToken) =>
+        Task.FromResult(_rows.GetValueOrDefault(key));
 
     public Task AddAsync(CustomerNotification notification, CancellationToken cancellationToken)
     {

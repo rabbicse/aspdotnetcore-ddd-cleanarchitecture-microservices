@@ -13,6 +13,7 @@ using Payout.Application.IntegrationEvents;
 using Payout.Application.UseCases.Payouts.Answers;
 using Payout.Application.UseCases.Payouts.Commands;
 using Payout.Application.UseCases.Payouts.Processing;
+using Payout.Domain.Payouts;
 using Payout.Infrastructure.Persistence;
 using Payout.Infrastructure.Processing;
 using PayoutAggregate = Payout.Domain.Payouts.Payout;

@@ -5,6 +5,8 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Idempotency;
 
+using Wallet.Infrastructure.Sharding;
+
 namespace Wallet.Infrastructure.Persistence;
 
 /// <summary>
@@ -20,21 +22,24 @@ public sealed partial class IdempotencyKeyCleanupService(
     IOptions<IdempotencyOptions> options,
     ILogger<IdempotencyKeyCleanupService> logger) : BackgroundService
 {
-    /// <summary>One run: deletes every key expired by now, batch by batch. Returns how many.</summary>
+    /// <summary>One run: deletes every key expired by now, shard by shard, batch by batch. Returns how many.</summary>
     public async Task<int> RunOnceAsync(CancellationToken cancellationToken)
     {
         var batchSize = Math.Max(1, options.Value.Cleanup.BatchSize);
         var now = clock.GetUtcNow().UtcDateTime;
         var total = 0;
-        int deleted;
-        do
+        foreach (var shard in scopes.Shards())
         {
-            await using var scope = scopes.CreateAsyncScope();
-            var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
-            deleted = await store.DeleteExpiredAsync(now, batchSize, cancellationToken).ConfigureAwait(false);
-            total += deleted;
+            int deleted;
+            do
+            {
+                await using var scope = scopes.CreateShardScope(shard);
+                var store = scope.ServiceProvider.GetRequiredService<IIdempotencyStore>();
+                deleted = await store.DeleteExpiredAsync(now, batchSize, cancellationToken).ConfigureAwait(false);
+                total += deleted;
+            }
+            while (deleted == batchSize && !cancellationToken.IsCancellationRequested);
         }
-        while (deleted == batchSize && !cancellationToken.IsCancellationRequested);
 
         if (total > 0)
         {

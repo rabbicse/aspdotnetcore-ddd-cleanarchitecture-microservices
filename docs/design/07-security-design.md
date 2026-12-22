@@ -195,7 +195,7 @@ ownership rules in the handlers.
 | Analytics (Go) | `GET /api/analytics/*` | `analytics:read`, only when its auth is configured (identity overlay) |
 | Realtime (Go) | `GET /ws` | Customer: own events only (`owner:<sub>`, through the customer → owner index); `realtime:read`: everything or filtered by `customerId` / `walletId`; filters without the permission are `403`. Auth off: anyone, filters allowed |
 | Audit (Go) | `GET /api/audit`, `GET /api/audit/{eventId}` | No authentication; host port bound to `127.0.0.1:8090`, not routed by the gateway |
-| Gateway | every route | With `Auth:Enabled`: a valid access token (same checks as the APIs), except `/health/*` and the `Anonymous` route `/realtime` (browsers cannot send headers on a WebSocket; Realtime checks its own token). Permissions and ownership stay with the services |
+| Gateway | every route | With `Auth:Enabled`: a valid access token (same checks as the APIs), except `/health/*` and the `Anonymous` route `/realtime` (browsers cannot send headers on a WebSocket; Realtime checks its own token); the `operator` role on `/screening`, `/payout`, `/analytics`, `/accounting` (`403` otherwise). Finer permissions and ownership stay with the services |
 | All .NET APIs | `/health/live`, `/health/ready`, `/openapi` (outside Production) | Anonymous |
 
 `screening:review` is no longer granted (fixed): no endpoint checked it, so `identity-init` dropped it from `operator`.
@@ -221,13 +221,13 @@ privilege. "Residual" lists what is not mitigated or depends on deployment.
 | | Threat | Mitigation in the code | Residual |
 |---|---|---|---|
 | S | Forged or replayed token; ID token used as access token; token for another application | RS512 pinned, signature against JWKS, `iss`, `aud`, `exp`/`nbf`, `token_use=access` (`AuthTests` in every API and the gateway) | A stolen access token is valid until it expires (15 min); no revocation check per request by design |
-| S | Spoofed `X-Forwarded-*` or correlation id at the gateway | Forwarded headers off by default (`ForwardedHeaders:Enabled=false`); an unsafe correlation id is replaced (`ProxyTests`) | — |
+| S | Spoofed `X-Forwarded-*` or correlation id at the gateway | `X-Forwarded-*` believed only from trusted proxies (`KnownProxies`, `KnownNetworks`, `KnownProxyHosts`: in compose the web app and the HAProxy), walked from the right; HAProxy drops a client's `X-Forwarded-For`; an unsafe correlation id is replaced (`EdgeTests`, `ProxyTests`) | Next.js keeps a client-sent `X-Forwarded-For` when nothing sits in front of the web app, so a browser can pick its own address bucket there (not its `sub` bucket) |
 | T | Replayed or modified `POST` with the same `Idempotency-Key` | Key scoped per caller and operation, payload hash: another body is `422`, in flight `409`; ownership checked before replay | Keys expire after 24 h; a replay after that is a new operation |
 | T | Lost update on a wallet or customer | `wallets.version` concurrency token; event store expected revision (`409`) | — |
 | R | User denies an operation | Every state change is an event with `event-id`, `occurred-on`, trace context; the Audit service records every envelope; KYC's stream is append-only | Audit does not store the caller's `sub`; events carry no actor id (only `ownerId` on verification) |
 | I | Reading another user's customer, wallet, documents, jobs | Ownership through `ICurrentCaller`, `403` vs `404` (`OwnershipTests`, `OwnershipApiTests`) | `403` vs `404` reveals that an id exists; ids are GUIDs |
 | I | Error details leak internals | `GlobalExceptionHandler` / problem details; Analytics returns 500 without details (`TestStoreFailureIsA500WithoutDetails`) | — |
-| D | Request flood, large bodies | Gateway token bucket per verified `sub` or client address (100 tokens, 50/s, `429` with `Retry-After`), `Limits:MaxRequestBodySize` 1 MiB (`413`), CORS allow-list | APIs reached directly (not through the gateway, e.g. on their loopback host ports) have no rate limiter; without edge auth all web users share the web server's bucket |
+| D | Request flood, large bodies, retry storms on money movements | Gateway: in-memory flood guard per address, token bucket per verified `sub` or client address shared by all replicas (100 tokens, 50/s), a `strict` bucket on money-moving POSTs (20, 10/min), concurrent requests and WebSockets per client, `429` with `Retry-After`; a keyless money movement is `400` at the edge; `Limits:MaxRequestBodySize` 1 MiB (`413`); per-route timeouts; CORS allow-list. A Valkey outage falls back to local limits, never to none | APIs reached directly (not through the gateway, e.g. on their loopback host ports) have no rate limiter; concurrency caps are per gateway replica |
 | E | Customer calls operator endpoints | Permission policies (`kyc:review`, `wallet:operate`, `screening:admin`, `accounting:adjust`, …) | With auth off (default in `Development`/`Docker`) everyone is an operator |
 
 ### TB2: gateway to services
@@ -345,10 +345,13 @@ Gateway (`microservices/Gateway/src/Gateway.API`, `appsettings.json`):
 
 | Control | Setting | Default |
 |---|---|---|
-| Rate limiting | `RateLimiting:*`; token bucket partitioned by verified `sub`, else client address; `429` with `Retry-After` and a problem body | 100 tokens, 50 per second, no queue |
+| Rate limiting | `RateLimiting:*`; flood guard per address, token bucket partitioned by verified `sub`, else client address, shared in Valkey (`Redis:Configuration`), concurrency per client, route policies `strict` and `sockets`; `429` with `Retry-After` and a problem body | 100 tokens, 50 per second; strict 20, 10 per minute |
+| Idempotency-Key | `Idempotency:RequiredOn`; `400` before forwarding | top-ups, transfers, withdrawals |
+| Security headers | `SecurityHeaders:*`: `nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` unless set, no `Server`, HSTS over TLS only | On |
+| Back office | `AuthorizationPolicy: operator` (Chabi role `operator`) on screening, payout, analytics, accounting | With edge auth |
 | Body size | `Limits:MaxRequestBodySize`; `413` before forwarding (`RequestSizeGuardMiddleware`) | 1,048,576 bytes |
 | CORS | `Cors:AllowedOrigins` | `http://localhost:13080` (the web client) |
-| Forwarded headers | `ForwardedHeaders:*` with known proxies and networks | Off |
+| Forwarded headers | `ForwardedHeaders:*` with known proxies, networks and host names (re-resolved) | Off; compose: on, trusting `web` (and `gateway-lb` with `scale`) |
 | Edge authentication | `Auth:*` (same shape as the APIs) | On in `appsettings.json`, off in `Development`, `Docker`, `Testing` |
 | Correlation and tracing | `X-Correlation-Id` (unsafe values replaced), W3C trace context, OpenTelemetry | — |
 
@@ -381,7 +384,7 @@ a deployment terminates TLS at the gateway or a load balancer and sets `Auth:Req
 | Permission policies | `KYC.API.Tests/AuthTests` (`kyc:read`, `kyc:review`), `Screening.API.Tests/AuthTests` (`screening:read`, `screening:admin`), `Payout.API.Tests/AuthTests` (`payout:read`), `Accounting.API.Tests/AuthTests` (`accounting:read`, `accounting:adjust`), Analytics `internal/api/api_test.go` (`TestAuth`) |
 | Ownership | `KYC.API.Tests/OwnershipTests`, `KYC.API.Tests/HttpCurrentCallerTests`, `KYC.Application.UnitTests/OwnershipHandlerTests`, `Wallet.API.Tests/OwnershipApiTests`, `Wallet.Application.UnitTests/OwnershipHandlerTests`, `Wallet.Worker.Tests/ConsumerTests` (owner from `kyc.customer-verified.v1`, kept out of `wallet.opened`) |
 | Realtime | `internal/auth/auth_test.go` (accepts a Chabi token, refuses bad ones, token from header/subprotocol/query), `internal/ws/handler_test.go` (customer gets only own events, operator sees everything, origin check, closes on expiry) |
-| Edge | `Gateway.API.Tests/ProxyTests` (forwarded-header spoofing, unsafe correlation id, `413`, CORS), `RateLimitTests` (`429`), `AuthTests` (realtime anonymous, rate limit per verified subject) |
+| Edge | `Gateway.API.Tests/ProxyTests` (forwarded-header spoofing, unsafe correlation id, `413`, CORS), `EdgeTests` (trusted proxies, security headers, `Idempotency-Key`, tiers, timeouts), `RateLimitTests` (`429`), `SharedRateLimitTests` (shared budget, fallback), `AuthTests` (realtime anonymous, `operator` role, rate limit per verified subject) |
 | Idempotency and replay | `IdempotencyApiTests` (KYC, Wallet), `OwnershipApiTests.A_replayed_key_never_shows_a_stranger_the_owners_answer` |
 | Privacy | `Screening.Domain.UnitTests/ScreenedNameTests`, `NameRetentionPolicyTests`, `ScreenedNamePurgeTests` (unit and integration), `ScreeningFlowTests` (name never leaves the service), `CustomerIntegrationEventMapperTests` (KYC event payloads) |
 | Ledger integrity | `Accounting.Infrastructure.IntegrationTests/LedgerGuardTests`, `Wallet.Infrastructure.IntegrationTests/WriteStoreTests` |

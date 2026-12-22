@@ -2,7 +2,7 @@ using FluentValidation;
 using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
-using Screening.Application.UseCases.Screenings.Repositories;
+using Screening.Domain.ScreeningChecks;
 
 namespace Screening.Application.UseCases.Screenings.Commands;
 
@@ -22,7 +22,7 @@ public sealed class ForgetCustomerNameCommandValidator : AbstractValidator<Forge
 }
 
 /// <summary>
-/// Applies <see cref="Domain.ScreeningChecks.ScreeningCheck.ForgetName"/> to every customer check of the customer that
+/// Applies <see cref="ScreeningCheck.ForgetName"/> to every customer check of the customer that
 /// still holds a name and saves them in one unit of work (inside the inbox transaction, so the erasure and the inbox
 /// mark commit together). The outcome, reason code, ids and times stay, so a transfer involving the customer is still
 /// screened against their past result. No event is raised (nothing outside Screening holds the name); the
@@ -30,7 +30,10 @@ public sealed class ForgetCustomerNameCommandValidator : AbstractValidator<Forge
 /// </summary>
 /// <remarks>
 /// Idempotent by state: a redelivered or repeated deletion finds no name left and writes nothing. A customer Screening
-/// never screened is not an error. Logs ids and counts only.
+/// never screened is not an error. If the 30-day purge erases one of the names first, the save fails with
+/// <see cref="Domain.SeedWork.ConcurrencyConflictException"/> (<c>screened_name</c> is the check's concurrency token),
+/// nothing is saved, and the consumer retries the message, which then finds only the names still left. Logs ids and
+/// counts only.
 /// </remarks>
 public sealed partial class ForgetCustomerNameCommandHandler(
     IScreeningCheckRepository checks,

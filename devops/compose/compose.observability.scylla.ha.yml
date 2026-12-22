@@ -1,0 +1,6 @@
+# Observability with "scylla ha": the scrape folder with all three nodes replaces the single node's (same target path).
+
+services:
+  prometheus:
+    volumes:
+      - ../observability/scrape.d.scylla.ha:/etc/prometheus/scrape.d.scylla:ro

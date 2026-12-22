@@ -35,7 +35,8 @@ was decided, also when it is re-sent. The full contract, payload types included,
 
 ## The fake card gateway
 
-`Partners.Domain/CardCharges/CardCharge.cs`, use case `ChargeCardCommand`, settings `Partners:CardGateway`:
+`Partners.Domain/CardCharges/CardCharge.cs` and `FakeCardRules.cs` (the decline rule), use case `ChargeCardCommand`,
+settings `Partners:CardGateway`:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -48,7 +49,8 @@ was decided, also when it is re-sent. The full contract, payload types included,
 - The same top-up id with the same amount and currency again: the stored answer is **re-sent** under the same event
   id; nothing is charged twice.
 - The same top-up id with another amount or currency: declined with `idempotency-key-mismatch` (a real gateway's 422).
-  That refusal is not stored and gets a new event id; the first charge stands.
+  That refusal is not stored and gets a new event id; the first charge stands. `CardCharge.Repeat` decides which of
+  the two it is and returns the answer sent (`CardRepeat`: `Repeated` or `KeyMismatch`).
 
 ## The fake bank
 
@@ -80,6 +82,10 @@ decided for and when. So:
   Payout's next attempt with the same key (after its `BankTimeout` and backoff) learns of the payment;
 - a known key sent with another amount or currency is declined with `idempotency-key-reused` (not stored).
 
+`BankPayment.Call` says which case a call was (`BankCall`: `Decided` with the behaviour, `Repeated`, or `KeyReused`), so
+the use case only logs and answers. Amounts are the `Money` value object (positive minor units, ISO 4217 code; two
+amounts are equal when both parts are), mapped as an EF complex property onto the same `amount` and `currency` columns.
+
 The beneficiary reference is read for its demo prefix only: never stored, never logged, never in an answer.
 
 ## Idempotency
@@ -96,7 +102,7 @@ The beneficiary reference is read for its demo prefix only: never stored, never 
 One host, one image (`--target worker`, also the default):
 
 - **Partners.Worker**: the Kafka consumer, the **outbox relay** (there is no API to host it; `Messaging:Outbox:RelayEnabled`
-  is true here) and, with `Database:MigrateOnStartup` (on in `Docker`), the migrations. A web host only for
+  is true here) and, with `Database:MigrateOnStartup` or `--migrate` (compose's one-shot `partners-migrate`), the migrations. A web host only for
   `/health/live` and `/health/ready` (database check). Container port 8080.
 
 No HTTP API: Wallet and Payout learn everything from the result topics, and the fakes' tables can be read with SQL.
@@ -107,7 +113,10 @@ but nothing needs it yet.
 
 - **Write store**: `PartnersDbContext` on PostgreSQL (`ConnectionStrings:PartnersConnection`, database `partners`
   through PgBouncer in transaction mode; no `EnableRetryOnFailure`). Migration `InitialCreate`: `fake_card.charges`,
-  `fake_bank.payments`, `outbox_messages`, `inbox_messages`.
+  `fake_bank.payments`, `outbox_messages`, `inbox_messages`. Both fakes' rows carry a `version` the aggregate bumps on
+  every request (the optimistic-concurrency token, a column rather than PostgreSQL's `xmin` so SQLite tests use the same
+  token): two requests for one key handled at once commit only the first; the other is a `ConcurrencyConflictException`
+  (as is a duplicate first insert), the inbox transaction rolls back and the consumer retries it.
 - **Publishing**: `UnitOfWork` maps the aggregates' answers through `PartnersIntegrationEventMapper` and stages them
   with `IOutbox` (or re-arms a stable one) in the same `SaveChanges`.
 - **Consuming**: group `partners` on the two request topics, behind the inbox (outermost filter, same database). A
@@ -164,16 +173,17 @@ answers a repeated key with its first definitive answer, under a stable event id
 ```text
 Partners/
 ├── src/
-│   ├── Core/Partners.Domain/                    # CardCharges/ (CardCharge), BankPayments/ (BankPayment, FakeBankRules)
+│   ├── Core/Partners.Domain/                    # CardCharges/ (CardCharge, FakeCardRules), BankPayments/ (BankPayment,
+│   │                                            # FakeBankRules), SeedWork/ (Money, DomainException, ConcurrencyConflictException)
 │   ├── Application/Partners.Application/        # ChargeCardCommand, PayToBankCommand, consumers, events, mapper,
 │   │                                            # StableEventId, options, random sources
 │   ├── Infrastructures/Partners.Infrastructure/ # EF (fake_card, fake_bank, outbox, inbox), UnitOfWork (re-arm), Kafka,
 │   │                                            # OpenTelemetry, migrations
 │   └── Presentation/Partners.Worker/            # consumer + outbox relay + migrations, health
 └── tests/
-    ├── Partners.Domain.UnitTests/               # aggregates, fake bank rules, dependency rule
+    ├── Partners.Domain.UnitTests/               # aggregates, Money, fake bank and card rules, dependency rule
     ├── Partners.Infrastructure.UnitTests/       # both fakes end to end on SQLite (re-arm, mismatch, FLAKY-, lost answer),
-    │                                            # mapper, consumer settings, migrations up to date
+    │                                            # concurrency (version), mapper, consumer settings, migrations up to date
     ├── Partners.Infrastructure.IntegrationTests/# Testcontainers PostgreSQL: migrations, inbox + outbox round trip
     └── Partners.Worker.Tests/                   # host, health, consumers through the inbox
 ```

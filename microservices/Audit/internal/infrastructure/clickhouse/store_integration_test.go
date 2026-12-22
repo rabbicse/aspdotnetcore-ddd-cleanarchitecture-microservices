@@ -76,6 +76,100 @@ func TestClickHouseStore(t *testing.T) {
 	t.Run("search filters and pages newest first", testSearchFiltersAndPages)
 	t.Run("the services cannot change or delete rows", testUsersAreAppendOnly)
 	t.Run("ready after migrating", testReady)
+	t.Run("a retried batch is read once", func(t *testing.T) { testRetriedBatch(t, false) })
+}
+
+// The ha overlay: the same scenarios on a Replicated database (one replica, embedded Keeper). The table is created
+// as ReplicatedReplacingMergeTree, and a retried batch is dropped whole by its deduplication token. (No version 1
+// table there: ha starts on fresh volumes, and a plain MergeTree is refused in a Replicated database.)
+func TestClickHouseStoreOnReplicatedDatabase(t *testing.T) {
+	server = testsupport.StartReplicatedClickHouse(t)
+
+	t.Run("the tables are replicated", testTablesAreReplicated)
+	t.Run("append then read back", testAppendThenGet)
+	t.Run("a redelivered event is stored once", testRedeliveryIsIdempotent)
+	t.Run("search filters and pages newest first", testSearchFiltersAndPages)
+	t.Run("the services cannot change or delete rows", testUsersAreAppendOnly)
+	t.Run("ready after migrating", testReady)
+	t.Run("a retried batch is deduplicated on insert", func(t *testing.T) { testRetriedBatch(t, true) })
+}
+
+func rawConn(t *testing.T) ch.Conn {
+	t.Helper()
+	opts := server.Writer()
+	conn, err := ch.Open(&ch.Options{Addr: []string{opts.Addr},
+		Auth: ch.Auth{Database: opts.Database, Username: opts.Username, Password: opts.Password}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+func testTablesAreReplicated(t *testing.T) {
+	setup(t)
+	conn := rawConn(t)
+	rows, err := conn.Query(context.Background(),
+		"SELECT name, engine FROM system.tables WHERE database = currentDatabase() ORDER BY name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]string{}
+	for rows.Next() {
+		var name, engine string
+		if err := rows.Scan(&name, &engine); err != nil {
+			t.Fatal(err)
+		}
+		got[name] = engine
+	}
+	want := map[string]string{"audit_events_v2": "ReplicatedReplacingMergeTree",
+		"audit_schema_migrations": "ReplicatedMergeTree"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("tables = %v, want %v", got, want)
+	}
+}
+
+// testRetriedBatch: the consumer retries a failed store call with the same events and a new recorded_on. Readers
+// see each event once either way (FINAL); on a replicated table the retry does not even add rows.
+func testRetriedBatch(t *testing.T, replicated bool) {
+	writer, reader := setup(t)
+	ctx := context.Background()
+	batch := func(recorded time.Time) []audit.Entry {
+		return []audit.Entry{
+			recordedEntry(t, 500, "subject-retry", "kyc.customer-created.v1", base, recorded, 1),
+			recordedEntry(t, 501, "subject-retry", "kyc.customer-verified.v1", base.Add(time.Second), recorded, 2),
+		}
+	}
+	for _, recorded := range []time.Time{base.Add(time.Second), base.Add(time.Minute)} {
+		if err := writer.Append(ctx, batch(recorded)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	items, err := reader.Find(ctx, application.StoreQuery{SubjectID: "subject-retry", Limit: 10})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("Find = %d items, %v; want 2", len(items), err)
+	}
+	for _, e := range items {
+		if !e.RecordedOn().Equal(base.Add(time.Second)) {
+			t.Errorf("%s recorded_on = %v, want the first attempt's", e.EventID(), e.RecordedOn())
+		}
+	}
+
+	// A single server keeps no deduplication window: both inserts land, and FINAL (or a merge, at any moment)
+	// collapses them, so the raw count there is not deterministic.
+	if !replicated {
+		return
+	}
+	var raw uint64
+	if err := rawConn(t).QueryRow(ctx,
+		"SELECT count() FROM audit_events_v2 WHERE subject_id = 'subject-retry'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if raw != 2 {
+		t.Errorf("rows without FINAL = %d, want 2 (the retry dropped by its token)", raw)
+	}
 }
 
 func testAppendThenGet(t *testing.T) {
@@ -313,6 +407,15 @@ func testUsersAreAppendOnly(t *testing.T) {
 		}
 
 		for _, sql := range statements {
+			var legacy uint8
+			if strings.HasSuffix(sql, " audit_events") {
+				if err := conn.QueryRow(ctx, "EXISTS TABLE audit_events").Scan(&legacy); err != nil {
+					t.Fatal(err)
+				}
+				if legacy == 0 {
+					continue // no version 1 table on this server (the replicated suite)
+				}
+			}
 			err := conn.Exec(ctx, sql)
 			if err == nil || !strings.Contains(err.Error(), "ACCESS_DENIED") && !strings.Contains(err.Error(), "Not enough privileges") {
 				t.Errorf("%s: %q was not denied: %v", user, sql, err)

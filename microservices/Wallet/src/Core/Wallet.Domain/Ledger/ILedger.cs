@@ -4,7 +4,4 @@ namespace Wallet.Domain.Ledger;
 public interface ILedger
 {
     void Append(Posting posting);
-
-    /// <summary>A wallet's entries, newest first.</summary>
-    Task<IReadOnlyList<LedgerEntry>> GetEntriesAsync(Guid walletId, int limit, CancellationToken cancellationToken);
 }

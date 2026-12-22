@@ -146,6 +146,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("response_status");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
@@ -169,9 +173,18 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("owner_id");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.Property<DateTime>("VerifiedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("verified_on");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
 
                     b.HasKey("Id");
 
@@ -215,11 +228,19 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("posting_id");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.Property<Guid?>("WalletId")
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Account", "AmountMinor")
+                        .HasDatabaseName("IX_ledger_entries_clearing")
+                        .HasFilter("account = 'Clearing'");
 
                     b.HasIndex("PostingId", "WalletId")
                         .IsUnique();
@@ -239,6 +260,14 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("card_reference");
+
+                    b.Property<int>("ChargeResends")
+                        .HasColumnType("integer")
+                        .HasColumnName("charge_resends");
+
+                    b.Property<DateTime?>("ChargeResentOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("charge_resent_on");
 
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("timestamp with time zone")
@@ -262,6 +291,15 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_on");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
 
                     b.Property<Guid>("WalletId")
                         .HasColumnType("uuid")
@@ -302,6 +340,14 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_on");
 
+                    b.Property<DateTime?>("CreditRequestedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("credit_requested_on");
+
+                    b.Property<int>("CreditResends")
+                        .HasColumnType("integer")
+                        .HasColumnName("credit_resends");
+
                     b.Property<Guid>("FromWalletId")
                         .HasColumnType("uuid")
                         .HasColumnName("from_wallet_id");
@@ -337,6 +383,19 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_on");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<bool>("ViaClearing")
+                        .HasColumnType("boolean")
+                        .HasColumnName("via_clearing");
+
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "Wallet.Domain.Transfers.Transfer.Amount#Money", b1 =>
                         {
                             b1.IsRequired();
@@ -362,9 +421,90 @@ namespace Wallet.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "CreatedOn");
 
+                    b.HasIndex("Status", "ViaClearing")
+                        .HasDatabaseName("IX_transfers_via_clearing")
+                        .HasFilter("via_clearing");
+
                     b.HasIndex("ToWalletId", "CreatedOn");
 
                     b.ToTable("transfers", (string)null);
+                });
+
+            modelBuilder.Entity("Wallet.Domain.Transfers.TransferReceipt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_id");
+
+                    b.Property<DateTime>("DecidedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_on");
+
+                    b.Property<Guid>("RecipientCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_customer_id");
+
+                    b.Property<Guid>("RecipientWalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_wallet_id");
+
+                    b.Property<string>("RefusalReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("refusal_reason");
+
+                    b.Property<Guid>("SenderCustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sender_customer_id");
+
+                    b.Property<Guid>("SenderWalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sender_wallet_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<bool>("ViaClearing")
+                        .HasColumnType("boolean")
+                        .HasColumnName("via_clearing");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "Wallet.Domain.Transfers.TransferReceipt.Amount#Money", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<string>("Currency")
+                                .IsRequired()
+                                .HasMaxLength(3)
+                                .HasColumnType("character(3)")
+                                .HasColumnName("currency")
+                                .IsFixedLength();
+
+                            b1.Property<long>("MinorUnits")
+                                .HasColumnType("bigint")
+                                .HasColumnName("amount_minor");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientWalletId", "DecidedOn");
+
+                    b.HasIndex("Status", "ViaClearing")
+                        .HasDatabaseName("IX_transfer_receipts_via_clearing")
+                        .HasFilter("via_clearing");
+
+                    b.ToTable("transfer_receipts", (string)null);
                 });
 
             modelBuilder.Entity("Wallet.Domain.Wallets.Hold", b =>
@@ -401,6 +541,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.Property<Guid>("WalletId")
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
@@ -430,6 +574,29 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("owner_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("StatusAsOf")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("status_as_of");
+
+                    b.Property<DateTime?>("StatusChangedOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("status_changed_on");
+
+                    b.Property<string>("StatusReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("status_reason");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
@@ -501,6 +668,15 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_on");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
                     b.Property<Guid>("WalletId")
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
@@ -561,12 +737,6 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.HasOne("Wallet.Domain.Wallets.Hold", null)
                         .WithMany()
                         .HasForeignKey("HoldId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Wallet.Domain.Wallets.WalletAccount", null)
-                        .WithMany()
-                        .HasForeignKey("ToWalletId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

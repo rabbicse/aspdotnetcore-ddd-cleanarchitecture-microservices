@@ -86,8 +86,16 @@ Nothing in onboarding is ended on a timer; a stalled one is reported instead: `C
 customer Pending longer than 15 minutes) and `VerifiedCustomersWithoutWallet` (analytics-api, which reads both
 `kyc.customer-verified.v1` and `wallet.opened.v1`: verified 15 minutes ago, no wallet yet).
 
-Out of scope: a verified customer who changes their details goes back to `Pending` and is screened again, but their
-wallet stays open meanwhile. Freezing it would be the next step.
+The wallet follows the customer. When a verified customer changes their details (`kyc.customer-updated.v1`, back to
+`Pending`) or is rejected (`kyc.customer-rejected.v1`), Wallet suspends the wallet: no new top-up, transfer out,
+withdrawal or transfer in (`409`), while sagas already in flight settle normally, except that a transfer whose
+recipient is no longer active when it clears is rejected (`recipient-unavailable`). The next `kyc.customer-verified.v1`
+reactivates it. `kyc.customer-deleted.v1` closes it for good; `GET /api/wallets/me` returns the owner's active wallet
+first, then the oldest, and never a closed one. `WalletResponse` shows `status` and `statusReason`. Lifecycle
+events apply in KYC's `occurred-on` order: an older one replayed from `wallet.dlq` after a newer one changes nothing.
+A transfer to a recipient (or a top-up of a wallet) that is suspended or closed while the request is saved fails
+with a conflict instead of being accepted. The suspended, reactivated and closed
+events stay inside Wallet for now.
 
 ### 3. Top-up (request and result over Kafka)
 
@@ -97,8 +105,10 @@ id is the gateway's idempotency key) in the outbox. The fake card gateway in Par
 answers on `partners.card-charge-results`; Wallet.Worker then credits the wallet, writes the ledger and publishes
 `wallet.topped-up.v1` in one transaction, or marks the top-up `Declined` (`wallet.top-up-declined.v1`).
 `GET /api/top-ups/{id}` shows where it stands. Sending the same key again returns the same `202` and changes nothing.
-Keys expire after 24 h. A top-up whose answer never comes is not failed (the card may have been charged): it is
-reported (`TopUpsStuckPending`).
+Keys expire after 24 h. A top-up whose answer never comes is not failed (the card may have been charged): Wallet.Worker
+asks the gateway again after `Sagas:TopUpResendAfter` (5 min), at most `Sagas:TopUpMaxResends` (3) times, with the same
+top-up id (the gateway answers with the answer it kept), and a top-up still pending after that is reported
+(`TopUpsStuckPending`).
 
 ![Top-up sequence](diagrams/topup-sequence.svg)
 
@@ -120,14 +130,26 @@ Wallet owns the process. The `Transfer` aggregate is the saga's state, so it sur
    flagged at onboarding, or the sender was. It publishes `screening.transfer-cleared.v1` or
    `screening.transfer-flagged.v1` (reason `amount-over-limit`, `recipient-flagged` or `sender-flagged`). A transfer is
    screened once; a repeated request gets the stored result again (same event id).
-3. **Cleared:** one transaction captures the hold, debits the sender, credits the recipient, writes two ledger entries
-   (they sum to zero), marks the transfer `Completed` and publishes `wallet.transfer-completed.v1`.
+3. **Cleared, both wallets on one shard:** one transaction captures the hold, debits the sender, credits the
+   recipient, writes two ledger entries (they sum to zero), marks the transfer `Completed` and publishes
+   `wallet.transfer-completed.v1`. A recipient that is no longer active by then is refused: the hold is released and
+   the transfer `Rejected` with reason `recipient-unavailable`.
+3b. **Cleared, wallets on different shards** (or `Wallet:Sharding:ForceTwoLegTransfers`, on in compose): two local
+   transactions linked by `wallet.transfer-legs`. The sender's shard captures the hold, debits the sender into its
+   `Clearing` account and marks the transfer `Settling` (`wallet.transfer-credit-requested.v1`, keyed by the
+   recipient's customer id); the recipient's shard writes a `transfer_receipts` row and credits the recipient out of
+   its `Clearing` account (`wallet.transfer-credited.v1`) or refuses (`wallet.transfer-credit-refused.v1`); the
+   sender's shard then completes the transfer, or refunds the sender and rejects it (`recipient-unavailable`). A
+   transfer stuck in `Settling` is asked for again, reported (`TransfersStuckSettling`) and never reversed on a timer;
+   a reconciliation per shard checks the clearing balance (`WalletClearingMismatch`)
+   ([Wallet README](../../microservices/Wallet/README.md#sharding-and-two-leg-transfers),
+   [sharding plan](../design/11-postgres-sharding-plan.md)).
 4. **Flagged (compensation):** one transaction releases the hold, marks the transfer `Rejected` and publishes
    `wallet.transfer-rejected.v1`.
 5. **No answer:** a transfer still in `Screening` after `Sagas:TransferTimeout` (10 minutes) is rejected the same way
    by Wallet.Worker's timeout sweep, with reason `screening-timeout`; a late screening result is then ignored.
 
-Both wallets live in the Wallet database, so posting a transfer is an ordinary ACID transaction. Optimistic concurrency
+On one shard posting a transfer is an ordinary ACID transaction; across shards each leg is one. Optimistic concurrency
 (an integer `version` column on `wallets`, checked and incremented on every update) stops two transfers from spending the same money.
 
 ### 6. Withdrawal (saga with an unreliable partner)
@@ -174,11 +196,12 @@ The full contract (payload fields, headers, dead-letter topics, partitions, vers
 
 | Topic | Key | Producer | Events | Consumers |
 |---|---|---|---|---|
-| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified), Notification (rejected), Audit (all), Analytics (all) |
+| `kyc.customers` | customerId | KYC | `kyc.customer-created.v1`, `-verified.v1`, `-rejected.v1`, `-updated.v1`, `-deleted.v1` | Screening (created, updated), Wallet (verified, updated, rejected, deleted), Notification (rejected), Audit (all), Analytics (all) |
 | `screening.requests` | transferId | Wallet | `wallet.transfer-screening-requested.v1` | Screening, Accounting, Audit, Analytics |
 | `screening.results` | customerId or transferId | Screening | `screening.customer-cleared.v1`, `-customer-flagged.v1`, `-transfer-cleared.v1`, `-transfer-flagged.v1` | KYC (group `kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics |
 | `wallet.events` | walletId | Wallet | `wallet.opened.v1`, `-topped-up.v1`, `-top-up-declined.v1`, `-transfer-completed.v1`, `-transfer-rejected.v1`, `-withdrawal-completed.v1`, `-withdrawal-failed.v1` | Notification, Accounting, Audit, Analytics, Realtime |
 | `payout.requests` | withdrawalId | Wallet | `wallet.payout-requested.v1` | Payout, Accounting, Audit, Analytics |
+| `wallet.transfer-legs` | customerId (recipient's for the request, sender's for the answers) | Wallet | `wallet.transfer-credit-requested.v1`, `-transfer-credited.v1`, `-transfer-credit-refused.v1` | Wallet (the other shard) |
 | `payout.results` | withdrawalId | Payout | `payout.succeeded.v1`, `payout.failed.v1` | Wallet, Accounting, Audit, Analytics |
 | `partners.card-charge-requests` | topUpId | Wallet | `wallet.card-charge-requested.v1` | Partners, Audit, Analytics |
 | `partners.card-charge-results` | topUpId | Partners | `partners.card-charge-approved.v1`, `-declined.v1` | Wallet, Audit, Analytics |
@@ -202,22 +225,131 @@ so one trace follows a transfer through every service in Jaeger.
 
 [Open the interactive diagram](diagrams/wallet-class.html) · [Wallet database](diagrams/wallet-erd.html)
 
-- `Wallet` (aggregate): `Balance`, `AvailableBalance` (balance minus open holds), its `Hold`s and a `Version`.
-  Invariant: available balance never goes below zero. Methods: `Credit`, `PlaceHold`, `CaptureHold`, `ReleaseHold`.
-- `Transfer` and `Withdrawal` (aggregates, saga state): they hold ids and amounts only and move through their lifecycle.
-- `LedgerEntry`: append only. Every posting writes entries that sum to zero, so the ledger always balances.
+- `Wallet` (aggregate): `Balance`, `AvailableBalance` (balance minus open holds), its `Hold`s, a `Status` (`Active`,
+  `Suspended`, `Closed`) and a `Version`. Invariants: available balance never goes below zero; money moves only on an
+  `Active` wallet. Methods: `PlaceHold`, `CaptureHold`, `ReleaseHold`, `Suspend`, `Reactivate`, `Close`; credits
+  happen only through `TopUp.Complete`, `ReceiveTransfer` and a transfer's refund (each raises an event), never
+  through a public `Credit`.
+- Every aggregate (`Wallet`, `TopUp`, `Transfer`, `Withdrawal`, the verified-customer copy) has a `version`
+  optimistic-concurrency column, and a repeated or contradicting result changes nothing (the transition returns an
+  outcome instead of throwing).
+- `Transfer` and `Withdrawal` (aggregates, saga state): they hold ids and amounts only and move through their
+  lifecycle. `TransferReceipt` (aggregate, on the recipient's shard) is the credit leg's decision for one transfer.
+- `LedgerEntry`: append only. Every posting writes entries that sum to zero, so the ledger always balances; a
+  two-leg transfer posts through the shard's `Clearing` account.
 - `Money`: a value object in minor units (whole poisha) with one currency, `BDT`.
+
+## Reads from the standby
+
+Wallet.API runs as several instances; with the `ha` overlay its `GET`s read a PostgreSQL 19 streaming standby
+(`ConnectionStrings:WalletReadConnection`, PgBouncer database `wallet_ro`) and only the commands touch the primary.
+There is still one model: the query handlers read the same tables through `IWalletReadStore` (Application port), on a
+read-only `WalletDbContext` (untracked, `SaveChanges` throws) registered under a key next to the write one.
+
+Read-your-writes, without sticky sessions:
+
+1. A successful write answers `X-Read-After: <lsn>`: `pg_current_wal_insert_lsn()` read on the write connection after
+   the commit, so it is at or past the commit record (port `IReadConsistency`, `PostgresReadConsistency`; the API's
+   `ReadAfterMiddleware` adds it, the gateway and the web proxy pass it on).
+2. A `GET` that sends it back runs `WAIT FOR LSN '<lsn>' WITH (MODE 'standby_replay', TIMEOUT '<ms>ms', NO_THROW)` on
+   the read connection first, as its own autocommit statement (WAIT must be top level, outside a transaction that
+   holds a snapshot, and a standby wait while holding locks could deadlock recovery). `success` or `not in recovery`
+   (the read connection is a primary, or was promoted) → read the standby; `timeout` (`Wallet:ReadConsistency:WaitTimeout`,
+   2 s) or a failed wait → read the primary for this request, logged and counted (`wallet.read_consistency.fallbacks`,
+   `reason` = `timeout` or `error`; `wallet.read_consistency.wait.duration` by outcome).
+3. A `GET` without the header reads the standby as it is: possibly a few milliseconds behind.
+4. A single-row read the standby does not have (a wallet, top-up, transfer or withdrawal by id, a wallet by customer
+   or owner) is asked again on the primary, and the rest of that request reads the primary (`StandbyMissFallback`),
+   with or without the header. Ids are made by the server, so a client holding one got it from a write, and a miss
+   on the standby is far more often lag than a real `404`; clients (web, mobile, the storyline) take a `404` as final,
+   so the `GET` of a top-up right after its `POST` must not answer one. Counted as
+   `wallet.read_consistency.standby_misses` by `found` (`true`: the standby was behind; `false`: a real `404`). Lists
+   stay on the standby: one that lacks the newest row is stale, not wrong, and the header covers it.
+
+With shards the token is `<shard>:<lsn>` (the shard map's name, `wallet` today); a bare `<lsn>` still means the first
+shard, and the wait runs on that shard's standby.
+
+Why it is safe through PgBouncer in transaction mode: the WAIT and the query may land on different server connections,
+but both are connections to the same standby, and replay is per server, so once one connection has seen the position
+every later query on that server sees it too. `WAIT` takes no bind parameters (`WAIT FOR LSN $1` is a syntax error, an
+integration test pins it), so the position goes into the statement as a literal; that is safe because `ReadPosition`
+accepts only `hex/hex` (1 to 8 hex digits each side, `\A...\z`), never a quote, space or newline, and anything else
+is a `400` before any SQL runs. The timeout is whole milliseconds, at least 1 (0 would wait forever).
+
+What it does not cover: results written by Wallet.Worker (saga outcomes from Kafka) carry no position to the client,
+so a read right after a Realtime push may, rarely, still show the older status on the standby; clients poll anyway. A standby
+that is down fails the `GET`s that read it without the header (only a waiting `GET` falls back); point `wallet_ro` at
+the primary while it is rebuilt. `WAIT` compares positions, not timelines: after a failover a token from the old
+primary is compared on the new timeline, and at worst the read waits and falls back to the (new) primary, which is
+the truth after the failover.
+
+## Activity feed
+
+`GET /api/wallets/{walletId}/activity` lists everything that happened to a wallet, newest first, in one feed (opened,
+top-ups credited or declined, transfers sent, received or rejected, withdrawals paid out or failed). It is a CQRS
+read model with its own store, ScyllaDB (compose overlay `scylla`, opt-in), because its shape is a wide, append-only,
+time-ordered list per wallet that grows forever and is read newest first: a partition per wallet and month, rows
+clustered by time, scaled out by adding nodes. PostgreSQL stays the source of truth: the ledger, the sagas and the
+ownership check the endpoint makes before reading the feed.
+
+```text
+wallet-api (outbox relay) → wallet.events → wallet-worker, group wallet-activity → ProjectWalletActivityCommand
+  → IWalletActivityStore (ScyllaDB: activity_months + activity_by_wallet) ← GetWalletActivityQuery ← wallet-api GET
+```
+
+- **Write side.** Wallet.Worker runs a second consumer group, `wallet-activity`, on `wallet.events` (its own offsets,
+  independent of the `wallet` group, Notification and Accounting). Its dispatcher is not the service's: it runs no
+  inbox and never touches PostgreSQL. `WalletActivityProjection` turns each event into rows (one, or two for a
+  completed transfer: the sender's `transfer-sent` and the recipient's `transfer-received`); the rows' key is the
+  event's id and `occurred-on`, so a redelivered event, or the whole topic replayed, upserts the same rows: no
+  duplicates without an inbox. Events carry ids, amounts, reason codes and times only, and so does the feed.
+- **Store unavailable.** The projection never dead-letters an event because ScyllaDB is down: it waits (1 s doubling
+  to 30 s) and tries again, holding that partition; lag grows and `ConsumerGroupStalled` fires, nothing is lost. A
+  missing keyspace (scylla-init not run) counts as unavailable too. Any other failure is retried by the transport and
+  dead-lettered to `wallet.dlq` (`dlq-consumer: wallet-activity`). The API answers `503`.
+- **Model.** `activity_by_wallet`: partition `(wallet_id, month)` (`yyyyMM` of the event's UTC time), clustering
+  `occurred_at DESC, event_id ASC`. The month bucket bounds a partition: a merchant wallet with a thousand events a
+  day still writes only a month of rows into one partition (about 3 MB), where a partition per wallet would grow
+  without end. `activity_months` (partition `wallet_id`, clustering `month DESC`) lists the months that have rows, so
+  a page crossing a month goes straight to the next one; it is written before the row, so it never misses one. No
+  TTL: the feed mirrors the ledger, which keeps its history; a TTL would make old pages disagree with it. Nulls are
+  bound as unset (no tombstones).
+- **Paging.** The driver's manual paging per month; the API's `pageState` is base64url of (version, wallet id, month,
+  the driver's paging state), refused for another wallet. Scylla may end a page early with a paging state; the store
+  keeps reading that month until the page is full.
+- **Driver.** ScyllaDB's C# driver (`ScyllaDBCSharpDriver` 3.22.0.5, the maintained shard-aware fork of the DataStax
+  driver; netstandard2.0, runs on .NET 10): one session per process, connected on first use (and again after a
+  failure), prepared statements marked idempotent, token-aware over DC-aware round robin (requests go to a replica, and
+  to the connection of the shard owning the token), idempotence-aware default retries, constant speculative execution
+  (250 ms, one extra), exponential reconnection.
+- **Replication.** Keyspace `wallet_activity`, `NetworkTopologyStrategy`, `datacenter1`: RF 1 on the single node,
+  RF 3 with `scylla ha` (three nodes, one rack each). Reads and writes at `LOCAL_QUORUM`: with RF 3 one node can be
+  down and every read still sees every acknowledged write; with RF 1 quorum is the one node.
+- **Off by default.** `WalletActivity:Enabled=false` (tests, a stack without the overlay): no projection, `503` "The
+  activity feed is turned off." Turning it on later backfills from `wallet.events` within its retention (7 days):
+  the new group starts at the earliest offset. Older history would need a backfill from the ledger (not built).
+- **Consistency with the ledger.** The money entries (`balanceChange` not 0) are the wallet's ledger lines one for
+  one: same reference ids, same signed amounts; the sum of `balanceChange` is the balance. The feed trails the ledger
+  by the projection's lag (`wallet.activity.projection.lag`).
 
 ## Decisions
 
 - **Orchestration for money, choreography for onboarding.** Onboarding is a chain where each step only reacts, so
   choreography stays readable. Moving money needs one owner who knows the state and the compensation, so Wallet
   orchestrates transfers and withdrawals.
-- **One transaction for both wallets of a transfer.** This touches two `Wallet` aggregates in one transaction, which DDD
-  normally avoids. It is allowed here because both live in one service and database, and splitting the posting would
-  need another saga for no benefit. The ledger is what proves money is never created or lost.
+- **One transaction for both wallets of a transfer, only on one shard.** The fast path touches two `Wallet`
+  aggregates in one transaction, which DDD normally avoids; it is allowed because both live in one database. Across
+  shards (sharding phase S1) the posting is two legs through a clearing account, each one aggregate plus the ledger,
+  and the clearing reconciliation proves money is never created or lost in between.
 - **Holds instead of debits up front.** A hold is easy to compensate (release it) and keeps the balance honest while
   the saga waits for screening or the bank.
+- **One model, two connections, instead of a separate read model.** Reads go to a standby of the same database
+  (and wait for a write's `X-Read-After` when the client sends it), so there is no projection to rebuild and no
+  eventual consistency to explain beyond replication lag, which `WAIT FOR LSN` closes on demand.
+- **One separate read model, for the activity feed only.** A feed of everything a wallet ever did, newest first, is a
+  different shape from the tables the sagas need (a time-ordered list per wallet that only grows), so it lives in
+  ScyllaDB, projected from `wallet.events`. It is opt-in, idempotent by key (no inbox), may trail the ledger by
+  seconds, and the API says so; every other read stays on the one model.
 - **Kafka only, no HTTP between services.** Every flow keeps working when one service is down for a while; it catches up
   from its topic.
 
