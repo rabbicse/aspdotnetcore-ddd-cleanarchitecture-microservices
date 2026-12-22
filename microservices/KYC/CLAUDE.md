@@ -101,7 +101,8 @@ KYC.Worker is a web host only for that (port 8080 in the image).
   Object keys are ids only. In tests `KycApiFactory.Documents` (`FakeDocumentStorage`) stands in for storage.
 - Search: `KYC.Search.Elasticsearch.Infrastructure` indexes customers (alias `kyc-customers`) from the domain events;
   `GET /api/customers/search`. Analytics: `KYC.Analytics.ClickHouse.Infrastructure` (`/api/analytics/*`, off unless
-  `Analytics:Enabled`). Telemetry: `KYC.Observability.Infrastructure` (OpenTelemetry over OTLP; keep OTel packages on
+  `Analytics:Enabled`; in a `Replicated` database, the ha overlay's, `ClickHouseSchema` creates the table as
+  `ReplicatedReplacingMergeTree`). Telemetry: `KYC.Observability.Infrastructure` (OpenTelemetry over OTLP; keep OTel packages on
   1.20.x, newer ones pull a .NET 11 `DiagnosticSource`).
 
 ## Environments and testing seams
