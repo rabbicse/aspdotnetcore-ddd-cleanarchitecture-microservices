@@ -98,7 +98,8 @@ KYC.Worker is a web host only for that (port 8080 in the image).
 - Documents: `Customer` owns its `CustomerDocument`s (table `CustomerDocument`, metadata only). Files go straight
   between client and MinIO with presigned URLs (`IDocumentStorage`, `KYC.Documents.S3.Infrastructure`, `Documents:S3:*`;
   unset = `503`); `.../complete` checks the stored size/type and raises `kyc.customer-document-uploaded.v1` (ids + kind).
-  Object keys are ids only. In tests `KycApiFactory.Documents` (`FakeDocumentStorage`) stands in for storage.
+  Object keys are ids only. In tests `KycApiFactory.Documents` (`FakeDocumentStorage`) stands in for storage. Under `ha`
+  MinIO is a 4-node erasure-coded cluster behind HAProxy named `minio`: same `ServiceUrl`/`PublicUrl`, no code change.
 - Search: `KYC.Search.Elasticsearch.Infrastructure` indexes customers (alias `kyc-customers`) from the domain events;
   `GET /api/customers/search`. Analytics: `KYC.Analytics.ClickHouse.Infrastructure` (`/api/analytics/*`, off unless
   `Analytics:Enabled`). Telemetry: `KYC.Observability.Infrastructure` (OpenTelemetry over OTLP; keep OTel packages on

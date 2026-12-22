@@ -256,8 +256,9 @@ write to. Start it on fresh volumes (`down --volumes` first): a single-node volu
 | PgBouncer | `pgbouncer`, `pgbouncer-2` | one bouncer | automatic (Npgsql multi-host `Host=pgbouncer,pgbouncer-2`) |
 | MongoDB | replica set `rs0`: `mongo`, `mongo-2`, `mongo-3` | one member | automatic (election; the driver follows) |
 | Redis (`redis` overlay) | `redis` primary, `redis-2` replica, 3 Sentinels | the primary | automatic (Sentinel, 5 s); KYC asks the Sentinels |
+| MinIO (`minio` overlay) | `minio-1` .. `minio-4`, one erasure set of 4 drives (EC:2), HAProxy `minio` in front | one node for writes, two for reads | automatic (HAProxy skips a node within 4 s; objects heal onto it when it is back) |
 
-Not replicated yet: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker).
+Not replicated yet: EventStoreDB, Elasticsearch, ClickHouse, DistCache, Kafka Connect (one worker).
 
 Settings that make a lost node cost nothing:
 
@@ -271,6 +272,9 @@ Settings that make a lost node cost nothing:
   (`synchronized_standby_slots=standby_1`), so the copy is never behind Debezium. `max_slot_wal_keep_size=4GB` keeps a
   dead standby from filling the disk.
 - **MongoDB**: KYC writes with `w=majority`; the API reads `secondaryPreferred`.
+- **MinIO**: every object is split into 2 data + 2 parity shards, one per node: read quorum 2, write quorum 3 (MinIO
+  adds one when parity equals data). HAProxy keeps the name `minio` and the host ports, so KYC's `ServiceUrl`, the
+  presigned URLs (`localhost:19900`, signed for that host, valid on every node) and `minio-init` are unchanged.
 
 ### 11.10.1 Check the replicas
 
@@ -286,12 +290,18 @@ $H exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --des
 $H exec mongo mongosh -u root -p <MONGO_ROOT_PASSWORD> --quiet --eval 'rs.status().members.map(m => m.name + " " + m.stateStr)'
 # Redis: the current primary, as the Sentinels see it
 $H exec redis-sentinel-1 redis-cli -p 26379 sentinel get-master-addr-by-name kyc-cache
+# MinIO: nodes and drives online, healing (mc from the minio-init image, which has the root credentials)
+MC='mc alias set c http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" > /dev/null &&'
+$H run --rm --no-deps --entrypoint sh minio-init -c "$MC mc admin info c && mc admin heal c"
+$H exec minio-1 curl -s -o /dev/null -w '%{http_code}\n' http://minio:9000/minio/health/cluster   # 200 = write quorum
 ```
 
 Grafana's *HA replication* dashboard and the alerts in `devops/observability/alerts-ha/ha.rules.yml`
 (`PostgresStandbyNotStreaming`, `PostgresReplicationLagHigh`, `PostgresStandbyReplayBacklog`,
 `PostgresRecoveryPaused`, `PostgresFailoverSlotNotSynced`, `PostgresSlotRetainingWal`, `PostgresExporterDown`,
-`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers.
+`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers; with
+`minio`, `alerts-ha/minio.rules.yml` adds `MinioNodeOffline`, `MinioDrivesOffline`, `MinioWriteQuorumLost`,
+`MinioReadQuorumLost` and `MinioClusterUnreachable` (cluster metrics scraped through HAProxy, job `minio`).
 
 ### 11.10.2 Promote the standby (manual failover)
 
@@ -351,6 +361,9 @@ holds one that long).
 | One PgBouncer | Npgsql skips it for new connections; a request that picks an idle pooled connection to it fails once (measured: one `500`, then `201`s) | Start it again |
 | One MongoDB member | A secondary: nothing. The primary: an election (measured 12 s), then writes resume | Start it again; it resyncs |
 | Redis primary | Sentinel promotes `redis-2` after 5 s (measured: KYC reads again after 6-7 s; a cache error fails KYC reads until then, 10.4.9 of the design) | Start it; Sentinel makes it a replica |
+| One MinIO node | HAProxy skips it; uploads and downloads continue (3 of 4 drives meet the write quorum of 3); `MinioNodeOffline`, `MinioDrivesOffline` | Start it; `minio-heal` rewrites the shards it missed once every drive is online |
+| Two MinIO nodes | Downloads continue (read quorum 2); uploads fail (`PUT` `503`, KYC's `complete` `409`), `/minio/health/cluster` `503`; `MinioWriteQuorumLost` | Bring one back (the first seconds after it starts, a few writes still fail while the nodes reconnect) |
+| HAProxy `minio` | No S3 endpoint: presigned `PUT`/`GET` are refused, KYC's `complete` waits for the S3 client's retries and the gateway answers `504` after 30 s; signing download URLs still works; `MinioClusterUnreachable` | Start it (`restart: unless-stopped` covers a crash); a second balancer needs a floating address, which Compose does not have |
 
 ### 11.10.6 Measured (test server, `up.sh all redis ha`)
 
@@ -365,3 +378,69 @@ holds one that long).
 | `mongo-2` stopped, then the primary | KYC list and get answer `200`; new primary elected in 12 s |
 | Redis primary stopped | `redis-2` promoted, KYC reads `200` again after 6-7 s; the old primary rejoins as a replica |
 | `pgbouncer` stopped | one KYC `POST` failed (`500`), the next ones `201`; Wallet `/health/ready` stayed `200` |
+
+### 11.10.7 MinIO (object storage)
+
+With `minio` and `ha`, `compose.minio.ha.yml` runs `minio-1` .. `minio-4` (`minio server http://minio-{1...4}:9000/data`,
+one drive each) and turns the service `minio` into HAProxy (`devops/minio/haproxy.cfg`). One erasure set of four drives,
+default parity EC:2: each object becomes 2 data and 2 parity shards, one per node, so it costs twice its size; a read
+needs 2 shards, a write 3 (MinIO raises the write quorum by one when parity equals data). Distributed locks need a
+majority of the nodes too, which gives the same answer: one node down costs nothing, two stop the writes.
+
+- **Same endpoints.** HAProxy keeps the name and the host ports, so KYC's `Documents:S3:ServiceUrl`
+  (`http://minio:9000`), the presigned URLs (`Documents:S3:PublicUrl`, `http://localhost:19900`: the signature covers
+  that host, and every node verifies it the same way), `minio-init` and the console (`:19901`) are unchanged. HAProxy
+  checks `/minio/health/live` every 2 s, takes a node out after two failed checks or at once when a connection to it
+  fails, and retries a request on another node when its connection failed before anything was sent.
+- **Healing.** An object written while a node is down lacks that node's shard. MinIO rewrites it when the object is
+  read or when its scanner reaches it; on the test server nothing was healed within 5 minutes otherwise. `minio-heal`
+  (`devops/minio/minio-heal.sh`) asks `mc admin info` every 15 s and runs `mc admin heal -r` on `kyc-documents` once
+  every drive is online again. By hand (`H` as in 11.10.1):
+
+  ```bash
+  MC='mc alias set c http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" > /dev/null &&'
+  $H run --rm --no-deps --entrypoint sh minio-init -c "$MC mc admin heal -r c/kyc-documents"   # Healed: 12/40 objects
+  $H logs minio-heal
+  ```
+
+- **Health.** `/minio/health/live` per node (the container checks), `/minio/health/cluster` through HAProxy (`200`
+  while the cluster has write quorum, `503` without). Metrics: Prometheus job `minio` scrapes
+  `/minio/v2/metrics/cluster` through HAProxy (`MINIO_PROMETHEUS_AUTH_TYPE=public`, reachable only on the stack network
+  and `127.0.0.1`); `alerts-ha/minio.rules.yml` fires `MinioNodeOffline` / `MinioDrivesOffline` after 1 minute,
+  `MinioWriteQuorumLost` / `MinioReadQuorumLost` after 30 s, `MinioClusterUnreachable` when the scrape fails for a
+  minute (HAProxy down, or every node).
+- **Existing data.** The cluster starts on its own volumes (`kyc-minio-1-data` .. `4`); the single-node volume
+  `kyc-minio-data` is not touched and is used again without `ha`. To carry its documents over, start the old volume
+  next to the cluster and mirror the bucket (latest versions only; older versions stay in the old volume):
+
+  ```bash
+  docker run -d --name minio-old --network kyc-net -v kyc-minio-data:/data \
+    -e MINIO_ROOT_USER=<MINIO_ROOT_USER> -e MINIO_ROOT_PASSWORD=<MINIO_ROOT_PASSWORD> \
+    pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
+  docker run --rm --network kyc-net --entrypoint sh pgsty/mc:RELEASE.2026-12-07T07-00-00Z -c \
+    'mc alias set old http://minio-old:9000 <USER> <PASSWORD> && mc alias set new http://minio:9000 <USER> <PASSWORD> &&
+     mc mirror --preserve old/kyc-documents new/kyc-documents'
+  docker rm -f minio-old
+  ```
+
+- **Addresses.** Docker gives a restarted container whatever address is free on the network, often one a stopped
+  peer had. MinIO caches its peers' addresses, so with the default cache a node took the restarted `minio-3` for
+  `minio-2` ("drive ID mismatch") and the cluster stayed below write quorum (`/minio/health/cluster` `503`) for the 10
+  minutes measured, although three nodes were up. `MINIO_DNS_CACHE_TTL=5s` makes the nodes resolve each other again.
+- **The balancer.** HAProxy is one container (`restart: unless-stopped`). Without it nothing reaches MinIO: uploads
+  and downloads are refused, KYC's `complete` times out. A pair needs a floating address (keepalived, a cloud load
+  balancer); clients cannot list two S3 endpoints.
+
+Measured on the test server (`up.sh all ha` and `up.sh all scale ha`; uploads through the gateway: declare, `PUT` to
+the presigned URL, `complete`, then download through a presigned URL and compare SHA-256):
+
+| Check | Result |
+|---|---|
+| Start, images cached | `all ha` 268 s to healthy (66 containers), `all scale ha` 131 s (87). MinIO adds about 0.35 GiB: nodes 72-208 MiB each, HAProxy 22 MiB, `minio-heal` 2 MiB |
+| Storyline E2E (9 tests) | 9/9 with `all ha` and with `all scale ha` |
+| All nodes up | 10/10 uploads (`PUT` 200, `complete` 204), 10/10 downloads match |
+| `minio-2` stopped | 20/20 uploads in each run, all downloads match; the first uploads after the stop were slow (run 1: 15 uploads in 38 s; run 2: one `PUT` 10 s, one 2 s); `mc` straight after `docker stop` and `docker kill`: 25/25 `PUT`s, at most 458 ms. `MinioNodeOffline`, `MinioDrivesOffline` firing after about 90 s |
+| `minio-3` stopped too | uploads `PUT` `503` (3/3), `complete` `409`; downloads 30/30 match; `/minio/health/cluster` `503`; `MinioWriteQuorumLost` firing after 74 s |
+| `minio-2` back | without `minio-heal`: still 19 of 33 objects on its drive after 275 s; reading an object healed it; `mc admin heal -r` healed the other 12 in 1 s. A heal in the first seconds after the start healed 0 of 31, hence `minio-heal`'s minute of settling |
+| HAProxy stopped | `PUT`s refused (2/2), `complete` `504` after 30 s, `download-url` `200` but the `GET` refused; `MinioClusterUnreachable` firing; after the start 3/3 uploads, all 34 downloads match |
+

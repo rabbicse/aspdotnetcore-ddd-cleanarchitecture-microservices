@@ -41,6 +41,7 @@ devops/
 │   ├── compose.ha.yml           ha overlay: 3 Kafka brokers (RF 3, min ISR 2), MongoDB replica set rs0 (+ mongo-keyfile, mongo-init)
 │   ├── compose.<overlay>.ha.yml postgres (hot standby, failover slots, pgbouncer-2, <db>_ro), redis (replica + 3 Sentinels),
 │   │                            screening (Connect RF 3, slot.failover), observability (PostgreSQL exporters, ha alerts),
+│   │                            minio (4 erasure-coded nodes behind HAProxy, still named minio),
 │   │                            and every service's connection strings (both bouncers, all brokers); added with ha
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
@@ -51,6 +52,7 @@ devops/
 │   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
 │   └── kafka-init.sh            creates the missing ones (every start)
 ├── minio/minio-init.sh          bucket kyc-documents and its least-privilege user (every start)
+├── minio/haproxy.cfg            ha: the load balancer in front of minio-1..4; minio-heal.sh heals a returning node
 ├── mongo/rs-init.js             ha: replica set rs0 (initiate / add members) and user kyc (mongo-init, every start)
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC, Wallet services and Wallet business
 │                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests;
@@ -406,7 +408,8 @@ docker run --rm --network kyc-net apache/kafka:3.9.0 /opt/kafka/bin/kafka-topics
 - Overlay `minio`: `pgsty/minio` server (S3 API on <http://localhost:19900>, web console on <http://localhost:19901>,
   log in with `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD`) and the `pgsty/mc` client for `minio-init`. The official
   `minio/minio` images are no longer published; these are the Pigsty community build of the same server. Data lives in
-  volume `kyc-minio-data`.
+  volume `kyc-minio-data`; with `ha`, four erasure-coded nodes behind HAProxy instead, under the same name and ports
+  ([High availability](#high-availability-the-ha-overlay)).
 - `minio-init` creates bucket **`kyc-documents`**: private (no anonymous access), versioned (an overwritten or deleted
   document can be recovered). Multipart uploads left unfinished for a day are removed by the server
   (`MINIO_API_STALE_UPLOADS_EXPIRY=24h`): MinIO rejects the `AbortIncompleteMultipartUpload` bucket lifecycle rule.
@@ -685,6 +688,7 @@ PostgreSQL  postgres ──WAL──▶ postgres-standby  streaming hot standby 
             Debezium slot screening_cdc        failover slot, synced to the standby (sync_replication_slots)
 MongoDB     mongo, mongo-2, mongo-3            replica set rs0, keyfile + users; KYC writes w=majority
 Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis overlay only); KYC connects through the Sentinels
+MinIO       minio (HAProxy) ─▶ minio-1..4      one erasure set, EC:2 (minio overlay only); same name and ports
 ```
 
 - **Kafka**: `kafka-init` waits for all three brokers (`KAFKA_EXPECTED_BROKERS=3`), creates every topic with RF 3 and
@@ -716,14 +720,27 @@ Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis ov
   primary through them (no code change). The Sentinels track the nodes by IP address (resolved once at their first
   start): resolving a stopped container's name through Docker's DNS stalls Sentinel into TILT mode and blocks the
   failover. Recreate the Sentinels when `redis` or `redis-2` is recreated.
+- **MinIO** (with `minio`, `compose.minio.ha.yml`): four nodes, one drive each (`kyc-minio-1-data` .. `4`), started
+  as `minio server http://minio-{1...4}:9000/data`. One erasure set of 4 drives with MinIO's default parity EC:2:
+  2 data + 2 parity shards per object, read quorum 2, write quorum 3, so one node can be down for uploads and two for
+  downloads; storage costs 2x the object size. The service `minio` becomes HAProxy (`minio/haproxy.cfg`: least
+  connections, `/minio/health/live` every 2 s, out after 2 failures) and keeps the host ports 19900/19901, so KYC
+  (`http://minio:9000`), its presigned URLs (`http://localhost:19900`, the signed host is the same on every node) and
+  `minio-init` (bucket `kyc-documents`, versioned, least-privilege user) do not change. Objects written while a node
+  was down lack its shard until read; `minio-heal` (`minio/minio-heal.sh`) runs `mc admin heal -r` on the bucket as
+  soon as every drive is online again. Metrics are public on kyc-net (`MINIO_PROMETHEUS_AUTH_TYPE=public`); the
+  single-node volume `kyc-minio-data` stays untouched and is used again without `ha`
+  ([manual 11.10.7](../docs/manual/11-operations.md#11107-minio-object-storage)).
 - **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
   (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
   `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
   PostgreSQL 19's `pg_stat_recovery` and `pg_stat_lock`. Rules in `observability/alerts-ha/ha.rules.yml` (tests:
-  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`.
+  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`; with `minio`,
+  the job `minio` (`scrape.d.ha/minio.yml`, DNS-discovered, so it has no target without the overlay) and
+  `alerts-ha/minio.rules.yml` (node or drive offline, write or read quorum lost; tests `minio.rules.test.yml`).
 - **Maintenance**: `up.sh all ha -- --profile maintenance run --rm pg-maintenance` tunes autovacuum on every
   `outbox_messages` / `inbox_messages` (`autovacuum_parallel_workers`) and `REPACK (CONCURRENTLY)`s the bloated ones.
-- **Not replicated yet**: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker),
+- **Not replicated yet**: EventStoreDB, Elasticsearch, ClickHouse, DistCache, Kafka Connect (one worker),
   Chabi's database URL (still `pgbouncer` only).
 - New secrets in `.env`: `POSTGRES_REPLICATION_PASSWORD`, `POSTGRES_EXPORTER_PASSWORD`, `MONGO_ROOT_PASSWORD`,
   `KYC_MONGO_PASSWORD` (the last two URL-safe).

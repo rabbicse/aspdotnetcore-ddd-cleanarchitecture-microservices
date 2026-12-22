@@ -7,6 +7,9 @@
 # and client (pgsty/minio, pgsty/mc). The KYC API hands out presigned upload/download URLs for customer documents and
 # keeps their metadata in its write database (docs/api.md, "Documents"). Without this overlay the document endpoints
 # answer 503 and the rest of the API works.
+#
+# With ha, compose.minio.ha.yml turns this into four erasure-coded nodes (minio-1..4) and makes "minio" the load balancer
+# in front of them: the same name and host ports, so nothing that uses it changes.
 
 services:
   # The API signs URLs for the host-published endpoint (PublicUrl: the signature covers the host, so a browser on this
