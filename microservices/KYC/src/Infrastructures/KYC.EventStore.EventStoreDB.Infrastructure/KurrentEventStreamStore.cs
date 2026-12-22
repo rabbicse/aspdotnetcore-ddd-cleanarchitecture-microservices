@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using KurrentDB.Client;
 using KYC.Write.Infrastructure.EventSourcing;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KYC.EventStore.EventStoreDB.Infrastructure;
 
@@ -9,41 +11,54 @@ namespace KYC.EventStore.EventStoreDB.Infrastructure;
 /// Appends use the expected revision; the subscription is a catch-up subscription to <c>$all</c> with a server-side
 /// stream-prefix filter, so it needs no system projections.
 /// </summary>
-public sealed class KurrentEventStreamStore(KurrentDBClient client) : IEventStreamStore
+/// <remarks>
+/// Against a cluster (the ha overlay), reads and appends that fail because the leader changed are tried again
+/// (<see cref="EventStoreRetry"/>); the client finds the new leader meanwhile. The subscription is not: it ends with the
+/// error, and its owner (<c>CustomerEventPublisher</c>) subscribes again from its checkpoint.
+/// </remarks>
+public sealed partial class KurrentEventStreamStore(
+    KurrentDBClient client,
+    TimeProvider? clock = null,
+    ILogger<KurrentEventStreamStore>? logger = null) : IEventStreamStore
 {
-    public async Task<IReadOnlyList<StoredEvent>> ReadStreamAsync(string stream, CancellationToken cancellationToken)
-    {
-        var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken);
-        if (await read.ReadState.ConfigureAwait(false) == ReadState.StreamNotFound)
-        {
-            return [];
-        }
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private readonly ILogger _logger = logger ?? NullLogger<KurrentEventStreamStore>.Instance;
 
-        var events = new List<StoredEvent>();
-        await foreach (var resolved in read)
+    public Task<IReadOnlyList<StoredEvent>> ReadStreamAsync(string stream, CancellationToken cancellationToken) =>
+        RetryAsync<IReadOnlyList<StoredEvent>>("read", stream, async token =>
         {
-            events.Add(ToStored(resolved));
-        }
+            var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: token);
+            if (await read.ReadState.ConfigureAwait(false) == ReadState.StreamNotFound)
+            {
+                return [];
+            }
 
-        return events;
-    }
+            var events = new List<StoredEvent>();
+            await foreach (var resolved in read)
+            {
+                events.Add(ToStored(resolved));
+            }
 
-    public async Task<StoredEvent?> ReadLastEventAsync(string stream, CancellationToken cancellationToken)
-    {
-        var read = client.ReadStreamAsync(
-            Direction.Backwards, stream, StreamPosition.End, maxCount: 1, cancellationToken: cancellationToken);
-        if (await read.ReadState.ConfigureAwait(false) == ReadState.StreamNotFound)
+            return events;
+        }, cancellationToken);
+
+    public Task<StoredEvent?> ReadLastEventAsync(string stream, CancellationToken cancellationToken) =>
+        RetryAsync<StoredEvent?>("read", stream, async token =>
         {
+            var read = client.ReadStreamAsync(
+                Direction.Backwards, stream, StreamPosition.End, maxCount: 1, cancellationToken: token);
+            if (await read.ReadState.ConfigureAwait(false) == ReadState.StreamNotFound)
+            {
+                return null;
+            }
+
+            await foreach (var resolved in read)
+            {
+                return ToStored(resolved);
+            }
+
             return null;
-        }
-
-        await foreach (var resolved in read)
-        {
-            return ToStored(resolved);
-        }
-
-        return null;
-    }
+        }, cancellationToken);
 
     public async Task<long> AppendAsync(
         string stream, long expectedRevision, IReadOnlyList<EventToAppend> events, CancellationToken cancellationToken)
@@ -52,12 +67,14 @@ public sealed class KurrentEventStreamStore(KurrentDBClient client) : IEventStre
         var expected = expectedRevision == ExpectedRevision.NoStream
             ? StreamState.NoStream
             : StreamState.StreamRevision((ulong)expectedRevision);
-        var data = events.Select(e => new EventData(Uuid.FromGuid(e.EventId), e.EventType, e.Data, e.Metadata));
+        // The same ids on every attempt: that is what makes a repeated append idempotent.
+        var data = events.Select(e => new EventData(Uuid.FromGuid(e.EventId), e.EventType, e.Data, e.Metadata)).ToList();
 
         try
         {
-            var result = await client.AppendToStreamAsync(stream, expected, data, cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
+            var result = await RetryAsync(
+                "append", stream, token => client.AppendToStreamAsync(stream, expected, data, cancellationToken: token),
+                cancellationToken).ConfigureAwait(false);
             return (long)result.NextExpectedStreamState.ToInt64();
         }
         catch (WrongExpectedVersionException exception)
@@ -67,19 +84,20 @@ public sealed class KurrentEventStreamStore(KurrentDBClient client) : IEventStre
         }
     }
 
-    public async Task<GlobalPosition?> ReadEndPositionAsync(CancellationToken cancellationToken)
-    {
-        var read = client.ReadAllAsync(Direction.Backwards, Position.End, maxCount: 1, cancellationToken: cancellationToken);
-        await foreach (var resolved in read)
+    public Task<GlobalPosition?> ReadEndPositionAsync(CancellationToken cancellationToken) =>
+        RetryAsync<GlobalPosition?>("read", "$all", async token =>
         {
-            if (resolved.OriginalPosition is { } position)
+            var read = client.ReadAllAsync(Direction.Backwards, Position.End, maxCount: 1, cancellationToken: token);
+            await foreach (var resolved in read)
             {
-                return new GlobalPosition(position.CommitPosition, position.PreparePosition);
+                if (resolved.OriginalPosition is { } position)
+                {
+                    return new GlobalPosition(position.CommitPosition, position.PreparePosition);
+                }
             }
-        }
 
-        return null;
-    }
+            return null;
+        }, cancellationToken);
 
     public async IAsyncEnumerable<StoredEvent> SubscribeAsync(
         GlobalPosition? after, string streamPrefix, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -98,6 +116,18 @@ public sealed class KurrentEventStreamStore(KurrentDBClient client) : IEventStre
             }
         }
     }
+
+    private Task<T> RetryAsync<T>(
+        string operation, string stream, Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken) =>
+        EventStoreRetry.ExecuteAsync(
+            call,
+            _clock,
+            (attempt, exception) => LogRetrying(_logger, exception, operation, stream, attempt),
+            cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Event store {Operation} on {Stream} failed (attempt {Attempt}; leader change?); trying again")]
+    private static partial void LogRetrying(ILogger logger, Exception exception, string operation, string stream, int attempt);
 
     private static StoredEvent ToStored(ResolvedEvent resolved)
     {

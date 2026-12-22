@@ -101,6 +101,16 @@ the verifications and rejections that screening results cause. It does not use t
 the API's publisher stages those events from the store, and the API's relay sends them (the worker's relay stays off,
 `Messaging:Outbox:RelayEnabled=false`).
 
+Against an EventStoreDB cluster (the `ha` overlay, `devops/compose/compose.eventstore.ha.yml`) the connection string
+lists every node and asks for the leader:
+`esdb://eventstore:2113,eventstore-2:2113,eventstore-3:2113?tls=false&nodePreference=leader&maxDiscoverAttempts=20&discoveryInterval=500&gossipTimeout=3000`.
+With several hosts the client discovers the cluster by gossip and follows the leader after an election; one host
+(`esdb://eventstore:2113?tls=false`) is a single node, as before. `KurrentEventStreamStore` tries a read or append
+again (twice, after 250 ms and 1 s) when it failed because the leader changed (`NotLeaderException`,
+`DiscoveryException`, gRPC `Unavailable`; `EventStoreRetry`). An append keeps its expected revision and event ids
+on every attempt, which EventStoreDB treats as idempotent, so a write whose first answer was lost is not doubled; a
+wrong expected revision is never retried (`409` as before).
+
 A missing required setting fails fast at startup with a message that names the key.
 
 ## Write database
