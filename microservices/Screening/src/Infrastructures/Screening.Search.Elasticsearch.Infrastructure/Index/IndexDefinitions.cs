@@ -20,9 +20,9 @@ internal static class IndexDefinitions
 
     private const string PrefixTokenizer = "name_edge_ngram";
 
-    public static CreateIndexRequest Sanctions(string indexName, string alias) => new(indexName)
+    public static CreateIndexRequest Sanctions(string indexName, string alias, int numberOfReplicas) => new(indexName)
     {
-        Settings = Settings(),
+        Settings = Settings(numberOfReplicas),
         Mappings = new TypeMapping
         {
             Dynamic = DynamicMapping.Strict,
@@ -48,9 +48,9 @@ internal static class IndexDefinitions
     /// The checks index. <c>screenedName</c> (personal data) is indexed so operators can find a check by name, but
     /// excluded from <c>_source</c>: no search response can return it.
     /// </summary>
-    public static CreateIndexRequest Checks(string indexName, string alias) => new(indexName)
+    public static CreateIndexRequest Checks(string indexName, string alias, int numberOfReplicas) => new(indexName)
     {
-        Settings = Settings(),
+        Settings = Settings(numberOfReplicas),
         Mappings = new TypeMapping
         {
             Dynamic = DynamicMapping.Strict,
@@ -78,10 +78,10 @@ internal static class IndexDefinitions
         Aliases = new Dictionary<Name, Alias> { { alias, new Alias() } },
     };
 
-    private static IndexSettings Settings() => new()
+    private static IndexSettings Settings(int numberOfReplicas) => new()
     {
         NumberOfShards = 1,
-        NumberOfReplicas = 0,
+        NumberOfReplicas = numberOfReplicas,
         Analysis = new IndexSettingsAnalysis
         {
             Tokenizers = new Tokenizers
