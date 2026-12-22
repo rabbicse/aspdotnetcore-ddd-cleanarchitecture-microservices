@@ -13,12 +13,12 @@ internal static class CustomerIndexDefinition
 
     private const string AutocompleteTokenizer = "autocomplete_edge_ngram";
 
-    public static CreateIndexRequest Create(string indexName, string alias) => new(indexName)
+    public static CreateIndexRequest Create(string indexName, string alias, int numberOfReplicas) => new(indexName)
     {
         Settings = new IndexSettings
         {
             NumberOfShards = 1,
-            NumberOfReplicas = 0,
+            NumberOfReplicas = numberOfReplicas,
             Analysis = new IndexSettingsAnalysis
             {
                 Tokenizers = new Tokenizers

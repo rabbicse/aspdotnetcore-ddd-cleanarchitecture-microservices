@@ -1,5 +1,6 @@
 using Elastic.Clients.Elasticsearch;
 using Elastic.Clients.Elasticsearch.Core.Search;
+using Elastic.Clients.Elasticsearch.IndexManagement;
 using Elastic.Clients.Elasticsearch.QueryDsl;
 using Elastic.Transport.Products.Elasticsearch;
 using KYC.Application.UseCases.Customers.DTOs;
@@ -46,10 +47,14 @@ public sealed class ElasticsearchCustomerSearch(
 
             // The alias (or an index of that name) already exists: someone created it, maybe a newer version.
             var exists = await client.Indices.ExistsAsync(Alias, cancellationToken);
-            if (!exists.Exists)
+            if (exists.Exists)
+            {
+                await ApplyReplicasAsync(cancellationToken);
+            }
+            else
             {
                 var create = await client.Indices.CreateAsync(
-                    CustomerIndexDefinition.Create(_options.IndexName, Alias), cancellationToken);
+                    CustomerIndexDefinition.Create(_options.IndexName, Alias, _options.NumberOfReplicas), cancellationToken);
 
                 // Another instance may have won the race; that is as good as creating it.
                 if (!create.IsValidResponse && !IsAlreadyExists(create))
@@ -66,6 +71,24 @@ public sealed class ElasticsearchCustomerSearch(
         finally
         {
             _ensureLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Sets <see cref="SearchOptions.NumberOfReplicas"/> on the existing index (a dynamic setting; the same value changes
+    /// nothing), so a single-node index gets its replica once it moves to a cluster. A failure only logs: the index works
+    /// with the replicas it has.
+    /// </summary>
+    private async Task ApplyReplicasAsync(CancellationToken cancellationToken)
+    {
+        var response = await client.Indices.PutSettingsAsync(
+            new PutIndicesSettingsRequest(Alias, new IndexSettings { NumberOfReplicas = _options.NumberOfReplicas }),
+            cancellationToken);
+        if (!response.IsValidResponse)
+        {
+            logger.LogWarning(
+                "Could not set {NumberOfReplicas} replica(s) on search index {IndexAlias}: {Reason}",
+                _options.NumberOfReplicas, Alias, Describe(response));
         }
     }
 
