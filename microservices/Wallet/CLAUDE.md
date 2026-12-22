@@ -6,7 +6,8 @@ Paths under `docs/`, `devops/` and `microservices/` are from the repository root
 **Wallet** (cases 1, 3, 4–5, 6): opens a wallet on `kyc.customer-verified.v1` (a suspended one is reactivated);
 `kyc.customer-updated.v1` / `-rejected.v1` suspend it (`kyc-pending` / `kyc-rejected`), `-deleted.v1` closes it for
 good (balance and ledger kept); only an `Active` wallet can be topped up, send, withdraw or receive a new transfer
-(`409`), and sagas already in flight settle whatever the status; `GET /api/wallets/me` is the owner's live wallet (never
+(`409`); sagas already in flight settle whatever the sender's status, but a transfer whose recipient is no longer
+`Active` when it clears is rejected (`recipient-unavailable`, hold released or refunded); `GET /api/wallets/me` is the owner's live wallet (never
 a closed one). Wallet reads only the customer id from KYC events, never the name. Top-ups are asynchronous (`POST
 .../top-ups` → `202` Pending + `wallet.card-charge-requested.v1`; the card gateway in Partners answers over Kafka and
 Wallet.Worker credits it or marks it Declined, `wallet.top-up-declined.v1`; `GET /api/top-ups/{id}`);
@@ -20,6 +21,19 @@ a `version` concurrency token on every aggregate's table (in `SeedWork/Aggregate
 deleted by Wallet.API's `IdempotencyKeyCleanupService`; a top-up commits its key, the Pending top-up and the charge
 request in one transaction, and the top-up id is the gateway's idempotency key; ledger `(posting_id, wallet_id)` is
 unique). HTTP contract `microservices/Wallet/docs/api.md`.
+Sharding (docs/design/11-postgres-sharding-plan.md, phases S0 and S1): the shard key is the customer id, hashed to one of
+64 virtual shards (`Application/Sharding/VirtualShard.cs`, xxHash64 mod 64, SQL twin `wallet_vshard(uuid)`); new ids are
+UUIDv8 carrying the vshard (`ShardedId`), every Wallet table has a `vshard` column, and `Wallet:Sharding:Shards` maps vshard
+ranges to databases (`Infrastructure/Sharding`: one `ShardSession` per request, one shard per unit of work, relays,
+sweeps and monitors per shard; read-after tokens are `<shard>:<lsn>`). A cleared transfer whose wallets share a shard
+settles in one transaction (`Transfer.Complete`); otherwise it is two-leg (`Wallet:Sharding:ForceTwoLegTransfers`
+forces it, on in compose): `StartSettlement` debits the sender into the shard's `Clearing` account (`Settling`,
+`wallet.transfer-credit-requested.v1` on `wallet.transfer-legs`, key recipient customer id), the recipient's shard
+writes a `TransferReceipt` and credits (`-credited.v1`) or refuses (`-credit-refused.v1`, keyed by sender customer id),
+and the sender's shard completes or refunds (`Transfer.ConfirmCredit` / `Refund`). A Settling transfer is never
+reversed on a timer: `TransferCreditResendService` asks again (`Sagas:TransferCreditResendAfter`, at most
+`Sagas:TransferCreditMaxResends`), and `ClearingReconciliationMonitor` reports per shard the clearing balance against
+the Settling and leg totals (alerts `WalletClearingMismatch`, `TransfersStuckSettling`).
 Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
 it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`;
 history `GET /api/wallets/{id}/transfers` (sent and received) and `.../withdrawals` (newest first, `limit`/`offset`).
@@ -33,7 +47,7 @@ finished top-up, transfer or withdrawal is absorbed by the aggregate (`Transitio
 `Settlement` without a posting) and the handler returns success, so consumers never fail on duplicates; the approved
 amount must match the top-up (`TopUp.Complete`, else nothing is credited and the message is dead-lettered).
 `WalletAccount.TopUp` and `ReceiveTransfer` are internal (the domain tests see them through `InternalsVisibleTo`): money
-comes in only through `TopUp.Complete` and `Transfer.Complete`. Lifecycle (`WalletSuspended`/`Reactivated`/`Closed`)
+comes in only through `TopUp.Complete`, `Transfer.Complete`, `TransferReceipt.Credit` and `Transfer.Refund`. Lifecycle (`WalletSuspended`/`Reactivated`/`Closed`)
 and `TransferReceived` domain events stay internal (no integration event). Lifecycle facts are ordered by KYC's
 `occurred-on`: `WalletAccount.StatusAsOf` is the newest fact applied, an older one (a dead letter replayed late) is
 `TransitionOutcome.Outdated`, and a deletion closes whenever it happened. A request that relies on a wallet it does not

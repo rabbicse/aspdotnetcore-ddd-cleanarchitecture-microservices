@@ -170,7 +170,10 @@ stateDiagram-v2
     }
     state "Transfer" as T {
         [*] --> Screening: Request (hold placed)
-        Screening --> Completed: screening.transfer-cleared.v1 (capture, credit, post)
+        Screening --> Completed: screening.transfer-cleared.v1, one shard (capture, credit, post)
+        Screening --> Settling: screening.transfer-cleared.v1, two legs (capture, debit into clearing)
+        Settling --> Completed: wallet.transfer-credited.v1
+        Settling --> Rejected: wallet.transfer-credit-refused.v1 (refund from clearing)
         Screening --> Rejected: screening.transfer-flagged.v1 (release)
         Screening --> Rejected: Sagas TransferTimeout, screening-timeout (release)
     }
@@ -409,9 +412,11 @@ transaction with the inbox row.
 |---|---|---|---|
 | Outbox relay (Mehedi.EventBus.Outbox) | API (`Messaging:Outbox:RelayEnabled`; off in the worker) | publishes `outbox_messages` | batch 50, 10 attempts |
 | `IdempotencyKeyCleanupService` | API (`Idempotency:Cleanup:Enabled`; off in Testing) | deletes expired `idempotency_keys` in batches | every 15 min, batch 1000 |
-| Kafka consumers | worker (`Messaging:Consumer:Enabled`) | group `wallet` on the four topics | 5 attempts, then `wallet.dlq` |
+| Kafka consumers | worker (`Messaging:Consumer:Enabled`) | group `wallet` on the five topics | 5 attempts, then `wallet.dlq` |
 | `TransferTimeoutService` | worker (`Sagas:TimeoutSweep:Enabled`; off in Testing) | finds transfers in `Screening` since `Sagas:TransferTimeout` (oldest first) and sends `ExpireTransferCommand` for each | every 30 s, batch 100; a full batch sweeps again at once |
 | `PendingSagaMonitor` | worker (`Sagas:Monitoring:Enabled`; off in Testing) | counts pending and stuck top-ups and withdrawals (`PendingSagaStatisticsReader`) and reports them as gauges | every 30 s |
+| `TransferCreditResendService` | worker (`Sagas:TransferCreditResendSweep:Enabled`; off in Testing) | per shard: transfers `Settling` longer than `Sagas:TransferCreditResendAfter`, asked again at most `TransferCreditMaxResends` times (`ResendTransferCreditCommand`) | every 30 s, batch 100 |
+| `ClearingReconciliationMonitor` | worker (with `Sagas:Monitoring`) | per shard: the clearing account against the Settling and two-leg totals, and stuck Settling transfers, as gauges tagged `shard` | every 30 s |
 
 Only the transfer saga has a timeout: Screening's silence moves no money, so releasing the hold is safe. Top-ups and
 withdrawals wait for their answer, because the card gateway or the bank may still move the money.
@@ -431,6 +436,10 @@ withdrawals wait for their answer, because the card gateway or the bank may stil
 | `Sagas:TransferTimeout` | 10 min (`WALLET_TRANSFER_TIMEOUT`) | worker |
 | `Sagas:TimeoutSweep:{Enabled,Interval,BatchSize}` | `true`, 30 s, 100 | worker; off in Testing |
 | `Sagas:Monitoring:{Enabled,Interval,TopUpStuckAfter,WithdrawalStuckAfter}` | `true`, 30 s, 5 min, 30 min | worker; `WALLET_TOPUP_STUCK_AFTER`, `WALLET_WITHDRAWAL_STUCK_AFTER`; off in Testing |
+| `Wallet:Sharding:{Shards,Version,LegacyShard}` | unset: one shard `wallet` on `WalletConnection` | the shard map (Wallet README, *Sharding and two-leg transfers*) |
+| `Wallet:Sharding:ForceTwoLegTransfers` | `false` (compose: `true`, `WALLET_FORCE_TWO_LEG_TRANSFERS`) | worker; settle even same-shard transfers in two legs |
+| `Sagas:TransferCreditResendAfter`, `Sagas:TransferCreditMaxResends` | 2 min (`WALLET_TRANSFER_CREDIT_RESEND_AFTER`), 5 | worker |
+| `Sagas:Monitoring:TransferSettlingStuckAfter` | 10 min (`WALLET_TRANSFER_SETTLING_STUCK_AFTER`) | worker |
 | `Database:MigrateOnStartup` | `false` | Compose migrates once in `wallet-migrate` (`--migrate`) |
 | `Auth:*`, `Observability:*` | auth on; off in Development, Docker, Testing | |
 

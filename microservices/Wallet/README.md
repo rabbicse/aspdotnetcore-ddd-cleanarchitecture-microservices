@@ -23,7 +23,8 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
   it. `kyc.customer-deleted.v1` closes it for good (reason `customer-deleted`; the balance and the ledger stay, and a
   later verification does not reopen it). Only an `Active` wallet can be topped up, send a transfer, withdraw, or be
   the recipient of a new transfer (else `409`); a top-up, transfer or withdrawal already in flight settles normally
-  whatever the status. Each change is idempotent (the same suspension again changes nothing), and a customer without
+  whatever the sender's status, but a transfer whose recipient is no longer `Active` when it clears is rejected
+  (`recipient-unavailable`; the hold is released, or the debit refunded on the two-leg path). Each change is idempotent (the same suspension again changes nothing), and a customer without
   a wallet is skipped. `GET /api/wallets/me` is the owner's live wallet: an active one first, never a closed one. The
   status changes stay internal (no integration event yet).
 - 3 Top-up (`TopUp`: Pending -> Completed | Declined): `POST /api/wallets/{id}/top-ups` with `Idempotency-Key`
@@ -36,10 +37,12 @@ Numbers refer to the core cases in the [wallet design](../../docs/wallet/README.
   is never failed on a timer (the card may still be charged): its charge is asked for again after
   `Sagas:TopUpResendAfter`, and a long wait is an alert ([below](#saga-timeouts-and-stuck-sagas)). The approved
   amount and currency must be the top-up's (`TopUp.Complete`), else nothing is credited.
-- 4-5 P2P transfer saga (`Transfer`: Screening -> Completed | Rejected): `POST /api/transfers` places a hold on the
-  sender, stores the transfer and stages `wallet.transfer-screening-requested.v1`, then answers `202`.
+- 4-5 P2P transfer saga (`Transfer`: Screening -> [Settling ->] Completed | Rejected): `POST /api/transfers` places
+  a hold on the sender, stores the transfer and stages `wallet.transfer-screening-requested.v1`, then answers `202`.
   `screening.transfer-cleared.v1` captures the hold, credits the recipient, posts the ledger (sender -, recipient +)
-  and publishes `wallet.transfer-completed.v1`; `screening.transfer-flagged.v1` releases the hold (compensation) and
+  and publishes `wallet.transfer-completed.v1` when both wallets are on one shard; otherwise (or with
+  `Wallet:Sharding:ForceTwoLegTransfers`) it settles in two legs through the clearing account
+  ([below](#sharding-and-two-leg-transfers)); `screening.transfer-flagged.v1` releases the hold (compensation) and
   publishes `wallet.transfer-rejected.v1` with Screening's reason code. A transfer still in screening after
   `Sagas:TransferTimeout` (10 min) is rejected the same way with reason `screening-timeout`. `GET /api/transfers/{id}`.
 - 6 Withdrawal saga (`Withdrawal`: PayoutPending -> Completed | Failed): `POST /api/withdrawals` places a hold and stages
@@ -60,6 +63,8 @@ Every path that changes money is idempotent, and the database backs each rule up
 | `kyc.customer-updated/rejected/deleted.v1` | inbox; the wallet's status transition is idempotent (`AlreadyDone`), a closed wallet ignores a suspension, and a customer without a wallet is skipped |
 | `screening.transfer-cleared/flagged.v1` | inbox; a finished transfer ignores any later result (a contradicting one is logged as a warning) |
 | `payout.succeeded/failed.v1` | inbox; a finished withdrawal ignores any later result (likewise) |
+| `wallet.transfer-credit-requested.v1` | inbox on the recipient's shard; the `transfer_receipts` row (key: transfer id) is the leg's memory: a repeated request gets the decision it kept (credited or refused) again, and the ledger's unique `(posting_id, wallet_id)` credits the recipient once |
+| `wallet.transfer-credited/credit-refused.v1` | inbox on the sender's shard; only a `Settling` transfer moves (`Completed`, or refunded and `Rejected`); a finished one absorbs the answer (`AlreadyDone`, a contradicting one is logged); the refund posts under its own id derived from the transfer's |
 | Hold capture or release | a hold closes once (`DomainException` otherwise); every change bumps the aggregate's `version` (wallets, top-ups, transfers, withdrawals, verified customers), so two results handled at once cannot both commit |
 | Ledger | unique `(posting_id, wallet_id)`: a top-up, transfer or withdrawal posts to a wallet once, whatever the code does |
 | Transfer timeout | `ExpireTransferCommand` asks the transfer (`Transfer.Expire`: `NotDue`, or a finished transfer's answer) under its and the wallet's version: a result that arrived meanwhile wins, and a timed-out transfer ignores a late result like any finished one |
@@ -77,6 +82,7 @@ Produces:
 | `partners.card-charge-requests` | topUpId | `wallet.card-charge-requested.v1` (`topUpId`, `walletId`, `amount`, `currency`); may be repeated for a top-up left unanswered, under a new event id |
 | `screening.requests` | transferId | `wallet.transfer-screening-requested.v1` |
 | `payout.requests` | withdrawalId | `wallet.payout-requested.v1` |
+| `wallet.transfer-legs` | customerId of the shard that acts (recipient for the request, sender for the answers) | `wallet.transfer-credit-requested.v1`, `wallet.transfer-credited.v1`, `wallet.transfer-credit-refused.v1` (Wallet to Wallet, [docs/events.md](../../docs/events.md)) |
 
 Consumes:
 
@@ -85,6 +91,7 @@ Consumes:
 | `kyc.customers` | `kyc.customer-verified.v1`, `kyc.customer-updated.v1`, `kyc.customer-rejected.v1`, `kyc.customer-deleted.v1` (Wallet reads `customerId` only) |
 | `screening.results` | `screening.transfer-cleared.v1`, `screening.transfer-flagged.v1` |
 | `payout.results` | `payout.succeeded.v1`, `payout.failed.v1` |
+| `wallet.transfer-legs` | its own two-leg transfer events (above) |
 | `partners.card-charge-results` | `partners.card-charge-approved.v1` (`topUpId`, `amount`, `currency`, `cardReference`), `partners.card-charge-declined.v1` (`topUpId`, `amount`, `currency`, `reasonCode`) |
 
 Every message leaves through a transactional outbox and arrives through an idempotent inbox, with KYC's headers
@@ -145,7 +152,9 @@ person looks.
   `WithdrawalsStuckPending` (`devops/observability/alerts/wallet.rules.yml`, promtool tests in
   `wallet.rules.test.yml`) fire when a stuck count stays above zero for 2 minutes.
 
-All three are off in `Testing`.
+- **Transfers stuck in `Settling`**: see [Sharding and two-leg transfers](#sharding-and-two-leg-transfers).
+
+All of them are off in `Testing`.
 
 **Onboarding (case 1) has no gauge here, on purpose.** Wallet.Worker records the verified customer and opens the
 wallet in one transaction, so `verified_customers` never holds a customer without a wallet: a verification that never
@@ -165,17 +174,23 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   `IdempotencyExpiry`: key expiry, unique ledger posting per wallet; `AsyncTopUps`: `top_ups`, the
   `(status, created_on)` indexes of transfers and withdrawals, and drops `idempotency_keys.locked_until`, deleting the
   keys an older version left in flight; `WalletHistoryIndexes`: `(from_wallet_id, created_on)` and
-  `(to_wallet_id, created_on)` on transfers, `(wallet_id, created_on)` on withdrawals, for the history lists).
+  `(to_wallet_id, created_on)` on transfers, `(wallet_id, created_on)` on withdrawals, for the history lists;
+  `ShardReady`: the `vshard` column on every Wallet table, backfilled with the SQL twin `wallet_vshard(uuid)`;
+  `TwoLegTransfers`: `transfer_receipts` (backfilled for completed transfers), the transfer's clearing columns, the
+  partial indexes of the reconciliation, and drops the foreign key from `transfers.to_wallet_id`).
 
   | Table | Holds |
   |---|---|
   | `verified_customers` | customers KYC verified (id, verified_on, owner_id, `version`); the wallet's foreign key |
   | `wallets` | `balance_minor`, `currency`, `status` (`Active`/`Suspended`/`Closed`), `status_reason`, `status_changed_on`, `version` (concurrency token), unique `customer_id`, indexed `owner_id` |
   | `holds` | per wallet: amount, reason (`Transfer`/`Withdrawal`) and its id, `Open`/`Captured`/`Released` |
-  | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`), each posting sums to zero |
+  | `ledger_entries` | append only; one row per leg (`account` `Wallet`/`CardGateway`/`Bank`/`Clearing`), each posting sums to zero |
   | `top_ups` | saga state: wallet, customer, amount, `Pending`/`Completed`/`Declined`, decline reason, card reference, `charge_resends`, `charge_resent_on`, `version`; indexed `(status, created_on)` |
-  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) and `version`; indexed `(status, created_on)`, and per wallet and `created_on` for the history |
+  | `transfers`, `withdrawals` | saga state, with their hold (unique `hold_id`) and `version`; indexed `(status, created_on)`, and per wallet and `created_on` for the history; a transfer also has `via_clearing`, `credit_requested_on`, `credit_resends` |
+| `transfer_receipts` | on the recipient's shard: the credit leg's decision per transfer (`Credited`/`Refused`, reason, `via_clearing`, `decided_on`); written on both paths |
   | `idempotency_keys` | scoped key, request hash, resource id, stored status and body, `expires_on` (indexed), `version` |
+
+  Every table but the outbox and inbox has a `vshard smallint` (the virtual shard of its customer).
 
 - **Read side**: the queries read through `IWalletReadStore` (`Persistence/Reads`), on a read-only `WalletDbContext`
   over `ConnectionStrings:WalletReadConnection` (a streaming standby) when it is set, else on the write database.
@@ -193,12 +208,64 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   The outbox relay runs in Wallet.API (`Messaging:Outbox:RelayEnabled`, off in Wallet.Worker) and publishes to Kafka
   (`ConnectionStrings:Kafka` or `Messaging:Kafka:BootstrapServers`). The published events are declared in
   `Wallet.Application/IntegrationEvents`.
-- **Consuming**: Wallet.Worker runs consumer group `wallet` on the four topics above, behind the inbox (outermost
+- **Consuming**: Wallet.Worker runs consumer group `wallet` on the five topics above, behind the inbox (outermost
   filter, same database); failures are retried, then dead-lettered to `wallet.dlq` (`Messaging:Consumer`). The
   handlers (`WalletConsumers.cs`) send the matching command through the mediator and throw on any non-`Ok` result, so
   a message is never marked handled without its effect.
 - **Testing**: `appsettings.Testing.json` turns the relay and the consumer off (`Messaging:Consumer:Enabled=false`);
   the test factories swap PostgreSQL for SQLite in memory.
+
+## Sharding and two-leg transfers
+
+Phases S0 and S1 of the [sharding plan](../../docs/design/11-postgres-sharding-plan.md). Compose still runs one
+physical shard; the code is ready for more.
+
+- **Shard key and ids**: the customer id, hashed to one of 64 virtual shards (`Application/Sharding/VirtualShard.cs`:
+  xxHash64 of the id's big-endian bytes, mod 64; golden-value tests; SQL twin `wallet_vshard(uuid)`). New wallet,
+  top-up, transfer and withdrawal ids are UUIDv8 with the vshard in fixed bits (`ShardedId`), so a message keyed by
+  any of them, and `GET /api/{resource}/{id}`, routes without a lookup. Ids from before (UUIDv4) belong to the legacy
+  shard (`LegacyShard`, else the first).
+- **Shard map** (`Wallet:Sharding`): `Shards` lists the physical shards (`Name`, `VShards` like `0-31`,
+  `ConnectionString[Name]`, `ReadConnectionString[Name]`), `Version`, `LegacyShard`. Without `Shards` there is one
+  shard, `wallet`, on `ConnectionStrings:WalletConnection` (and `WalletReadConnection`). Every command and query
+  names its shard (`IShardRouted`); `ShardSession` opens one connection per shard per request scope and refuses a
+  unit of work that would write two shards (`ShardRoutingException`). Consumers route by the message key, relays,
+  sweeps and monitors run per shard, and `X-Read-After` is `<shard>:<lsn>` (a bare `<lsn>` means the first shard).
+- **Two-leg transfer**: a cleared transfer whose wallets share a physical shard settles in one transaction as before.
+  Otherwise, and always when `Wallet:Sharding:ForceTwoLegTransfers` is true (compose sets
+  `WALLET_FORCE_TWO_LEG_TRANSFERS=true`, so the storyline exercises it; the code default is false):
+  1. sender's shard: capture the hold, debit the sender, credit the shard's `Clearing` account, transfer `Settling`,
+     `wallet.transfer-credit-requested.v1` (key: the recipient's customer id);
+  2. recipient's shard: a `transfer_receipts` row and either the credit (debit `Clearing`, credit the recipient,
+     `wallet.transfer-credited.v1`) or a refusal when the recipient is missing or not `Active`
+     (`wallet.transfer-credit-refused.v1`, `recipient-unavailable`); both answers keyed by the sender's customer id;
+  3. sender's shard: `Completed` and `wallet.transfer-completed.v1`, or the refund (debit `Clearing`, credit the
+     sender), `Rejected` and `wallet.transfer-rejected.v1`.
+  Every local posting sums to zero. The fast path writes the receipt too, and refuses a recipient that is no longer
+  `Active` the same way (rejected, hold released).
+- **Never reversed on a timer**: the credit may have happened and only the answer be late. `TransferCreditResendService`
+  (Wallet.Worker, `Sagas:TransferCreditResendSweep`: `Enabled`, `Interval` 30 s, `BatchSize` 100) asks again for a
+  transfer `Settling` longer than `Sagas:TransferCreditResendAfter` (2 min, `WALLET_TRANSFER_CREDIT_RESEND_AFTER`), at
+  most `Sagas:TransferCreditMaxResends` (5) times; the receipt makes a repeat harmless.
+- **Reconciliation**: `ClearingReconciliationMonitor` (Wallet.Worker, with `Sagas:Monitoring`) checks per shard that
+  the `Clearing` balance equals the transfers in `Settling` plus the completed two-leg transfers sent minus the
+  two-leg credits received, and counts transfers `Settling` longer than `Sagas:Monitoring:TransferSettlingStuckAfter`
+  (10 min, `WALLET_TRANSFER_SETTLING_STUCK_AFTER`). Gauges, tagged `shard`:
+
+  | Instrument | Prometheus | Meaning |
+  |---|---|---|
+  | `wallet.clearing.balance` | `wallet_clearing_balance` | the `Clearing` account's balance (minor units) |
+  | `wallet.clearing.expected` | `wallet_clearing_expected` | what it should be, from the transfers and receipts |
+  | `wallet.clearing.mismatch` | `wallet_clearing_mismatch` | balance minus expected: 0 unless money was lost or doubled |
+  | `wallet.transfers.settling.count` | `wallet_transfers_settling_count` | transfers `Settling` |
+  | `wallet.transfers.settling.stuck.count` | `wallet_transfers_settling_stuck_count` | of those, older than the threshold |
+  | `wallet.transfers.settling.oldest.age` (s) | `wallet_transfers_settling_oldest_age_seconds` | age of the oldest |
+  | `wallet.transfers.settling.stuck.threshold` (s) | `wallet_transfers_settling_stuck_threshold_seconds` | `TransferSettlingStuckAfter` |
+
+  Alerts (`devops/observability/alerts/wallet-sharding.rules.yml`, promtool tests beside it): `WalletClearingMismatch`
+  (critical, a non-zero mismatch for 2 minutes) and `TransfersStuckSettling` (warning, a stuck count above zero for 2
+  minutes). Runbook: the recipient shard's consumer on `wallet.transfer-legs` and `wallet.dlq`; never fix a mismatch
+  by hand before finding the transfer that caused it.
 
 ## Layout
 

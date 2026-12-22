@@ -18,6 +18,7 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 | `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics | in use |
 | `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
 | `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime | in use |
+| `wallet.transfer-legs` | recipientCustomerId (credit requests) or senderCustomerId (their answers) | 3 | 7 days | Wallet | Wallet (Wallet.Worker, group `wallet`) | in use |
 | `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics | in use |
 | `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics | in use |
 | `partners.card-charge-requests` | topUpId | 3 | 7 days | Wallet | Partners (fake card gateway), Audit, Analytics (subscribed, not decoded) | in use |
@@ -150,7 +151,8 @@ Source: `microservices/KYC/src/Application/KYC.Application/UseCases/Customers/In
 `status` is the `KYCStatus` name (`Pending`, `Verified`, `Rejected`); today it is always `Pending` on these two events.
 
 Wallet follows the customer's lifecycle: `kyc.customer-updated.v1` (back to `Pending`) and `kyc.customer-rejected.v1`
-suspend the wallet (no new top-up, transfer out, withdrawal or transfer in; sagas in flight still settle),
+suspend the wallet (no new top-up, transfer out, withdrawal or transfer in; its own sagas in flight still settle,
+but a transfer in flight to it is rejected with `recipient-unavailable` and the sender keeps the money),
 `kyc.customer-verified.v1` reactivates it, and `kyc.customer-deleted.v1` closes it for good. Wallet reads only
 `customerId` from these events: its consumed records declare no name field, so the name is never read or stored.
 A `kyc.customer-updated.v1` that Wallet fails to handle is dead-lettered whole, name included, to `wallet.dlq` (as it
@@ -219,7 +221,7 @@ Screening's inbox for requests.
 | `wallet.opened.v1` | a wallet was opened for a verified customer, balance zero | `walletId` uuid, `customerId` uuid, `currency` string |
 | `wallet.topped-up.v1` | a top-up was credited | `walletId` uuid, `customerId` uuid, `topUpId` uuid, `amount` long, `currency` string, `balance` long (after the credit) |
 | `wallet.transfer-completed.v1` | a transfer was posted to both wallets | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `recipientWalletId` uuid, `recipientCustomerId` uuid, `amount` long, `currency` string |
-| `wallet.transfer-rejected.v1` | screening flagged a transfer; the hold was released | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `amount` long, `currency` string, `reasonCode` string (from screening) |
+| `wallet.transfer-rejected.v1` | screening flagged a transfer, or the recipient's wallet could not receive it; the hold was released, or the sender refunded | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `amount` long, `currency` string, `reasonCode` string (from screening, or Wallet's own) |
 | `wallet.withdrawal-completed.v1` | the bank paid out; the hold was captured | `withdrawalId` uuid, `walletId` uuid, `customerId` uuid, `amount` long, `currency` string |
 | `wallet.withdrawal-failed.v1` | the payout failed; the hold was released | `withdrawalId` uuid, `walletId` uuid, `customerId` uuid, `amount` long, `currency` string, `reasonCode` string (from payout) |
 | `wallet.top-up-declined.v1` | the card gateway declined a top-up; nothing was credited | `walletId` uuid, `customerId` uuid, `topUpId` uuid, `amount` long, `currency` string, `reasonCode` string (from the card gateway) |
@@ -229,14 +231,37 @@ Key: `walletId`; for the transfer events, `senderWalletId`.
 A top-up is asynchronous: `POST .../top-ups` answers `202` once the top-up is stored `Pending` and
 `wallet.card-charge-requested.v1` is in the outbox; `wallet.topped-up.v1` (credited) or `wallet.top-up-declined.v1`
 follows the card gateway's answer. `wallet.top-up-declined.v1` was added later (additive): consumers that do not know
-it skip it. `wallet.transfer-rejected.v1`'s `reasonCode` is Screening's, or Wallet's own `screening-timeout` when
-Screening has not answered within `Sagas:TransferTimeout` (the hold is released; a late screening result is ignored).
+it skip it. `wallet.transfer-rejected.v1`'s `reasonCode` is Screening's, or Wallet's own: `screening-timeout` when
+Screening has not answered within `Sagas:TransferTimeout` (the hold is released; a late screening result is ignored),
+or `recipient-unavailable` when the recipient's wallet was suspended or closed after the transfer was accepted (the
+hold is released, or, after the debit leg of a two-leg transfer, the sender refunded; nothing reaches the recipient).
+A transfer that settles in two legs (below) publishes the same `wallet.transfer-completed.v1` or
+`wallet.transfer-rejected.v1` as one settled in one transaction, once its credit leg has answered.
 
 Source: `microservices/Wallet/src/Application/Wallet.Application/IntegrationEvents/WalletIntegrationEvents.cs` (also
 the two request events). Notification emails the customer on each of the first six events (sender and recipient on
 `wallet.transfer-completed.v1`); it does not handle `wallet.top-up-declined.v1` yet. Accounting posts a journal entry for each money event (not `wallet.opened.v1`) and
 compares the `balance` of `wallet.topped-up.v1` with its sub-ledger
 ([posting rules](../microservices/Accounting/README.md#posting-rules)).
+
+### `wallet.transfer-legs` (Wallet to Wallet, in use)
+
+The two legs of a transfer that settles across shards ([sharding plan](design/11-postgres-sharding-plan.md#4-the-transfer-across-shards)):
+the sender's shard debits the sender into its clearing account and asks the recipient's shard for the credit; the
+recipient's shard credits the recipient out of its own clearing account (or refuses) and answers. Wallet is producer
+and consumer; each message is keyed by the customer whose shard acts on it, so it routes without a lookup. With one
+shard the path runs only when `Wallet:Sharding:ForceTwoLegTransfers` is on (the compose stack turns it on).
+
+| Event | When | Key | Payload |
+|---|---|---|---|
+| `wallet.transfer-credit-requested.v1` | Screening cleared a transfer and the sender was debited into the clearing account (asked again, a new event id, while unanswered for `Sagas:TransferCreditResendAfter`) | recipientCustomerId | `transferId` uuid, `senderWalletId` uuid, `senderCustomerId` uuid, `recipientWalletId` uuid, `recipientCustomerId` uuid, `amount` long, `currency` string |
+| `wallet.transfer-credited.v1` | the recipient's shard credited the recipient (answered again for every repeated request) | senderCustomerId | same as the request |
+| `wallet.transfer-credit-refused.v1` | the recipient's wallet could not receive it (suspended, closed, or not on that shard); nothing was credited | senderCustomerId | same as the request, plus `reasonCode` string (`recipient-unavailable`) |
+
+Ids, amounts and a reason code only, like every Wallet event. The credit leg is idempotent on `transferId` (the
+recipient shard's `transfer_receipts` row), so a repeated request is answered again and never credited twice; the
+answers are idempotent on the transfer's state. Other services need not read the topic: the outcome is on
+`wallet.events`. Audit and Analytics do not subscribe to it (yet).
 
 ### `payout.requests` (Wallet, in use)
 
