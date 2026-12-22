@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using Wallet.Application.IntegrationEvents;
 using Wallet.Application.Sharding;
+using Wallet.Domain.Wallets;
 using Wallet.Infrastructure.Persistence;
 
 namespace Wallet.Infrastructure.Sharding;
@@ -158,4 +159,29 @@ internal static class ShardOutboxRelays
             services.GetRequiredService<OutboxMetrics>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILogger<OutboxRelay<WalletDbContext>>>());
+}
+
+/// <summary>
+/// A transfer's recipient, wherever it lives: on the scope's shard it is loaded into the unit of work; on another it
+/// is read in a scope of its own on that shard (a point read by the shard inside the wallet id) and only looked at.
+/// A wallet id from before sharding is on the scope's shard (all of them are on the legacy shard until S3 moves one).
+/// </summary>
+internal sealed class ShardedWalletDirectory(
+    ShardSession session, ShardMap map, IWalletRepository wallets, IServiceScopeFactory scopes) : IWalletDirectory
+{
+    public async Task<RemoteWallet?> FindAsync(Guid walletId, CancellationToken cancellationToken)
+    {
+        var shard = ShardKey.ForId(walletId).Shard is { } virtualShard ? map[virtualShard] : session.Current;
+        if (shard.Name == session.Current.Name)
+        {
+            return await wallets.GetAsync(walletId, cancellationToken).ConfigureAwait(false) is { } local
+                ? new RemoteWallet(local, IsLocal: true)
+                : null;
+        }
+
+        await using var scope = scopes.CreateShardScope(shard);
+        return await scope.ServiceProvider.GetRequiredService<IWalletRepository>().GetAsync(walletId, cancellationToken).ConfigureAwait(false) is { } remote
+            ? new RemoteWallet(remote, IsLocal: false)
+            : null;
+    }
 }

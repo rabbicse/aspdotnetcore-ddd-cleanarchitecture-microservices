@@ -127,6 +127,11 @@ internal sealed class LedgerEntryConfiguration : IEntityTypeConfiguration<Ledger
         builder.Property(entry => entry.Currency).HasColumnName("currency").HasMaxLength(Columns.CurrencyLength).IsFixedLength();
         builder.Property(entry => entry.CreatedOn).HasColumnName("created_on");
         builder.HasOne<WalletAccount>().WithMany().HasForeignKey(entry => entry.WalletId).OnDelete(DeleteBehavior.Restrict);
+
+        // The reconciliation sums the shard's clearing lines every interval: an index-only scan of just those lines.
+        builder.HasIndex(entry => new { entry.Account, entry.AmountMinor })
+            .HasDatabaseName("IX_ledger_entries_clearing")
+            .HasFilter("account = 'Clearing'");
         builder.HasIndex(entry => new { entry.WalletId, entry.CreatedOn });
 
         // A posting touches each wallet once (top-up and withdrawal: one wallet; transfer: two different ones), so a
@@ -162,15 +167,24 @@ internal sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
         builder.Property(transfer => transfer.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(Transfer.MaxReasonLength);
         builder.Property(transfer => transfer.CreatedOn).HasColumnName("created_on");
         builder.Property(transfer => transfer.UpdatedOn).HasColumnName("updated_on");
+        builder.Property(transfer => transfer.ViaClearing).HasColumnName("via_clearing");
+        builder.Property(transfer => transfer.CreditRequestedOn).HasColumnName("credit_requested_on");
+        builder.Property(transfer => transfer.CreditResends).HasColumnName("credit_resends");
         builder.Property(transfer => transfer.Version).HasColumnName("version").IsConcurrencyToken();
 
+        // The sender's wallet is on this shard; the recipient's may be on another (no foreign key to it).
         builder.HasOne<WalletAccount>().WithMany().HasForeignKey(transfer => transfer.FromWalletId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<WalletAccount>().WithMany().HasForeignKey(transfer => transfer.ToWalletId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Hold>().WithMany().HasForeignKey(transfer => transfer.HoldId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(transfer => transfer.HoldId).IsUnique();
 
-        // The timeout sweep looks for transfers still in Screening, oldest first.
+        // The timeout sweep looks for transfers still in Screening, oldest first; the credit re-ask and the
+        // reconciliation for the ones Settling.
         builder.HasIndex(transfer => new { transfer.Status, transfer.CreatedOn });
+
+        // The reconciliation sums the transfers that went through the clearing accounts.
+        builder.HasIndex(transfer => new { transfer.Status, transfer.ViaClearing })
+            .HasDatabaseName("IX_transfers_via_clearing")
+            .HasFilter("via_clearing");
 
         // A wallet's transfer history (GET /api/wallets/{id}/transfers), newest first, one index per direction.
         builder.HasIndex(transfer => new { transfer.FromWalletId, transfer.CreatedOn });
@@ -178,6 +192,47 @@ internal sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
 
         builder.Ignore(transfer => transfer.IsFinished);
         builder.Ignore(transfer => transfer.DomainEvents);
+    }
+}
+
+/// <summary>
+/// <c>transfer_receipts</c>: the recipient's side of a transfer, on the recipient's shard (the credit leg's decision);
+/// <c>version</c> is the concurrency token, the transfer id the key (a second credit of one transfer cannot commit).
+/// </summary>
+internal sealed class TransferReceiptConfiguration : IEntityTypeConfiguration<TransferReceipt>
+{
+    public void Configure(EntityTypeBuilder<TransferReceipt> builder)
+    {
+        builder.ToTable("transfer_receipts");
+        builder.HasVirtualShard();
+        builder.HasKey(receipt => receipt.Id);
+        builder.Property(receipt => receipt.Id).HasColumnName("transfer_id").ValueGeneratedNever();
+        builder.Property(receipt => receipt.SenderWalletId).HasColumnName("sender_wallet_id");
+        builder.Property(receipt => receipt.SenderCustomerId).HasColumnName("sender_customer_id");
+        builder.Property(receipt => receipt.RecipientWalletId).HasColumnName("recipient_wallet_id");
+        builder.Property(receipt => receipt.RecipientCustomerId).HasColumnName("recipient_customer_id");
+        builder.ComplexProperty(receipt => receipt.Amount, amount =>
+        {
+            amount.Property(money => money.MinorUnits).HasColumnName("amount_minor");
+            amount.Property(money => money.Currency).HasColumnName("currency")
+                .HasMaxLength(Columns.CurrencyLength).IsFixedLength();
+        });
+        builder.Property(receipt => receipt.ViaClearing).HasColumnName("via_clearing");
+        builder.Property(receipt => receipt.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(Columns.EnumLength);
+        builder.Property(receipt => receipt.RefusalReason).HasColumnName("refusal_reason").HasMaxLength(Transfer.MaxReasonLength);
+        builder.Property(receipt => receipt.DecidedOn).HasColumnName("decided_on");
+        builder.Property(receipt => receipt.Version).HasColumnName("version").IsConcurrencyToken();
+
+        // A wallet's received transfers, newest first (the history once senders live on other shards).
+        builder.HasIndex(receipt => new { receipt.RecipientWalletId, receipt.DecidedOn });
+
+        // The reconciliation sums the credits that came through the shard's clearing account.
+        builder.HasIndex(receipt => new { receipt.Status, receipt.ViaClearing })
+            .HasDatabaseName("IX_transfer_receipts_via_clearing")
+            .HasFilter("via_clearing");
+
+        builder.Ignore(receipt => receipt.TransferId);
+        builder.Ignore(receipt => receipt.DomainEvents);
     }
 }
 

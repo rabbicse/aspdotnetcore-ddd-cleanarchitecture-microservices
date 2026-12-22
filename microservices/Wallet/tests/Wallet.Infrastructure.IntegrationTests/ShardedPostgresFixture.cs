@@ -64,6 +64,7 @@ public sealed class ShardedPostgresFixture : IAsyncLifetime
         services.AddApplications();
         services.AddWalletInfrastructureServices(configuration);
         services.AddWalletConsumers(configuration);
+        services.AddWalletSagaSupervision(configuration); // the sweeps and monitors, driven by hand (nothing is started)
         _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 
         await _services.MigrateWalletDatabaseAsync();

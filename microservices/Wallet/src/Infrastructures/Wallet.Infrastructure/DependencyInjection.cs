@@ -196,8 +196,10 @@ public static class DependencyInjection
     /// <summary>
     /// Registers Wallet.Worker's saga supervision: the transfer timeout sweep (<see cref="TransferTimeoutService"/>,
     /// unless <c>Sagas:TimeoutSweep:Enabled=false</c>), the top-up re-ask sweep (<see cref="TopUpResendService"/>, unless
-    /// <c>Sagas:TopUpResendSweep:Enabled=false</c>) and the stuck top-up / withdrawal metrics
-    /// (<see cref="PendingSagaMonitor"/> on the <c>Wallet</c> meter, counted unless <c>Sagas:Monitoring:Enabled=false</c>).
+    /// <c>Sagas:TopUpResendSweep:Enabled=false</c>), the settling transfers' credit re-ask
+    /// (<see cref="TransferCreditResendService"/>, unless <c>Sagas:TransferCreditResendSweep:Enabled=false</c>), and the
+    /// stuck top-up / withdrawal metrics and the clearing reconciliation (<see cref="PendingSagaMonitor"/> and
+    /// <see cref="ClearingReconciliationMonitor"/> on the <c>Wallet</c> meter, unless <c>Sagas:Monitoring:Enabled=false</c>).
     /// All are registered as singletons either way, so tests can drive them by hand.
     /// </summary>
     public static IServiceCollection AddWalletSagaSupervision(this IServiceCollection services, IConfiguration configuration)
@@ -208,9 +210,12 @@ public static class DependencyInjection
         services.AddMetrics();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddScoped<IPendingSagaStatisticsReader, PendingSagaStatisticsReader>();
+        services.TryAddScoped<IClearingReconciliationReader, ClearingReconciliationReader>();
         services.TryAddSingleton<TransferTimeoutService>();
         services.TryAddSingleton<TopUpResendService>();
+        services.TryAddSingleton<TransferCreditResendService>();
         services.TryAddSingleton<PendingSagaMonitor>();
+        services.TryAddSingleton<ClearingReconciliationMonitor>();
 
         if (configuration.GetValue($"{SagaOptions.SectionName}:TimeoutSweep:Enabled", defaultValue: true))
         {
@@ -222,9 +227,15 @@ public static class DependencyInjection
             services.AddHostedService(provider => provider.GetRequiredService<TopUpResendService>());
         }
 
+        if (configuration.GetValue($"{SagaOptions.SectionName}:TransferCreditResendSweep:Enabled", defaultValue: true))
+        {
+            services.AddHostedService(provider => provider.GetRequiredService<TransferCreditResendService>());
+        }
+
         if (configuration.GetValue($"{SagaOptions.SectionName}:Monitoring:Enabled", defaultValue: true))
         {
             services.AddHostedService(provider => provider.GetRequiredService<PendingSagaMonitor>());
+            services.AddHostedService(provider => provider.GetRequiredService<ClearingReconciliationMonitor>());
         }
 
         return services;
@@ -242,6 +253,7 @@ public static class DependencyInjection
         services.AddScoped<IVerifiedCustomerRepository, VerifiedCustomerRepository>();
         services.AddScoped<IWalletRepository, WalletRepository>();
         services.AddScoped<ITransferRepository, TransferRepository>();
+        services.AddScoped<ITransferReceiptRepository, TransferReceiptRepository>();
         services.AddScoped<ITopUpRepository, TopUpRepository>();
         services.AddScoped<IWithdrawalRepository, WithdrawalRepository>();
         services.AddScoped<ILedger, EfLedger>();
@@ -292,5 +304,7 @@ public static class DependencyInjection
         services.RemoveAll<IShardTopology>();
         services.AddScoped<IShardScope>(provider => provider.GetRequiredService<ShardSession>());
         services.AddSingleton<IShardTopology>(provider => provider.GetRequiredService<ShardMap>());
+        services.RemoveAll<IWalletDirectory>();
+        services.AddScoped<IWalletDirectory, ShardedWalletDirectory>();
     }
 }

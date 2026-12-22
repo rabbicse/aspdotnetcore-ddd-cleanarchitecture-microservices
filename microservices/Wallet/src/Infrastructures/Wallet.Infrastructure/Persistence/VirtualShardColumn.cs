@@ -33,9 +33,10 @@ internal static class VirtualShardColumn
     }
 
     /// <summary>
-    /// Stamps every added row that has the column: a customer's row by its customer id; a hold, a ledger line or an
-    /// idempotency key by the aggregate it belongs to (tracked in the same unit of work); an external ledger line (card
-    /// gateway, bank, clearing) by the wallet line of its posting.
+    /// Stamps every added row that has the column: a customer's row by its customer id (a transfer by its sender's, a
+    /// receipt by its recipient's); a hold, a ledger line or an idempotency key by the aggregate it belongs to (tracked
+    /// in the same unit of work); an external ledger line (card gateway, bank, clearing) by the wallet line of its
+    /// posting.
     /// </summary>
     /// <exception cref="InvalidOperationException">A row's shard cannot be told (a bug: its owner is not in the unit of work).</exception>
     public static void Stamp(ChangeTracker tracker)
@@ -103,6 +104,7 @@ internal static class VirtualShardColumn
         Transfer transfer => Of(transfer.SenderCustomerId),
         TopUp topUp => Of(topUp.CustomerId),
         Withdrawal withdrawal => Of(withdrawal.CustomerId),
+        TransferReceipt receipt => Of(receipt.RecipientCustomerId),
         _ => null,
     };
 

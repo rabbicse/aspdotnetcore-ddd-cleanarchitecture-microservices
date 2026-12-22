@@ -70,6 +70,7 @@ public sealed class ShardingTests(ShardedPostgresFixture db) : IClassFixture<Sha
         Guid senderWallet = Guid.CreateVersion7(), recipientWallet = Guid.CreateVersion7();
         Guid topUp = Guid.CreateVersion7(), transfer = Guid.CreateVersion7(), withdrawal = Guid.CreateVersion7();
         Guid transferHold = Guid.NewGuid(), withdrawalHold = Guid.NewGuid();
+        Guid completed = Guid.CreateVersion7(), completedHold = Guid.NewGuid();
         await ExecuteAsync(BackfillDatabase, """
             INSERT INTO verified_customers (customer_id, verified_on, version) VALUES (@sender, now(), 0), (@recipient, now(), 0);
             INSERT INTO wallets (id, customer_id, opened_on, status, version, balance_minor, currency)
@@ -81,9 +82,11 @@ public sealed class ShardingTests(ShardedPostgresFixture db) : IClassFixture<Sha
               (gen_random_uuid(), 'CardGateway', -10000, now(), 'BDT', 'TopUp', @topUp, NULL);
             INSERT INTO holds (id, amount_minor, created_on, reason, reason_id, status, wallet_id) VALUES
               (@transferHold, 2500, now(), 'Transfer', @transfer, 'Active', @senderWallet),
-              (@withdrawalHold, 1500, now(), 'Withdrawal', @withdrawal, 'Active', @senderWallet);
+              (@withdrawalHold, 1500, now(), 'Withdrawal', @withdrawal, 'Active', @senderWallet),
+              (@completedHold, 500, now(), 'Transfer', @completed, 'Captured', @senderWallet);
             INSERT INTO transfers (id, created_on, from_wallet_id, hold_id, recipient_customer_id, sender_customer_id, status, to_wallet_id, updated_on, version, amount_minor, currency)
-              VALUES (@transfer, now(), @senderWallet, @transferHold, @recipient, @sender, 'Screening', @recipientWallet, now(), 0, 2500, 'BDT');
+              VALUES (@transfer, now(), @senderWallet, @transferHold, @recipient, @sender, 'Screening', @recipientWallet, now(), 0, 2500, 'BDT'),
+                     (@completed, now(), @senderWallet, @completedHold, @recipient, @sender, 'Completed', @recipientWallet, now(), 1, 500, 'BDT');
             INSERT INTO withdrawals (id, bank_account_ref, created_on, customer_id, hold_id, status, updated_on, version, wallet_id, amount_minor, currency)
               VALUES (@withdrawal, 'OK-1', now(), @sender, @withdrawalHold, 'Pending', now(), 0, @senderWallet, 1500, 'BDT');
             INSERT INTO idempotency_keys (key, created_on, expires_on, request_hash, resource_id, response_status, version) VALUES
@@ -92,7 +95,7 @@ public sealed class ShardingTests(ShardedPostgresFixture db) : IClassFixture<Sha
             """,
             ("sender", sender), ("recipient", recipient), ("senderWallet", senderWallet), ("recipientWallet", recipientWallet),
             ("topUp", topUp), ("transfer", transfer), ("withdrawal", withdrawal),
-            ("transferHold", transferHold), ("withdrawalHold", withdrawalHold));
+            ("transferHold", transferHold), ("withdrawalHold", withdrawalHold), ("completed", completed), ("completedHold", completedHold));
 
         await using (var after = new WalletDbContext(options))
         {
@@ -114,10 +117,17 @@ public sealed class ShardingTests(ShardedPostgresFixture db) : IClassFixture<Sha
         Assert.Equal(2L, await db.ScalarAsync<long>(BackfillDatabase,
             "SELECT count(*) FROM idempotency_keys WHERE vshard = @v", ("v", mine)));
 
+        // TwoLegTransfers: the completed transfer got its receipt, on the recipient's virtual shard; the one still in
+        // screening got none, and nothing went through the clearing accounts.
+        Assert.Equal(VShardOf(recipient), await VShardAsync(
+            "SELECT vshard FROM transfer_receipts WHERE transfer_id = @id AND status = 'Credited' AND NOT via_clearing AND amount_minor = 500", completed));
+        Assert.Equal(1L, await db.ScalarAsync<long>(BackfillDatabase, "SELECT count(*) FROM transfer_receipts"));
+        Assert.Equal(0L, await db.ScalarAsync<long>(BackfillDatabase, "SELECT count(*) FROM transfers WHERE via_clearing"));
+
         // The default only filled the existing rows: a new row must say its shard.
         Assert.Equal(0L, await db.ScalarAsync<long>(BackfillDatabase,
             "SELECT count(*) FROM information_schema.columns WHERE column_name = 'vshard' AND column_default IS NOT NULL"));
-        Assert.Equal(8L, await db.ScalarAsync<long>(BackfillDatabase,
+        Assert.Equal(9L, await db.ScalarAsync<long>(BackfillDatabase,
             "SELECT count(*) FROM information_schema.columns WHERE column_name = 'vshard' AND is_nullable = 'NO'"));
     }
 
