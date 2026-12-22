@@ -106,7 +106,7 @@ tests:
                 Too few drives are online to rebuild an object: downloads fail too. Bring nodes back; nothing is lost
                 while their drives survive.
 
-  # Every node down: the load balancer answers the scrape with 503.
+  # HAProxy stopped (measured: the DNS-discovered target stays and fails), or every node down (HAProxy answers 503).
   - interval: 1m
     input_series:
       - series: 'up{job="minio", instance="minio"}'
@@ -123,7 +123,8 @@ tests:
               job: minio
               instance: minio
             exp_annotations:
-              summary: "MinIO cluster metrics unreachable through minio"
+              summary: "MinIO unreachable through minio"
               description: >-
-                The load balancer answers but no node serves the cluster metrics: every node is down, or the cluster
-                cannot form. The alerts above are blind until it is back.
+                Prometheus cannot read the cluster metrics through the load balancer: HAProxy is down (no upload or
+                download works, KYC's complete times out), or every node is, or the cluster cannot form. The alerts above
+                are blind until it is back.
