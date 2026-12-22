@@ -1,0 +1,68 @@
+# MinIO cluster alerts of the ha overlay (compose.minio.ha.yml: 4 nodes x 1 drive, one erasure set, EC:2, read quorum 2,
+# write quorum 3). Loaded with alerts-ha (compose.observability.ha.yml); the scrape job "minio"
+# (scrape.d.ha/minio.yml) has no target without the minio overlay, so these stay silent then. Series: MinIO's cluster
+# metrics (/minio/v2/metrics/cluster). Tests: minio.rules.test.yml. Runbook: docs/manual/11-operations.md, "MinIO".
+groups:
+  - name: minio-cluster
+    rules:
+      - alert: MinioNodeOffline
+        expr: max by (job, instance) (minio_cluster_nodes_offline_total) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} MinIO node(s) offline"
+          description: >-
+            The cluster sees {{ $value }} of its nodes offline. With one of four down, documents and photos are still
+            read and written (2 shards to read, 3 to write); one more and uploads fail. Start the node again; the
+            objects written meanwhile heal onto it by themselves (mc admin heal shows the progress).
+
+      - alert: MinioDrivesOffline
+        expr: max by (job, instance) (minio_cluster_drive_offline_total) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} MinIO drive(s) offline"
+          description: >-
+            {{ $value }} drive(s) of the erasure set do not answer: a stopped node, or a drive that failed under a
+            running one (then MinioNodeOffline stays quiet). Each drive holds one shard of every object; the set has
+            no spare beyond one lost drive for writes.
+
+      - alert: MinioWriteQuorumLost
+        expr: >-
+          max by (job, instance, pool, set) (minio_cluster_health_erasure_set_online_drives)
+            < max by (job, instance, pool, set) (minio_cluster_health_erasure_set_write_quorum)
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "MinIO erasure set {{ $labels.pool }}/{{ $labels.set }} lost write quorum"
+          description: >-
+            Fewer drives are online than a write needs: every upload of a document or photo fails
+            (XMinioStorageQuorum; KYC's complete answers 409 for a file that never arrived). Reads work while the
+            read quorum holds. Bring a node back.
+
+      - alert: MinioReadQuorumLost
+        expr: >-
+          max by (job, instance, pool, set) (minio_cluster_health_erasure_set_online_drives)
+            < max by (job, instance, pool, set) (minio_cluster_health_erasure_set_read_quorum)
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "MinIO erasure set {{ $labels.pool }}/{{ $labels.set }} lost read quorum"
+          description: >-
+            Too few drives are online to rebuild an object: downloads fail too. Bring nodes back; nothing is lost
+            while their drives survive.
+
+      - alert: MinioClusterUnreachable
+        expr: up{job="minio"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MinIO cluster metrics unreachable through {{ $labels.instance }}"
+          description: >-
+            The load balancer answers but no node serves the cluster metrics: every node is down, or the cluster
+            cannot form. The alerts above are blind until it is back.
