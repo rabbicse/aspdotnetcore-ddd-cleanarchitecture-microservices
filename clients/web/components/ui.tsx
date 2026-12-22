@@ -199,7 +199,7 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
 export function statusTone(status: string): Tone {
   if (status === "Verified" || status === "Completed") return "ok";
   if (status === "Rejected" || status === "Failed" || status === "Declined") return "bad";
-  if (status === "Pending" || status === "Screening" || status === "PayoutPending") return "warn";
+  if (status === "Pending" || status === "Screening" || status === "Settling" || status === "PayoutPending") return "warn";
   return "neutral";
 }
 
