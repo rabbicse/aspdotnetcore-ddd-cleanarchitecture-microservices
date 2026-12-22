@@ -32,12 +32,18 @@ public static class WalletTopics
     /// <summary>Consumed: Payout's results.</summary>
     public const string PayoutResults = "payout.results";
 
+    /// <summary>
+    /// The two legs of a transfer that settles across shards, produced and consumed by Wallet: the credit request keyed
+    /// by the recipient's customer id, the answers (credited, refused) by the sender's.
+    /// </summary>
+    public const string TransferLegs = "wallet.transfer-legs";
+
     /// <summary>Where Wallet's consumer dead-letters a message after its last attempt (one per service).</summary>
     public const string DeadLetter = "wallet.dlq";
 
     /// <summary>
-    /// The shard a consumed message routes to, from its key: a customer id on <see cref="KycCustomers"/> (the shard
-    /// key itself), an aggregate id elsewhere (a transfer, top-up or withdrawal id, whose shard is inside it when it was
+    /// The shard a consumed message routes to, from its key: a customer id on <see cref="KycCustomers"/> and
+    /// <see cref="TransferLegs"/> (the shard key itself), an aggregate id elsewhere (a transfer, top-up or withdrawal id, whose shard is inside it when it was
     /// made since sharding). A key that is not a UUID says nothing (the handler then fails on its own).
     /// </summary>
     public static ShardKey ShardKeyOf(string topic, string? key)
@@ -47,6 +53,6 @@ public static class WalletTopics
             return ShardKey.Unknown;
         }
 
-        return topic == KycCustomers ? ShardKey.ForCustomer(id) : ShardKey.ForId(id);
+        return topic is KycCustomers or TransferLegs ? ShardKey.ForCustomer(id) : ShardKey.ForId(id);
     }
 }

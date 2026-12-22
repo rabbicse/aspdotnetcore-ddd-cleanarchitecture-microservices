@@ -46,6 +46,19 @@ public interface IShardScope
     void Route(ShardKey key);
 }
 
+/// <summary>
+/// A wallet that may live on another physical shard than the scope's (port): a transfer's recipient. A wallet on
+/// the scope's shard is loaded into the unit of work (<see cref="RemoteWallet.IsLocal"/>); one elsewhere is read on
+/// its shard and only looked at, never saved: what happens to it happens in the credit leg, on its own shard.
+/// </summary>
+public interface IWalletDirectory
+{
+    Task<RemoteWallet?> FindAsync(Guid walletId, CancellationToken cancellationToken);
+}
+
+/// <summary>A wallet found by <see cref="IWalletDirectory"/>, and whether it is in the scope's unit of work.</summary>
+public sealed record RemoteWallet(Domain.Wallets.WalletAccount Wallet, bool IsLocal);
+
 /// <summary>Where customers live (port; the shard map).</summary>
 public interface IShardTopology
 {
@@ -107,4 +120,11 @@ public sealed class ShardingOptions
     /// posted in one transaction (the fast path). On in compose, so the storyline exercises the two legs on one database.
     /// </summary>
     public bool ForceTwoLegTransfers { get; set; }
+}
+
+/// <summary>The application's default directory: one database, so every wallet is in the unit of work.</summary>
+public sealed class LocalWalletDirectory(Domain.Wallets.IWalletRepository wallets) : IWalletDirectory
+{
+    public async Task<RemoteWallet?> FindAsync(Guid walletId, CancellationToken cancellationToken) =>
+        await wallets.GetAsync(walletId, cancellationToken).ConfigureAwait(false) is { } wallet ? new RemoteWallet(wallet, IsLocal: true) : null;
 }

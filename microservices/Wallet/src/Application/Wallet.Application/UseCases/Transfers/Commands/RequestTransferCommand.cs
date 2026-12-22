@@ -46,6 +46,7 @@ public sealed class RequestTransferCommandValidator : AbstractValidator<RequestT
 
 public sealed partial class RequestTransferCommandHandler(
     IWalletRepository wallets,
+    IWalletDirectory directory,
     ITransferRepository transfers,
     IIdempotencyStore idempotency,
     IUnitOfWork unitOfWork,
@@ -82,8 +83,9 @@ public sealed partial class RequestTransferCommandHandler(
             return Result<IdempotentResponse<TransferAcceptedResponse>>.Success(check.Answer);
         }
 
-        var recipient = await wallets.GetAsync(request.ToWalletId, cancellationToken).ConfigureAwait(false);
-        if (recipient is null)
+        // The recipient may live on another shard: there it is only read (is it active?); the credit leg decides.
+        var found = await directory.FindAsync(request.ToWalletId, cancellationToken).ConfigureAwait(false);
+        if (found is not { Wallet: var recipient })
         {
             return Result<IdempotentResponse<TransferAcceptedResponse>>.NotFound($"No wallet found by Id: {request.ToWalletId}");
         }
@@ -99,7 +101,10 @@ public sealed partial class RequestTransferCommandHandler(
         }
 
         transfers.Add(transfer);
-        wallets.ConfirmUnchanged(recipient); // accepted on its status: a closure committing meanwhile fails this save
+        if (found.IsLocal)
+        {
+            wallets.ConfirmUnchanged(recipient); // accepted on its status: a closure committing meanwhile fails this save
+        }
 
         var response = new TransferAcceptedResponse(transfer.Id, transfer.Status.ToString());
         check.Remember(idempotency, transfer.Id, 202, response, now, options.Value.KeyLifetime);

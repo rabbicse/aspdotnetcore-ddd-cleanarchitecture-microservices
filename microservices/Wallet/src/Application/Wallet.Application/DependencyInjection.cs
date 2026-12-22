@@ -39,6 +39,7 @@ public static class DependencyInjection
         // One database until the infrastructure registers the shard map (Wallet:Sharding) and the scope's shard session.
         services.TryAddSingleton<IShardScope>(Unsharded.Instance);
         services.TryAddSingleton<IShardTopology>(Unsharded.Instance);
+        services.TryAddScoped<IWalletDirectory, LocalWalletDirectory>();
 
         // Idempotency keys' lifetime and the saga timeouts (defaults; the infrastructure binds "Idempotency" and "Sagas").
         services.AddOptions<IdempotencyOptions>();

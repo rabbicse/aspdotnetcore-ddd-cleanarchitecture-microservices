@@ -5,6 +5,8 @@ using NSubstitute;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
+using Wallet.Application.Sagas;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.TopUps;
@@ -41,6 +43,18 @@ internal sealed class Ports
 
     public ILedger Ledger { get; } = Substitute.For<ILedger>();
 
+    public ITransferReceiptRepository Receipts { get; } = Substitute.For<ITransferReceiptRepository>();
+
+    /// <summary>Where customers live: one physical shard unless a test says otherwise.</summary>
+    public IShardTopology Topology { get; } = Substitute.For<IShardTopology>();
+
+    public ShardingOptions Sharding { get; } = new();
+
+    /// <summary>Every wallet on the scope's shard: the wallet repository.</summary>
+    public IWalletDirectory Directory => new LocalWalletDirectory(Wallets);
+
+    public SagaOptions Sagas { get; } = new();
+
     /// <summary>The query side's port (the read connection): what every query handler reads.</summary>
     public IWalletReadStore Reads { get; } = Substitute.For<IWalletReadStore>();
 
@@ -58,6 +72,7 @@ internal sealed class Ports
     public Ports()
     {
         SaveSucceeds();
+        Topology.ShareAPhysicalShard(Arg.Any<Guid>(), Arg.Any<Guid>()).Returns(true);
     }
 
     /// <summary>An open wallet with a balance (owned by <paramref name="ownerId"/>), known to the wallet repository and the read store.</summary>

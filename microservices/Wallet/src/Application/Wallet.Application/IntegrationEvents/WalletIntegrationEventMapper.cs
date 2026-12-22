@@ -12,9 +12,10 @@ namespace Wallet.Application.IntegrationEvents;
 /// Maps Wallet's domain events to the integration events it publishes (docs/events.md; see KYC's
 /// CustomerIntegrationEventMapper). Keys are lower-case UUID strings (<see cref="Guid.ToString()"/>):
 /// <c>wallet.events</c> by wallet id (the sender's for transfers), <c>screening.requests</c> by transfer id,
-/// <c>payout.requests</c> by withdrawal id, <c>partners.card-charge-requests</c> by top-up id. A top-up's charge asked
-/// for again is the same <c>wallet.card-charge-requested.v1</c> (same top-up id and amount, a new event id). The hold,
-/// transfer-received and wallet lifecycle (suspended, reactivated, closed) events stay internal.
+/// <c>payout.requests</c> by withdrawal id, <c>partners.card-charge-requests</c> by top-up id,
+/// <c>wallet.transfer-legs</c> by the customer whose shard acts next (the recipient for a credit request, the sender
+/// for its answers). A top-up's charge or a transfer's credit asked for again is the same event (a new event id). The
+/// hold, transfer-received, transfer-refunded and wallet lifecycle (suspended, reactivated, closed) events stay internal.
 /// </summary>
 public sealed class WalletIntegrationEventMapper : IIntegrationEventMapper
 {
@@ -56,6 +57,24 @@ public sealed class WalletIntegrationEventMapper : IIntegrationEventMapper
             TransferRejectedDomainEvent e => WalletEvent(e.SenderWalletId,
                 new TransferRejectedIntegrationEvent(
                     e.TransferId, e.SenderWalletId, e.SenderCustomerId, e.Amount, e.Currency, e.ReasonCode),
+                e),
+
+            TransferCreditRequestedDomainEvent e => Outgoing(WalletTopics.TransferLegs, e.RecipientCustomerId,
+                new TransferCreditRequestedIntegrationEvent(
+                    e.TransferId, e.SenderWalletId, e.SenderCustomerId, e.RecipientWalletId, e.RecipientCustomerId,
+                    e.Amount, e.Currency),
+                e),
+
+            TransferCreditedDomainEvent e => Outgoing(WalletTopics.TransferLegs, e.SenderCustomerId,
+                new TransferCreditedIntegrationEvent(
+                    e.TransferId, e.SenderWalletId, e.SenderCustomerId, e.RecipientWalletId, e.RecipientCustomerId,
+                    e.Amount, e.Currency),
+                e),
+
+            TransferCreditRefusedDomainEvent e => Outgoing(WalletTopics.TransferLegs, e.SenderCustomerId,
+                new TransferCreditRefusedIntegrationEvent(
+                    e.TransferId, e.SenderWalletId, e.SenderCustomerId, e.RecipientWalletId, e.RecipientCustomerId,
+                    e.Amount, e.Currency, e.ReasonCode),
                 e),
 
             WithdrawalRequestedDomainEvent e => Outgoing(WalletTopics.PayoutRequests, e.WithdrawalId,

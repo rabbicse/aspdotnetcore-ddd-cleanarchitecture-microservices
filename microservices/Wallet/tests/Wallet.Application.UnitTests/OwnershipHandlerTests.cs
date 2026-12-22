@@ -34,7 +34,7 @@ public class OwnershipHandlerTests
         _ports.Caller, _ports.Options, Ports.Log<TopUpWalletCommandHandler>());
 
     private RequestTransferCommandHandler Transfer() => new(
-        _ports.Wallets, _ports.Transfers, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
+        _ports.Wallets, _ports.Directory, _ports.Transfers, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,
         _ports.Caller, _ports.Options, Ports.Log<RequestTransferCommandHandler>());
 
     private RequestWithdrawalCommandHandler Withdraw() => new(
