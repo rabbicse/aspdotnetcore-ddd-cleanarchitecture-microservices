@@ -1,0 +1,66 @@
+# ScyllaDB (overlay "scylla", opt-in, not in "all"): the store of Wallet's activity feed, a CQRS read model
+# (docs/wallet/README.md, "Activity feed"). PostgreSQL stays the source of truth; the feed is projected from
+# wallet.events by Wallet.Worker (consumer group wallet-activity) and read by GET /api/wallets/{id}/activity.
+#   scylla       one node, CQL on scylla:9042 (host 127.0.0.1:${SCYLLA_CQL_PORT:-19042}), Prometheus metrics on
+#                scylla:9180 (scraped with the observability overlay, compose.observability.scylla.yml)
+#   scylla-init  one-shot, every start: keyspace wallet_activity (NetworkTopologyStrategy, SCYLLA_RF replicas in
+#                datacenter1) and its tables (devops/scylla/scylla-init.sh, wallet-activity.cql); idempotent
+# With "wallet" too, compose.wallet.scylla.yml turns the feed on in wallet-api and wallet-worker. Without this overlay
+# the feed is off: /activity answers 503 and nothing else changes. "scylla ha" (compose.scylla.ha.yml) runs three
+# nodes with RF 3.
+#
+# Sizing: one shard (--smp 1) and SCYLLA_MEMORY (750M) of memory per node, --overprovisioned (shares the CPU with
+# the rest of the stack), --developer-mode (no I/O tuning or production checks). A production node gets whole cores
+# and most of the machine's memory. ScyllaDB 2026.1 is an LTS line under the ScyllaDB Source Available License (free
+# up to its limits, far above a dev stack).
+
+x-scylla-node: &scylla-node
+  image: ${SCYLLA_IMAGE:-scylladb/scylla:2026.1.18}
+  networks: [kyc-net]
+  healthcheck:
+    # CQL answers only once the node has joined the cluster.
+    test: ["CMD", "cqlsh", "-e", "SELECT now() FROM system.local"]
+    interval: 10s
+    timeout: 10s
+    retries: 30
+    start_period: 30s
+  mem_limit: ${SCYLLA_MEM_LIMIT:-1200m}
+  restart: unless-stopped
+
+services:
+  scylla:
+    <<: *scylla-node
+    command:
+      - --smp=1
+      - --memory=${SCYLLA_MEMORY:-750M}
+      - --overprovisioned=1
+      - --developer-mode=1
+      - --seeds=scylla
+      - --endpoint-snitch=GossipingPropertyFileSnitch
+    ports:
+      - "127.0.0.1:${SCYLLA_CQL_PORT:-19042}:9042"
+    volumes:
+      - kyc-scylla-data:/var/lib/scylla
+      - ../scylla/rackdc/rack1.properties:/etc/scylla/cassandra-rackdc.properties:ro
+
+  scylla-init:
+    image: ${SCYLLA_IMAGE:-scylladb/scylla:2026.1.18}
+    networks: [kyc-net]
+    entrypoint: ["bash", "/scylla/scylla-init.sh"]
+    command: []
+    environment:
+      SCYLLA_HOST: scylla
+      SCYLLA_DC: datacenter1
+      SCYLLA_RF: "1"
+    volumes:
+      - ../scylla:/scylla:ro
+    depends_on:
+      scylla:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+volumes:
+  kyc-scylla-data:
+    name: kyc-scylla-data

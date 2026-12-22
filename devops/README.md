@@ -28,6 +28,9 @@ devops/
 │   ├── compose.realtime.observability.yml  traces from Realtime (added with realtime + observability)
 │   ├── compose.gateway.yml      the YARP API gateway (:18090): /kyc, /wallet, /screening, /payout, /analytics, /accounting, /realtime
 │   ├── compose.gateway.observability.yml  gateway traces, metrics and logs over OTLP (added with gateway + observability)
+│   ├── compose.scylla.yml       ScyllaDB (CQL :19042) + scylla-init: Wallet's activity feed store (opt-in, not in all)
+│   ├── compose.wallet.scylla.yml  turns Wallet's activity feed on (added with wallet + scylla)
+│   ├── compose.observability.scylla.yml  Scylla scrape + alerts (added with scylla + observability)
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
 │   ├── compose.identity.notification.yml  Chabi's emails to the message sandbox over SMTP (added with identity + notification)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
@@ -41,6 +44,7 @@ devops/
 │   ├── compose.ha.yml           ha overlay: 3 Kafka brokers (RF 3, min ISR 2), MongoDB replica set rs0 (+ mongo-keyfile, mongo-init)
 │   ├── compose.<overlay>.ha.yml postgres (hot standby, failover slots, pgbouncer-2, <db>_ro), redis (replica + 3 Sentinels),
 │   │                            screening (Connect RF 3, slot.failover), observability (PostgreSQL exporters, ha alerts),
+│   │                            scylla (3 nodes, RF 3; wallet.scylla.ha, observability.scylla.ha with it),
 │   │                            and every service's connection strings (both bouncers, all brokers); added with ha
 │   └── compose.loadtest.yml     k6 (profile "loadtest")
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
@@ -55,6 +59,8 @@ devops/
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC, Wallet services and Wallet business
 │                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests;
 │                                ha: alerts-ha/ (replication rules + tests), scrape.d.ha/, postgres-exporter/queries.yaml
+├── scylla/                      wallet-activity.cql (the feed's tables), scylla-init.sh (keyspace + tables, every start),
+│                                rackdc/ (one rack per node)
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
 │   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, partners, identity, and the
@@ -106,6 +112,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | Infrastructure only, API in your IDE | `up.sh all -- up -d mongo distcache kafka kafka-init eventstore postgres postgres-init pgbouncer elasticsearch minio minio-init clickhouse otel-collector jaeger loki prometheus grafana` |
 | k6 smoke against a running stack | `up.sh all loadtest -- --profile loadtest run --rm k6` |
 | k6 other scenario | `K6_SCENARIO=load up.sh all loadtest -- --profile loadtest run --rm k6` (`smoke`, `load`, `stress`, `spike`) |
+| Wallet activity feed (ScyllaDB) | `up.sh postgres wallet gateway scylla` (<http://localhost:18090/wallet/api/wallets/{id}/activity>; `scylla ha` for three nodes) |
 | Replicated infrastructure | `up.sh all ha` (add `redis` for Redis + Sentinel, `scale` for API/worker replicas: `up.sh all redis scale ha`); see [High availability](#high-availability-the-ha-overlay) |
 | Show the merged configuration | `up.sh all -- config` |
 | Logs / status | `up.sh all -- logs -f api` · `up.sh all -- ps` |
@@ -199,6 +206,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Kafka (host listener) | 29092 | `KYC_KAFKA_PORT` | `kafka:9092` |
 | Kafka brokers 2 and 3 (ha overlay) | 29093 / 29094 | `KYC_KAFKA_2_PORT` / `KYC_KAFKA_3_PORT` | `kafka-2:9092` / `kafka-3:9092` |
 | PostgreSQL hot standby (ha overlay) | 15433 | `KYC_POSTGRES_STANDBY_PORT` | `postgres-standby:5432` |
+| ScyllaDB CQL (scylla overlay) | 19042 | `SCYLLA_CQL_PORT` | `scylla:9042` (metrics `scylla:9180`, not published) |
 | Second PgBouncer (ha overlay) | 16433 | `KYC_PGBOUNCER_2_PORT` | `pgbouncer-2:6432` |
 | MongoDB members 2 and 3 (ha overlay) | 27118 / 27119 | `KYC_MONGO_2_PORT` / `KYC_MONGO_3_PORT` | `mongo-2:27017` / `mongo-3:27017` |
 | EventStoreDB UI / gRPC | 12113 | `KYC_EVENTSTORE_PORT` | `eventstore:2113` |
@@ -244,6 +252,7 @@ service waits for it, which is why each has at least one dependant.
 | `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
 | `analytics-init` | analytics | `clickhouse/analytics-init.sh` | databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` | `analytics-migrate` |
+| `scylla-init` | scylla | `scylla/scylla-init.sh` | keyspace `wallet_activity` (RF 1, 3 under `ha`; steps an existing RF one at a time) and its tables | `wallet-api`, `wallet-worker` (with `wallet`) |
 
 The schema is a one-shot too: **`<svc>-migrate`** runs the service's own image in migrate-only mode, applies its
 migrations once and exits 0, before any replica of the service starts. The apps run with
@@ -320,6 +329,9 @@ Optional settings (commented out in `.env.example`, defaults shown):
 | `ANALYTICS_REFRESH_INTERVAL` | analytics | `30s` | how often ClickHouse rewrites the recent days of the daily aggregates |
 | `ANALYTICS_RECENT_DAYS` | analytics | `7` | days before today the recent refresh rewrites (it reads twice that many days of facts) |
 | `ANALYTICS_REBUILD_INTERVAL` | analytics | `24h` | how often (and on every consumer start) the daily aggregates are rebuilt from all facts |
+| `SCYLLA_CQL_PORT` | scylla | 19042 | host port of the first node's CQL (loopback only) |
+| `SCYLLA_MEMORY`, `SCYLLA_MEM_LIMIT` | scylla | `750M`, `1200m` | memory Scylla gives itself per node (`--memory`) and the container's limit |
+| `SCYLLA_IMAGE` | scylla | `scylladb/scylla:2026.1.18` | the ScyllaDB image (2026.1 LTS) |
 
 ### PostgreSQL and PgBouncer
 
@@ -572,6 +584,27 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
 - The slot holds WAL while the connector is down. Removing the screening overlay for good on a long-lived volume:
   `SELECT pg_drop_replication_slot('screening_cdc');` as `postgres`.
 
+### ScyllaDB (Wallet's activity feed)
+
+- Overlay `scylla` (opt-in, not in `all`: about 1 GB of memory for one node, 3 GB under `ha`, for a feature the
+  storyline does not need): `scylla` (`scylladb/scylla:2026.1.18`, one shard, `--memory 750M`, `--overprovisioned`,
+  `--developer-mode`; CQL on `127.0.0.1:19042`) and the one-shot `scylla-init`, which creates the keyspace
+  `wallet_activity` (`NetworkTopologyStrategy`, `datacenter1: 1`) and the tables of `scylla/wallet-activity.cql`.
+- With `wallet`, `compose.wallet.scylla.yml` sets `WalletActivity__Enabled=true` and the contact points on
+  `wallet-api` and `wallet-worker`; the worker then runs the projection in the consumer group `wallet-activity`.
+  Without the overlay the feed is off and `GET /api/wallets/{id}/activity` answers `503` "The activity feed is turned
+  off."; nothing else in Wallet depends on it.
+- The feed is a projection of `wallet.events`, so it can be rebuilt: stop `wallet-worker`, reset the group
+  (`kafka-consumer-groups.sh --group wallet-activity --reset-offsets --to-earliest --topic wallet.events --execute`),
+  start it again. The rows are upserts by event id; a replay writes no duplicates. It only reaches back as far as the
+  topic's retention (7 days).
+- With `observability`, Prometheus scrapes Scylla's own metrics (`scylla:9180`, job `scylla`) and loads
+  `observability/alerts-scylla/` (`ScyllaNodeDown`, `ScyllaPeerUnreachable`, `ScyllaNodeNotNormal`,
+  `WalletActivityStoreUnavailable`; promtool tests in `scylla.rules.test.yml`).
+- ScyllaDB 2026.1 is released under the ScyllaDB Source Available License (free to use up to its size limits, which a
+  dev stack is far below); swap the image for Apache Cassandra 5 if that matters: the driver and the CQL are the same,
+  only shard-awareness is lost.
+
 ### Elasticsearch and ClickHouse
 
 - Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled. Used by KYC
@@ -685,6 +718,7 @@ PostgreSQL  postgres ──WAL──▶ postgres-standby  streaming hot standby 
             Debezium slot screening_cdc        failover slot, synced to the standby (sync_replication_slots)
 MongoDB     mongo, mongo-2, mongo-3            replica set rs0, keyfile + users; KYC writes w=majority
 Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis overlay only); KYC connects through the Sentinels
+ScyllaDB    scylla, scylla-2, scylla-3         one rack each, keyspace wallet_activity RF 3, LOCAL_QUORUM (scylla overlay only)
 ```
 
 - **Kafka**: `kafka-init` waits for all three brokers (`KAFKA_EXPECTED_BROKERS=3`), creates every topic with RF 3 and
@@ -716,6 +750,12 @@ Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis ov
   primary through them (no code change). The Sentinels track the nodes by IP address (resolved once at their first
   start): resolving a stopped container's name through Docker's DNS stalls Sentinel into TILT mode and blocks the
   failover. Recreate the Sentinels when `redis` or `redis-2` is recreated.
+- **ScyllaDB** (with `scylla`): `compose.scylla.ha.yml` adds `scylla-2` and `scylla-3` (seed `scylla`, one rack
+  each through `GossipingPropertyFileSnitch` and `scylla/rackdc/`, so an RF 3 keyspace is rack-valid); they join one
+  after the other. `scylla-init` runs with `SCYLLA_RF=3` and raises an existing RF 1 keyspace one step at a time.
+  Wallet lists the three nodes (`compose.wallet.scylla.ha.yml`) and reads and writes at `LOCAL_QUORUM`: with one node
+  down two replicas still answer, and every read sees every acknowledged write. A node that comes back catches up
+  through hinted handoff and read repair; run `nodetool repair` after a long outage (manual 11.10).
 - **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
   (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
   `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
