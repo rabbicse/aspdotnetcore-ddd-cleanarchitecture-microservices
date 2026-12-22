@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Wallet.Application.Abstractions;
 using Wallet.Application.IntegrationEvents;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Customers;
 using Wallet.Domain.TopUps;
 using Wallet.Domain.Transfers;
@@ -78,8 +79,8 @@ public class ConcurrencyTests
         await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
         await using var first = store.CreateScope();
         await using var second = store.CreateScope();
-        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed("k", "a", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
-        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed("k", "b", null, 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        first.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed("k", "a", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
+        second.ServiceProvider.GetRequiredService<IIdempotencyStore>().Add(IdempotencyRecord.Completed("k", "b", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", DateTime.UtcNow, TimeSpan.FromHours(24)));
 
         await UnitOfWork(first).SaveChangesAsync();
 

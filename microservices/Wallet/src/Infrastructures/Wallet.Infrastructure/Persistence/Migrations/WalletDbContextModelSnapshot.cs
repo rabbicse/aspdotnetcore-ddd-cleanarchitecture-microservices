@@ -146,6 +146,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("response_status");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
@@ -168,6 +172,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("owner_id");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
 
                     b.Property<DateTime>("VerifiedOn")
                         .HasColumnType("timestamp with time zone")
@@ -219,6 +227,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("PostingId")
                         .HasColumnType("uuid")
                         .HasColumnName("posting_id");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
 
                     b.Property<Guid?>("WalletId")
                         .HasColumnType("uuid")
@@ -275,6 +287,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_on");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
@@ -355,6 +371,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_on");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
@@ -424,6 +444,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.Property<Guid>("WalletId")
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
@@ -472,6 +496,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("status_reason");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
@@ -542,6 +570,10 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("UpdatedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_on");
+
+                    b.Property<short>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
 
                     b.Property<int>("Version")
                         .IsConcurrencyToken()

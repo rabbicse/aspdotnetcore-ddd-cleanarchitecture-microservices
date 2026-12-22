@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Idempotency;
 using Wallet.Application.IntegrationEvents;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Customers;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.TopUps;
@@ -34,10 +35,10 @@ public class IdempotencyStoreTests
             var keys = Keys(scope);
             for (var i = 0; i < 5; i++)
             {
-                keys.Add(IdempotencyRecord.Completed($"old-{i}", "h", null, 201, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
+                keys.Add(IdempotencyRecord.Completed($"old-{i}", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
             }
 
-            keys.Add(IdempotencyRecord.Completed("fresh", "h", null, 201, "{}", Now.AddHours(-1), TimeSpan.FromHours(24)));
+            keys.Add(IdempotencyRecord.Completed("fresh", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{}", Now.AddHours(-1), TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
@@ -61,7 +62,7 @@ public class IdempotencyStoreTests
         await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
         await using (var scope = store.CreateScope())
         {
-            Keys(scope).Add(IdempotencyRecord.Completed("k", "old", Guid.NewGuid(), 201, "{\"old\":true}", Now.AddDays(-2), TimeSpan.FromHours(24)));
+            Keys(scope).Add(IdempotencyRecord.Completed("k", "old", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 201, "{\"old\":true}", Now.AddDays(-2), TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
@@ -88,7 +89,7 @@ public class IdempotencyStoreTests
         await using var store = new TestWriteStore(new WalletIntegrationEventMapper());
         await using (var scope = store.CreateScope())
         {
-            Keys(scope).Add(IdempotencyRecord.Completed("k", "h", Guid.NewGuid(), 202, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
+            Keys(scope).Add(IdempotencyRecord.Completed("k", "h", ShardedId.New(VirtualShard.Restore(0), TimeProvider.System), 202, "{}", Now.AddDays(-2), TimeSpan.FromHours(24)));
             await UnitOfWork(scope).SaveChangesAsync();
         }
 
