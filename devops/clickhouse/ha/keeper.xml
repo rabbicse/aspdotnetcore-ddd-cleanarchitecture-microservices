@@ -1,0 +1,51 @@
+<!-- ClickHouse Keeper for the ha overlay (compose.clickhouse.ha.yml): three standalone keepers, one Raft ensemble.
+     Each container reads this same file; KEEPER_SERVER_ID (1, 2, 3) picks its own entry in raft_configuration.
+     Quorum is 2 of 3: one keeper may be down and the ReplicatedMergeTree tables stay writable. -->
+<clickhouse>
+    <logger>
+        <level>warning</level>
+        <console>1</console>
+    </logger>
+
+    <listen_host>0.0.0.0</listen_host>
+    <max_connections>1024</max_connections>
+
+    <keeper_server>
+        <tcp_port>9181</tcp_port>
+        <server_id from_env="KEEPER_SERVER_ID"/>
+        <log_storage_path>/var/lib/clickhouse/coordination/log</log_storage_path>
+        <snapshot_storage_path>/var/lib/clickhouse/coordination/snapshots</snapshot_storage_path>
+
+        <coordination_settings>
+            <operation_timeout_ms>10000</operation_timeout_ms>
+            <min_session_timeout_ms>10000</min_session_timeout_ms>
+            <session_timeout_ms>30000</session_timeout_ms>
+            <raft_logs_level>warning</raft_logs_level>
+        </coordination_settings>
+
+        <!-- The peers' names resolve only once their containers run; skip the start-up check that would log a DNS
+             error for each of them. -->
+        <hostname_checks_enabled>false</hostname_checks_enabled>
+
+        <!-- GET /ready on 9182 answers 200 once this keeper is in a quorum with a leader (the container health check). -->
+        <http_control>
+            <port>9182</port>
+            <readiness><endpoint>/ready</endpoint></readiness>
+        </http_control>
+
+        <raft_configuration>
+            <server><id>1</id><hostname>clickhouse-keeper-1</hostname><port>9234</port></server>
+            <server><id>2</id><hostname>clickhouse-keeper-2</hostname><port>9234</port></server>
+            <server><id>3</id><hostname>clickhouse-keeper-3</hostname><port>9234</port></server>
+        </raft_configuration>
+    </keeper_server>
+
+    <!-- Prometheus: http://clickhouse-keeper-N:9363/metrics (job clickhouse-keeper, observability/scrape.d.ha). -->
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+    </prometheus>
+</clickhouse>

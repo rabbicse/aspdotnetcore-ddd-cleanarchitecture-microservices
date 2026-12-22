@@ -1,0 +1,35 @@
+<!-- The ha overlay's ClickHouse replicas (compose.clickhouse.ha.yml mounts this into config.d of both): one shard, two
+     replicas, coordinated by the three keepers. CLICKHOUSE_REPLICA (clickhouse, clickhouse-2) is the replica's name
+     and the host name the other replica fetches parts from (interserver HTTP, 9009).
+     Replicated databases (devops/clickhouse/*-init.sh with CLICKHOUSE_REPLICATED=true) replicate their DDL; the
+     services see the database engine and create ReplicatedReplacingMergeTree tables, whose default path
+     (/clickhouse/tables/{uuid}/{shard}, replica {replica}) needs these macros. -->
+<clickhouse>
+    <zookeeper>
+        <node><host>clickhouse-keeper-1</host><port>9181</port></node>
+        <node><host>clickhouse-keeper-2</host><port>9181</port></node>
+        <node><host>clickhouse-keeper-3</host><port>9181</port></node>
+        <session_timeout_ms>30000</session_timeout_ms>
+        <operation_timeout_ms>10000</operation_timeout_ms>
+    </zookeeper>
+
+    <macros>
+        <shard>01</shard>
+        <replica from_env="CLICKHOUSE_REPLICA"/>
+    </macros>
+
+    <interserver_http_host from_env="CLICKHOUSE_REPLICA"/>
+
+    <!-- Prometheus: http://<replica>:9363/metrics (job clickhouse, observability/scrape.d.ha). -->
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+    </prometheus>
+
+    <!-- Two servers on one machine: smaller caches than the defaults (5 GiB mark cache). -->
+    <mark_cache_size>268435456</mark_cache_size>
+    <max_server_memory_usage_to_ram_ratio>0.25</max_server_memory_usage_to_ram_ratio>
+</clickhouse>
