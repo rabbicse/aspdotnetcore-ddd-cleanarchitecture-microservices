@@ -21,15 +21,21 @@ public static class EventStoreRetry
 
     /// <summary>
     /// A failure that a later attempt can get past: the node is not (or no longer) the leader, the client could not
-    /// find a leader yet, or the connection broke.
+    /// find a leader yet, the node is shutting down or starting ("Server Is Not Ready"), or the connection broke.
     /// </summary>
     public static bool IsTransient(Exception exception) => exception switch
     {
         NotLeaderException => true,
         DiscoveryException => true,
         RpcException { StatusCode: StatusCode.Unavailable } => true,
+        // KurrentDB.Client 1.6.1 does not map the batch append's ServerIsNotReady answer (a leader that is shutting
+        // down sends it) and throws this instead (seen in the leader-stop drill); a repeat is idempotent either way.
+        InvalidOperationException { Message: var message }
+            when message.Contains(ServerIsNotReady, StringComparison.Ordinal) => true,
         _ => false,
     };
+
+    private const string ServerIsNotReady = "Server Is Not Ready";
 
     /// <summary>Runs <paramref name="operation"/>, again after each of <see cref="Delays"/> while it fails transiently.</summary>
     /// <param name="onRetry">Told about each transient failure before the wait (attempt number from 1, the exception).</param>
