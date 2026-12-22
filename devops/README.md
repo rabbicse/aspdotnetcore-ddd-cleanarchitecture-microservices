@@ -202,6 +202,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Second PgBouncer (ha overlay) | 16433 | `KYC_PGBOUNCER_2_PORT` | `pgbouncer-2:6432` |
 | MongoDB members 2 and 3 (ha overlay) | 27118 / 27119 | `KYC_MONGO_2_PORT` / `KYC_MONGO_3_PORT` | `mongo-2:27017` / `mongo-3:27017` |
 | EventStoreDB UI / gRPC | 12113 | `KYC_EVENTSTORE_PORT` | `eventstore:2113` |
+| EventStoreDB nodes 2 and 3 (ha overlay) | 12114 / 12115 | `KYC_EVENTSTORE_2_PORT` / `KYC_EVENTSTORE_3_PORT` | `eventstore-2:2113` / `eventstore-3:2113` |
 | Elasticsearch | 19200 | `KYC_ELASTICSEARCH_PORT` | `elasticsearch:9200` |
 | ClickHouse HTTP / native | 18123 / 19000 | `KYC_CLICKHOUSE_HTTP_PORT` / `KYC_CLICKHOUSE_NATIVE_PORT` | `clickhouse:8123` / `:9000` |
 | OTLP gRPC / HTTP | 14317 / 14318 | `KYC_OTLP_GRPC_PORT` / `KYC_OTLP_HTTP_PORT` | `otel-collector:4317` / `:4318` |
@@ -672,9 +673,9 @@ the consumer group (`kyc-screening` -> `kyc`) or the job (`wallet/wallet-api` ->
 
 ### High availability (the ha overlay)
 
-`devops/scripts/up.sh all ha` replicates the infrastructure (`compose.ha.yml`, then `compose.<overlay>.ha.yml` for
-every chosen overlay that has one); `up.sh all redis scale ha` also runs Redis with Sentinel and several replicas of
-every API and worker. Start it on **fresh volumes** (`down --volumes` first): a single-node Kafka volume has one
+`devops/scripts/up.sh all ha` replicates the infrastructure (`compose.ha.yml`, `compose.eventstore.ha.yml`, then
+`compose.<overlay>.ha.yml` for every chosen overlay that has one); `up.sh all redis scale ha` also runs Redis with
+Sentinel and several replicas of every API and worker. Start it on **fresh volumes** (`down --volumes` first): a single-node Kafka volume has one
 KRaft voter and RF 1 topics, and a MongoDB volume without users cannot take a keyfile. Operations, failover and the
 runbooks: [manual 11.10](../docs/manual/11-operations.md#1110-high-availability-the-ha-overlay).
 
@@ -685,6 +686,7 @@ PostgreSQL  postgres ──WAL──▶ postgres-standby  streaming hot standby 
             Debezium slot screening_cdc        failover slot, synced to the standby (sync_replication_slots)
 MongoDB     mongo, mongo-2, mongo-3            replica set rs0, keyfile + users; KYC writes w=majority
 Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis overlay only); KYC connects through the Sentinels
+EventStore  eventstore, eventstore-2, -3       EventStoreDB 24.10 cluster (gossip, quorum 2 of 3, insecure); KYC: leader
 ```
 
 - **Kafka**: `kafka-init` waits for all three brokers (`KAFKA_EXPECTED_BROKERS=3`), creates every topic with RF 3 and
@@ -716,14 +718,34 @@ Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis ov
   primary through them (no code change). The Sentinels track the nodes by IP address (resolved once at their first
   start): resolving a stopped container's name through Docker's DNS stalls Sentinel into TILT mode and blocks the
   failover. Recreate the Sentinels when `redis` or `redis-2` is recreated.
+- **EventStoreDB** (`compose.eventstore.ha.yml`, added with `ha` whatever the overlays, since the event store is in
+  the base stack): three nodes, cluster size 3, gossip seeds instead of DNS discovery, each advertising its compose
+  name (a restarted container with a new IP rejoins). Insecure like the single node (24.10 supports insecure clusters
+  for development; no certificates). An append is acknowledged once two nodes have it. Small per-node memory: stream
+  existence filter 8 MB and stream info cache 10 000 entries (`EVENTSTORE_HA_*`), about 240 MiB per node against
+  about 490 MiB for the default single node. A node's health check passes only as leader or follower.
+  KYC (API, worker, kyc-migrate) gets `esdb://eventstore:2113,eventstore-2:2113,eventstore-3:2113?tls=false&nodePreference=leader&maxDiscoverAttempts=20&discoveryInterval=500&gossipTimeout=3000`:
+  gossip discovery, every call on the leader (the client sends `requires-leader`, so a follower never answers a
+  read with older data), 10 s of rediscovery while an election runs. `KurrentEventStreamStore` retries a read or
+  append that failed on the leader change (twice, after 250 ms and 1 s; `EventStoreRetry`); a repeated append with
+  the same event ids at the same expected revision is idempotent in EventStoreDB, so a retried write never doubles,
+  and a `WrongExpectedVersion` (optimistic concurrency) is never retried. The publisher's `$all` subscription ends
+  with the old leader and resubscribes from its checkpoint (staged in one transaction with the outbox rows; the
+  outbox id is the event id), so nothing is lost or staged twice. `eventstore-ha-guard` (one-shot) refuses to start
+  the cluster on an existing single-node volume (`kyc-eventstore-data` with data, nodes 2 and 3 empty): the two
+  empty nodes would elect each other and `eventstore` would leave the cluster with its customers.
 - **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
   (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
   `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
   PostgreSQL 19's `pg_stat_recovery` and `pg_stat_lock`. Rules in `observability/alerts-ha/ha.rules.yml` (tests:
-  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`.
+  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`. EventStoreDB's
+  own `/metrics` (job `eventstore`, `scrape.d.ha/eventstore.yml`, `honor_timestamps: false` so a stopped node's
+  series go stale at once) feed `alerts-ha/eventstore.rules.yml` (tests: `eventstore.rules.test.yml`):
+  `EventStoreNodeDown`, `EventStoreNoLeader`, `EventStoreMultipleLeaders`, `EventStoreNodeNotInCluster`,
+  `EventStoreFollowerBehind`.
 - **Maintenance**: `up.sh all ha -- --profile maintenance run --rm pg-maintenance` tunes autovacuum on every
   `outbox_messages` / `inbox_messages` (`autovacuum_parallel_workers`) and `REPACK (CONCURRENTLY)`s the bloated ones.
-- **Not replicated yet**: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker),
+- **Not replicated yet**: Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker),
   Chabi's database URL (still `pgbouncer` only).
 - New secrets in `.env`: `POSTGRES_REPLICATION_PASSWORD`, `POSTGRES_EXPORTER_PASSWORD`, `MONGO_ROOT_PASSWORD`,
   `KYC_MONGO_PASSWORD` (the last two URL-safe).

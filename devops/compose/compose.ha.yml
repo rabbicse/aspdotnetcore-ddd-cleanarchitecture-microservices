@@ -17,7 +17,10 @@
 #             secondaryPreferred (the read model is eventually consistent already; the worker's projections are blind
 #             upserts of the whole state, so a stale read never feeds a write).
 #
-# Not replicated yet (next phase): EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache.
+# EventStoreDB (part of compose.yml too) has a file of its own, compose.eventstore.ha.yml, which the scripts add with
+# "ha": a three-node cluster.
+#
+# Not replicated yet (next phase): Elasticsearch, ClickHouse, MinIO, DistCache.
 #
 # Existing data volumes from a single-node stack do not convert in place (KRaft voters, an RF 1 topic, a MongoDB
 # without users): start the ha overlay on fresh volumes (down --volumes first). See devops/README.md, "High availability".

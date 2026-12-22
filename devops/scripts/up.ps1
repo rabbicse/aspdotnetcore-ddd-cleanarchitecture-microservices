@@ -10,7 +10,8 @@
             | gateway | analytics | audit | observability | loadtest | scale | ha | all
     "scale" runs every API and worker as several replicas (compose.scale.yml plus compose.<overlay>.scale.yml);
             only the gateway keeps a host port, so reach the services through it.
-    "ha"    replicates the infrastructure (compose.ha.yml plus compose.<overlay>.ha.yml): Kafka, PostgreSQL, ...
+    "ha"    replicates the infrastructure (compose.ha.yml, compose.eventstore.ha.yml, compose.<overlay>.ha.yml): Kafka,
+            PostgreSQL, EventStoreDB, ...
             "all" includes neither; add them: .\devops\scripts\up.ps1 all scale ha
     "redis" switches the cache from DistCache (default) to Redis.
     "mssql" implies "postgres" (background jobs always live in PostgreSQL).
@@ -120,6 +121,11 @@ if ($want.analytics -and $want.identity) { $overlays += 'analytics.identity' }
 foreach ($mode in 'ha', 'scale') {
     if (-not $want[$mode]) { continue }
     $overlays += $mode
+    # Parts of the base stack (compose.yml) with a file of their own for this mode: compose.eventstore.ha.yml.
+    foreach ($base in @('eventstore')) {
+        $name = "$base.$mode"
+        if (Test-Path (Join-Path $composeDir "compose.$name.yml")) { $overlays += $name; $want[$name] = $true }
+    }
     foreach ($svc in 'postgres', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'analytics', 'audit', 'observability', 'identity') {
         $name = "$svc.$mode"
         if ($want[$svc] -and (Test-Path (Join-Path $composeDir "compose.$name.yml"))) { $overlays += $name; $want[$name] = $true }

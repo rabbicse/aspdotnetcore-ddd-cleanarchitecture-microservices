@@ -36,7 +36,8 @@ KYC.Worker is a web host only for that (port 8080 in the image).
   extension that `Program.cs` composes. **The customer is event sourced** (ADR 0006): its stream `customer-{id}` in
   EventStoreDB is the source of truth. `KYC.Write.Infrastructure/EventSourcing` holds `IEventStreamStore` (in-memory
   implementation for tests; `KurrentEventStreamStore` on KurrentDB.Client in `KYC.EventStore.EventStoreDB.Infrastructure`,
-  required by both hosts), the event serializer, repository, unit of work, owner reservations, idempotency store and
+  required by both hosts; it retries reads and appends that failed on a leader change, `EventStoreRetry`, so it
+  follows the `ha` overlay's three-node cluster), the event serializer, repository, unit of work, owner reservations, idempotency store and
   index, snapshot reader, the publisher and the legacy import. The relational write database (provider-agnostic
   `ApplicationDbContext`) keeps only `idempotency_keys`, `event_subscription_checkpoints` and the
   `outbox_messages`/`inbox_messages` tables of Mehedi.EventBus.Outbox (plus the renamed `legacy_customers` /

@@ -1,0 +1,174 @@
+# promtool unit tests for eventstore.rules.yml. Run (from devops/observability/alerts-ha):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules eventstore.rules.test.yml
+rule_files:
+  - eventstore.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # The leader (eventstore-3) stops at 5m: its scrape fails and its series go stale; no leader for two minutes (an
+  # election that does not finish), then eventstore-2 becomes leader at 7m. eventstore-2 keeps exporting its old
+  # Follower state, frozen at 7m (value 420 s): only the series with the highest value is its current state.
+  # EventStoreNodeDown fires for eventstore-3 a minute after it went; EventStoreNoLeader fires during the gap and
+  # clears with the new leader; EventStoreNodeNotInCluster never fires (PreLeader, frozen, is not current).
+  - interval: 1m
+    input_series:
+      - series: 'up{job="eventstore", instance="eventstore:2113", node="eventstore"}'
+        values: '1x15'
+      - series: 'up{job="eventstore", instance="eventstore-2:2113", node="eventstore-2"}'
+        values: '1x15'
+      - series: 'up{job="eventstore", instance="eventstore-3:2113", node="eventstore-3"}'
+        values: '1x4 0x11'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-3:2113", node="eventstore-3", name="Node", status="Leader"}'
+        values: '0+60x4 stale'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="Follower"}'
+        values: '0+60x7 420x8'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="PreLeader"}'
+        values: '_x5 300 360 360x8'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="Leader"}'
+        values: '_x7 420+60x8'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore:2113", node="eventstore", name="Node", status="Follower"}'
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EventStoreNodeDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: EventStoreNoLeader
+        exp_alerts: []
+      - eval_time: 6m30s
+        alertname: EventStoreNoLeader
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "EventStoreDB cluster has no leader"
+              description: >-
+                No node has been leader for a minute: KYC cannot append (registrations, updates and screening results
+                fail and are retried by their callers) and the customer-event publisher stops. An election needs two of
+                the three nodes; check which are up (EventStoreNodeDown) and their logs.
+      - eval_time: 9m
+        alertname: EventStoreNoLeader
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: EventStoreNodeDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: eventstore
+              instance: eventstore-3:2113
+              node: eventstore-3
+            exp_annotations:
+              summary: "EventStoreDB node eventstore-3 is down"
+              description: >-
+                Prometheus cannot scrape eventstore-3. Two of three nodes still form a quorum, so KYC keeps writing,
+                but one more loss stops every append (no leader). Start the node again; it rejoins as a follower and copies
+                what it missed from the leader.
+      - eval_time: 15m
+        alertname: EventStoreNodeNotInCluster
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: EventStoreMultipleLeaders
+        exp_alerts: []
+
+  # A short election (under a minute without a leader) does not page.
+  - interval: 15s
+    input_series:
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore:2113", node="eventstore", name="Node", status="Leader"}'
+        values: '0+15x8 stale _x2 180+15x8'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: EventStoreNoLeader
+        exp_alerts: []
+
+  # eventstore-2 was leader before and still exports Leader, frozen at 0, while it is a follower: not a second
+  # leader. From 6m it is leader again while eventstore still is (both values move on): fires a minute later.
+  - interval: 1m
+    input_series:
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore:2113", node="eventstore", name="Node", status="Leader"}'
+        values: '0+60x12'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="Leader"}'
+        values: '0x5 360+60x6'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="Follower"}'
+        values: '0+60x5 300x6'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: EventStoreMultipleLeaders
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: EventStoreMultipleLeaders
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: EventStoreMultipleLeaders
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "2 EventStoreDB nodes report themselves leader"
+              description: >-
+                More than one leader for a minute: a partitioned old leader that has not stepped down, or nodes that do not
+                see each other's gossip. Only the leader with a quorum can commit; compare the nodes' /gossip views.
+
+  # eventstore-2 restarts at 2m and is CatchingUp for 3 minutes, then Follower (no alert); at 10m it falls back to
+  # CatchingUp and stays (alert at 15m). Its earlier states stay exported, frozen.
+  - interval: 1m
+    input_series:
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="CatchingUp"}'
+        values: '_x2 120+60x2 240x5 600+60x7'
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="Follower"}'
+        values: '_x5 300+60x4 540x7'
+      # Entered in the same second as Follower and left at once: a tie that must not count.
+      - series: 'eventstore_statuses{job="eventstore", instance="eventstore-2:2113", node="eventstore-2", name="Node", status="PreReplica"}'
+        values: '_x5 300x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: EventStoreNodeNotInCluster
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: EventStoreNodeNotInCluster
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: EventStoreNodeNotInCluster
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: eventstore
+              instance: eventstore-2:2113
+              node: eventstore-2
+              name: Node
+              status: CatchingUp
+            exp_annotations:
+              summary: "EventStoreDB node eventstore-2 is CatchingUp, not leader or follower"
+              description: >-
+                eventstore-2 has been in state CatchingUp for 5 minutes and does not count towards the
+                quorum. CatchingUp: it copies a large backlog from the leader. Otherwise read its log and /gossip.
+
+  # eventstore-3's writer checkpoint stops at 1 MiB while the leader's grows by 32 MiB a minute.
+  - interval: 1m
+    input_series:
+      - series: 'eventstore_checkpoints{job="eventstore", instance="eventstore:2113", node="eventstore", name="writer", read="non-flushed"}'
+        values: '1048576+33554432x12'
+      - series: 'eventstore_checkpoints{job="eventstore", instance="eventstore-3:2113", node="eventstore-3", name="writer", read="non-flushed"}'
+        values: '1048576x12'
+      # Other checkpoints (index, replication) never count.
+      - series: 'eventstore_checkpoints{job="eventstore", instance="eventstore-3:2113", node="eventstore-3", name="index", read="non-flushed"}'
+        values: '0x12'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: EventStoreFollowerBehind
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: EventStoreFollowerBehind
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: eventstore
+              instance: eventstore-3:2113
+              node: eventstore-3
+              name: writer
+              read: non-flushed
+            exp_annotations:
+              summary: "EventStoreDB node eventstore-3 is 288MiB behind"
+              description: >-
+                eventstore-3's writer checkpoint has trailed the leader's by more than 64 MiB for 5 minutes. It is
+                still a member, but it cannot take over until it has caught up. Look for I/O saturation or a slow network.
