@@ -1,0 +1,98 @@
+# The ha overlay's object storage (after compose.minio.yml and compose.ha.yml): MinIO as a distributed, erasure-coded
+# cluster of four nodes behind HAProxy, which keeps the name "minio" and the host ports, so nothing that talks to
+# object storage changes (KYC's ServiceUrl http://minio:9000, the presigned URLs on http://localhost:19900,
+# minio-init, the console on :19901).
+#
+#   KYC API, minio-init  -> minio:9000  (HAProxy) --least connections--> minio-1..4:9000
+#   browser, mobile app  -> localhost:${MINIO_API_PORT:-19900} (the same HAProxy, presigned URLs)
+#   console              -> localhost:${MINIO_CONSOLE_PORT:-19901} -> minio-1..4:9001 (sticky by source address)
+#
+#   Erasure coding  one erasure set of 4 drives (one per node), default parity EC:2: every object is cut into 2 data
+#                   and 2 parity shards, one shard per node. Reads need 2 shards (read quorum 2); writes need 3,
+#                   because with as many parity as data shards MinIO raises the write quorum to data + 1. So one node
+#                   can be down for reads and writes; with two down reads still work and writes fail
+#                   (XMinioStorageQuorum), until one is back. Storage: 2x the object size.
+#   Healing         objects written while a node was down are queued (MRF) and rewritten to it when it is back; the
+#                   background scanner catches the rest. A replaced, empty drive is healed in full.
+#   Health          HAProxy checks every node on /minio/health/live and takes it out after 2 failures (4 s);
+#                   /minio/health/cluster on any node answers 200 only while the cluster has write quorum.
+#   Metrics         MINIO_PROMETHEUS_AUTH_TYPE=public: the metrics endpoints answer without a token. They are reached
+#                   only on kyc-net (the host ports are bound to 127.0.0.1); Prometheus scrapes the cluster metrics
+#                   through HAProxy (observability/scrape.d.ha/minio.yml) and alerts-ha/minio.rules.yml watches them.
+#
+# The cluster starts on its own volumes (kyc-minio-1-data .. 4); the single-node volume kyc-minio-data is left as it
+# is and used again without ha. Copy its objects over with mc mirror (docs/manual/11-operations.md, "MinIO").
+
+x-ha-minio-node: &minio-node
+  image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
+  networks: [kyc-net]
+  # Every node lists every node; {1...4} is MinIO's own expansion. One drive per node.
+  command: ["server", "http://minio-{1...4}:9000/data", "--console-address", ":9001"]
+  environment:
+    MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in devops/.env}"
+    MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in devops/.env}"
+    MINIO_API_STALE_UPLOADS_EXPIRY: "24h"
+    MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL: "6h"
+    MINIO_PROMETHEUS_AUTH_TYPE: "public"
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/minio/health/live"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 10s
+  restart: unless-stopped
+
+services:
+  minio-1:
+    <<: *minio-node
+    volumes:
+      - kyc-minio-1-data:/data
+  minio-2:
+    <<: *minio-node
+    volumes:
+      - kyc-minio-2-data:/data
+  minio-3:
+    <<: *minio-node
+    volumes:
+      - kyc-minio-3-data:/data
+  minio-4:
+    <<: *minio-node
+    volumes:
+      - kyc-minio-4-data:/data
+
+  # compose.minio.yml's single server becomes the load balancer; it keeps the name, the host ports and therefore
+  # every URL. Config: devops/minio/haproxy.cfg.
+  minio:
+    image: ${MINIO_LB_IMAGE:-haproxy:3.4.10-alpine}
+    command: ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+    environment: !reset {}
+    volumes: !override
+      - ../minio/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      minio-1:
+        condition: service_healthy
+      minio-2:
+        condition: service_healthy
+      minio-3:
+        condition: service_healthy
+      minio-4:
+        condition: service_healthy
+    healthcheck:
+      # 200 while at least one node passes its check (monitor-uri in haproxy.cfg); minio-init then waits for the
+      # cluster itself (mc ready: write quorum).
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/lb/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  kyc-minio-1-data:
+    name: kyc-minio-1-data
+  kyc-minio-2-data:
+    name: kyc-minio-2-data
+  kyc-minio-3-data:
+    name: kyc-minio-3-data
+  kyc-minio-4-data:
+    name: kyc-minio-4-data
