@@ -170,7 +170,7 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     Widget app(SagaState saga, {bool disableAnimations = false}) => MaterialApp(
-      theme: transitTheme,
+      theme: lightTheme,
       home: MediaQuery(
         data: MediaQueryData(disableAnimations: disableAnimations),
         child: Scaffold(

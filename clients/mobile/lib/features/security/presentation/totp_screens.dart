@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 import '../../auth/domain/mfa.dart';
 import 'security_screen.dart';
@@ -147,9 +148,10 @@ class _TotpSetupScreenState extends ConsumerState<TotpSetupScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final setup = widget.setup;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Authenticator app')),
-      body: ContentWidth(
+    return WalletScaffold(
+      appBar: WalletAppBar(title: const Text('Authenticator app')),
+      body: ReadableWidth(
+        maxWidth: maxFormWidth + 48,
         child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -166,30 +168,35 @@ class _TotpSetupScreenState extends ConsumerState<TotpSetupScreen> {
                   Center(
                     child: Container(
                       key: const Key('totpQr'),
-                      decoration: BoxDecoration(color: TransitColors.porcelain, borderRadius: BorderRadius.circular(8)),
+                      // Dark modules on white in both themes: scanners read an inverted code badly.
+                      decoration: BoxDecoration(
+                        color: WalletColors.light.card,
+                        borderRadius: WalletRadii.controlBorder,
+                        border: Border.all(color: context.colors.rule),
+                      ),
                       padding: const EdgeInsets.all(14),
                       child: QrImageView(
                         data: setup.otpauthUri,
                         size: 200,
-                        backgroundColor: TransitColors.porcelain,
+                        backgroundColor: WalletColors.light.card,
                         semanticsLabel: 'QR code for your authenticator app',
-                        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: TransitColors.page),
-                        dataModuleStyle: const QrDataModuleStyle(
+                        eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.square, color: WalletColors.light.fg),
+                        dataModuleStyle: QrDataModuleStyle(
                           dataModuleShape: QrDataModuleShape.square,
-                          color: TransitColors.page,
+                          color: WalletColors.light.fg,
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text(stationCase('Setup key'), style: TransitText.station),
+                  Text('Setup key', style: WalletText.label),
                   Row(
                     children: [
                       Expanded(
                         child: SelectableText(
                           _grouped(setup.secret),
                           key: const Key('totpSecret'),
-                          style: TransitText.mono.copyWith(fontSize: 17, color: TransitColors.porcelain),
+                          style: WalletText.mono.copyWith(fontSize: 17, color: context.colors.fg),
                         ),
                       ),
                       IconButton(
@@ -249,9 +256,10 @@ class RecoveryCodesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Recovery codes')),
-      body: ContentWidth(
+    return WalletScaffold(
+      appBar: WalletAppBar(title: const Text('Recovery codes')),
+      body: ReadableWidth(
+        maxWidth: maxFormWidth + 48,
         child: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(24),
@@ -269,7 +277,7 @@ class RecoveryCodesScreen extends StatelessWidget {
                 child: SelectableText(
                   codes.join('\n'),
                   key: const Key('recoveryCodes'),
-                  style: TransitText.mono.copyWith(fontSize: 16, height: 1.7, color: TransitColors.porcelain),
+                  style: WalletText.mono.copyWith(fontSize: 16, height: 1.7, color: context.colors.fg),
                 ),
               ),
               const SizedBox(height: 8),

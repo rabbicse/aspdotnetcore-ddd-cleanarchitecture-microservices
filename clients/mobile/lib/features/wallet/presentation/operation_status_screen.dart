@@ -5,7 +5,9 @@ import '../../../app/developer_panel.dart';
 import '../../../core/money/money.dart';
 import '../../../core/saga/saga.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/money_widgets.dart';
 import '../../../core/ui/saga_line.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 import '../application/wallet_providers.dart';
 import '../domain/wallet_models.dart';
@@ -42,12 +44,12 @@ class OperationStatusScreen extends ConsumerWidget {
       _Kind.withdrawal => 'Withdrawal',
     };
 
-    return Scaffold(
-      appBar: AppBar(title: Text(title), actions: const [DeveloperButton(), SizedBox(width: 4)]),
-      body: ContentWidth(
-        child: switch (operation.value) {
-          final op? => _OperationView(operation: op, id: _id),
-          null when operation.hasError => ErrorView(
+    return WalletScaffold(
+      appBar: const WalletAppBar(actions: [DeveloperButton()]),
+      body: switch (operation.value) {
+        final op? => _OperationView(operation: op, id: _id, title: title),
+        null when operation.hasError => ReadableWidth(
+          child: ErrorView(
             error: operation.error!,
             onRetry: () => switch (_kind) {
               _Kind.topUp => ref.invalidate(topUpStatusProvider(_id)),
@@ -55,9 +57,9 @@ class OperationStatusScreen extends ConsumerWidget {
               _Kind.withdrawal => ref.invalidate(withdrawalStatusProvider(_id)),
             },
           ),
-          null => const Center(child: CircularProgressIndicator()),
-        },
-      ),
+        ),
+        null => const Center(child: CircularProgressIndicator()),
+      },
     );
   }
 }
@@ -140,78 +142,89 @@ class _Operation {
   final DateTime? updatedOn;
 }
 
-/// The arrival board: the line, the board status (en route, arrived, suspended), the headline and amount, the full
-/// saga line, the service alert with the reason code, and the outcome in words.
+/// The arrival board: a card in the money's colour (the alert colours when it stopped) with the board status, the
+/// headline and the amount on its top, then the full saga line, the service alert with the reason code, the outcome
+/// in words and the operation's id.
 class _OperationView extends StatelessWidget {
-  const _OperationView({required this.operation, required this.id});
+  const _OperationView({required this.operation, required this.id, required this.title});
 
   final _Operation operation;
   final String id;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = context.colors;
     final saga = operation.saga;
     final suspended = saga.outcome == SagaOutcome.suspended;
-    final (boardStatus, boardColor) = switch (saga.outcome) {
-      SagaOutcome.moving => ('En route', TransitColors.porcelain),
-      SagaOutcome.arrived => ('Arrived', TransitColors.porcelain),
-      SagaOutcome.suspended => ('Suspended', TransitColors.scarletText),
+    final (boardStatus, tone) = switch (saga.outcome) {
+      SagaOutcome.moving => ('En route', PillTone.waiting),
+      SagaOutcome.arrived => ('Arrived', PillTone.done),
+      SagaOutcome.suspended => ('Suspended', PillTone.alert),
     };
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+    final ink = suspended ? colors.alertText : colors.tile(saga.line).ink;
+    return BandedScroll(
+      maxWidth: 640,
+      header: BandHeading(title),
       children: [
-        Panel(
-          outline: suspended ? TransitColors.scarlet : TransitColors.control,
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  // The app bar and the headline already name the operation: the chip is the line's ink only.
-                  LineChip(line: saga.line, showLabel: false),
-                  const Spacer(),
-                  Semantics(
-                    liveRegion: true,
-                    label: boardStatus,
-                    child: ExcludeSemantics(
-                      child: Text(
-                        stationCase(boardStatus),
-                        style: TransitText.station.copyWith(color: boardColor, fontSize: 13, letterSpacing: 2),
-                      ),
-                    ),
+        const SizedBox(height: 16),
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: MoneyCard(
+            line: saga.line,
+            alert: suspended,
+            top: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                StatusPill(boardStatus, tone: tone),
+                const SizedBox(height: 10),
+                Semantics(
+                  header: true,
+                  child: Text(operation.headline, style: theme.textTheme.headlineSmall?.copyWith(color: ink)),
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    formatTaka(operation.amount),
+                    maxLines: 1,
+                    style: theme.textTheme.displaySmall?.copyWith(color: ink),
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              const Divider(),
-              const SizedBox(height: 18),
-              Semantics(header: true, child: Text(operation.headline, style: theme.textTheme.headlineSmall)),
-              const SizedBox(height: 6),
-              Text(formatTaka(operation.amount), style: theme.textTheme.displayMedium),
-              const SizedBox(height: 26),
-              SagaLine(saga: saga),
-              if (suspended) ...[
-                const SizedBox(height: 22),
-                ServiceAlert(
-                  title: operation.alertTitle,
-                  children: [
-                    Text(
-                      operation.alert ?? '',
-                      style: TransitText.mono.copyWith(color: TransitColors.porcelain, fontSize: 14),
-                    ),
-                  ],
                 ),
               ],
-              const SizedBox(height: 18),
-              Text(operation.explanation, style: theme.textTheme.bodyLarge),
-              const SizedBox(height: 18),
-              const Divider(),
-              const SizedBox(height: 12),
-              _Meta(label: 'Id', value: id, mono: true),
-              if (operation.updatedOn != null) _Meta(label: 'Updated', value: formatDateTime(operation.updatedOn)),
-            ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SagaLine(saga: saga),
+                if (suspended) ...[
+                  const SizedBox(height: 22),
+                  ServiceAlert(
+                    title: operation.alertTitle,
+                    children: [
+                      Text(operation.alert ?? '', style: WalletText.mono.copyWith(color: colors.fg, fontSize: 14)),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 18),
+                Text(operation.explanation, style: theme.textTheme.bodyLarge),
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 12),
+                LabelledValue(label: 'Id', value: id, mono: true),
+                if (operation.updatedOn != null) ...[
+                  const SizedBox(height: 10),
+                  LabelledValue(
+                    label: 'Updated',
+                    value: formatDateTime(operation.updatedOn),
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
         if (saga.isFinal) ...[
@@ -228,31 +241,4 @@ class _OperationView extends StatelessWidget {
       ],
     );
   }
-}
-
-class _Meta extends StatelessWidget {
-  const _Meta({required this.label, required this.value, this.mono = false});
-
-  final String label;
-  final String value;
-  final bool mono;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 4),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(width: 72, child: Text(stationCase(label), style: TransitText.station)),
-        Expanded(
-          child: SelectableText(
-            value,
-            style: mono
-                ? TransitText.mono
-                : Theme.of(context).textTheme.bodySmall?.copyWith(color: TransitColors.muted),
-          ),
-        ),
-      ],
-    ),
-  );
 }

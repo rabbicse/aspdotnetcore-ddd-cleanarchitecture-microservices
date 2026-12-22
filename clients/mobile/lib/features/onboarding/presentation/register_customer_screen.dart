@@ -4,9 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/developer_panel.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/saga/saga.dart';
+import '../../../core/ui/brand.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/money_widgets.dart';
 import '../../../core/ui/saga_line.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
+import '../../appearance/presentation/theme_button.dart';
 import '../application/onboarding_providers.dart';
 import '../domain/customer.dart';
 import '../domain/kyc_saga.dart';
@@ -89,109 +93,114 @@ class _RegisterCustomerScreenState extends ConsumerState<RegisterCustomerScreen>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dob = _dob;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Open your wallet'),
+    final colors = context.colors;
+    return WalletScaffold(
+      appBar: WalletAppBar(
+        title: const Wordmark(),
         actions: [
+          const ThemeButton(),
           const DeveloperButton(),
           if (widget.onSignOut != null)
             IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout), onPressed: widget.onSignOut),
-          const SizedBox(width: 4),
         ],
       ),
-      body: ContentWidth(
-        child: SafeArea(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-                    children: [
-                      Text(
-                        'Tell us who you are. We check your details before your wallet opens; it usually takes a few seconds.',
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                      const SizedBox(height: 20),
-                      const Panel(
-                        padding: EdgeInsets.fromLTRB(16, 14, 16, 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            LineChip(line: TransitLine.identity, label: 'KYC route'),
-                            SizedBox(height: 14),
-                            SagaLine(saga: plannedKyc),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      TextFormField(
-                        key: const Key('firstName'),
-                        controller: _firstName,
-                        decoration: const InputDecoration(labelText: 'First name'),
-                        textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.next,
-                        validator: _required,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        key: const Key('lastName'),
-                        controller: _lastName,
-                        decoration: const InputDecoration(labelText: 'Last name'),
-                        textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.next,
-                        validator: _required,
-                      ),
-                      const SizedBox(height: 14),
-                      Material(
-                        color: TransitColors.surface,
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.all(Radius.circular(6)),
-                          side: BorderSide(color: TransitColors.control),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: ListTile(
-                          key: const Key('dob'),
-                          leading: const Icon(Icons.cake_outlined),
-                          title: const Text('Date of birth'),
-                          subtitle: Text(
-                            dob == null
-                                ? 'Not set'
-                                : '${dob.day.toString().padLeft(2, '0')}/${dob.month.toString().padLeft(2, '0')}/${dob.year}',
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              color: dob == null ? TransitColors.faint : TransitColors.porcelain,
-                            ),
-                          ),
-                          trailing: const Icon(Icons.edit_calendar_outlined, color: TransitColors.porcelain),
-                          onTap: _pickDob,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _city,
-                        decoration: const InputDecoration(labelText: 'City (optional)'),
-                        textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.next,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _country,
-                        decoration: const InputDecoration(labelText: 'Country (optional)'),
-                        textCapitalization: TextCapitalization.words,
-                      ),
-                    ],
-                  ),
+      body: Form(
+        key: _formKey,
+        child: Column(
+          children: [
+            Expanded(
+              child: BandedScroll(
+                maxWidth: maxFormWidth,
+                header: const BandHeading(
+                  'Open your wallet',
+                  subtitle:
+                      'Tell us who you are. We check your details before your wallet opens; it usually takes a few '
+                      'seconds.',
                 ),
-                // The action stays in reach above the keyboard: a footer, not the end of a long form.
-                DecoratedBox(
-                  decoration: const BoxDecoration(
-                    color: TransitColors.page,
-                    border: Border(top: BorderSide(color: TransitColors.hairline)),
+                lead: MoneyCard(
+                  line: TransitLine.identity,
+                  top: Text(
+                    'KYC route',
+                    style: theme.textTheme.titleMedium?.copyWith(color: colors.tile(TransitLine.identity).ink),
                   ),
+                  child: const SagaLine(saga: plannedKyc),
+                ),
+                children: [
+                  const SizedBox(height: 16),
+                  Panel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextFormField(
+                          key: const Key('firstName'),
+                          controller: _firstName,
+                          decoration: const InputDecoration(labelText: 'First name'),
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          validator: _required,
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          key: const Key('lastName'),
+                          controller: _lastName,
+                          decoration: const InputDecoration(labelText: 'Last name'),
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                          validator: _required,
+                        ),
+                        const SizedBox(height: 16),
+                        Material(
+                          color: colors.field,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: WalletRadii.controlBorder,
+                            side: BorderSide(color: colors.control, width: 1.25),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: ListTile(
+                            key: const Key('dob'),
+                            leading: const Icon(Icons.cake_outlined),
+                            title: const Text('Date of birth'),
+                            subtitle: Text(
+                              dob == null
+                                  ? 'Not set'
+                                  : '${dob.day.toString().padLeft(2, '0')}/${dob.month.toString().padLeft(2, '0')}/${dob.year}',
+                              style: theme.textTheme.bodyLarge?.copyWith(color: dob == null ? colors.muted : colors.fg),
+                            ),
+                            trailing: Icon(Icons.edit_calendar_outlined, color: colors.fg),
+                            onTap: _pickDob,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _city,
+                          decoration: const InputDecoration(labelText: 'City (optional)'),
+                          textCapitalization: TextCapitalization.words,
+                          textInputAction: TextInputAction.next,
+                        ),
+                        const SizedBox(height: 16),
+                        TextFormField(
+                          controller: _country,
+                          decoration: const InputDecoration(labelText: 'Country (optional)'),
+                          textCapitalization: TextCapitalization.words,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // The action stays in reach above the keyboard: a footer, not the end of a long form.
+            Material(
+              color: colors.bar,
+              shape: Border(top: BorderSide(color: colors.rule)),
+              child: SafeArea(
+                top: false,
+                child: ReadableWidth(
+                  maxWidth: maxFormWidth + 40,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (_error != null) ...[FormError(_error!), const SizedBox(height: 12)],
@@ -204,9 +213,9 @@ class _RegisterCustomerScreenState extends ConsumerState<RegisterCustomerScreen>
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

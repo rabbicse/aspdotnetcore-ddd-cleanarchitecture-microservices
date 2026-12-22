@@ -6,6 +6,7 @@ import '../../../core/http/api_exception.dart';
 import '../../../core/idempotency/idempotency_keys.dart';
 import '../../../core/money/money.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 import '../domain/wallet_models.dart';
 import '../domain/wallet_sagas.dart';
@@ -82,50 +83,50 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Withdraw')),
-      body: ContentWidth(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-            children: [
-              Text('Pay out to a bank account.', style: Theme.of(context).textTheme.bodyLarge),
-              const SizedBox(height: 16),
-              const RoutePreview(
-                saga: plannedWithdrawal,
-                title: 'Withdrawal route',
-                note: 'The bank is retried with backoff; a failed payout releases the hold.',
-              ),
-              const SizedBox(height: 24),
-              TextFormField(
-                key: const Key('bankRef'),
-                controller: _bankRef,
-                decoration: const InputDecoration(
-                  labelText: 'Bank account reference',
-                  helperText: 'Demo bank: FAIL-… is declined, FLAKY-… succeeds after retries.',
-                ),
-                autocorrect: false,
-                enableSuggestions: false,
-                textCapitalization: TextCapitalization.characters,
-                style: const TextStyle(
-                  fontFamily: TransitFonts.mono,
-                  fontFeatures: TransitFonts.monoFeatures,
-                  fontSize: 16,
-                ),
-                validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
-              ),
-              const SizedBox(height: 14),
-              AmountField(controller: _amount, maxMinorUnits: widget.wallet.availableBalance),
-              if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
-              const SizedBox(height: 28),
-              FilledButton(
-                key: const Key('submit'),
-                onPressed: _busy ? null : _submit,
-                child: Text(_error == null ? 'Withdraw' : 'Try again'),
-              ),
-            ],
+    return WalletScaffold(
+      appBar: const WalletAppBar(),
+      body: Form(
+        key: _formKey,
+        child: BandedScroll(
+          maxWidth: maxFormWidth,
+          header: const BandHeading('Withdraw', subtitle: 'Pay out to a bank account.'),
+          lead: const RoutePreview(
+            saga: plannedWithdrawal,
+            title: 'Withdrawal route',
+            note: 'The bank is retried with backoff; a failed payout releases the hold.',
           ),
+          children: [
+            const SizedBox(height: 16),
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextFormField(
+                    key: const Key('bankRef'),
+                    controller: _bankRef,
+                    decoration: const InputDecoration(
+                      labelText: 'Bank account reference',
+                      helperText: 'Demo bank: FAIL-… is declined, FLAKY-… succeeds after retries.',
+                    ),
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textCapitalization: TextCapitalization.characters,
+                    style: WalletText.mono.copyWith(fontSize: 16, color: context.colors.fg),
+                    validator: (v) => (v?.trim().isEmpty ?? true) ? 'Required.' : null,
+                  ),
+                  const SizedBox(height: 16),
+                  AmountField(controller: _amount, maxMinorUnits: widget.wallet.availableBalance),
+                  if (_error != null) ...[const SizedBox(height: 16), FormError(_error!)],
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    key: const Key('submit'),
+                    onPressed: _busy ? null : _submit,
+                    child: Text(_error == null ? 'Withdraw' : 'Try again'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

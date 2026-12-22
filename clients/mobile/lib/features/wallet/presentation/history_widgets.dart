@@ -5,6 +5,7 @@ import '../../../core/http/api_exception.dart';
 import '../../../core/money/money.dart';
 import '../../../core/saga/saga.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/money_widgets.dart';
 import '../../../core/ui/saga_line.dart';
 import '../../../core/ui/theme.dart';
 import '../application/wallet_history.dart';
@@ -39,12 +40,7 @@ List<Widget> historyRows<T>({
     return [
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 8),
-        child: Text(
-          empty,
-          key: const Key('historyEmpty'),
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: TransitColors.muted),
-        ),
+        child: Text(empty, key: const Key('historyEmpty'), textAlign: TextAlign.center),
       ),
     ];
   }
@@ -65,7 +61,7 @@ List<Widget> historyRows<T>({
   ];
 }
 
-/// Where an operation stands, as text in an outlined badge: never by colour alone.
+/// Where an operation stands, as a word on a pill: never by colour alone.
 class StatusChip extends StatelessWidget {
   const StatusChip({super.key, required this.label, required this.outcome});
 
@@ -73,21 +69,14 @@ class StatusChip extends StatelessWidget {
   final OperationStatus outcome;
 
   @override
-  Widget build(BuildContext context) {
-    final (border, text) = switch (outcome) {
-      OperationStatus.inProgress => (TransitColors.control, TransitColors.porcelain),
-      OperationStatus.completed => (TransitColors.porcelain, TransitColors.porcelain),
-      OperationStatus.failed => (TransitColors.scarlet, TransitColors.scarletText),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        border: Border.all(color: border, width: outcome == OperationStatus.inProgress ? 1 : 1.25),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(label, style: TransitText.station.copyWith(color: text, letterSpacing: 0.4, fontSize: 11.5)),
-    );
-  }
+  Widget build(BuildContext context) => StatusPill(
+    label,
+    tone: switch (outcome) {
+      OperationStatus.inProgress => PillTone.waiting,
+      OperationStatus.completed => PillTone.done,
+      OperationStatus.failed => PillTone.alert,
+    },
+  );
 }
 
 /// The last six characters: time-ordered ids share their prefix, so the tail tells them apart.
@@ -128,10 +117,16 @@ class BoardRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l = line;
+    final colors = context.colors;
+    // With large text the amount and the status go under the title: beside it they would squeeze it to nothing.
+    final stacked = MediaQuery.textScalerOf(context).scale(16) >= 24;
+    final money = Text(
+      formatSignedTaka(amount),
+      style: WalletText.money.copyWith(color: amount > 0 ? colors.text(TransitLine.moneyIn) : colors.fg),
+    );
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(12),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
         child: Padding(
@@ -139,24 +134,22 @@ class BoardRow extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 7),
-                child: Container(
-                  width: 18,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: l == null ? null : TransitColors.ink(l),
-                    border: l == null ? Border.all(color: TransitColors.faint) : null,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                ),
-              ),
+              IconChip(line: line, size: 38),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: theme.textTheme.titleMedium),
+                    if (stacked) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [money, ?status],
+                      ),
+                    ],
                     if (saga != null) ...[
                       const SizedBox(height: 8),
                       Padding(
@@ -171,17 +164,16 @@ class BoardRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    formatSignedTaka(amount),
-                    style: TransitText.money.copyWith(color: amount > 0 ? TransitColors.green : null),
-                  ),
-                  if (status != null) ...[const SizedBox(height: 6), status!],
-                ],
-              ),
+              if (!stacked) ...[
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    money,
+                    if (status != null) ...[const SizedBox(height: 6), status!],
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -280,16 +272,11 @@ class TopUpTile extends StatelessWidget {
     return InkWell(
       key: Key('topUp-${topUp.topUpId}'),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
         child: Row(
           children: [
-            Container(
-              width: 18,
-              height: 5,
-              decoration: BoxDecoration(color: TransitColors.green, borderRadius: BorderRadius.circular(3)),
-            ),
+            const IconChip(line: TransitLine.moneyIn, size: 38),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -298,10 +285,11 @@ class TopUpTile extends StatelessWidget {
                   Text('Top-up ${formatTaka(topUp.amount)}', style: theme.textTheme.titleMedium),
                   const SizedBox(height: 2),
                   Text(detail, style: theme.textTheme.bodySmall),
+                  const SizedBox(height: 6),
+                  StatusChip(label: label, outcome: topUp.outcome),
                 ],
               ),
             ),
-            StatusChip(label: label, outcome: topUp.outcome),
             if (onCheck != null && !topUp.outcome.isFinal)
               IconButton(
                 key: Key('checkTopUp-${topUp.topUpId}'),

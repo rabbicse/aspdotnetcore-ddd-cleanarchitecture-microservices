@@ -5,7 +5,9 @@ import '../../../app/developer_panel.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/ui/brand.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
+import '../../appearance/presentation/theme_button.dart';
 import '../application/auth_controller.dart';
 import '../domain/mfa.dart';
 import 'forgot_password_screen.dart';
@@ -137,8 +139,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       controller: _code,
       decoration: const InputDecoration(labelText: 'Code'),
       style: theme.textTheme.headlineSmall?.copyWith(
-        fontFamily: TransitFonts.mono,
-        fontFeatures: TransitFonts.monoFeatures,
+        fontFamily: WalletFonts.mono,
+        fontFeatures: WalletFonts.monoFeatures,
         letterSpacing: 4,
       ),
       autofocus: true,
@@ -165,111 +167,110 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final roomy = MediaQuery.sizeOf(context).height >= 720;
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            const Align(
-              alignment: Alignment.centerRight,
-              child: Padding(padding: EdgeInsets.all(4), child: DeveloperButton()),
+    final colors = context.colors;
+    return WalletScaffold(
+      body: Form(
+        key: _formKey,
+        child: BandedScroll(
+          maxWidth: 480,
+          uncovered: 40,
+          header: IconTheme(
+            data: IconThemeData(color: colors.onHeader),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [ThemeButton(), DeveloperButton()]),
+                ),
+                const SizedBox(height: 4),
+                const Center(child: Wordmark(large: true)),
+                // On a short screen the form comes first: the tiles and the tagline step aside.
+                if (roomy) ...[
+                  const SizedBox(height: 20),
+                  const MoneyTrio(),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Top up, send and withdraw, and follow every step to its end.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.onHeaderMuted),
+                  ),
+                ],
+                const SizedBox(height: 8),
+              ],
             ),
-            Expanded(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Center(child: Wordmark(large: true)),
-                          // On a short screen the form comes first: the map and the tagline step aside.
-                          if (roomy) ...[
-                            const SizedBox(height: 20),
-                            const NetworkMap(height: 128),
-                            const SizedBox(height: 12),
-                            Text(
-                              'Top up, send and withdraw, and follow every step to its terminus.',
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ],
-                          const SizedBox(height: 28),
-                          if (_challenge != null)
-                            ..._codeStep(theme)
-                          else ...[
-                            SegmentedButton<bool>(
-                              showSelectedIcon: false,
-                              segments: const [
-                                ButtonSegment(value: false, label: Text('Sign in')),
-                                ButtonSegment(value: true, label: Text('Create account')),
-                              ],
-                              selected: {_creatingAccount},
-                              onSelectionChanged: (selection) => setState(() => _creatingAccount = selection.first),
-                            ),
-                            const SizedBox(height: 20),
-                            if (_creatingAccount) ...[
-                              TextFormField(
-                                controller: _name,
-                                decoration: const InputDecoration(labelText: 'Name (optional)'),
-                                textInputAction: TextInputAction.next,
-                              ),
-                              const SizedBox(height: 14),
-                            ],
-                            TextFormField(
-                              key: const Key('email'),
-                              controller: _email,
-                              decoration: const InputDecoration(labelText: 'Email'),
-                              keyboardType: TextInputType.emailAddress,
-                              autofillHints: const [AutofillHints.email],
-                              textInputAction: TextInputAction.next,
-                              validator: (v) => v != null && v.contains('@') ? null : 'Enter your email address.',
-                            ),
-                            const SizedBox(height: 14),
-                            TextFormField(
-                              key: const Key('password'),
-                              controller: _password,
-                              decoration: const InputDecoration(labelText: 'Password'),
-                              obscureText: true,
-                              autofillHints: const [AutofillHints.password],
-                              onFieldSubmitted: (_) => _submit(),
-                              validator: (v) => v != null && v.length >= 8 ? null : 'At least 8 characters.',
-                            ),
-                            if (!_creatingAccount)
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: TextButton(
-                                  key: const Key('forgotPassword'),
-                                  onPressed: _busy ? null : _forgotPassword,
-                                  child: const Text('Forgot password?'),
-                                ),
-                              ),
-                          ],
-                          if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
-                          const SizedBox(height: 20),
-                          FilledButton(
-                            key: const Key('submit'),
-                            onPressed: _busy ? null : (_challenge != null ? _verify : _submit),
-                            child: _busy
-                                ? const ButtonSpinner()
-                                : Text(
-                                    _challenge != null ? 'Verify' : (_creatingAccount ? 'Create account' : 'Sign in'),
-                                  ),
-                          ),
-                          if (_challenge != null) ...[
-                            const SizedBox(height: 8),
-                            TextButton(onPressed: _busy ? null : _backToPassword, child: const Text('Back')),
-                          ],
-                        ],
+          ),
+          lead: Panel(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_challenge != null)
+                  ..._codeStep(theme)
+                else ...[
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('Sign in')),
+                      ButtonSegment(value: true, label: Text('Create account')),
+                    ],
+                    selected: {_creatingAccount},
+                    onSelectionChanged: (selection) => setState(() => _creatingAccount = selection.first),
+                  ),
+                  const SizedBox(height: 20),
+                  if (_creatingAccount) ...[
+                    TextFormField(
+                      controller: _name,
+                      decoration: const InputDecoration(labelText: 'Name (optional)'),
+                      textInputAction: TextInputAction.next,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  TextFormField(
+                    key: const Key('email'),
+                    controller: _email,
+                    decoration: const InputDecoration(labelText: 'Email'),
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    textInputAction: TextInputAction.next,
+                    validator: (v) => v != null && v.contains('@') ? null : 'Enter your email address.',
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    key: const Key('password'),
+                    controller: _password,
+                    decoration: const InputDecoration(labelText: 'Password'),
+                    obscureText: true,
+                    autofillHints: const [AutofillHints.password],
+                    onFieldSubmitted: (_) => _submit(),
+                    validator: (v) => v != null && v.length >= 8 ? null : 'At least 8 characters.',
+                  ),
+                  if (!_creatingAccount)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        key: const Key('forgotPassword'),
+                        onPressed: _busy ? null : _forgotPassword,
+                        child: const Text('Forgot password?'),
                       ),
                     ),
-                  ),
+                ],
+                if (_error != null) ...[const SizedBox(height: 12), FormError(_error!)],
+                const SizedBox(height: 20),
+                FilledButton(
+                  key: const Key('submit'),
+                  onPressed: _busy ? null : (_challenge != null ? _verify : _submit),
+                  child: _busy
+                      ? const ButtonSpinner()
+                      : Text(_challenge != null ? 'Verify' : (_creatingAccount ? 'Create account' : 'Sign in')),
                 ),
-              ),
+                if (_challenge != null) ...[
+                  const SizedBox(height: 8),
+                  TextButton(onPressed: _busy ? null : _backToPassword, child: const Text('Back')),
+                ],
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

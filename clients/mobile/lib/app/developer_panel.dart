@@ -74,7 +74,7 @@ class DeveloperPanel extends ConsumerWidget {
                     Text(
                       '$calls ${calls == 1 ? 'call' : 'calls'} and $pushes ${pushes == 1 ? 'push' : 'pushes'}, '
                       'newest first. Bodies, tokens and passwords are never recorded.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: TransitColors.muted),
+                      style: theme.textTheme.bodySmall?.copyWith(color: context.colors.muted),
                     ),
                     const SizedBox(height: 12),
                     const Wrap(
@@ -141,9 +141,9 @@ class _EntryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const mono = TransitText.mono;
+    const mono = WalletText.mono;
     final statusText = entry.error ?? entry.status?.toString();
-    final statusColor = entry.failed ? TransitColors.scarletText : TransitColors.porcelain;
+    final statusColor = entry.failed ? context.colors.alertText : context.colors.fg;
     return Semantics(
       container: true,
       label: _semantics,
@@ -166,7 +166,7 @@ class _EntryRow extends StatelessWidget {
                       children: [
                         Text(
                           entry.method,
-                          style: mono.copyWith(color: TransitColors.porcelain, fontWeight: FontWeight.w600),
+                          style: mono.copyWith(color: context.colors.fg, fontWeight: FontWeight.w600),
                         ),
                         if (statusText != null) ...[
                           const SizedBox(width: 10),
@@ -177,18 +177,18 @@ class _EntryRow extends StatelessWidget {
                         ],
                         if (entry.elapsedMs != null) ...[
                           const SizedBox(width: 10),
-                          Text('${entry.elapsedMs} ms', style: mono.copyWith(color: TransitColors.faint)),
+                          Text('${entry.elapsedMs} ms', style: mono.copyWith(color: context.colors.muted)),
                         ],
                         if (entry.replayed) ...[
                           const SizedBox(width: 10),
-                          Text('replayed', style: mono.copyWith(color: TransitColors.porcelain)),
+                          Text('replayed', style: mono.copyWith(color: context.colors.fg)),
                         ],
                         const Spacer(),
-                        Text(_clock(entry.at), style: mono.copyWith(color: TransitColors.faint)),
+                        Text(_clock(entry.at), style: mono.copyWith(color: context.colors.muted)),
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text(entry.target, style: mono.copyWith(color: TransitColors.porcelain)),
+                    Text(entry.target, style: mono.copyWith(color: context.colors.fg)),
                     if (entry.detail != null && entry.detail!.isNotEmpty) _Meta(label: null, value: entry.detail!),
                     if (entry.idempotencyKey != null) _Meta(label: 'Idempotency-Key', value: entry.idempotencyKey!),
                     if (entry.correlationId != null) _Meta(label: 'X-Correlation-Id', value: entry.correlationId!),
@@ -226,12 +226,12 @@ class _Meta extends StatelessWidget {
           if (label != null)
             TextSpan(
               text: '$label  ',
-              style: const TextStyle(color: TransitColors.faint),
+              style: TextStyle(color: context.colors.muted),
             ),
           TextSpan(text: value),
         ],
       ),
-      style: TransitText.mono,
+      style: WalletText.mono,
     ),
   );
 }
@@ -250,8 +250,8 @@ class _LineDot extends StatelessWidget {
       height: 12,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: l == null ? Colors.transparent : TransitColors.ink(l),
-        border: Border.all(color: l == null ? TransitColors.faint : TransitColors.page, width: l == null ? 1.5 : 2),
+        color: l == null ? Colors.transparent : context.colors.line(l),
+        border: Border.all(color: l == null ? context.colors.muted : context.colors.page, width: l == null ? 1.5 : 2),
       ),
     );
   }

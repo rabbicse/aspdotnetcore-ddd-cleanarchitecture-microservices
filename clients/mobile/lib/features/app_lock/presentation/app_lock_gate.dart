@@ -48,7 +48,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final lock = ref.watch(appLockProvider);
     // Until the setting is read, show nothing of the app (it may be locked).
-    if (lock.isLoading && !lock.hasValue) return const ColoredBox(color: TransitColors.page);
+    if (lock.isLoading && !lock.hasValue) return ColoredBox(color: context.colors.page);
     final locked = lock.value?.locked ?? false;
     return Stack(
       fit: StackFit.expand,
@@ -102,7 +102,7 @@ class _LockScreenState extends ConsumerState<_LockScreen> {
     final theme = Theme.of(context);
     return Material(
       key: const Key('appLock'),
-      color: TransitColors.page,
+      color: context.colors.page,
       child: SafeArea(
         child: Center(
           child: Padding(
@@ -110,7 +110,11 @@ class _LockScreenState extends ConsumerState<_LockScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const InterchangeMark(size: 64),
+                // The mark is drawn for the header's colours: it sits on a disc of them.
+                DecoratedBox(
+                  decoration: BoxDecoration(gradient: context.colors.header, shape: BoxShape.circle),
+                  child: const Padding(padding: EdgeInsets.all(18), child: WalletMark(size: 52)),
+                ),
                 const SizedBox(height: 20),
                 Semantics(header: true, child: Text('$productName is locked', style: theme.textTheme.headlineSmall)),
                 const SizedBox(height: 8),
@@ -124,7 +128,7 @@ class _LockScreenState extends ConsumerState<_LockScreen> {
                   Text(
                     _error!,
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: TransitColors.scarletText),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: context.colors.alertText),
                   ),
                 ],
                 const SizedBox(height: 28),

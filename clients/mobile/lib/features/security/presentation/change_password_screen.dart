@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/shell.dart';
 import '../../auth/presentation/forgot_password_screen.dart';
 import 'security_screen.dart';
 
@@ -52,9 +53,10 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Change password')),
-      body: ContentWidth(
+    return WalletScaffold(
+      appBar: WalletAppBar(title: const Text('Change password')),
+      body: ReadableWidth(
+        maxWidth: maxFormWidth + 48,
         child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),

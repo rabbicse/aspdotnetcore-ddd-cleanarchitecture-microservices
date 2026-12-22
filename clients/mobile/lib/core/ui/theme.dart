@@ -128,7 +128,7 @@ ThemeData buildWalletTheme(WalletColors c) {
     outline: c.control,
     outlineVariant: c.rule,
     shadow: c.shadow,
-    scrim: const Color(0x99060318),
+    scrim: const Color(0x99021410),
     inverseSurface: c.fg,
     onInverseSurface: c.page,
     inversePrimary: c.onSelected,
@@ -194,13 +194,8 @@ ThemeData buildWalletTheme(WalletColors c) {
         shape: const WidgetStatePropertyAll(_shape),
         textStyle: WidgetStatePropertyAll(text.labelLarge),
         elevation: const WidgetStatePropertyAll(0),
-        // The fill is drawn by the background builder: it is a gradient in the dark theme.
-        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-        backgroundBuilder: (context, states, child) => DecoratedBox(
-          decoration: states.contains(WidgetState.disabled)
-              ? BoxDecoration(color: c.raised)
-              : BoxDecoration(gradient: c.action),
-          child: child,
+        backgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled) ? c.raised : c.action,
         ),
         foregroundColor: unlessDisabled(c.onAction),
         iconColor: unlessDisabled(c.onAction),
@@ -233,15 +228,13 @@ ThemeData buildWalletTheme(WalletColors c) {
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
-      style: ButtonStyle(
-        minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-        overlayColor: press,
-      ),
+      style: ButtonStyle(minimumSize: const WidgetStatePropertyAll(Size(48, 48)), overlayColor: press),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
-        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+        // Room above and below for a label that wraps under large text.
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
         textStyle: WidgetStatePropertyAll(text.labelLarge?.copyWith(fontSize: 14.5)),
         shape: const WidgetStatePropertyAll(_shape),
         side: WidgetStatePropertyAll(BorderSide(color: c.control)),
@@ -360,7 +353,7 @@ ThemeData buildWalletTheme(WalletColors c) {
     datePickerTheme: DatePickerThemeData(
       backgroundColor: c.card,
       surfaceTintColor: Colors.transparent,
-      headerBackgroundColor: c.tile(TransitLine.identity).fill.colors.first,
+      headerBackgroundColor: c.tile(TransitLine.identity).fill,
       headerForegroundColor: c.tile(TransitLine.identity).ink,
       dividerColor: c.rule,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(24))),

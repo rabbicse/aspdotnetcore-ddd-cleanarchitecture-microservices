@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/saga/saga.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/money_widgets.dart';
 import '../../../core/ui/saga_line.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 import '../application/onboarding_providers.dart';
 import '../domain/customer.dart';
@@ -54,7 +56,7 @@ class _Padded extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [child]);
+  Widget build(BuildContext context) => BandedScroll(header: const BandHeading('Your wallet'), lead: child);
 }
 
 /// The identity line suspended at Rejected, with the reason as a service alert.
@@ -67,20 +69,26 @@ class KycRejectedPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final reason = customer.rejectionReason;
-    return Panel(
-      outline: TransitColors.scarlet,
+    return MoneyCard(
+      line: TransitLine.identity,
+      alert: true,
+      top: Semantics(
+        header: true,
+        child: Text(
+          'We could not verify you',
+          style: theme.textTheme.titleLarge?.copyWith(color: context.colors.alertText),
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Semantics(header: true, child: Text('We could not verify you', style: theme.textTheme.titleLarge)),
-          const SizedBox(height: 20),
           SagaLine(saga: kycSaga(customer)),
           const SizedBox(height: 16),
           ServiceAlert(
             title: 'Suspended at screening',
             children: [
               if (reason != null)
-                Text(reason, style: TransitText.mono.copyWith(color: TransitColors.porcelain, fontSize: 14))
+                Text(reason, style: WalletText.mono.copyWith(color: context.colors.fg, fontSize: 14))
               else
                 Text('Your application was not approved.', style: theme.textTheme.bodyMedium),
             ],
@@ -104,26 +112,32 @@ class KycLinePanel extends ConsumerWidget {
     final theme = Theme.of(context);
     final customer = ref.watch(customerProvider(customerId)).value;
     final saga = kycSaga(customer);
-    final (title, detail) = switch (saga.outcome) {
-      SagaOutcome.arrived => ('Verified', 'KYC verified who you are. Your wallet is open.'),
-      SagaOutcome.suspended => ('Rejected', customer?.rejectionReason ?? 'Your application was not approved.'),
-      SagaOutcome.moving when customer == null => ('Registered', 'KYC is recording your registration.'),
-      SagaOutcome.moving => ('Screening', 'Your name is being screened. This takes a few seconds.'),
+    final (title, detail, tone) = switch (saga.outcome) {
+      SagaOutcome.arrived => ('Verified', 'KYC verified who you are. Your wallet is open.', PillTone.done),
+      SagaOutcome.suspended => (
+        'Rejected',
+        customer?.rejectionReason ?? 'Your application was not approved.',
+        PillTone.alert,
+      ),
+      SagaOutcome.moving when customer == null => (
+        'Registered',
+        'KYC is recording your registration.',
+        PillTone.waiting,
+      ),
+      SagaOutcome.moving => ('Screening', 'Your name is being screened. This takes a few seconds.', PillTone.waiting),
     };
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const LineChip(line: TransitLine.identity, label: 'KYC'),
-              const Spacer(),
-              Text(
-                stationCase(title),
-                style: TransitText.station.copyWith(
-                  color: saga.outcome == SagaOutcome.suspended ? TransitColors.scarletText : TransitColors.porcelain,
-                ),
-              ),
+              StatusPill(title, tone: tone),
             ],
           ),
           const SizedBox(height: 16),

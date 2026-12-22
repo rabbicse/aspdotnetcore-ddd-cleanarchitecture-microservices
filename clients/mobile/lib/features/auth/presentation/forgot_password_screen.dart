@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 
 /// Step one of a password reset: Chabi emails a reset token. Pops with a message for the sign-in screen once the
@@ -56,9 +57,10 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Reset password')),
-      body: ContentWidth(
+    return WalletScaffold(
+      appBar: WalletAppBar(title: const Text('Reset password')),
+      body: ReadableWidth(
+        maxWidth: maxFormWidth + 48,
         child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -160,9 +162,10 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('New password')),
-      body: ContentWidth(
+    return WalletScaffold(
+      appBar: WalletAppBar(title: const Text('New password')),
+      body: ReadableWidth(
+        maxWidth: maxFormWidth + 48,
         child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -180,7 +183,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                     key: const Key('resetToken'),
                     controller: _token,
                     decoration: const InputDecoration(labelText: 'Reset token', hintText: 'chp_…'),
-                    style: const TextStyle(fontFamily: TransitFonts.mono, fontFeatures: TransitFonts.monoFeatures),
+                    style: const TextStyle(fontFamily: WalletFonts.mono, fontFeatures: WalletFonts.monoFeatures),
                     autocorrect: false,
                     enableSuggestions: false,
                     validator: (v) => v != null && v.trim().isNotEmpty ? null : 'Paste the token from the email.',

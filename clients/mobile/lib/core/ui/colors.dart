@@ -2,29 +2,30 @@ import 'package:flutter/material.dart';
 
 import '../saga/saga.dart';
 
-/// The colours of one kind of money on a tile, a chip or a board: the fill, the text on it, and the icon chip.
+/// The colours of one kind of money on a tile, a chip or a board: the fill, the text on it, and the icon chip. Tiles
+/// are flat: one colour each.
 @immutable
 class MoneyTile {
   const MoneyTile({required this.fill, required this.ink, required this.chip, required this.onChip});
 
-  final Gradient fill;
+  final Color fill;
 
   /// Text and icons straight on [fill].
   final Color ink;
 
   /// The icon chip, on a tile and in a list row.
-  final Gradient chip;
+  final Color chip;
   final Color onChip;
 
   static MoneyTile lerp(MoneyTile a, MoneyTile b, double t) => MoneyTile(
-    fill: Gradient.lerp(a.fill, b.fill, t)!,
+    fill: Color.lerp(a.fill, b.fill, t)!,
     ink: Color.lerp(a.ink, b.ink, t)!,
-    chip: Gradient.lerp(a.chip, b.chip, t)!,
+    chip: Color.lerp(a.chip, b.chip, t)!,
     onChip: Color.lerp(a.onChip, b.onChip, t)!,
   );
 }
 
-/// Every colour of the app, once per theme: [light] (Daylight) and [dark] (Film colours). Widgets read them with
+/// Every colour of the app, once per theme: "Pine and mint", [light] and [dark]. Widgets read them with
 /// `context.colors`; nothing else picks a hex value. The pairs used for text are checked for WCAG AA in
 /// `test/core/theme_test.dart`.
 @immutable
@@ -32,20 +33,21 @@ class WalletColors extends ThemeExtension<WalletColors> {
   const WalletColors({
     required this.brightness,
     required this.page,
-    required this.pageWash,
-    required this.pageWashLow,
     required this.header,
     required this.headerEnd,
-    required this.headerFade,
     required this.onHeader,
     required this.onHeaderMuted,
     required this.bar,
+    required this.barSelected,
     required this.onBarSelected,
+    required this.railSelected,
+    required this.onRailSelected,
     required this.card,
     required this.raised,
     required this.field,
     required this.rule,
     required this.control,
+    required this.track,
     required this.fg,
     required this.fgSecondary,
     required this.muted,
@@ -72,20 +74,21 @@ class WalletColors extends ThemeExtension<WalletColors> {
   final Brightness brightness;
   final Color page;
 
-  /// Two soft washes over the page, top right and bottom left (clear in the light theme).
-  final Color pageWash;
-  final Color pageWashLow;
-
-  /// The top bar, then the band that goes on from [headerEnd] to [headerFade] behind the first card.
+  /// The shell: the top bar's gradient, then [headerEnd], the solid band that goes on behind the first card (and the
+  /// side rail on a tablet).
   final Gradient header;
   final Color headerEnd;
-  final Color headerFade;
   final Color onHeader;
   final Color onHeaderMuted;
 
-  /// The bottom bar.
+  /// The bottom bar, and the pill behind its selected item.
   final Color bar;
+  final Color barSelected;
   final Color onBarSelected;
+
+  /// The selected item of the side rail (on the shell colour).
+  final Color railSelected;
+  final Color onRailSelected;
 
   final Color card;
   final Color raised;
@@ -95,12 +98,15 @@ class WalletColors extends ThemeExtension<WalletColors> {
   /// Input and control edges: 3:1 on the card (WCAG 1.4.11).
   final Color control;
 
+  /// The way ahead on a saga line.
+  final Color track;
+
   final Color fg;
   final Color fgSecondary;
   final Color muted;
 
   /// The primary button.
-  final Gradient action;
+  final Color action;
   final Color onAction;
 
   /// A selected segment, switch, checkbox and the focus edge.
@@ -134,161 +140,179 @@ class WalletColors extends ThemeExtension<WalletColors> {
   Color line(TransitLine line) => lines[line]!;
   Color text(TransitLine line) => moneyText[line]!;
 
-  static LinearGradient _g(Color a, Color b, [Alignment begin = const Alignment(-1, -0.7)]) =>
-      LinearGradient(begin: begin, end: Alignment(-begin.x, -begin.y), colors: [a, b]);
-  static LinearGradient _flat(Color c) => _g(c, c);
+  /// The balance card's sweep: 118 degrees, three stops.
+  static const _balanceBegin = Alignment(-1, -0.53);
+  static const _balanceEnd = Alignment(1, 0.53);
 
-  static final light = WalletColors(
+  static const light = WalletColors(
     brightness: Brightness.light,
-    page: const Color(0xFFEEF5F6),
-    pageWash: const Color(0x00EEF5F6),
-    pageWashLow: const Color(0x00EEF5F6),
-    header: const LinearGradient(
-      begin: Alignment(0.3, -1),
-      end: Alignment(-0.3, 1),
-      colors: [Color(0xFF0B6A6E), Color(0xFF09596A)],
+    page: Color(0xFFF1F7F4),
+    header: LinearGradient(
+      begin: Alignment(-0.35, -1),
+      end: Alignment(0.35, 1),
+      colors: [Color(0xFF0B4D3C), Color(0xFF0E6B52)],
     ),
-    headerEnd: const Color(0xFF09596A),
-    headerFade: const Color(0xFF084A5C),
-    onHeader: const Color(0xFFFFFFFF),
-    onHeaderMuted: const Color(0xFFCFEAEA),
-    bar: const Color(0xFFFFFFFF),
-    onBarSelected: const Color(0xFF084A5C),
-    card: const Color(0xFFFFFFFF),
-    raised: const Color(0xFFE2EEF0),
-    field: const Color(0xFFF5FAFB),
-    rule: const Color(0xFFD7E5E8),
-    control: const Color(0xFF6C8B94),
-    fg: const Color(0xFF0C2B33),
-    fgSecondary: const Color(0xFF3B5860),
-    muted: const Color(0xFF4F6C75),
-    action: _flat(const Color(0xFF084A5C)),
-    onAction: const Color(0xFFFFFFFF),
-    selected: const Color(0xFF084A5C),
-    onSelected: const Color(0xFFFFFFFF),
-    balance: const LinearGradient(
-      begin: Alignment(-1, -0.7),
-      end: Alignment(1, 0.7),
-      colors: [Color(0xFF0A7F78), Color(0xFF0B6F9C), Color(0xFF3257CF)],
+    headerEnd: Color(0xFF0E6B52),
+    onHeader: Color(0xFFFFFFFF),
+    onHeaderMuted: Color(0xFFD3EDE2),
+    bar: Color(0xFFFFFFFF),
+    barSelected: Color(0xFFD6F1E5),
+    onBarSelected: Color(0xFF0B4D3C),
+    railSelected: Color(0xFFFFFFFF),
+    onRailSelected: Color(0xFF0B4D3C),
+    card: Color(0xFFFFFFFF),
+    raised: Color(0xFFE3F0EA),
+    field: Color(0xFFF7FBF9),
+    rule: Color(0xFFD3E5DC),
+    control: Color(0xFF6A8C7F),
+    track: Color(0xFFB9D3C8),
+    fg: Color(0xFF0F2A22),
+    fgSecondary: Color(0xFF3A5A4E),
+    muted: Color(0xFF4D6B60),
+    action: Color(0xFF0B6B50),
+    onAction: Color(0xFFFFFFFF),
+    selected: Color(0xFF0B6B50),
+    onSelected: Color(0xFFFFFFFF),
+    balance: LinearGradient(
+      begin: _balanceBegin,
+      end: _balanceEnd,
+      colors: [Color(0xFF0B5E47), Color(0xFF0C7A66), Color(0xFF16708C)],
       stops: [0, 0.6, 1],
     ),
-    onBalance: const Color(0xFFFFFFFF),
+    onBalance: Color(0xFFFFFFFF),
     tiles: {
       TransitLine.moneyIn: MoneyTile(
-        fill: _flat(const Color(0xFFD3F5E5)),
-        ink: const Color(0xFF064B34),
-        chip: _flat(const Color(0xFF0C9F6E)),
-        onChip: const Color(0xFFFFFFFF),
+        fill: Color(0xFFD9F4E6),
+        ink: Color(0xFF0B4A33),
+        chip: Color(0xFF10966A),
+        onChip: Color(0xFFFFFFFF),
       ),
       TransitLine.transfer: MoneyTile(
-        fill: _flat(const Color(0xFFFFE9BD)),
-        ink: const Color(0xFF5C3500),
-        chip: _flat(const Color(0xFFF5A524)),
-        onChip: const Color(0xFF3D2000),
+        fill: Color(0xFFFDEBC8),
+        ink: Color(0xFF5A3600),
+        chip: Color(0xFFE59A12),
+        onChip: Color(0xFF2E1A00),
       ),
       TransitLine.withdrawal: MoneyTile(
-        fill: _flat(const Color(0xFFDBE5FF)),
-        ink: const Color(0xFF17317F),
-        chip: _flat(const Color(0xFF3867F0)),
-        onChip: const Color(0xFFFFFFFF),
+        fill: Color(0xFFDCEBFB),
+        ink: Color(0xFF123E73),
+        chip: Color(0xFF2F7BD8),
+        onChip: Color(0xFFFFFFFF),
       ),
       TransitLine.identity: MoneyTile(
-        fill: _flat(const Color(0xFFF1E0FA)),
-        ink: const Color(0xFF4F1C73),
-        chip: _flat(const Color(0xFF9A4BCB)),
-        onChip: const Color(0xFFFFFFFF),
+        fill: Color(0xFFEEE3FB),
+        ink: Color(0xFF43217A),
+        chip: Color(0xFF8A55D6),
+        onChip: Color(0xFFFFFFFF),
       ),
     },
-    lines: const {
-      TransitLine.moneyIn: Color(0xFF0C9F6E),
-      TransitLine.transfer: Color(0xFFD97F00),
-      TransitLine.withdrawal: Color(0xFF3867F0),
-      TransitLine.identity: Color(0xFF9A4BCB),
+    lines: {
+      TransitLine.moneyIn: Color(0xFF10966A),
+      TransitLine.transfer: Color(0xFFC77A00),
+      TransitLine.withdrawal: Color(0xFF2F7BD8),
+      TransitLine.identity: Color(0xFF8A55D6),
     },
-    onLine: const Color(0xFFFFFFFF),
-    moneyText: const {
-      TransitLine.moneyIn: Color(0xFF08744C),
-      TransitLine.transfer: Color(0xFF8A5200),
-      TransitLine.withdrawal: Color(0xFF2B52CC),
-      TransitLine.identity: Color(0xFF7A34A8),
+    onLine: Color(0xFFFFFFFF),
+    moneyText: {
+      TransitLine.moneyIn: Color(0xFF0A7350),
+      TransitLine.transfer: Color(0xFF8A5300),
+      TransitLine.withdrawal: Color(0xFF1F5FB0),
+      TransitLine.identity: Color(0xFF6C3BB8),
     },
-    done: const Color(0xFFD3F5E5),
-    onDone: const Color(0xFF065F41),
-    waiting: const Color(0xFFFFE9BD),
-    onWaiting: const Color(0xFF5C3500),
-    alert: const Color(0xFFD92D3A),
-    alertText: const Color(0xFFB3202C),
-    alertGround: const Color(0xFFFDE3E5),
-    shadow: const Color(0x1A083C4A),
+    done: Color(0xFFD9F4E6),
+    onDone: Color(0xFF0B4A33),
+    waiting: Color(0xFFFDEBC8),
+    onWaiting: Color(0xFF5A3600),
+    alert: Color(0xFFC8283A),
+    alertText: Color(0xFFB3202C),
+    alertGround: Color(0xFFFDE3E5),
+    shadow: Color(0x1A0B4D3C),
   );
 
-  static final dark = WalletColors(
+  static const dark = WalletColors(
     brightness: Brightness.dark,
-    page: const Color(0xFF1D1640),
-    pageWash: const Color(0xFF5B2A86),
-    pageWashLow: const Color(0xFF124A6E),
-    // The purple wash runs down from the top right, as in the films.
-    header: const LinearGradient(
-      begin: Alignment(0.9, -1),
-      end: Alignment(-0.6, 1),
-      colors: [Color(0xFF5B2A86), Color(0xFF4C2578)],
+    page: Color(0xFF08201A),
+    header: LinearGradient(
+      begin: Alignment(-0.35, -1),
+      end: Alignment(0.35, 1),
+      colors: [Color(0xFF051713), Color(0xFF0A2A22)],
     ),
-    headerEnd: const Color(0xFF4C2578),
-    headerFade: const Color(0x004C2578),
-    onHeader: const Color(0xFFFBF8FF),
-    onHeaderMuted: const Color(0xFFDDD5F5),
-    bar: const Color(0xFF170F38),
-    onBarSelected: const Color(0xFFFFC24A),
-    card: const Color(0xFF2E2558),
-    raised: const Color(0xFF3B3070),
-    field: const Color(0xFF191233),
-    rule: const Color(0xFF463A86),
-    control: const Color(0xFF8F82D0),
-    fg: const Color(0xFFFBF8FF),
-    fgSecondary: const Color(0xFFDDD5F5),
-    muted: const Color(0xFFBDB3E0),
-    action: _g(const Color(0xFFFFCF3F), const Color(0xFFFF9A3D)),
-    onAction: const Color(0xFF2A1400),
-    selected: const Color(0xFFA78BFA),
-    onSelected: const Color(0xFF1B0F3A),
-    balance: const LinearGradient(
-      begin: Alignment(-1, -0.7),
-      end: Alignment(1, 0.7),
-      colors: [Color(0xFFFFD23F), Color(0xFFFF8A3D), Color(0xFFFF6A80)],
-      stops: [0, 0.55, 1],
+    headerEnd: Color(0xFF0A2A22),
+    onHeader: Color(0xFFFFFFFF),
+    onHeaderMuted: Color(0xFFB5D8CA),
+    bar: Color(0xFF0F2E26),
+    barSelected: Color(0xFF5EE6B0),
+    onBarSelected: Color(0xFF052219),
+    railSelected: Color(0xFF5EE6B0),
+    onRailSelected: Color(0xFF052219),
+    card: Color(0xFF0F2E26),
+    raised: Color(0xFF173B32),
+    field: Color(0xFF0A231D),
+    rule: Color(0xFF21493E),
+    control: Color(0xFF5F9A86),
+    track: Color(0xFF2C5A4D),
+    fg: Color(0xFFEEFAF5),
+    fgSecondary: Color(0xFFC0E0D3),
+    muted: Color(0xFF8FB8A8),
+    action: Color(0xFF5EE6B0),
+    onAction: Color(0xFF052219),
+    selected: Color(0xFF5EE6B0),
+    onSelected: Color(0xFF052219),
+    balance: LinearGradient(
+      begin: _balanceBegin,
+      end: _balanceEnd,
+      colors: [Color(0xFF5EE6B0), Color(0xFF3CCFD1), Color(0xFF5AA9EE)],
+      stops: [0, 0.6, 1],
     ),
-    onBalance: const Color(0xFF2A0F16),
+    onBalance: Color(0xFF04201A),
     tiles: {
-      TransitLine.moneyIn: _film(const Color(0xFF3FE08F), const Color(0xFF1FD3DC)),
-      TransitLine.transfer: _film(const Color(0xFFFFCF3F), const Color(0xFFFF9A3D)),
-      TransitLine.withdrawal: _film(const Color(0xFF5FB4FF), const Color(0xFFA98BFF)),
-      TransitLine.identity: _film(const Color(0xFFFF9AD8), const Color(0xFFC49BFF)),
+      TransitLine.moneyIn: MoneyTile(
+        fill: Color(0xFF123A2E),
+        ink: Color(0xFF9DF0C9),
+        chip: Color(0xFF34D39A),
+        onChip: Color(0xFF062218),
+      ),
+      TransitLine.transfer: MoneyTile(
+        fill: Color(0xFF3D2C10),
+        ink: Color(0xFFFFD991),
+        chip: Color(0xFFF5B03A),
+        onChip: Color(0xFF2A1800),
+      ),
+      TransitLine.withdrawal: MoneyTile(
+        fill: Color(0xFF142E4F),
+        ink: Color(0xFFA9D2FF),
+        chip: Color(0xFF5AA6FF),
+        onChip: Color(0xFF04182F),
+      ),
+      TransitLine.identity: MoneyTile(
+        fill: Color(0xFF2E1F4D),
+        ink: Color(0xFFD9C6FF),
+        chip: Color(0xFFB08CFF),
+        onChip: Color(0xFF1A0B38),
+      ),
     },
-    lines: const {
-      TransitLine.moneyIn: Color(0xFF2FE0A0),
-      TransitLine.transfer: Color(0xFFFFB52E),
-      TransitLine.withdrawal: Color(0xFF6AACFF),
-      TransitLine.identity: Color(0xFFF58BD0),
+    lines: {
+      TransitLine.moneyIn: Color(0xFF34D39A),
+      TransitLine.transfer: Color(0xFFF5B03A),
+      TransitLine.withdrawal: Color(0xFF5AA6FF),
+      TransitLine.identity: Color(0xFFB08CFF),
     },
-    onLine: const Color(0xFF1B0F3A),
-    moneyText: const {
-      TransitLine.moneyIn: Color(0xFF4CF0B2),
-      TransitLine.transfer: Color(0xFFFFC24A),
-      TransitLine.withdrawal: Color(0xFF9CC8FF),
-      TransitLine.identity: Color(0xFFFFA6DA),
+    onLine: Color(0xFF052219),
+    moneyText: {
+      TransitLine.moneyIn: Color(0xFF5FE3B0),
+      TransitLine.transfer: Color(0xFFFFC864),
+      TransitLine.withdrawal: Color(0xFF8EC2FF),
+      TransitLine.identity: Color(0xFFC9AEFF),
     },
-    done: const Color(0xFF1B5752),
-    onDone: const Color(0xFF9AF7D2),
-    waiting: const Color(0xFF5B3C2C),
-    onWaiting: const Color(0xFFFFD78A),
-    alert: const Color(0xFFFF5F6D),
-    alertText: const Color(0xFFFFA3AB),
-    alertGround: const Color(0xFF54203F),
-    shadow: const Color(0x33090420),
+    done: Color(0xFF123A2E),
+    onDone: Color(0xFF9DF0C9),
+    waiting: Color(0xFF3D2C10),
+    onWaiting: Color(0xFFFFD991),
+    alert: Color(0xFFFF6B7A),
+    alertText: Color(0xFFFFA3AB),
+    alertGround: Color(0xFF4A1A26),
+    shadow: Color(0x59000000),
   );
-
-  static MoneyTile _film(Color a, Color b) =>
-      MoneyTile(fill: _g(a, b), ink: const Color(0xFF0D1030), chip: _g(a, b), onChip: const Color(0xFF0D1030));
 
   @override
   WalletColors copyWith() => this;
@@ -304,24 +328,25 @@ class WalletColors extends ThemeExtension<WalletColors> {
     return WalletColors(
       brightness: t < 0.5 ? brightness : other.brightness,
       page: c((w) => w.page),
-      pageWash: c((w) => w.pageWash),
-      pageWashLow: c((w) => w.pageWashLow),
       header: g((w) => w.header),
       headerEnd: c((w) => w.headerEnd),
-      headerFade: c((w) => w.headerFade),
       onHeader: c((w) => w.onHeader),
       onHeaderMuted: c((w) => w.onHeaderMuted),
       bar: c((w) => w.bar),
+      barSelected: c((w) => w.barSelected),
       onBarSelected: c((w) => w.onBarSelected),
+      railSelected: c((w) => w.railSelected),
+      onRailSelected: c((w) => w.onRailSelected),
       card: c((w) => w.card),
       raised: c((w) => w.raised),
       field: c((w) => w.field),
       rule: c((w) => w.rule),
       control: c((w) => w.control),
+      track: c((w) => w.track),
       fg: c((w) => w.fg),
       fgSecondary: c((w) => w.fgSecondary),
       muted: c((w) => w.muted),
-      action: g((w) => w.action),
+      action: c((w) => w.action),
       onAction: c((w) => w.onAction),
       selected: c((w) => w.selected),
       onSelected: c((w) => w.onSelected),

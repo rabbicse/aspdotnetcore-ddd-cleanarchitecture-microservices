@@ -63,7 +63,7 @@ class WaitingView extends StatelessWidget {
       top: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: theme.textTheme.titleLarge?.copyWith(color: DefaultTextStyle.of(context).style.color)),
+          Text(title, style: theme.textTheme.titleLarge?.copyWith(color: context.colors.tile(line).ink)),
           const SizedBox(height: 4),
           Text(message),
         ],
@@ -93,7 +93,7 @@ class Panel extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: WalletRadii.cardBorder,
-          side: outline == null ? BorderSide.none : BorderSide(color: outline!, width: 1.5),
+          side: outline == null ? BorderSide(color: colors.rule) : BorderSide(color: outline!, width: 1.5),
         ),
         child: Padding(padding: padding, child: child),
       ),
@@ -185,10 +185,9 @@ class FormError extends StatelessWidget {
         Expanded(
           child: Text(
             message,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: context.colors.alertText,
-              fontWeight: FontWeight.w600,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(color: context.colors.alertText, fontWeight: FontWeight.w600),
           ),
         ),
       ],
@@ -201,10 +200,8 @@ class ButtonSpinner extends StatelessWidget {
   const ButtonSpinner({super.key});
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: 20,
-    child: CircularProgressIndicator(strokeWidth: 2.5, color: context.colors.fg),
-  );
+  Widget build(BuildContext context) =>
+      SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.colors.fg));
 }
 
 /// A short local date and time, e.g. `16 Dec 2026, 09:05`.
@@ -229,3 +226,78 @@ void showMessage(BuildContext context, String message) =>
 
 /// The widest a screen's content grows: on a tablet the content stays a readable column, centred.
 const maxContentWidth = 720.0;
+
+/// The widest a form grows: fields longer than this are harder to read, not easier.
+const maxFormWidth = 560.0;
+
+/// Holds [child] to [maxWidth], centred at the top, for a body that is not a [BandedScroll] (a spinner, an error); on a
+/// phone it changes nothing.
+class ReadableWidth extends StatelessWidget {
+  const ReadableWidth({super.key, required this.child, this.maxWidth = maxContentWidth});
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: child,
+    ),
+  );
+}
+
+/// How a [StatusPill] reads.
+enum PillTone { done, waiting, alert }
+
+/// Where something stands, as a word on a soft pill: never by colour alone.
+class StatusPill extends StatelessWidget {
+  const StatusPill(this.label, {super.key, required this.tone});
+
+  final String label;
+  final PillTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final (ground, text) = switch (tone) {
+      PillTone.done => (colors.done, colors.onDone),
+      PillTone.waiting => (colors.waiting, colors.onWaiting),
+      PillTone.alert => (colors.alertGround, colors.alertText),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(color: ground, borderRadius: const BorderRadius.all(Radius.circular(99))),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Text(label, style: WalletText.label.copyWith(color: text, fontSize: 12.5)),
+      ),
+    );
+  }
+}
+
+/// A small label over its value (a figure on a board, a detail in a dialog). [label] stays the accessible name.
+class LabelledValue extends StatelessWidget {
+  const LabelledValue({super.key, required this.label, required this.value, this.style, this.mono = false});
+
+  final String label;
+  final String value;
+  final TextStyle? style;
+  final bool mono;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: WalletText.label.copyWith(color: context.colors.muted)),
+        const SizedBox(height: 3),
+        if (mono)
+          SelectableText(value, style: WalletText.mono.copyWith(color: context.colors.fg, fontSize: 13.5))
+        else
+          Text(value, style: style ?? theme.textTheme.titleMedium),
+      ],
+    );
+  }
+}

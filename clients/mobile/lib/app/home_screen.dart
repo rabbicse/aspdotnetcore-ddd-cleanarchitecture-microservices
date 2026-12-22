@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/ui/brand.dart';
-import '../core/ui/station_tab_bar.dart';
+import '../core/ui/shell.dart';
+import '../core/ui/tab_bar.dart';
+import '../features/appearance/presentation/theme_button.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/notifications/presentation/notifications_screen.dart';
 import '../features/onboarding/application/onboarding_providers.dart';
@@ -12,7 +14,6 @@ import '../features/security/presentation/security_screen.dart';
 import '../features/wallet/presentation/wallet_view.dart';
 import 'developer_panel.dart';
 import 'providers.dart';
-import '../core/ui/common_widgets.dart';
 
 /// The registered customer's home: wallet (or KYC status until verified), identity (KYC and documents) and inbox.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -28,9 +29,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _tab = 0;
 
   static const _tabs = [
-    StationTab(icon: Icons.account_balance_wallet_outlined, label: 'Wallet'),
-    StationTab(icon: Icons.badge_outlined, label: 'Identity'),
-    StationTab(icon: Icons.mail_outline, label: 'Inbox'),
+    WalletTab(icon: Icons.account_balance_wallet_outlined, selectedIcon: Icons.account_balance_wallet, label: 'Wallet'),
+    WalletTab(icon: Icons.badge_outlined, selectedIcon: Icons.badge, label: 'Identity'),
+    WalletTab(icon: Icons.mail_outline, selectedIcon: Icons.mail, label: 'Inbox'),
   ];
 
   Future<void> _leave() async {
@@ -67,10 +68,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       1 => DocumentsScreen(customerId: id),
       _ => NotificationsScreen(customerId: id),
     };
-    return Scaffold(
-      appBar: AppBar(
+    final wide = MediaQuery.sizeOf(context).width >= railBreakpoint;
+    void select(int i) => setState(() => _tab = i);
+    return WalletScaffold(
+      appBar: WalletAppBar(
         title: const Wordmark(),
         actions: [
+          const ThemeButton(),
           const DeveloperButton(),
           if (requiresLogin)
             PopupMenuButton<_MenuItem>(
@@ -97,11 +101,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             )
           else
             IconButton(tooltip: 'Start over', icon: const Icon(Icons.restart_alt), onPressed: _leave),
-          const SizedBox(width: 4),
         ],
       ),
-      body: ContentWidth(child: SafeArea(bottom: false, child: body)),
-      bottomNavigationBar: StationTabBar(tabs: _tabs, selectedIndex: _tab, onSelected: (i) => setState(() => _tab = i)),
+      // On a tablet the destinations stand in a rail beside the content; on a phone, in the bottom bar.
+      body: wide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                WalletRail(tabs: _tabs, selectedIndex: _tab, onSelected: select),
+                Expanded(
+                  child: MediaQuery.removePadding(context: context, removeLeft: true, child: body),
+                ),
+              ],
+            )
+          : body,
+      bottomNavigationBar: wide ? null : WalletTabBar(tabs: _tabs, selectedIndex: _tab, onSelected: select),
     );
   }
 }

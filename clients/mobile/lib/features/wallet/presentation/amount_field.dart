@@ -23,7 +23,7 @@ class AmountField extends StatelessWidget {
       decoration: InputDecoration(
         labelText: 'Amount',
         prefixText: '৳ ',
-        prefixStyle: Theme.of(context).textTheme.headlineMedium?.copyWith(color: TransitColors.muted),
+        prefixStyle: Theme.of(context).textTheme.headlineMedium?.copyWith(color: context.colors.muted),
         helperText: maxMinorUnits == null ? null : 'Available ${formatTaka(maxMinorUnits!)}',
       ),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),

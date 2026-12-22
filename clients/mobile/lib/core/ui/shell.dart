@@ -5,38 +5,14 @@ import 'package:flutter/material.dart';
 import 'common_widgets.dart';
 import 'theme.dart';
 
-/// The page behind every screen: the page colour and, in the dark theme, two soft washes of colour.
+/// The page behind every screen: the flat page colour.
 class WalletBackground extends StatelessWidget {
   const WalletBackground({super.key, required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return ColoredBox(
-      color: colors.page,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment.topRight,
-            radius: 1.3,
-            colors: [colors.pageWash, colors.pageWash.withValues(alpha: 0)],
-          ),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment.bottomLeft,
-              radius: 1.2,
-              colors: [colors.pageWashLow, colors.pageWashLow.withValues(alpha: 0)],
-            ),
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => ColoredBox(color: context.colors.page, child: child);
 }
 
 /// A [Scaffold] on the [WalletBackground].
@@ -92,6 +68,7 @@ class BandedScroll extends StatelessWidget {
     this.uncovered = 56,
     this.lazy = false,
     this.alwaysScrolls = false,
+    this.maxWidth = maxContentWidth,
   });
 
   /// Text on the band, in the header's colours.
@@ -106,37 +83,34 @@ class BandedScroll extends StatelessWidget {
   /// For pull-to-refresh: works even when the content is shorter than the screen.
   final bool alwaysScrolls;
 
+  /// The widest the content grows; on a wider screen it is centred (forms take less than lists).
+  final double maxWidth;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final colors = context.colors;
-      final side = math.max(16.0, (constraints.maxWidth - maxContentWidth) / 2);
-      final padding = EdgeInsets.fromLTRB(side, 0, side, 32 + MediaQuery.paddingOf(context).bottom);
+      final insets = MediaQuery.paddingOf(context);
+      // Under a top bar the Scaffold has taken the top inset away; on a screen without one the band runs on under
+      // the status bar and the content starts below it.
+      final gutter = constraints.maxWidth < 360 ? 12.0 : 16.0;
+      final side = math.max(gutter, (constraints.maxWidth - maxWidth) / 2);
+      final padding = EdgeInsets.fromLTRB(
+        math.max(side, insets.left + gutter),
+        insets.top,
+        math.max(side, insets.right + gutter),
+        32 + insets.bottom,
+      );
       final top = Stack(
         clipBehavior: Clip.none,
         children: [
           // Far above the top too: a bouncing overscroll shows more header, not a gap.
           Positioned(
-            left: -side,
-            right: -side,
-            top: -800,
-            height: 800,
-            child: ColoredBox(color: colors.headerEnd),
-          ),
-          Positioned(
-            left: -side,
-            right: -side,
-            top: -0.5,
+            left: -padding.left,
+            right: -padding.right,
+            top: -800 - padding.top,
             bottom: lead == null ? 0 : uncovered,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [colors.headerEnd, colors.headerFade],
-                ),
-              ),
-            ),
+            child: ColoredBox(color: colors.headerEnd),
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,10 +143,13 @@ class BandedScroll extends StatelessWidget {
 
 /// A screen's own heading on the band.
 class BandHeading extends StatelessWidget {
-  const BandHeading(this.title, {super.key, this.subtitle});
+  const BandHeading(this.title, {super.key, this.subtitle, this.subtitleKey});
 
   final String title;
   final String? subtitle;
+
+  /// For a test to find the subtitle.
+  final Key? subtitleKey;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +164,11 @@ class BandHeading extends StatelessWidget {
         ),
         if (subtitle != null) ...[
           const SizedBox(height: 4),
-          Text(subtitle!, style: text.bodyMedium?.copyWith(color: colors.onHeaderMuted)),
+          Text(
+            subtitle!,
+            key: subtitleKey,
+            style: text.bodyMedium?.copyWith(color: colors.onHeaderMuted),
+          ),
         ],
       ],
     );

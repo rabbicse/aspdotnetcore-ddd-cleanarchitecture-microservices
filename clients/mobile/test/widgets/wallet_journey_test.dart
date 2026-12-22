@@ -81,7 +81,7 @@ void main() {
     await pumpTestApp(tester, backend, child: _overview);
 
     expect(find.text('No activity yet. Top up to get started.'), findsOneWidget);
-    await tester.tap(find.text('Transfers'));
+    await tapVisible(tester, find.text('Transfers'));
     await tester.pumpAndSettle();
     await _showHistory(tester);
 
@@ -96,7 +96,7 @@ void main() {
     expect(first, {'limit': '50', 'offset': '0'});
 
     await tester.scrollUntilVisible(find.byKey(const Key('loadMore')), 500, scrollable: _list);
-    await tester.tap(find.byKey(const Key('loadMore')));
+    await tapVisible(tester, find.byKey(const Key('loadMore')));
     await tester.pumpAndSettle();
 
     final pages = backend.where('GET', '/api/wallets/w1/transfers').toList();
@@ -112,9 +112,9 @@ void main() {
     // The board rows are taller than a list tile: scrolling back stops with the row half above the view.
     await tester.ensureVisible(find.byKey(const Key('transfer-tr0')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('transfer-tr0')));
+    await tapVisible(tester, find.byKey(const Key('transfer-tr0')));
     await pumpUntilFound(tester, find.text('Money sent'));
-    await tester.tap(find.text('Done'));
+    await tapVisible(tester, find.text('Done'));
     await tester.pumpAndSettle();
     // Back on the wallet, the history was re-read from the newest.
     expect(backend.where('GET', '/api/wallets/w1/transfers').last.url.queryParameters['offset'], '0');
@@ -132,7 +132,7 @@ void main() {
     await pumpTestApp(tester, backend, child: _overview);
 
     await tester.scrollUntilVisible(find.byKey(const Key('loadMore')), 500, scrollable: _list);
-    await tester.tap(find.byKey(const Key('loadMore')));
+    await tapVisible(tester, find.byKey(const Key('loadMore')));
     await tester.pumpAndSettle();
 
     final reads = backend.where('GET', '/api/wallets/w1/ledger').map((r) => r.url.queryParameters).toList();
@@ -155,7 +155,7 @@ void main() {
       },
     );
     await pumpTestApp(tester, backend, child: _overview);
-    await tester.tap(find.text('Withdrawals'));
+    await tapVisible(tester, find.text('Withdrawals'));
     await tester.pumpAndSettle();
     expect(find.text('No withdrawals yet.'), findsOneWidget);
 
@@ -163,6 +163,9 @@ void main() {
       {'withdrawalId': 'wd1', 'walletId': 'w1', 'amount': 5000, 'status': 'PayoutPending'},
       {'withdrawalId': 'wd2', 'walletId': 'w1', 'amount': 7000, 'status': 'Failed', 'failureReason': 'bank-declined'},
     ];
+    // Back to the top first (the tabs were scrolled into view), then pull to refresh.
+    await tester.drag(_list, const Offset(0, 3000));
+    await tester.pumpAndSettle();
     await tester.fling(_list, const Offset(0, 400), 1000);
     await tester.pumpAndSettle();
     await _showHistory(tester);
@@ -190,7 +193,7 @@ void main() {
     );
 
     await tester.enterText(find.byKey(const Key('amount')), '100');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Still processing'), findsOneWidget);
@@ -214,11 +217,11 @@ void main() {
     expect(find.text('Top-up ৳100.00'), findsOneWidget);
     expect(find.text('Processing'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('checkTopUp-t9')));
+    await tapVisible(tester, find.byKey(const Key('checkTopUp-t9')));
     await tester.pumpAndSettle();
 
     expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('৳5,100.00'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const Key('balance'))).data, '৳5,100.00');
     expect(store.values.containsKey(StoreKeys.pendingTopUps('w1')), isFalse);
   });
 
@@ -237,7 +240,7 @@ void main() {
     );
     await pumpTestApp(tester, backend, store: store, child: _overview);
 
-    await tester.tap(find.byKey(const Key('topUp-t9')));
+    await tapVisible(tester, find.byKey(const Key('topUp-t9')));
     await pumpUntilFound(tester, find.text('Card declined'));
     expect(find.textContaining('card-declined'), findsOneWidget);
     expect(store.values.containsKey(StoreKeys.pendingTopUps('w1')), isFalse);
@@ -265,12 +268,12 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('recipient')), 'c2');
     await tester.enterText(find.byKey(const Key('amount')), '60000');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
 
     expect(find.text('Send ৳60,000.00?'), findsOneWidget);
     expect(find.byKey(const Key('confirmWarning')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('cancel')));
+    await tapVisible(tester, find.byKey(const Key('cancel')));
     await tester.pumpAndSettle();
 
     expect(find.text('Send ৳60,000.00?'), findsNothing);
@@ -284,10 +287,10 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('bankRef')), 'OK-123');
     await tester.enterText(find.byKey(const Key('amount')), '10');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
     expect(find.text('Withdraw ৳10.00?'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('cancel')));
+    await tapVisible(tester, find.byKey(const Key('cancel')));
     await tester.pumpAndSettle();
 
     expect(backend.requests, isEmpty);

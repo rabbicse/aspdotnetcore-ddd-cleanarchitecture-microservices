@@ -6,7 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/money/money.dart';
 import '../../../core/saga/saga.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/ui/list_group.dart';
+import '../../../core/ui/money_widgets.dart';
 import '../../../core/ui/saga_line.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 import '../../onboarding/domain/customer.dart';
 import '../../onboarding/domain/kyc_saga.dart';
@@ -34,25 +37,23 @@ class WalletView extends ConsumerWidget {
     if (lookup.hasError && !lookup.hasValue) {
       return ErrorView(error: lookup.error!, onRetry: () => ref.invalidate(walletLookupProvider(customerId)));
     }
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        WaitingView(
-          icon: Icons.account_balance_wallet_outlined,
-          title: 'You are verified',
-          message: 'Opening your wallet. This takes a moment.',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SagaLine(
-                saga: kycSaga(const Customer(id: '', firstName: '', lastName: '', status: KycStatus.verified)),
-              ),
-              const SizedBox(height: 16),
-              const LinearProgressIndicator(),
-            ],
-          ),
+    return BandedScroll(
+      header: const BandHeading('Your wallet'),
+      lead: WaitingView(
+        icon: Icons.account_balance_wallet_outlined,
+        title: 'You are verified',
+        message: 'Opening your wallet. This takes a moment.',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SagaLine(
+              saga: kycSaga(const Customer(id: '', firstName: '', lastName: '', status: KycStatus.verified)),
+            ),
+            const SizedBox(height: 16),
+            const LinearProgressIndicator(),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -146,50 +147,38 @@ class _WalletOverviewViewState extends ConsumerState<WalletOverviewView> {
       transfers: ref.watch(transferHistoryProvider(_id)).value?.items.take(20).toList() ?? const [],
       withdrawals: ref.watch(withdrawalHistoryProvider(_id)).value?.items.take(20).toList() ?? const [],
     );
-    final theme = Theme.of(context);
-    return RefreshIndicator(
-      onRefresh: _refresh,
-      child: ListView(
-        // Pull-to-refresh works even when the content is shorter than the screen.
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
-        children: [
-          _Balance(wallet: wallet),
-          const SizedBox(height: 20),
-          LiveLinePanel(operation: live, onFollow: _follow),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _StationAction(
-                  line: TransitLine.moneyIn,
-                  icon: Icons.add_card,
-                  label: 'Top up',
-                  onPressed: () => _open(TopUpScreen(walletId: _id)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StationAction(
-                  line: TransitLine.transfer,
-                  icon: Icons.north_east,
-                  label: 'Send',
-                  onPressed: () => _open(TransferScreen(fromWallet: wallet)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _StationAction(
-                  line: TransitLine.withdrawal,
-                  icon: Icons.account_balance_outlined,
-                  label: 'Withdraw',
-                  onPressed: () => _open(WithdrawScreen(wallet: wallet)),
-                ),
-              ),
-            ],
-          ),
-          if (topUps.isNotEmpty) ...[
-            const SectionTitle('Top-ups', padding: EdgeInsets.fromLTRB(4, 28, 4, 4)),
+    final tiles = MoneyTileRow(
+      tiles: [
+        MoneyTileButton(
+          key: const Key('actionTopUp'),
+          line: TransitLine.moneyIn,
+          icon: Icons.add_card,
+          label: 'Top up',
+          onPressed: () => _open(TopUpScreen(walletId: _id)),
+        ),
+        MoneyTileButton(
+          key: const Key('actionSend'),
+          line: TransitLine.transfer,
+          label: 'Send',
+          onPressed: () => _open(TransferScreen(fromWallet: wallet)),
+        ),
+        MoneyTileButton(
+          key: const Key('actionWithdraw'),
+          line: TransitLine.withdrawal,
+          label: 'Withdraw',
+          onPressed: () => _open(WithdrawScreen(wallet: wallet)),
+        ),
+      ],
+    );
+    final moving = <Widget>[
+      const SectionTitle('Move money', padding: EdgeInsets.fromLTRB(4, 24, 4, 12)),
+      tiles,
+      const SizedBox(height: 16),
+      LiveLinePanel(operation: live, onFollow: _follow),
+      if (topUps.isNotEmpty) ...[
+        const SectionTitle('Top-ups'),
+        ListGroup(
+          children: [
             for (final topUp in topUps)
               TopUpTile(
                 topUp: topUp,
@@ -197,22 +186,28 @@ class _WalletOverviewViewState extends ConsumerState<WalletOverviewView> {
                 onCheck: () => ref.invalidate(pendingTopUpsProvider(_id)),
               ),
           ],
-          const SizedBox(height: 28),
-          Semantics(header: true, child: Text('History', style: theme.textTheme.titleLarge)),
-          const SizedBox(height: 12),
-          SegmentedButton<HistoryTab>(
-            key: const Key('historyTabs'),
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: HistoryTab.activity, label: Text('Activity')),
-              ButtonSegment(value: HistoryTab.transfers, label: Text('Transfers')),
-              ButtonSegment(value: HistoryTab.withdrawals, label: Text('Withdrawals')),
-            ],
-            selected: {_tab},
-            onSelectionChanged: (selection) => setState(() => _tab = selection.first),
-          ),
-          const SizedBox(height: 8),
-          ...switch (_tab) {
+        ),
+      ],
+    ];
+    final history = <Widget>[
+      const SectionTitle('History'),
+      SegmentedButton<HistoryTab>(
+        key: const Key('historyTabs'),
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(value: HistoryTab.activity, label: Text('Activity')),
+          ButtonSegment(value: HistoryTab.transfers, label: Text('Transfers')),
+          ButtonSegment(value: HistoryTab.withdrawals, label: Text('Withdrawals')),
+        ],
+        selected: {_tab},
+        onSelectionChanged: (selection) => setState(() => _tab = selection.first),
+      ),
+      const SizedBox(height: 12),
+      Panel(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: switch (_tab) {
             HistoryTab.activity => historyRows(
               page: ref.watch(ledgerHistoryProvider(_id)),
               tile: (entry) => LedgerTile(entry: entry),
@@ -246,13 +241,51 @@ class _WalletOverviewViewState extends ConsumerState<WalletOverviewView> {
               onLoadMore: () => ref.read(withdrawalHistoryProvider(_id).notifier).loadMore(),
             ),
           },
-        ],
+        ),
       ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // On a wide screen the history stands beside the ways to move money instead of under them.
+        final twoColumns = constraints.maxWidth >= _twoColumnWidth;
+        return RefreshIndicator(
+          onRefresh: _refresh,
+          child: BandedScroll(
+            alwaysScrolls: true,
+            maxWidth: twoColumns ? _wideWidth : maxContentWidth,
+            uncovered: 72,
+            header: const BandHeading('Your wallet'),
+            lead: _Balance(wallet: wallet),
+            children: twoColumns
+                ? [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: moving),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(
+                          flex: 6,
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: history),
+                        ),
+                      ],
+                    ),
+                  ]
+                : [...moving, ...history],
+          ),
+        );
+      },
     );
   }
+
+  static const _twoColumnWidth = 900.0;
+  static const _wideWidth = 1120.0;
 }
 
-/// The balance at display scale, with what is available and what is on hold beneath.
+/// The balance card: the balance at display scale on the balance gradient, with what is available and what is on
+/// hold beneath.
 class _Balance extends StatelessWidget {
   const _Balance({required this.wallet});
 
@@ -261,35 +294,58 @@ class _Balance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          label: 'Balance ${formatTaka(wallet.balance)}',
-          excludeSemantics: true,
-          child: Text(formatTaka(wallet.balance), key: const Key('balance'), style: theme.textTheme.displayMedium),
-        ),
-        const SizedBox(height: 2),
-        Text(stationCase('Balance in ${wallet.currency}'), style: TransitText.station),
-        const SizedBox(height: 16),
-        IntrinsicHeight(
-          child: Row(
+    final colors = context.colors;
+    final on = colors.onBalance;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: colors.balance,
+        borderRadius: WalletRadii.cardBorder,
+        boxShadow: cardShadow(colors),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+        child: DefaultTextStyle.merge(
+          style: TextStyle(color: on),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: _Figure(key: const Key('availableBalance'), label: 'Available', value: wallet.availableBalance),
+              Text('Balance in ${wallet.currency}', style: WalletText.label.copyWith(color: on)),
+              const SizedBox(height: 4),
+              Semantics(
+                label: 'Balance ${formatTaka(wallet.balance)}',
+                excludeSemantics: true,
+                // One figure on one line: with very large text it shrinks to the card rather than breaking.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    formatTaka(wallet.balance),
+                    key: const Key('balance'),
+                    maxLines: 1,
+                    style: theme.textTheme.displayMedium?.copyWith(color: on),
+                  ),
+                ),
               ),
-              const VerticalDivider(width: 24),
-              Expanded(
-                child: _Figure(label: 'On hold', value: wallet.held),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 28,
+                runSpacing: 10,
+                children: [
+                  _Figure(key: const Key('availableBalance'), label: 'Available', value: wallet.availableBalance),
+                  _Figure(label: 'On hold', value: wallet.held),
+                ],
               ),
+              if (wallet.held > 0) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Held for payments in progress until they arrive or are released.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: on),
+                ),
+              ],
             ],
           ),
         ),
-        if (wallet.held > 0) ...[
-          const SizedBox(height: 8),
-          Text('Held for payments in progress until they arrive or are released.', style: theme.textTheme.bodySmall),
-        ],
-      ],
+      ),
     );
   }
 }
@@ -301,51 +357,21 @@ class _Figure extends StatelessWidget {
   final int value;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    label: '$label ${formatTaka(value)}',
-    excludeSemantics: true,
-    child: Text.rich(
-      TextSpan(
+  Widget build(BuildContext context) {
+    final on = context.colors.onBalance;
+    return Semantics(
+      label: '$label ${formatTaka(value)}',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextSpan(text: '${stationCase(label)}\n', style: TransitText.station),
-          TextSpan(text: formatTaka(value), style: Theme.of(context).textTheme.titleLarge),
+          Text(label, style: WalletText.label.copyWith(color: on)),
+          const SizedBox(height: 2),
+          Text(formatTaka(value), style: Theme.of(context).textTheme.titleLarge?.copyWith(color: on)),
         ],
       ),
-    ),
-  );
-}
-
-/// One of the three ways money moves: a porcelain-outlined station button with its line's ink.
-class _StationAction extends StatelessWidget {
-  const _StationAction({required this.line, required this.icon, required this.label, required this.onPressed});
-
-  final TransitLine line;
-  final IconData icon;
-  final String label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => OutlinedButton(
-    onPressed: onPressed,
-    style: OutlinedButton.styleFrom(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-      minimumSize: const Size(48, 76),
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 22,
-          height: 4,
-          decoration: BoxDecoration(color: TransitColors.ink(line), borderRadius: BorderRadius.circular(2)),
-        ),
-        const SizedBox(height: 8),
-        Icon(icon, size: 22),
-        const SizedBox(height: 4),
-        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ],
-    ),
-  );
+    );
+  }
 }
 
 /// The live line under the balance: the newest operation in flight (or the last one, at its terminus).
@@ -359,13 +385,14 @@ class LiveLinePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final op = operation;
+    final colors = context.colors;
     if (op == null) {
       return Panel(
         key: const Key('liveLine'),
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Row(
           children: [
-            const Icon(Icons.timeline, color: TransitColors.faint, size: 20),
+            Icon(Icons.timeline, color: colors.muted, size: 22),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -378,6 +405,7 @@ class LiveLinePanel extends StatelessWidget {
       );
     }
     final saga = op.saga;
+    final suspended = saga.outcome == SagaOutcome.suspended;
     final where = switch (saga.outcome) {
       SagaOutcome.moving => 'Now at ${saga.currentStation}',
       SagaOutcome.arrived => 'Arrived at ${saga.currentStation}',
@@ -391,9 +419,14 @@ class LiveLinePanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              LineChip(line: saga.line, label: op.label),
-              const Spacer(),
-              Text.rich(TextSpan(text: formatTaka(op.amount)), style: TransitText.money),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: LineChip(line: saga.line, label: op.label),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Text(formatTaka(op.amount), style: WalletText.money.copyWith(color: colors.text(saga.line))),
             ],
           ),
           const SizedBox(height: 14),
@@ -404,14 +437,12 @@ class LiveLinePanel extends StatelessWidget {
               Expanded(
                 child: Text(
                   where,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: saga.outcome == SagaOutcome.suspended ? TransitColors.scarletText : TransitColors.muted,
-                  ),
+                  style: theme.textTheme.bodyMedium?.copyWith(color: suspended ? colors.alertText : colors.muted),
                 ),
               ),
               if (tappable) ...[
                 Text('Follow', style: theme.textTheme.labelLarge),
-                const Icon(Icons.chevron_right, size: 20),
+                const Icon(Icons.chevron_right, size: 22),
               ],
             ],
           ),
@@ -424,16 +455,17 @@ class LiveLinePanel extends StatelessWidget {
       label: 'Live line: ${op.label}, ${formatTaka(op.amount)}. $where.${tappable ? ' Opens its status.' : ''}',
       excludeSemantics: true,
       onTap: tappable ? () => onFollow(op) : null,
-      child: Material(
-        color: TransitColors.surface,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: const BorderRadius.all(Radius.circular(8)),
-          side: BorderSide(
-            color: saga.outcome == SagaOutcome.suspended ? TransitColors.scarlet : TransitColors.hairline,
+      child: DecoratedBox(
+        decoration: BoxDecoration(borderRadius: WalletRadii.cardBorder, boxShadow: cardShadow(colors)),
+        child: Material(
+          color: colors.card,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: WalletRadii.cardBorder,
+            side: BorderSide(color: suspended ? colors.alert : colors.rule, width: suspended ? 1.5 : 1),
           ),
+          child: InkWell(onTap: tappable ? () => onFollow(op) : null, child: content),
         ),
-        child: InkWell(onTap: tappable ? () => onFollow(op) : null, child: content),
       ),
     );
   }

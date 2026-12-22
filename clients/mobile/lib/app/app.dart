@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/ui/brand.dart';
 import '../core/ui/common_widgets.dart';
+import '../core/ui/shell.dart';
 import '../core/ui/theme.dart';
 import '../features/app_lock/presentation/app_lock_gate.dart';
+import '../features/appearance/application/theme_mode_controller.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/sign_in_screen.dart';
 import '../features/onboarding/application/onboarding_providers.dart';
@@ -12,19 +14,18 @@ import '../features/onboarding/presentation/register_customer_screen.dart';
 import 'home_screen.dart';
 import 'providers.dart';
 
-class WalletApp extends StatelessWidget {
+class WalletApp extends ConsumerWidget {
   const WalletApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final theme = transitTheme;
+  Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp(
       title: productName,
       debugShowCheckedModeBanner: false,
-      // One dark world: the same theme whatever the system setting.
-      theme: theme,
-      darkTheme: theme,
-      themeMode: ThemeMode.dark,
+      // Light, dark or the phone's choice (the default), from the theme button.
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: ref.watch(themeModeProvider).value ?? ThemeMode.system,
       builder: (context, child) => AppLockGate(child: child ?? const SizedBox.shrink()),
       home: const AppGate(),
     );
@@ -54,8 +55,10 @@ class AppGate extends ConsumerWidget {
       AsyncData() => RegisterCustomerScreen(
         onSignOut: requiresLogin ? () => ref.read(authControllerProvider.notifier).signOut() : null,
       ),
-      AsyncError(:final error) => Scaffold(
-        body: ErrorView(error: error, onRetry: () => ref.invalidate(customerIdProvider)),
+      AsyncError(:final error) => WalletScaffold(
+        body: SafeArea(
+          child: ErrorView(error: error, onRetry: () => ref.invalidate(customerIdProvider)),
+        ),
       ),
       _ => const _Splash(),
     };
@@ -66,16 +69,34 @@ class _Splash extends StatelessWidget {
   const _Splash();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
-    body: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Wordmark(large: true),
-          SizedBox(height: 28),
-          SizedBox(width: 120, child: LinearProgressIndicator()),
-        ],
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    // The splash is all shell: the mark and the name are drawn for the header's colours.
+    return Scaffold(
+      body: DecoratedBox(
+        decoration: BoxDecoration(gradient: colors.header),
+        child: SizedBox.expand(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Wordmark(large: true),
+                  const SizedBox(height: 28),
+                  SizedBox(
+                    width: 120,
+                    child: LinearProgressIndicator(
+                      color: colors.onHeader,
+                      backgroundColor: colors.onHeader.withValues(alpha: 0.25),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

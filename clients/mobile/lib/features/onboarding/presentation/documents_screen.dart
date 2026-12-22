@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/http/api_exception.dart';
 import '../../../core/ui/common_widgets.dart';
+import '../../../core/saga/saga.dart';
 import '../../../core/ui/list_group.dart';
+import '../../../core/ui/money_widgets.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 import '../application/onboarding_providers.dart';
 import '../data/document_picker.dart';
@@ -54,17 +57,14 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   @override
   Widget build(BuildContext context) {
     final onFile = ref.watch(customerProvider(widget.customerId)).value?.documents ?? const <CustomerDocument>[];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
+    return BandedScroll(
+      header: const BandHeading(
+        'Identity',
+        subtitle: 'Your KYC status and documents. Photos go straight to secure storage; nothing is kept on this phone.',
+      ),
+      lead: KycLinePanel(customerId: widget.customerId),
       children: [
-        const ScreenHeading(
-          'Identity',
-          subtitle:
-              'Your KYC status and documents. Photos go straight to secure storage; nothing is kept on this phone.',
-        ),
-        const SizedBox(height: 20),
-        KycLinePanel(customerId: widget.customerId),
-        const SectionTitle('Documents', padding: EdgeInsets.fromLTRB(4, 28, 4, 10)),
+        const SectionTitle('Documents'),
         ListGroup(
           children: [
             for (final kind in DocumentKind.values)
@@ -110,14 +110,14 @@ class _DocumentTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListTile(
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
-      leading: Icon(_icon, color: TransitColors.porcelain),
+      leading: IconChip(line: TransitLine.identity, icon: _icon, size: 38),
       title: Text(kind.label),
       subtitle: Row(
         children: [
           Icon(
             done ? Icons.check_circle : Icons.radio_button_unchecked,
             size: 14,
-            color: done ? TransitColors.porcelain : TransitColors.faint,
+            color: done ? context.colors.line(TransitLine.moneyIn) : context.colors.muted,
           ),
           const SizedBox(width: 6),
           Flexible(child: Text(done ? 'Uploaded' : 'Not uploaded yet')),

@@ -58,6 +58,7 @@ Map<String, dynamic> body(http.Request request) => jsonDecode(request.body) as M
 
 Future<void> tapKey(WidgetTester tester, String key) async {
   await tester.ensureVisible(find.byKey(Key(key)));
+  await tester.pump(); // lay out at the new scroll offset before tapping
   await tester.tap(find.byKey(Key(key)));
   await tester.pumpAndSettle();
 }

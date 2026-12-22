@@ -54,11 +54,11 @@ void main() {
     expect(find.text('Open your wallet'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('firstName')), 'Ada');
     await tester.enterText(find.byKey(const Key('lastName')), 'Lovelace');
-    await tester.tap(find.byKey(const Key('dob')));
+    await tapVisible(tester, find.byKey(const Key('dob')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
+    await tapVisible(tester, find.text('OK'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('register')));
+    await tapVisible(tester, find.byKey(const Key('register')));
 
     await pumpUntilFound(tester, find.byKey(const Key('availableBalance')));
     await pumpUntilFound(tester, find.text('+৳1,234.50')); // the history loads on its own
@@ -96,11 +96,11 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('firstName')), 'Ada');
     await tester.enterText(find.byKey(const Key('lastName')), 'Lovelace');
-    await tester.tap(find.byKey(const Key('dob')));
+    await tapVisible(tester, find.byKey(const Key('dob')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
+    await tapVisible(tester, find.text('OK'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('register')));
+    await tapVisible(tester, find.byKey(const Key('register')));
     await tester.pumpAndSettle();
 
     expect(find.text('Date of birth cannot be in the future.'), findsOneWidget);
@@ -121,7 +121,7 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('email')), 'ada@example.com');
     await tester.enterText(find.byKey(const Key('password')), 'dev-password-1');
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
 
     expect(find.text('Open your wallet'), findsOneWidget);
@@ -149,7 +149,7 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('email')), 'ada@example.com');
     await tester.enterText(find.byKey(const Key('password')), 'dev-password-1');
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Sign in'));
     await pumpUntilFound(tester, find.byKey(const Key('availableBalance')));
 
     expect(find.text('৳1,234.50'), findsWidgets);
@@ -167,7 +167,7 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('email')), 'ada@example.com');
     await tester.enterText(find.byKey(const Key('password')), 'wrong-password');
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Sign in'));
     await tester.pumpAndSettle();
 
     expect(find.text('Wrong email or password.'), findsOneWidget);

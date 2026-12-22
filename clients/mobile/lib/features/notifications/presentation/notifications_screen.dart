@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ui/common_widgets.dart';
 import '../../../core/ui/list_group.dart';
+import '../../../core/ui/money_widgets.dart';
+import '../../../core/ui/shell.dart';
 import '../../../core/ui/theme.dart';
 import '../application/messages_provider.dart';
 import '../data/messages_api.dart';
@@ -22,14 +24,18 @@ class NotificationsScreen extends ConsumerWidget {
 
     return RefreshIndicator(
       onRefresh: refresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+      child: BandedScroll(
+        alwaysScrolls: true,
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const BandHeading('Inbox', subtitle: 'Emails the Notification service sent you, newest first.'),
+            const SizedBox(height: 8),
+            SelectableText(address, style: WalletText.mono.copyWith(color: context.colors.onHeaderMuted)),
+          ],
+        ),
         children: [
-          const ScreenHeading('Inbox', subtitle: 'Emails the Notification service sent you, newest first.'),
-          const SizedBox(height: 8),
-          SelectableText(address, style: TransitText.mono),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
           switch (messages.value) {
             null when messages.hasError => ErrorView(
               error: messages.error!,
@@ -43,12 +49,12 @@ class NotificationsScreen extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
               child: Column(
                 children: [
-                  const Icon(Icons.inbox_outlined, size: 40, color: TransitColors.faint),
+                  Icon(Icons.inbox_outlined, size: 40, color: context.colors.muted),
                   const SizedBox(height: 12),
                   Text(
                     'No messages yet. Pull down to refresh.',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyLarge?.copyWith(color: TransitColors.muted),
+                    style: theme.textTheme.bodyLarge?.copyWith(color: context.colors.muted),
                   ),
                 ],
               ),
@@ -70,7 +76,7 @@ class _MessageTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return ExpansionTile(
-      leading: const Icon(Icons.mail_outline, color: TransitColors.porcelain),
+      leading: const IconChip(line: null, icon: Icons.mail_outline, size: 38),
       title: Text(message.subject, style: theme.textTheme.titleMedium),
       subtitle: Text(formatDateTime(message.receivedOn), style: theme.textTheme.bodySmall),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,

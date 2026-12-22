@@ -25,7 +25,7 @@ Future<bool> confirmOperation(
               for (final (label, value) in details) ...[
                 Semantics(
                   label: label,
-                  child: ExcludeSemantics(child: Text(stationCase(label), style: TransitText.station)),
+                  child: ExcludeSemantics(child: Text(label, style: WalletText.label)),
                 ),
                 const SizedBox(height: 4),
                 Text(value, style: theme.textTheme.titleMedium),
@@ -38,7 +38,7 @@ Future<bool> confirmOperation(
                     Text(
                       warning,
                       key: const Key('confirmWarning'),
-                      style: theme.textTheme.bodyMedium?.copyWith(color: TransitColors.porcelain),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: context.colors.fg),
                     ),
                   ],
                 ),

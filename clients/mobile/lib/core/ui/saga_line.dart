@@ -221,6 +221,8 @@ class _SagaPainter extends CustomPainter {
       _labels = at(size);
     }
     for (final label in _labels) {
+      // The last step down may not have been measured yet (the loop stops on the size before measuring).
+      label.layout();
       label.layout(minWidth: column, maxWidth: math.max(column, label.minIntrinsicWidth.ceilToDouble()));
     }
   }
@@ -257,7 +259,7 @@ class _SagaPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
 
     // The way ahead, then the part already done.
-    canvas.drawLine(Offset(xs.first, y), Offset(xs[last], y), pen(colors.rule));
+    canvas.drawLine(Offset(xs.first, y), Offset(xs[last], y), pen(colors.track));
     if (done > 0) canvas.drawLine(Offset(xs.first, y), Offset(xAt(done), y), pen(_ink));
 
     // The hold given back: a dashed line on to Released.
@@ -346,17 +348,21 @@ class _SagaPainter extends CustomPainter {
       old.textScaler != textScaler;
 }
 
-/// A money's name after a dot in its colour (a legend, a tag).
+/// A money's name (or [label]) after a dot in its colour (a legend, a tag).
 class LineChip extends StatelessWidget {
-  const LineChip({super.key, required this.line});
+  const LineChip({super.key, required this.line, this.label});
 
   final TransitLine line;
+
+  /// What to call it, e.g. the operation; defaults to the line's name.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final text = label ?? line.label;
     return Semantics(
-      label: '${line.label} line',
+      label: label ?? '${line.label} line',
       child: ExcludeSemantics(
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -367,7 +373,9 @@ class LineChip extends StatelessWidget {
               decoration: BoxDecoration(color: colors.line(line), shape: BoxShape.circle),
             ),
             const SizedBox(width: 7),
-            Text(line.label, style: WalletText.label.copyWith(color: colors.text(line))),
+            Flexible(
+              child: Text(text, style: WalletText.label.copyWith(color: colors.text(line))),
+            ),
           ],
         ),
       ),

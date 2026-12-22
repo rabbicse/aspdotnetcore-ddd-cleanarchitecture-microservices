@@ -32,12 +32,12 @@ void main() {
     await pumpTestApp(tester, backend, child: const TopUpScreen(walletId: 'w1'));
 
     await tester.enterText(find.byKey(const Key('amount')), '1,234.50');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
     expect(find.text('Service Unavailable'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
 
     final topUps = backend.where('POST', '/api/wallets/w1/top-ups').toList();
@@ -54,7 +54,7 @@ void main() {
     await pumpTestApp(tester, backend, child: const TopUpScreen(walletId: 'w1'));
 
     await tester.enterText(find.byKey(const Key('amount')), '0');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Enter an amount'), findsOneWidget);
@@ -91,7 +91,7 @@ void main() {
     expect(find.textContaining('Up to ৳50,000.00 per transfer'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('recipient')), 'c2');
     await tester.enterText(find.byKey(const Key('amount')), '25');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
 
     // The confirmation step: amount and recipient, nothing sent yet.
@@ -100,7 +100,7 @@ void main() {
     expect(find.text('w2'), findsOneWidget);
     expect(find.byKey(const Key('confirmWarning')), findsNothing);
     expect(backend.where('POST', '/api/transfers'), isEmpty);
-    await tester.tap(find.byKey(const Key('confirm')));
+    await tapVisible(tester, find.byKey(const Key('confirm')));
 
     await pumpUntilFound(tester, find.text('Money sent'));
     await tester.pumpAndSettle(); // the confirmation dialog has faded out
@@ -120,9 +120,9 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('recipient')), 'c2');
     await tester.enterText(find.byKey(const Key('amount')), '25');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirm')));
+    await tapVisible(tester, find.byKey(const Key('confirm')));
     await tester.pumpAndSettle();
 
     expect(find.text('Not enough money available.'), findsOneWidget);
@@ -145,11 +145,11 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('bankRef')), 'FAIL-001');
     await tester.enterText(find.byKey(const Key('amount')), '1000');
-    await tester.tap(find.byKey(const Key('submit')));
+    await tapVisible(tester, find.byKey(const Key('submit')));
     await tester.pumpAndSettle();
     expect(find.text('Withdraw ৳1,000.00?'), findsOneWidget);
     expect(find.text('FAIL-001'), findsWidgets);
-    await tester.tap(find.byKey(const Key('confirm')));
+    await tapVisible(tester, find.byKey(const Key('confirm')));
 
     await pumpUntilFound(tester, find.text('Withdrawal failed'));
     expect(find.textContaining('The bank declined the payout.'), findsOneWidget);

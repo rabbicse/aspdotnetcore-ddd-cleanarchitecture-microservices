@@ -97,3 +97,11 @@ Future<void> pumpUntilFound(WidgetTester tester, Finder finder, {int maxPumps = 
   }
   expect(finder, findsWidgets);
 }
+
+/// Scrolls [finder] into view, then taps it: the screens put a coloured header and the route above their forms, so
+/// in the 800x600 test view the action is often below the fold.
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+}
