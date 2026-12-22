@@ -256,8 +256,9 @@ write to. Start it on fresh volumes (`down --volumes` first): a single-node volu
 | PgBouncer | `pgbouncer`, `pgbouncer-2` | one bouncer | automatic (Npgsql multi-host `Host=pgbouncer,pgbouncer-2`) |
 | MongoDB | replica set `rs0`: `mongo`, `mongo-2`, `mongo-3` | one member | automatic (election; the driver follows) |
 | Redis (`redis` overlay) | `redis` primary, `redis-2` replica, 3 Sentinels | the primary | automatic (Sentinel, 5 s); KYC asks the Sentinels |
+| EventStoreDB | `eventstore`, `eventstore-2`, `eventstore-3` (cluster size 3, gossip, insecure) | one node, the leader included | automatic (election; the client follows the leader) |
 
-Not replicated yet: EventStoreDB, Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker).
+Not replicated yet: Elasticsearch, ClickHouse, MinIO, DistCache, Kafka Connect (one worker).
 
 Settings that make a lost node cost nothing:
 
@@ -271,6 +272,14 @@ Settings that make a lost node cost nothing:
   (`synchronized_standby_slots=standby_1`), so the copy is never behind Debezium. `max_slot_wal_keep_size=4GB` keeps a
   dead standby from filling the disk.
 - **MongoDB**: KYC writes with `w=majority`; the API reads `secondaryPreferred`.
+- **EventStoreDB**: an append is acknowledged when two of the three nodes have it, so a new leader has every
+  acknowledged event. KYC connects with every node and `nodePreference=leader` (reads too: no stale rebuild in the
+  worker's projections), rediscovers for up to 10 s during an election, and retries a read or append that failed on
+  the leader change (`EventStoreRetry`, twice); a repeated append at the same expected revision with the same event
+  ids is idempotent, and optimistic concurrency (`WrongExpectedVersion` → `409`) is never retried. The publisher's
+  `$all` subscription resubscribes from its checkpoint, which moves in the same transaction as the outbox rows it
+  stages (outbox id = event id): no event lost, none staged twice. A volume from a single-node stack is refused
+  (`eventstore-ha-guard`): start on fresh volumes.
 
 ### 11.10.1 Check the replicas
 
@@ -286,12 +295,17 @@ $H exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --des
 $H exec mongo mongosh -u root -p <MONGO_ROOT_PASSWORD> --quiet --eval 'rs.status().members.map(m => m.name + " " + m.stateStr)'
 # Redis: the current primary, as the Sentinels see it
 $H exec redis-sentinel-1 redis-cli -p 26379 sentinel get-master-addr-by-name kyc-cache
+# EventStoreDB: every member's state (Leader / Follower / ...) as one node's gossip sees it
+$H exec eventstore curl -s http://localhost:2113/gossip | python3 -c 'import json,sys; [print(m["httpEndPointIp"], m["state"], m["isAlive"]) for m in json.load(sys.stdin)["members"]]'
 ```
 
 Grafana's *HA replication* dashboard and the alerts in `devops/observability/alerts-ha/ha.rules.yml`
 (`PostgresStandbyNotStreaming`, `PostgresReplicationLagHigh`, `PostgresStandbyReplayBacklog`,
 `PostgresRecoveryPaused`, `PostgresFailoverSlotNotSynced`, `PostgresSlotRetainingWal`, `PostgresExporterDown`,
-`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers.
+`KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers, and
+`devops/observability/alerts-ha/eventstore.rules.yml` the event store (`EventStoreNodeDown`, `EventStoreNoLeader`,
+`EventStoreMultipleLeaders`, `EventStoreNodeNotInCluster`, `EventStoreFollowerBehind`; job `eventstore`, each node's
+`/metrics`).
 
 ### 11.10.2 Promote the standby (manual failover)
 
@@ -351,6 +365,9 @@ holds one that long).
 | One PgBouncer | Npgsql skips it for new connections; a request that picks an idle pooled connection to it fails once (measured: one `500`, then `201`s) | Start it again |
 | One MongoDB member | A secondary: nothing. The primary: an election (measured 12 s), then writes resume | Start it again; it resyncs |
 | Redis primary | Sentinel promotes `redis-2` after 5 s (measured: KYC reads again after 6-7 s; a cache error fails KYC reads until then, 10.4.9 of the design) | Start it; Sentinel makes it a replica |
+| One EventStoreDB node (a follower) | Nothing: two of three still commit; `EventStoreNodeDown` | Start it; it rejoins as a follower and copies what it missed |
+| The EventStoreDB leader | An election (measured: 0.8-1.9 s after a kill, 6-10 s after a graceful stop), KYC's in-flight calls are retried and wait for the new leader (slowest `POST` 1.7-5.7 s), the publisher resubscribes from its checkpoint; `EventStoreNodeDown` | Start it; it rejoins as a follower (7-13 s) |
+| Two EventStoreDB nodes | No quorum, no leader: KYC writes fail once the client's rediscovery and the retries run out (`500`; not drilled), reads of the read model continue; `EventStoreNoLeader` | Bring one back |
 
 ### 11.10.6 Measured (test server, `up.sh all redis ha`)
 
@@ -365,3 +382,15 @@ holds one that long).
 | `mongo-2` stopped, then the primary | KYC list and get answer `200`; new primary elected in 12 s |
 | Redis primary stopped | `redis-2` promoted, KYC reads `200` again after 6-7 s; the old primary rejoins as a replica |
 | `pgbouncer` stopped | one KYC `POST` failed (`500`), the next ones `201`; Wallet `/health/ready` stayed `200` |
+
+EventStoreDB cluster (test server, `up.sh all ha` and `up.sh all scale ha`; each drill: a KYC `POST` through the
+gateway every 0.2 s for 40 s, the leader stopped or killed after about 10 s):
+
+| Check | Result |
+|---|---|
+| Memory | 240-251 MiB per node (three nodes about 730 MiB), against about 490 MiB for the default single node |
+| Leader killed (`docker kill`) | new leader after 0.8-1.9 s; 200 of 200 `POST`s `201` (slowest 1.7 s, 15 calls retried); all 200 in the read model 3 s after the last; exactly one `kyc.customer-created.v1` per customer on `kyc.customers` |
+| Leader stopped (`docker stop`) | new leader after 5.9-9.7 s; 199 of 200 `201` (one `500`) until `EventStoreRetry` also covered the two answers a stopping leader gives (`Server Is Not Ready`, `DeadlineExceeded "Timeout"`); since then 200 of 200 in each of two drills (slowest 5.7 s, 26-27 calls retried); every customer in the read model (checked on the API directly; the gateway's rate limit answers `429` to a tight polling loop) and exactly one `kyc.customer-created.v1` each |
+| Rejoin | the stopped node is a follower 7.1-13 s after its start; writer checkpoints equal on the three nodes |
+| Alerts | while the node is down: `EventStoreNodeDown` firing, one current leader; after the rejoin: none |
+| Storyline E2E (9 tests) | passed before and after the drills, with `all ha` and with `all scale ha` |
