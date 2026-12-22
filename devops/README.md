@@ -31,6 +31,7 @@ devops/
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
 │   ├── compose.identity.notification.yml  Chabi's emails to the message sandbox over SMTP (added with identity + notification)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
+│   ├── compose.clickhouse.ha.yml  ha: replica clickhouse-2 + 3 ClickHouse Keepers (added with analytics or audit + ha)
 │   ├── compose.analytics.yml    KYC analytics (database "kyc") + the Analytics service: analytics-init, -consumer, -api (Go; :18085)
 │   ├── compose.analytics.observability.yml  analytics traces, Grafana ClickHouse plugin (added with analytics + observability)
 │   ├── compose.analytics.identity.yml       Analytics API requires analytics:read (added with analytics + identity)
@@ -46,6 +47,7 @@ devops/
 ├── debezium/                    screening-cdc.json (Screening's CDC connector) + register.sh (debezium-init, every start)
 ├── clickhouse/audit-init.sh     creates database "audit" and users audit_writer / audit_reader (every start)
 ├── clickhouse/analytics-init.sh creates databases "analytics", "analytics_daily" and users analytics_writer / analytics_reader
+├── clickhouse/ha/               ha: keeper.xml (Keeper ensemble), replication.xml (Keeper, macros, :9363), profile.xml
 ├── identity/identity-init.sh    Chabi tenant "wallet", role operator, application wallet-app (every start)
 ├── kafka/
 │   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
@@ -689,6 +691,8 @@ Redis       redis ──▶ redis-2, 3 Sentinels     service kyc-cache (redis ov
 EventStore  eventstore, eventstore-2, -3       EventStoreDB 24.10 cluster (gossip, quorum 2 of 3, insecure); KYC: leader
 Search      elasticsearch, -2, -3              cluster kyc-search, all master-eligible; 1 replica per index (search overlay)
 Connect     kafka-connect, kafka-connect-2     one group screening-connect; the CDC task moves to the survivor (screening)
+ClickHouse  clickhouse ◀──▶ clickhouse-2        one shard, two replicas (Replicated databases, ReplicatedReplacingMergeTree);
+            clickhouse-keeper-1..3             Keeper quorum 2 of 3 (analytics / audit overlays only)
 ```
 
 - **Kafka**: `kafka-init` waits for all three brokers (`KAFKA_EXPECTED_BROKERS=3`), creates every topic with RF 3 and
@@ -750,6 +754,26 @@ Connect     kafka-connect, kafka-connect-2     one group screening-connect; the 
   runs the `screening-cdc` task stops cleanly, the other one starts it within seconds (measured 4 s); a worker that
   crashes is waited for `scheduled.rebalance.max.delay.ms` = 30 s (5 min by default) first. The task resumes from the
   offsets topic and the slot.
+- **ClickHouse** (with `analytics` or `audit`; `compose.clickhouse.ha.yml`, added by the scripts): replicas
+  `clickhouse` and `clickhouse-2` of one shard, coordinated by three standalone ClickHouse Keepers (Raft, quorum 2 of
+  3; 40-150 MiB each, measured, against about 330 MiB for a third server that would only host an embedded keeper,
+  and a keeper stop never takes a replica with it). `analytics-init` / `audit-init` run with
+  `CLICKHOUSE_REPLICATED=true` on both replicas: databases `kyc`, `analytics`, `analytics_daily` and `audit` use the
+  `Replicated` engine, so their DDL replicates through Keeper, and the users and grants exist on both. The services
+  read the database engine and create `ReplicatedReplacingMergeTree` tables (default path
+  `/clickhouse/tables/{uuid}/{shard}`); without ha the databases stay `Atomic` and the tables plain
+  `ReplacingMergeTree`, exactly as before. The ha profile (`clickhouse/ha/profile.xml`) refuses a non-replicated
+  MergeTree in a Replicated database and lets DDL wait only for live replicas (`throw_only_active`), so a migration
+  returns at once while a replica is down. The Go services list both replicas
+  (`*_CLICKHOUSE_ADDR=clickhouse:9000,clickhouse-2:9000`, round robin, a dead replica is skipped) and send an
+  `insert_deduplication_token` per batch (a hash of its event ids), so a retried batch is dropped whole by the
+  replicated table; KYC connects to `clickhouse-replicas`, a network alias both replicas carry (ClickHouse.Client
+  takes one host; Docker's DNS returns the replicas that run, and KYC retries a failed insert, whose identical block
+  replicated deduplication drops). The refreshable views of `analytics_daily` refresh on one replica at a time and
+  append to replicated tables, so both replicas answer the same aggregates. Fresh volumes `kyc-clickhouse-ha-1/2-data`
+  and `kyc-clickhouse-keeper-1..3-data`: the single-node volume `kyc-clickhouse-data` is left alone (its databases
+  are Atomic and do not convert in place; replay history into ha by resetting the `audit-trail` and `analytics`
+  consumer groups to the earliest offset). Grafana's ClickHouse datasource still reads `clickhouse` only.
 - **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
   (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
   `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
@@ -767,9 +791,13 @@ Connect     kafka-connect, kafka-connect-2     one group screening-connect; the 
   `kafka-connect-exporter` (json_exporter) reads `/connectors/screening-cdc/status` on both workers (job
   `kafka-connect`; `KafkaConnectWorkerDown`, `KafkaConnectNoWorker`, `KafkaConnectConnectorNotRunning`,
   `KafkaConnectTaskNotRunning`, `KafkaConnectConnectorWithoutTask`).
+  ClickHouse:
+  jobs `clickhouse` and `clickhouse-keeper` (`scrape.d.ha/clickhouse.yml`, each server's own endpoint on :9363) and
+  `alerts-ha/clickhouse.rules.yml` (tests: `clickhouse.rules.test.yml`): replica read only, Keeper session lost,
+  replication queue or delay high, replica down, keeper down, no keeper leader.
 - **Maintenance**: `up.sh all ha -- --profile maintenance run --rm pg-maintenance` tunes autovacuum on every
   `outbox_messages` / `inbox_messages` (`autovacuum_parallel_workers`) and `REPACK (CONCURRENTLY)`s the bloated ones.
-- **Not replicated yet**: ClickHouse, MinIO, DistCache, Chabi's database URL (still `pgbouncer` only).
+- **Not replicated yet**: MinIO, DistCache, Chabi's database URL (still `pgbouncer` only).
 - New secrets in `.env`: `POSTGRES_REPLICATION_PASSWORD`, `POSTGRES_EXPORTER_PASSWORD`, `MONGO_ROOT_PASSWORD`,
   `KYC_MONGO_PASSWORD` (the last two URL-safe).
 

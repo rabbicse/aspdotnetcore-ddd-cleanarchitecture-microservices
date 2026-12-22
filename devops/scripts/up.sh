@@ -122,8 +122,10 @@ if [[ $want_identity -eq 1 ]]; then
 fi
 # Chabi's emails to the message sandbox (SMTP) instead of its log.
 [[ $want_identity -eq 1 && $want_notification -eq 1 ]] && files+=(-f "$compose_dir/compose.identity.notification.yml")
-# ClickHouse serves both analytics and the audit trail.
-[[ $want_analytics -eq 1 || $want_audit -eq 1 ]] && files+=(-f "$compose_dir/compose.clickhouse.yml")
+# ClickHouse serves both analytics and the audit trail (with ha also compose.clickhouse.ha.yml: two replicas, Keeper).
+want_clickhouse=0
+[[ $want_analytics -eq 1 || $want_audit -eq 1 ]] && want_clickhouse=1
+[[ $want_clickhouse -eq 1 ]]    && files+=(-f "$compose_dir/compose.clickhouse.yml")
 [[ $want_analytics -eq 1 ]]     && files+=(-f "$compose_dir/compose.analytics.yml")
 [[ $want_audit -eq 1 ]]         && files+=(-f "$compose_dir/compose.audit.yml")
 [[ $want_observability -eq 1 ]] && files+=(-f "$compose_dir/compose.observability.yml")
@@ -148,7 +150,7 @@ for mode in ha scale; do
     f="$compose_dir/compose.$base.$mode.yml"
     if [[ -f "$f" ]]; then files+=(-f "$f"); fi
   done
-  for svc in postgres redis search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability identity; do
+  for svc in postgres redis search minio wallet screening payout partners notification accounting web realtime gateway clickhouse analytics audit observability identity; do
     var="want_$svc"; f="$compose_dir/compose.$svc.$mode.yml"
     if [[ ${!var} -eq 1 && -f "$f" ]]; then files+=(-f "$f"); fi
     # The overlay's exporters and alerts for this mode (e.g. compose.search.observability.ha.yml), with observability.

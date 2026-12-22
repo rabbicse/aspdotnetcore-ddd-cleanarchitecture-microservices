@@ -259,8 +259,9 @@ write to. Start it on fresh volumes (`down --volumes` first): a single-node volu
 | EventStoreDB | `eventstore`, `eventstore-2`, `eventstore-3` (cluster size 3, gossip, insecure) | one node, the leader included | automatic (election; the client follows the leader) |
 | Elasticsearch (`search`) | `elasticsearch`, `elasticsearch-2`, `elasticsearch-3`, every index 1 replica | one node | automatic (master election with 2 of 3; the clients list all three nodes and fail over) |
 | Kafka Connect (`screening`) | `kafka-connect`, `kafka-connect-2` in group `screening-connect` | one worker | automatic (the task moves at once on a clean stop, within 30 s, `scheduled.rebalance.max.delay.ms`, after a crash) |
+| ClickHouse (`analytics` / `audit`) | `clickhouse`, `clickhouse-2` (one shard, multi-leader), `clickhouse-keeper-1..3` | one replica; one keeper | none needed: both replicas take inserts and queries (the Go services list both, KYC uses the alias `clickhouse-replicas`) |
 
-Not replicated yet: ClickHouse, MinIO, DistCache.
+Not replicated yet: MinIO, DistCache.
 
 Settings that make a lost node cost nothing:
 
@@ -286,6 +287,13 @@ Settings that make a lost node cost nothing:
   each shard lives on two nodes; a lost node's replicas are rebuilt on the two left after a minute
   (`index.unassigned.node_left.delayed_timeout`). Without `ha` the services keep 0 replicas: a single node with
   replicas would stay yellow forever.
+- **ClickHouse**: the databases are `Replicated` (DDL through Keeper) and every table a `Replicated*MergeTree`, so an
+  insert on either replica reaches the other. Replication is asynchronous (no `insert_quorum`: with it, one stopped
+  replica would stop every insert); an insert acknowledged by a replica that then loses its disk before the other
+  fetched it is gone, but the consumers' events stay on Kafka. Retries are safe: each Go batch carries an
+  `insert_deduplication_token` (hash of its event ids) and KYC's retried block is identical, so the replicated table
+  drops the repeat; the `ReplacingMergeTree` key and `FINAL` collapse anything else (a batch redelivered in another
+  shape). DDL waits only for live replicas (`distributed_ddl_output_mode=throw_only_active`).
 
 ### 11.10.1 Check the replicas
 
@@ -309,6 +317,10 @@ $H exec elasticsearch-2 curl -s 'localhost:9200/_cluster/health?pretty'
 $H exec elasticsearch-2 curl -s 'localhost:9200/_cat/shards/kyc-*,screening-*?v&h=index,shard,prirep,state,node'
 # Kafka Connect: which worker runs the connector and its task (either worker answers)
 $H exec kafka-connect-2 curl -s localhost:8083/connectors/screening-cdc/status
+# ClickHouse: replicas per table, queue and delay; Keeper roles; rows on each replica
+$H exec clickhouse clickhouse-client --user kyc --password <CLICKHOUSE_PASSWORD> -q "SELECT database, table, is_readonly, active_replicas, total_replicas, queue_size, absolute_delay FROM system.replicas"
+for k in 1 2 3; do $H exec clickhouse-keeper-$k sh -c 'echo mntr | nc 127.0.0.1 9181 | grep zk_server_state'; done
+for h in clickhouse clickhouse-2; do $H exec $h clickhouse-client --user kyc --password <CLICKHOUSE_PASSWORD> -q "SELECT count() FROM audit.audit_events_v2"; done
 ```
 
 Grafana's *HA replication* dashboard and the alerts in `devops/observability/alerts-ha/ha.rules.yml`
@@ -321,7 +333,10 @@ Grafana's *HA replication* dashboard and the alerts in `devops/observability/ale
 `search` and `screening`, `devops/observability/ha-overlays/search/search.rules.yml` (`ElasticsearchClusterRed`,
 `ElasticsearchClusterNotGreen` after 5 min, `ElasticsearchNodesMissing` below 3 nodes, `ElasticsearchNodeUnreachable`)
 and `ha-overlays/screening/connect.rules.yml` (`KafkaConnectWorkerDown`, `KafkaConnectNoWorker`,
-`KafkaConnectConnectorNotRunning`, `KafkaConnectTaskNotRunning`, `KafkaConnectConnectorWithoutTask`).
+`KafkaConnectConnectorNotRunning`, `KafkaConnectTaskNotRunning`, `KafkaConnectConnectorWithoutTask`);
+`alerts-ha/clickhouse.rules.yml` watches ClickHouse (`ClickHouseReplicaReadOnly`, `ClickHouseKeeperSessionLost`,
+`ClickHouseReplicationQueueHigh`, `ClickHouseReplicationDelayHigh`, `ClickHouseReplicaDown`, `ClickHouseKeeperDown`,
+`ClickHouseKeeperNoLeader`).
 
 ### 11.10.2 Promote the standby (manual failover)
 
@@ -387,6 +402,9 @@ holds one that long).
 | One Elasticsearch node | Search and indexing continue on the other two (the clients mark the node dead and retry on the next); yellow for about a minute, then green once the replicas are rebuilt; `ElasticsearchNodesMissing`, `ElasticsearchNodeUnreachable` | Start it; it rejoins and shards rebalance onto it |
 | Two Elasticsearch nodes | No master (quorum 2 of 3): searches fail with `503`, Screening.Worker is not ready and customer screening waits | Bring one back |
 | The Kafka Connect worker running the CDC task | The other worker starts the connector and task: within seconds after a clean stop (measured 4 s), within 30 s plus the session timeout after a crash (measured 15 s); changes made meanwhile wait in the slot and arrive then; `KafkaConnectWorkerDown` | Start it; it rejoins the group (the task stays where it is) |
+| One ClickHouse replica | The other takes every insert and query; a batch that was in flight on the stopped one fails and is retried there; `ClickHouseReplicaDown` | Start it again; it fetches the missed parts and DDL from Keeper (`queue_size` back to 0) |
+| One ClickHouse Keeper | Nothing visible: two of three keep the quorum (a new leader within seconds if it led); `ClickHouseKeeperDown` | Start it again; it catches up from the leader |
+| Two ClickHouse Keepers | No quorum: the replicated tables turn read only, inserts fail and the consumers retry (events wait on Kafka); queries still answer; `ClickHouseKeeperNoLeader`, `ClickHouseReplicaReadOnly` | Bring one keeper back |
 
 ### 11.10.6 Measured (test server, `up.sh all redis ha`)
 
@@ -425,3 +443,14 @@ Search tier (test server, `up.sh all scale ha`: 87 containers, 70 of them runnin
 | Kafka Connect worker running the task stopped (`docker stop`) | task `RUNNING` on the other worker 4 s after the stop completed (a clean leave reassigns at once; the 30 s delay is for a worker that vanishes); a sanctions change in Elasticsearch in 1.1 s; storyline 9/9; `KafkaConnectWorkerDown` pending; started again, it rejoins the group and the task stays put |
 | `up.sh all ha` (no scale) | 67 containers healthy in 152 s; storyline 9/9 |
 | `elasticsearch-3` and the task's Connect worker killed (`docker kill`, a crash) | task `RUNNING` on the other worker after 15 s (the dead worker's status lingers until its session times out); searches `200`, a new customer found in 1.2 s, a CDC change in 0.6 s; after 141 s `KafkaConnectWorkerDown` and `ElasticsearchNodeUnreachable` (elasticsearch-3) firing, `ElasticsearchNodesMissing` pending; both started again: 3 nodes and green, every alert resolved, CDC 1.3 s |
+
+ClickHouse (test server, `up.sh all ha` and `up.sh all scale ha`, the drills of `compose.clickhouse.ha.yml`):
+
+| Check | Result |
+|---|---|
+| Start | `all ha` 112-146 s to all healthy (49 containers, 6.4 GiB in all), `all scale ha` 128 s (69 containers; images cached); `clickhouse` 307-318 MiB, `clickhouse-2` 320-337 MiB, each keeper 39-147 MiB |
+| Schema | `kyc`, `audit`, `analytics`, `analytics_daily` Replicated on both replicas; 12 `ReplicatedReplacingMergeTree` + 1 `ReplicatedMergeTree`, every one with 2 of 2 active replicas; no plain MergeTree |
+| Storyline E2E (9 tests, through the gateway) | 9/9 with every node up, with `clickhouse-2` stopped during the run, with the Keeper leader stopped, and after both came back (`all ha` and `all scale ha`) |
+| `clickhouse-2` stopped while the storyline ran (`all ha`, `all scale ha`) | ingestion went on on `clickhouse` (audit rows 77-78 to 120, `wallet_operations` 19 to 30 while it was down); a consumer with a connection to `clickhouse-2` retried that batch once (connection reset, next attempt 0.5 s later on `clickhouse`: 4 retries with scale, 1 without), KYC's worker retried none, nothing dropped; the Analytics API answered `200` on :18085 and through the gateway, KYC's `/api/analytics/funnel` and the audit API `200`; `ClickHouseReplicaDown` pending after 49-51 s |
+| `clickhouse-2` started again | healthy and replication queue empty 9-10 s after the start; row counts equal on both replicas in every table (audit 120 = 120, KYC facts 12 = 12) |
+| Keeper leader stopped | a follower took over within 10 s; replicas kept their Keeper sessions, no read-only table; storyline 9/9; rows equal on both (audit 180 = 180); `ClickHouseKeeperDown` firing |
