@@ -47,7 +47,7 @@ Every state the screen shows is real backend state reached through the gateway: 
 
 ## Evidence on Hand
 
-- Real system behaviour from the running stack; screenshots of the previous UI in `docs/screenshots/` (to be replaced).
+- Real system behaviour from the running stack; screenshots of both clients in `docs/screenshots/` (light, with the wallet also in dark).
 - No customers, testimonials, metrics or regulatory claims exist; none may be invented. All amounts are demo money.
 
 ## Product Principles

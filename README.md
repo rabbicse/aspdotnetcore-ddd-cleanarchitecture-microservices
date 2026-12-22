@@ -107,25 +107,35 @@ All six run in CI against the full stack ([storyline E2E](tests/Storyline.EndToE
 
 ## 📸 Screenshots
 
-The [web client](clients/web/README.md) and the [mobile app](clients/mobile/README.md) in their dark *Midnight Transit*
-design, on a local stack, playing the six cases with fictional demo customers: every operation rides a saga line to
-its terminus.
+The [web client](clients/web/README.md) and the [mobile app](clients/mobile/README.md) in their B3 *Pine and mint*
+design (light and dark, following the device), on a local stack, playing the six cases with fictional demo customers:
+every operation rides a saga line to its terminus.
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="docs/screenshots/web/06-wallet.png"><img src="docs/screenshots/web/06-wallet.png" alt="Web wallet in the dark design: available balance, money on hold, the live saga line of a declined withdrawal, and the top up, send and withdraw tabs"></a>
+<a href="docs/screenshots/web/06-wallet.png"><img src="docs/screenshots/web/06-wallet.png" alt="Web wallet in the light theme: the pine rail, the available balance on a pine card, money on hold, the live saga line of a declined withdrawal, and the top up, send and withdraw tiles"></a>
 <p align="center"><b>Wallet</b> · balance, holds, and the live saga line</p>
 </td>
 <td width="50%" valign="top">
-<a href="docs/screenshots/web/03-kyc-verified.png"><img src="docs/screenshots/web/03-kyc-verified.png" alt="Web onboarding: the identity line of a registered customer arrived at Verified after screening"></a>
-<p align="center"><b>Onboarding</b> · registered, screened, verified</p>
+<a href="docs/screenshots/web/06-wallet-dark.png"><img src="docs/screenshots/web/06-wallet-dark.png" alt="The same web wallet in the dark theme: deep pine page, mint balance card, the live saga line of a declined withdrawal"></a>
+<p align="center"><b>Wallet, dark</b> · the same page in the dark theme</p>
 </td>
 </tr>
 <tr>
 <td valign="top">
+<a href="docs/screenshots/web/03-kyc-verified.png"><img src="docs/screenshots/web/03-kyc-verified.png" alt="Web onboarding: the identity line of a registered customer arrived at Verified after screening"></a>
+<p align="center"><b>Onboarding</b> · registered, screened, verified</p>
+</td>
+<td valign="top">
 <a href="docs/screenshots/web/04-kyc-rejected.png"><img src="docs/screenshots/web/04-kyc-rejected.png" alt="Web onboarding: a customer on the fictional sanctions list, the identity line branching to Rejected at screening"></a>
 <p align="center"><b>Flagged</b> · a sanctioned name is rejected</p>
+</td>
+</tr>
+<tr>
+<td valign="top">
+<a href="docs/screenshots/web/19-network-map.png"><img src="docs/screenshots/web/19-network-map.png" alt="Web overview: the network map of the six cases, onboarding, top-up, transfer and withdrawal lines through the wallet interchange, with the failure branches"></a>
+<p align="center"><b>Network map</b> · the six cases as lines through the wallet</p>
 </td>
 <td valign="top">
 <a href="docs/screenshots/web/16-mfa-step.png"><img src="docs/screenshots/web/16-mfa-step.png" alt="Web sign-in through Chabi: the two-step sign-in asks for the authenticator app's code"></a>
@@ -135,15 +145,16 @@ its terminus.
 </table>
 
 <p align="center">
-  <a href="docs/screenshots/mobile/03-wallet.png"><img src="docs/screenshots/mobile/03-wallet.png" width="23%" alt="Mobile wallet tab in the dark design: balance, the live line of a declined withdrawal, top up, send and withdraw, activity history"></a>
-  <a href="docs/screenshots/mobile/07-transfers.png"><img src="docs/screenshots/mobile/07-transfers.png" width="23%" alt="Mobile transfer history: sent and received transfers, each on its saga line with its status"></a>
-  <a href="docs/screenshots/mobile/05-send-confirm.png"><img src="docs/screenshots/mobile/05-send-confirm.png" width="23%" alt="Mobile send money: the confirmation step with the amount, the recipient and their wallet"></a>
-  <a href="docs/screenshots/mobile/13-totp-setup.png"><img src="docs/screenshots/mobile/13-totp-setup.png" width="23%" alt="Mobile Security: setting up an authenticator app with a QR code and a setup key"></a>
+  <a href="docs/screenshots/mobile/03-wallet.png"><img src="docs/screenshots/mobile/03-wallet.png" width="19%" alt="Mobile wallet tab in the light theme: balance card under the pine header, the live line of a declined withdrawal, top up, send and withdraw, activity history"></a>
+  <a href="docs/screenshots/mobile/03-wallet-dark.png"><img src="docs/screenshots/mobile/03-wallet-dark.png" width="19%" alt="The same mobile wallet tab in the dark theme"></a>
+  <a href="docs/screenshots/mobile/07-transfers.png"><img src="docs/screenshots/mobile/07-transfers.png" width="19%" alt="Mobile transfer history: sent and received transfers, each on its saga line with its status"></a>
+  <a href="docs/screenshots/mobile/05-send-confirm.png"><img src="docs/screenshots/mobile/05-send-confirm.png" width="19%" alt="Mobile send money: the confirmation step with the amount, the recipient and their wallet"></a>
+  <a href="docs/screenshots/mobile/13-totp-setup.png"><img src="docs/screenshots/mobile/13-totp-setup.png" width="19%" alt="Mobile Security: setting up an authenticator app with a QR code and a setup key"></a>
 </p>
 <p align="center"><sub>Mobile: rendered from the Flutter app's web build at phone size (390 × 844) in Chromium, not on a device.</sub></p>
 
-All 39 screenshots (the network map, the developer panel and the failure arrival boards among them), with what each
-one shows and how they were made: [docs/screenshots](docs/screenshots/README.md).
+All 42 screenshots (the developer panel and the failure arrival boards among them), with what each one shows and how
+they were made: [docs/screenshots](docs/screenshots/README.md).
 
 ## 🧱 Services
 

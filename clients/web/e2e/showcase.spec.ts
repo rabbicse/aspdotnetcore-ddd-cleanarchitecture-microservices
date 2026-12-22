@@ -18,44 +18,55 @@ import {
 /**
  * Not a test: plays the six wallet cases with fictional demo customers on a fresh AUTH_MODE=none stack and saves the
  * README screenshots (docs/screenshots/web); with E2E_AUTH_MODE=chabi (identity overlay) it captures sign-in, the
- * Security page's authenticator enrolment and the two-step sign-in instead. Runs only when SHOWCASE_DIR names the
- * output folder (and E2E_WEB_URL the web app), so CI and `npm run test:e2e` skip it:
+ * Security page's authenticator enrolment and the two-step sign-in instead. Every shot is in the light theme unless it
+ * asks for dark (the wallet hero is taken in both); the app follows the system theme, so the shot emulates it. Runs
+ * only when SHOWCASE_DIR names the output folder (and E2E_WEB_URL the web app), so CI and `npm run test:e2e` skip it:
  *
  *   SHOWCASE_DIR=../../docs/screenshots/web E2E_WEB_URL=http://localhost:13080 npx playwright test e2e/showcase.spec.ts
  */
 const outDir = process.env.SHOWCASE_DIR;
 
 const test = base.extend({});
-test.use({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+type Theme = "light" | "dark";
+const defaultTheme: Theme = "light";
+test.use({ viewport: { width: 1440, height: 900 }, colorScheme: defaultTheme });
 
 /**
- * Full-page shots stitch the page below the viewport, so the station rail and the top bar (sticky) would be painted
- * again mid-page: for those, sticky and fixed chrome is made static while the shot is taken.
+ * Full-page shots: the viewport grows to the page's height for the shot instead of Playwright stitching the page below
+ * it, so the pine rail runs the whole height, the sticky top line stays at the top and the page's soft tint (sized to
+ * the viewport) has no seam.
  */
-async function staticChrome(page: Page, on: boolean): Promise<void> {
-  await page.evaluate((freeze) => {
-    for (const element of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
-      if (freeze) {
-        const position = getComputedStyle(element).position;
-        if (position === "sticky" || position === "fixed") {
-          element.dataset.showcasePosition = position;
-          element.style.position = "static";
-        }
-      } else if (element.dataset.showcasePosition) {
-        element.style.position = "";
-        delete element.dataset.showcasePosition;
-      }
-    }
-  }, on);
+async function fullPageShot(page: Page, file: string): Promise<void> {
+  const viewport = page.viewportSize()!;
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: viewport.width, height });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: file, animations: "disabled" });
+  await page.setViewportSize(viewport);
 }
 
-async function shot(target: Page | Locator, name: string, fullPage = false): Promise<void> {
+interface ShotOptions {
+  /** The whole page, not just the viewport. */
+  fullPage?: boolean;
+  /** The theme for this shot (the app's System setting follows it); light unless given. */
+  theme?: Theme;
+}
+
+async function shot(target: Page | Locator, name: string, { fullPage = false, theme = defaultTheme }: ShotOptions = {}) {
   const file = path.resolve(outDir!, `${name}.png`);
-  if ("goto" in target) {
-    if (fullPage) await staticChrome(target, true);
-    await target.screenshot({ path: file, fullPage, animations: "disabled" });
-    if (fullPage) await staticChrome(target, false);
-  } else await target.screenshot({ path: file, animations: "disabled" });
+  const page = "goto" in target ? target : target.page();
+  // No focus ring or text selection on the field that was just filled.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  if (theme !== defaultTheme) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.waitForTimeout(500);
+  }
+  try {
+    if (fullPage) await fullPageShot(page, file);
+    else await target.screenshot({ path: file, animations: "disabled" });
+  } finally {
+    if (theme !== defaultTheme) await page.emulateMedia({ colorScheme: defaultTheme });
+  }
 }
 
 /** The panel around a tab panel or a list: the closest ancestor marked `data-card` (components/ui.tsx). */
@@ -164,9 +175,11 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL, b
   await chooseTab(page, "Top up");
   await page.mouse.move(0, 0);
   await shot(page, "06-wallet");
+  await shot(page, "06-wallet-dark", { theme: "dark" });
   await shot(card(page.getByRole("list", { name: "Transfers" })), "10-history");
   await shot(card(page.getByRole("table", { name: "Ledger entries, newest first" })), "11-ledger");
-  await shot(page, "12-wallet-full", true);
+  await shot(page, "12-wallet-full", { fullPage: true });
+  await shot(page, "12-wallet-full-dark", { fullPage: true, theme: "dark" });
 
   await page.goto("/");
   await expect(page.getByText("Verified").first()).toBeVisible({ timeout: patience.saga });
@@ -198,7 +211,7 @@ test("showcase: README screenshots of the web client", async ({ page, baseURL, b
   const phone = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 2,
-    colorScheme: "dark",
+    colorScheme: defaultTheme,
     storageState: await page.context().storageState(),
   });
   const phonePage = await phone.newPage();
@@ -242,7 +255,7 @@ test("showcase: README screenshots of Chabi sign-in", async ({ page, baseURL }) 
   await section.getByRole("button", { name: "I have saved them" }).click();
   await expect(section.getByText("10 recovery codes left")).toBeVisible();
   await page.mouse.move(0, 0);
-  await shot(page, "18-security", true);
+  await shot(page, "18-security", { fullPage: true });
 
   // Password, then the code from the authenticator app.
   await page.getByRole("banner").getByRole("button", { name: "Sign out" }).click();
