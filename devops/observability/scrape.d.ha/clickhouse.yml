@@ -1,0 +1,25 @@
+# ClickHouse scrape jobs of the ha overlay (prometheus.yml: scrape_config_files; mounted by compose.observability.ha.yml
+# only). Each replica and each keeper serves its own metrics on :9363 (devops/clickhouse/ha/replication.xml and
+# keeper.xml). Without analytics/audit the targets are down; the alerts (alerts-ha/clickhouse.rules.yml) only fire
+# when at least one of them is up.
+scrape_configs:
+  - job_name: clickhouse
+    static_configs:
+      - targets: ["clickhouse:9363"]
+        labels:
+          replica: clickhouse
+      - targets: ["clickhouse-2:9363"]
+        labels:
+          replica: clickhouse-2
+
+  - job_name: clickhouse-keeper
+    static_configs:
+      - targets: ["clickhouse-keeper-1:9363"]
+        labels:
+          keeper: clickhouse-keeper-1
+      - targets: ["clickhouse-keeper-2:9363"]
+        labels:
+          keeper: clickhouse-keeper-2
+      - targets: ["clickhouse-keeper-3:9363"]
+        labels:
+          keeper: clickhouse-keeper-3

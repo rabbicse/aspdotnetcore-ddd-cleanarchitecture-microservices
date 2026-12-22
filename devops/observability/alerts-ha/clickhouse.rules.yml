@@ -1,0 +1,95 @@
+# ClickHouse replication alerts of the ha overlay (two replicas of one shard, three Keepers; compose.clickhouse.ha.yml).
+# Loaded with the other ha rules (compose.observability.ha.yml mounts this folder). Series: ClickHouse's own
+# Prometheus endpoint on every replica (job clickhouse) and keeper (job clickhouse-keeper), observability/scrape.d.ha.
+# A stack without analytics/audit has no ClickHouse: the "down" rules need at least one target of the job up, so they
+# stay silent there. Unit tests: clickhouse.rules.test.yml. Runbooks: docs/manual/11-operations.md, "High availability".
+groups:
+  - name: clickhouse-replication
+    rules:
+      - alert: ClickHouseReplicaReadOnly
+        # A replicated table goes read only when its replica has no Keeper session (or cannot load its metadata).
+        expr: max by (instance, replica) (ClickHouseMetrics_ReadonlyReplica) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ClickHouse replica {{ $labels.replica }} has {{ $value }} read-only table(s)"
+          description: >-
+            Inserts into those tables on {{ $labels.replica }} fail (TABLE_IS_READ_ONLY); the Go consumers and KYC retry,
+            and an insert that lands on the other replica succeeds if that one still has Keeper. Check the replica's
+            Keeper session (ClickHouseKeeperSessionLost) and the keepers; SELECT database, table, is_readonly,
+            zookeeper_exception FROM system.replicas WHERE is_readonly on {{ $labels.replica }}.
+
+      - alert: ClickHouseKeeperSessionLost
+        expr: max by (instance, replica) (ClickHouseMetrics_ZooKeeperSession) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ClickHouse replica {{ $labels.replica }} has no Keeper session"
+          description: >-
+            {{ $labels.replica }} reaches none of clickhouse-keeper-1..3, or they have no quorum. Its replicated tables
+            are read only and it neither sends nor fetches parts; reads still answer from its local data. Bring the
+            keepers back (two of three are enough); the session and replication resume by themselves.
+
+      - alert: ClickHouseReplicationQueueHigh
+        expr: max by (instance, replica) (ClickHouseAsyncMetrics_ReplicasMaxQueueSize) > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ClickHouse replica {{ $labels.replica }} has {{ $value }} replication tasks queued"
+          description: >-
+            Fetches and merges wait in a table's replication queue on {{ $labels.replica }} for 10 minutes: it cannot
+            reach the other replica's interserver port (9009), runs out of disk, or a task keeps failing. SELECT
+            database, table, type, num_tries, last_exception FROM system.replication_queue WHERE num_tries > 1.
+
+      - alert: ClickHouseReplicationDelayHigh
+        expr: max by (instance, replica) (ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay) > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ClickHouse replica {{ $labels.replica }} is {{ $value | humanizeDuration }} behind"
+          description: >-
+            The newest part {{ $labels.replica }} has not fetched yet is more than 5 minutes old, for 5 minutes. Reads
+            sent to it (the Go services and KYC spread their queries over both replicas) miss the newest events, and the
+            aggregates it refreshes are stale. A replica that just came back shows this while it catches up.
+
+      - alert: ClickHouseReplicaDown
+        expr: up{job="clickhouse"} == 0 and on () count(up{job="clickhouse"} == 1) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ClickHouse replica {{ $labels.replica }} is down"
+          description: >-
+            Prometheus cannot scrape {{ $labels.instance }}. Inserts and queries go to the other replica (the clients
+            skip a replica that does not answer), so nothing stops, but there is no second copy of new data until
+            {{ $labels.replica }} is back; it then fetches what it missed from the other replica.
+
+  - name: clickhouse-keeper
+    rules:
+      - alert: ClickHouseKeeperDown
+        expr: up{job="clickhouse-keeper"} == 0 and on () count(up{job="clickhouse-keeper"} == 1) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "ClickHouse Keeper {{ $labels.keeper }} is down"
+          description: >-
+            Two of three keepers still form a quorum, so replication goes on; one more loss makes every replicated table
+            read only. Bring {{ $labels.keeper }} back; it catches up from the leader's log or snapshot.
+
+      - alert: ClickHouseKeeperNoLeader
+        # Keepers answer but none leads: fewer than two of three are in the ensemble.
+        expr: max(ClickHouseAsyncMetrics_KeeperIsLeader) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ClickHouse Keeper has no leader"
+          description: >-
+            No keeper is leader, so there is no quorum: the ClickHouse replicas lose their sessions and every
+            replicated table turns read only (inserts fail and are retried by the consumers; Kafka keeps the events).
+            Start the stopped keepers; with two of three up a leader is elected within seconds.

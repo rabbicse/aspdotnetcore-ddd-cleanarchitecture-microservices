@@ -1,0 +1,194 @@
+# promtool unit tests for clickhouse.rules.yml. Run (from devops/observability/alerts-ha):
+#   docker run --rm -v "$PWD":/alerts -w /alerts --entrypoint promtool prom/prometheus:v3.17.0 test rules clickhouse.rules.test.yml
+rule_files:
+  - clickhouse.rules.yml
+
+evaluation_interval: 30s
+
+tests:
+  # clickhouse-2 loses Keeper at 5m: a session count of 0 and two read-only tables; both alerts fire a minute later,
+  # only for clickhouse-2.
+  - interval: 30s
+    input_series:
+      - series: 'ClickHouseMetrics_ZooKeeperSession{job="clickhouse", instance="clickhouse:9363", replica="clickhouse"}'
+        values: '1x30'
+      - series: 'ClickHouseMetrics_ZooKeeperSession{job="clickhouse", instance="clickhouse-2:9363", replica="clickhouse-2"}'
+        values: '1x9 0x20'
+      - series: 'ClickHouseMetrics_ReadonlyReplica{job="clickhouse", instance="clickhouse:9363", replica="clickhouse"}'
+        values: '0x30'
+      - series: 'ClickHouseMetrics_ReadonlyReplica{job="clickhouse", instance="clickhouse-2:9363", replica="clickhouse-2"}'
+        values: '0x9 2x20'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: ClickHouseKeeperSessionLost
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: ClickHouseKeeperSessionLost
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: clickhouse-2:9363
+              replica: clickhouse-2
+            exp_annotations:
+              summary: "ClickHouse replica clickhouse-2 has no Keeper session"
+              description: >-
+                clickhouse-2 reaches none of clickhouse-keeper-1..3, or they have no quorum. Its replicated tables
+                are read only and it neither sends nor fetches parts; reads still answer from its local data. Bring the
+                keepers back (two of three are enough); the session and replication resume by themselves.
+      - eval_time: 5m30s
+        alertname: ClickHouseReplicaReadOnly
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: ClickHouseReplicaReadOnly
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: clickhouse-2:9363
+              replica: clickhouse-2
+            exp_annotations:
+              summary: "ClickHouse replica clickhouse-2 has 2 read-only table(s)"
+              description: >-
+                Inserts into those tables on clickhouse-2 fail (TABLE_IS_READ_ONLY); the Go consumers and KYC retry,
+                and an insert that lands on the other replica succeeds if that one still has Keeper. Check the replica's
+                Keeper session (ClickHouseKeeperSessionLost) and the keepers; SELECT database, table, is_readonly,
+                zookeeper_exception FROM system.replicas WHERE is_readonly on clickhouse-2.
+
+  # Queue and delay: a brief spike (a replica catching up after a restart) does not fire; a lasting one does.
+  - interval: 1m
+    input_series:
+      - series: 'ClickHouseAsyncMetrics_ReplicasMaxQueueSize{job="clickhouse", instance="clickhouse-2:9363", replica="clickhouse-2"}'
+        values: '0 400 3 0x7 120x15'
+      - series: 'ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay{job="clickhouse", instance="clickhouse-2:9363", replica="clickhouse-2"}'
+        values: '0 900 0x8 600x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ClickHouseReplicationQueueHigh
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: ClickHouseReplicationDelayHigh
+        exp_alerts: []
+      - eval_time: 20m30s
+        alertname: ClickHouseReplicationQueueHigh
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: ClickHouseReplicationQueueHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: clickhouse-2:9363
+              replica: clickhouse-2
+            exp_annotations:
+              summary: "ClickHouse replica clickhouse-2 has 120 replication tasks queued"
+              description: >-
+                Fetches and merges wait in a table's replication queue on clickhouse-2 for 10 minutes: it cannot
+                reach the other replica's interserver port (9009), runs out of disk, or a task keeps failing. SELECT
+                database, table, type, num_tries, last_exception FROM system.replication_queue WHERE num_tries > 1.
+      - eval_time: 16m
+        alertname: ClickHouseReplicationDelayHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: clickhouse-2:9363
+              replica: clickhouse-2
+            exp_annotations:
+              summary: "ClickHouse replica clickhouse-2 is 10m 0s behind"
+              description: >-
+                The newest part clickhouse-2 has not fetched yet is more than 5 minutes old, for 5 minutes. Reads
+                sent to it (the Go services and KYC spread their queries over both replicas) miss the newest events, and the
+                aggregates it refreshes are stale. A replica that just came back shows this while it catches up.
+
+  # clickhouse-2 stops at 3m: ReplicaDown after 2 minutes, for it only.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="clickhouse", instance="clickhouse:9363", replica="clickhouse"}'
+        values: '1x10'
+      - series: 'up{job="clickhouse", instance="clickhouse-2:9363", replica="clickhouse-2"}'
+        values: '1x2 0x8'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ClickHouseReplicaDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ClickHouseReplicaDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: clickhouse
+              instance: clickhouse-2:9363
+              replica: clickhouse-2
+            exp_annotations:
+              summary: "ClickHouse replica clickhouse-2 is down"
+              description: >-
+                Prometheus cannot scrape clickhouse-2:9363. Inserts and queries go to the other replica (the clients
+                skip a replica that does not answer), so nothing stops, but there is no second copy of new data until
+                clickhouse-2 is back; it then fetches what it missed from the other replica.
+
+  # A stack without analytics/audit: every ClickHouse and keeper target is down, and nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="clickhouse", instance="clickhouse:9363", replica="clickhouse"}'
+        values: '0x10'
+      - series: 'up{job="clickhouse", instance="clickhouse-2:9363", replica="clickhouse-2"}'
+        values: '0x10'
+      - series: 'up{job="clickhouse-keeper", instance="clickhouse-keeper-1:9363", keeper="clickhouse-keeper-1"}'
+        values: '0x10'
+      - series: 'up{job="clickhouse-keeper", instance="clickhouse-keeper-2:9363", keeper="clickhouse-keeper-2"}'
+        values: '0x10'
+      - series: 'up{job="clickhouse-keeper", instance="clickhouse-keeper-3:9363", keeper="clickhouse-keeper-3"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ClickHouseReplicaDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClickHouseKeeperDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ClickHouseKeeperNoLeader
+        exp_alerts: []
+
+  # Keeper 3 stops at 2m: KeeperDown for it; keeper 1 stays leader, so no NoLeader. At 10m keeper 2 stops too: the last
+  # keeper answers but leads nothing (KeeperIsLeader 0), and NoLeader fires a minute later.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="clickhouse-keeper", instance="clickhouse-keeper-1:9363", keeper="clickhouse-keeper-1"}'
+        values: '1x15'
+      - series: 'up{job="clickhouse-keeper", instance="clickhouse-keeper-2:9363", keeper="clickhouse-keeper-2"}'
+        values: '1x9 0x6'
+      - series: 'up{job="clickhouse-keeper", instance="clickhouse-keeper-3:9363", keeper="clickhouse-keeper-3"}'
+        values: '1 1 0x14'
+      - series: 'ClickHouseAsyncMetrics_KeeperIsLeader{job="clickhouse-keeper", instance="clickhouse-keeper-1:9363", keeper="clickhouse-keeper-1"}'
+        values: '1x9 0x6'
+      - series: 'ClickHouseAsyncMetrics_KeeperIsLeader{job="clickhouse-keeper", instance="clickhouse-keeper-2:9363", keeper="clickhouse-keeper-2"}'
+        values: '0x9'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ClickHouseKeeperDown
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: ClickHouseKeeperDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: clickhouse-keeper
+              instance: clickhouse-keeper-3:9363
+              keeper: clickhouse-keeper-3
+            exp_annotations:
+              summary: "ClickHouse Keeper clickhouse-keeper-3 is down"
+              description: >-
+                Two of three keepers still form a quorum, so replication goes on; one more loss makes every replicated table
+                read only. Bring clickhouse-keeper-3 back; it catches up from the leader's log or snapshot.
+      - eval_time: 9m
+        alertname: ClickHouseKeeperNoLeader
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ClickHouseKeeperNoLeader
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "ClickHouse Keeper has no leader"
+              description: >-
+                No keeper is leader, so there is no quorum: the ClickHouse replicas lose their sessions and every
+                replicated table turns read only (inserts fail and are retried by the consumers; Kafka keeps the events).
+                Start the stopped keepers; with two of three up a leader is elected within seconds.
