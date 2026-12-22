@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Sagas;
+using Wallet.Application.Sharding;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.Transfers;
 using Wallet.Domain.Wallets;
@@ -20,7 +21,11 @@ namespace Wallet.Application.UseCases.Transfers.Commands;
 /// transfer. Racing a screening result, <c>wallets.version</c> lets only one of them commit; the loser retries and
 /// finds the transfer finished.
 /// </summary>
-public sealed record ExpireTransferCommand(Guid TransferId) : IRequest<Result<Unit>>;
+public sealed record ExpireTransferCommand(Guid TransferId) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(TransferId);
+}
 
 public sealed class ExpireTransferCommandValidator : AbstractValidator<ExpireTransferCommand>
 {

@@ -1,3 +1,5 @@
+using Wallet.Application.Sharding;
+
 namespace Wallet.Application.IntegrationEvents;
 
 /// <summary>The Kafka topics Wallet publishes to and consumes from (docs/events.md, devops/kafka/topics.txt).</summary>
@@ -32,4 +34,19 @@ public static class WalletTopics
 
     /// <summary>Where Wallet's consumer dead-letters a message after its last attempt (one per service).</summary>
     public const string DeadLetter = "wallet.dlq";
+
+    /// <summary>
+    /// The shard a consumed message routes to, from its key: a customer id on <see cref="KycCustomers"/> (the shard
+    /// key itself), an aggregate id elsewhere (a transfer, top-up or withdrawal id, whose shard is inside it when it was
+    /// made since sharding). A key that is not a UUID says nothing (the handler then fails on its own).
+    /// </summary>
+    public static ShardKey ShardKeyOf(string topic, string? key)
+    {
+        if (!Guid.TryParse(key, out var id))
+        {
+            return ShardKey.Unknown;
+        }
+
+        return topic == KycCustomers ? ShardKey.ForCustomer(id) : ShardKey.ForId(id);
+    }
 }

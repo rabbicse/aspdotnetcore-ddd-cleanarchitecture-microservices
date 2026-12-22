@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Sagas;
+using Wallet.Application.Sharding;
 using Wallet.Domain.TopUps;
 
 namespace Wallet.Application.UseCases.TopUps.Commands;
@@ -19,7 +20,11 @@ namespace Wallet.Application.UseCases.TopUps.Commands;
 /// recently, or was asked for <see cref="SagaOptions.TopUpMaxResends"/> times already, is left as is. Never fails the
 /// top-up. Returns what the top-up did.
 /// </summary>
-public sealed record ResendCardChargeCommand(Guid TopUpId) : IRequest<Result<ChargeResendOutcome>>;
+public sealed record ResendCardChargeCommand(Guid TopUpId) : IRequest<Result<ChargeResendOutcome>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(TopUpId);
+}
 
 public sealed class ResendCardChargeCommandValidator : AbstractValidator<ResendCardChargeCommand>
 {

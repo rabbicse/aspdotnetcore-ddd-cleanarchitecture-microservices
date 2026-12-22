@@ -4,6 +4,7 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Sharding;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.Wallets;
 
@@ -18,14 +19,22 @@ namespace Wallet.Application.UseCases.Wallets.Commands;
 /// </summary>
 /// <param name="OccurredOn">When KYC's fact happened (the event's occurred-on): an older fact than the wallet follows
 /// changes nothing.</param>
-public sealed record SuspendWalletCommand(Guid CustomerId, string ReasonCode, DateTime? OccurredOn = null) : IRequest<Result<Unit>>;
+public sealed record SuspendWalletCommand(Guid CustomerId, string ReasonCode, DateTime? OccurredOn = null) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForCustomer(CustomerId);
+}
 
 /// <summary>
 /// KYC deleted the customer (<c>kyc.customer-deleted.v1</c>). One transaction closes the customer's wallet for good;
 /// its balance and ledger stay, and holds already placed are still settled by their sagas. A customer without a wallet,
 /// or a wallet already closed, is left as is.
 /// </summary>
-public sealed record CloseWalletCommand(Guid CustomerId, DateTime? OccurredOn = null) : IRequest<Result<Unit>>;
+public sealed record CloseWalletCommand(Guid CustomerId, DateTime? OccurredOn = null) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForCustomer(CustomerId);
+}
 
 public sealed class SuspendWalletCommandValidator : AbstractValidator<SuspendWalletCommand>
 {

@@ -4,6 +4,7 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.Transfers;
@@ -17,14 +18,22 @@ namespace Wallet.Application.UseCases.Transfers.Commands;
 /// the transfer <c>Completed</c> and adds <c>wallet.transfer-completed.v1</c> to the outbox. A finished transfer is
 /// left as is (the result arrived twice, or after the other one; <see cref="Transfer.Complete"/> decides).
 /// </summary>
-public sealed record CompleteTransferCommand(Guid TransferId) : IRequest<Result<Unit>>;
+public sealed record CompleteTransferCommand(Guid TransferId) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(TransferId);
+}
 
 /// <summary>
 /// Case 5 (compensation): Screening flagged the transfer (<c>screening.transfer-flagged.v1</c>). One transaction
 /// releases the hold, marks the transfer <c>Rejected</c> with the reason code and adds
 /// <c>wallet.transfer-rejected.v1</c> to the outbox. A finished transfer is left as is.
 /// </summary>
-public sealed record RejectTransferCommand(Guid TransferId, string ReasonCode) : IRequest<Result<Unit>>;
+public sealed record RejectTransferCommand(Guid TransferId, string ReasonCode) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(TransferId);
+}
 
 public sealed class CompleteTransferCommandValidator : AbstractValidator<CompleteTransferCommand>
 {

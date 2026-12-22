@@ -23,6 +23,8 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Options" Version="10.0.16" />
+    <!-- xxHash64 for the virtual shard of a customer (Wallet.Application/Sharding). -->
+    <PackageVersion Include="System.IO.Hashing" Version="10.0.16" />
   </ItemGroup>
 
   <!--

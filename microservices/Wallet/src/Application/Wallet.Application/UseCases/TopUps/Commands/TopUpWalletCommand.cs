@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Wallet.Application.Abstractions;
 using Wallet.Application.Abstractions.Identity;
 using Wallet.Application.Idempotency;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.TopUps.DTOs;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.TopUps;
@@ -26,8 +27,11 @@ namespace Wallet.Application.UseCases.TopUps.Commands;
 /// <param name="Amount">Minor units (poisha), 1 to 100,000,000.</param>
 /// <param name="IdempotencyKey">The <c>Idempotency-Key</c> header.</param>
 public sealed record TopUpWalletCommand(Guid WalletId, long Amount, string IdempotencyKey)
-    : IRequest<Result<IdempotentResponse<TopUpAcceptedResponse>>>
+    : IRequest<Result<IdempotentResponse<TopUpAcceptedResponse>>>, IShardRouted
 {
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(WalletId);
+
     /// <summary>The scope of a top-up's idempotency key.</summary>
     public const string Operation = "top-up";
 }
@@ -86,7 +90,7 @@ public sealed partial class TopUpWalletCommandHandler(
         TopUp topUp;
         try
         {
-            topUp = TopUp.Request(Guid.CreateVersion7(clock.GetUtcNow()), wallet, Money.Of(request.Amount), clock);
+            topUp = TopUp.Request(ShardedId.New(VirtualShard.Of(wallet.CustomerId), clock), wallet, Money.Of(request.Amount), clock);
         }
         catch (DomainException rejected)
         {

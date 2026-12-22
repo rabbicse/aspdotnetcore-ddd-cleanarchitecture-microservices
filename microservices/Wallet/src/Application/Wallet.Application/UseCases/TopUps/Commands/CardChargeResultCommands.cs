@@ -4,6 +4,7 @@ using Mehedi.Core.SharedKernel;
 using Mehedi.Mediator;
 using Microsoft.Extensions.Logging;
 using Wallet.Application.Abstractions;
+using Wallet.Application.Sharding;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.SeedWork;
 using Wallet.Domain.TopUps;
@@ -18,14 +19,22 @@ namespace Wallet.Application.UseCases.TopUps.Commands;
 /// is left as is; an approval for another amount or currency than the top-up's is an error (dead-lettered): the
 /// gateway charged something Wallet did not ask for.
 /// </summary>
-public sealed record CompleteTopUpCommand(Guid TopUpId, long Amount, string Currency, string CardReference) : IRequest<Result<Unit>>;
+public sealed record CompleteTopUpCommand(Guid TopUpId, long Amount, string Currency, string CardReference) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(TopUpId);
+}
 
 /// <summary>
 /// Case 3: the card gateway declined the charge (<c>partners.card-charge-declined.v1</c>). One transaction marks the
 /// top-up <c>Declined</c> with the reason code and adds <c>wallet.top-up-declined.v1</c> to the outbox. Nothing was
 /// credited. A finished top-up is left as is (<see cref="TopUp.Decline"/>).
 /// </summary>
-public sealed record DeclineTopUpCommand(Guid TopUpId, string ReasonCode) : IRequest<Result<Unit>>;
+public sealed record DeclineTopUpCommand(Guid TopUpId, string ReasonCode) : IRequest<Result<Unit>>, IShardRouted
+{
+    /// <summary>Routes the request to its shard (<see cref="ShardRoutingBehavior{TRequest,TResponse}"/>).</summary>
+    public ShardKey ShardKey => ShardKey.ForId(TopUpId);
+}
 
 public sealed class CompleteTopUpCommandValidator : AbstractValidator<CompleteTopUpCommand>
 {
