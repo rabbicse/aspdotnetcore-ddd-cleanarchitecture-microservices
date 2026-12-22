@@ -19,9 +19,9 @@
 #
 # EventStoreDB (part of compose.yml too) has a file of its own, compose.eventstore.ha.yml, which the scripts add with
 # "ha": a three-node cluster. Elasticsearch (three nodes) and Kafka Connect (two workers) are in compose.search.ha.yml
-# and compose.screening.ha.yml.
+# and compose.screening.ha.yml; ClickHouse (two replicas, three Keepers) in compose.clickhouse.ha.yml.
 #
-# Not replicated yet (next phase): ClickHouse, MinIO, DistCache.
+# Not replicated yet (next phase): MinIO, DistCache.
 #
 # Existing data volumes from a single-node stack do not convert in place (KRaft voters, an RF 1 topic, a MongoDB
 # without users): start the ha overlay on fresh volumes (down --volumes first). See devops/README.md, "High availability".
