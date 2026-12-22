@@ -1,0 +1,26 @@
+# Scrape job of the screening overlay under ha (prometheus.yml: scrape_config_files; mounted by
+# compose.screening.observability.ha.yml only). kafka-connect-exporter (json_exporter, module connect_status in
+# json-exporter.yml) reads GET /connectors/<name>/status on each Kafka Connect worker. Every worker answers with the
+# group's view (the status topic), so the two targets report the same states; a failed probe (up 0) is a worker that does
+# not answer (stopped, or the connector was deleted: 404). "worker" names the container, "connector" the connector.
+scrape_configs:
+  - job_name: kafka-connect
+    metrics_path: /probe
+    params:
+      module: [connect_status]
+    static_configs:
+      - targets: ["http://kafka-connect:8083/connectors/screening-cdc/status"]
+        labels:
+          worker: kafka-connect
+          connector: screening-cdc
+      - targets: ["http://kafka-connect-2:8083/connectors/screening-cdc/status"]
+        labels:
+          worker: kafka-connect-2
+          connector: screening-cdc
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [worker]
+        target_label: instance
+      - target_label: __address__
+        replacement: kafka-connect-exporter:7979

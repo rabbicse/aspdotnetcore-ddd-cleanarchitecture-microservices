@@ -1,0 +1,24 @@
+# Scrape job of the search overlay under ha (prometheus.yml: scrape_config_files; mounted by
+# compose.search.observability.ha.yml only). One elasticsearch-exporter probes every node (multi-target: /probe?target=):
+# each node answers for the cluster health (status, node count, shards) as it sees it, so a stopped node shows as its own
+# failed probe (elasticsearch_cluster_health_up 0) while the other two report the cluster. "node" names the container.
+scrape_configs:
+  - job_name: elasticsearch
+    metrics_path: /probe
+    static_configs:
+      - targets: ["http://elasticsearch:9200"]
+        labels:
+          node: elasticsearch
+      - targets: ["http://elasticsearch-2:9200"]
+        labels:
+          node: elasticsearch-2
+      - targets: ["http://elasticsearch-3:9200"]
+        labels:
+          node: elasticsearch-3
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [node]
+        target_label: instance
+      - target_label: __address__
+        replacement: elasticsearch-exporter:9114

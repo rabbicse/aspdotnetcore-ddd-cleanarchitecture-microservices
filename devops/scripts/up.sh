@@ -145,6 +145,9 @@ for mode in ha scale; do
   for svc in postgres redis search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability identity; do
     var="want_$svc"; f="$compose_dir/compose.$svc.$mode.yml"
     if [[ ${!var} -eq 1 && -f "$f" ]]; then files+=(-f "$f"); fi
+    # The overlay's exporters and alerts for this mode (e.g. compose.search.observability.ha.yml), with observability.
+    f="$compose_dir/compose.$svc.observability.$mode.yml"
+    if [[ ${!var} -eq 1 && $want_observability -eq 1 && -f "$f" ]]; then files+=(-f "$f"); fi
   done
 done
 [[ $want_loadtest -eq 1 ]]      && files+=(-f "$compose_dir/compose.loadtest.yml")

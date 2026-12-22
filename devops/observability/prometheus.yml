@@ -8,10 +8,16 @@ rule_files:
   - /etc/prometheus/alerts/*.rules.yml
   # The ha overlay's rules (replication, Kafka ISR), mounted by compose.observability.ha.yml only; empty otherwise.
   - /etc/prometheus/alerts-ha/*.rules.yml
+  # Per-overlay rules of the ha overlay (observability/ha-overlays/<overlay>/*.rules.yml), each file mounted here as
+  # <overlay>.rules.yml by compose.<overlay>.observability.ha.yml only when that overlay, observability and ha are all
+  # on; empty otherwise. (Prometheus allows a wildcard in the last path component only.)
+  - /etc/prometheus/ha-overlays/*.rules.yml
 
 # The ha overlay's scrape jobs (PostgreSQL exporters), mounted by compose.observability.ha.yml only; empty otherwise.
 scrape_config_files:
   - /etc/prometheus/scrape.d/*.yml
+  # ... and each overlay's own (Elasticsearch nodes, Kafka Connect workers), mounted the same way as <overlay>.scrape.yml.
+  - /etc/prometheus/ha-overlays/*.scrape.yml
 
 scrape_configs:
   # Application metrics the API pushed over OTLP, re-exposed by the collector's Prometheus exporter.
