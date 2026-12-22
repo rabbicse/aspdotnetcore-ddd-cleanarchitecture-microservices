@@ -7,7 +7,8 @@
 #           | gateway | analytics | audit | observability | loadtest | scale | ha | all
 #   "scale" runs every API and worker as several replicas (compose.scale.yml plus compose.<overlay>.scale.yml);
 #             only the gateway keeps a host port, so reach the services through it.
-#   "ha"    replicates the infrastructure (compose.ha.yml plus compose.<overlay>.ha.yml): Kafka, PostgreSQL, ...
+#   "ha"    replicates the infrastructure (compose.ha.yml, compose.eventstore.ha.yml, compose.<overlay>.ha.yml): Kafka,
+#             PostgreSQL, EventStoreDB, ...
 #             "all" includes neither; add them: devops/scripts/up.sh all scale ha
 #   "redis" switches the cache from DistCache (default) to Redis.
 #   "mssql" implies "postgres" (background jobs always live in PostgreSQL).
@@ -74,7 +75,7 @@ while [[ $# -gt 0 ]]; do
     ha)            want_ha=1 ;;
     all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_partners=1 want_notification=1 want_accounting=1 want_web=1 want_realtime=1 want_gateway=1
                    want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,41p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,42p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -142,6 +143,11 @@ fi
 for mode in ha scale; do
   var="want_$mode"; [[ ${!var} -eq 1 ]] || continue
   files+=(-f "$compose_dir/compose.$mode.yml")
+  # Parts of the base stack (compose.yml) with a file of their own for this mode: compose.eventstore.ha.yml.
+  for base in eventstore; do
+    f="$compose_dir/compose.$base.$mode.yml"
+    if [[ -f "$f" ]]; then files+=(-f "$f"); fi
+  done
   for svc in postgres redis search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability identity; do
     var="want_$svc"; f="$compose_dir/compose.$svc.$mode.yml"
     if [[ ${!var} -eq 1 && -f "$f" ]]; then files+=(-f "$f"); fi
