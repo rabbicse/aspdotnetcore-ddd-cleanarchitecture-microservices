@@ -250,9 +250,9 @@ public sealed class WalletAccount : AggregateRoot<Guid>
     }
 
     /// <summary>
-    /// The money of a cleared transfer arrives; only <c>Transfer.Complete</c> calls it (and books the posting). Raises
-    /// <see cref="TransferReceivedDomainEvent"/>. Whatever the status: the transfer was accepted while this wallet was
-    /// active.
+    /// The money of a cleared transfer arrives; only <c>Transfer.Complete</c> (one transaction) and
+    /// <c>TransferReceipt.Credit</c> (the credit leg) call it, after checking the wallet is active, and book the
+    /// posting. Raises <see cref="TransferReceivedDomainEvent"/>.
     /// </summary>
     /// <exception cref="DomainException">The amount is zero.</exception>
     internal void ReceiveTransfer(Guid transferId, Money amount, TimeProvider clock)
@@ -268,6 +268,26 @@ public sealed class WalletAccount : AggregateRoot<Guid>
         Credit(amount);
         AddDomainEvent(new TransferReceivedDomainEvent(
             Id, CustomerId, transferId, amount.MinorUnits, Currency, Balance.MinorUnits, now));
+    }
+
+    /// <summary>
+    /// The money of a transfer whose credit was refused comes back (the debit leg reversed); only
+    /// <c>Transfer.Refund</c> calls it and books the posting. Whatever the status: it is the customer's own money.
+    /// Raises <see cref="TransferRefundedDomainEvent"/>.
+    /// </summary>
+    /// <exception cref="DomainException">The amount is zero.</exception>
+    internal void ReceiveRefund(Guid transferId, Money amount, TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(amount);
+        ArgumentNullException.ThrowIfNull(clock);
+        if (amount.IsZero)
+        {
+            throw new DomainException("A refund must be more than zero.");
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        Credit(amount);
+        AddDomainEvent(new TransferRefundedDomainEvent(Id, CustomerId, transferId, amount.MinorUnits, Currency, Balance.MinorUnits, now));
     }
 
     /// <summary>
