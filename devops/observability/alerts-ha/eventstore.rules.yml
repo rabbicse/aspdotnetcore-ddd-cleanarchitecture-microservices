@@ -1,7 +1,11 @@
 # Alerts for the ha overlay's EventStoreDB cluster (compose.eventstore.ha.yml: eventstore, eventstore-2, eventstore-3).
 # Loaded only with ha (alerts-ha, like ha.rules.yml); the series come from each node's /metrics (Prometheus job
 # "eventstore", observability/scrape.d.ha/eventstore.yml). eventstore_statuses{name="Node"} carries the node's state
-# in its "status" label (Leader, Follower, PreLeader, CatchingUp, ...). Unit tests: eventstore.rules.test.yml.
+# in its "status" label (Leader, Follower, PreLeader, CatchingUp, ...) and the time in seconds as its value. A node
+# keeps exporting the states it left, frozen at the moment it left them (measured on 24.10.17), and only the current
+# one moves on, so a node's current state is its series with the highest value:
+#   eventstore_statuses{name="Node"} == on (instance) group_left max by (instance) (eventstore_statuses{name="Node"})
+# Unit tests: eventstore.rules.test.yml.
 # Runbook: docs/manual/11-operations.md, "High availability" (Losing a node).
 groups:
   - name: eventstore-cluster
@@ -19,8 +23,12 @@ groups:
             what it missed from the leader.
 
       - alert: EventStoreNoLeader
-        # absent(): no node reports itself leader (all down, two down, or an election that does not finish).
-        expr: absent(eventstore_statuses{job="eventstore", name="Node", status="Leader"})
+        # absent(): no node is currently leader (all down, two down, or an election that does not finish).
+        expr: >-
+          absent(
+            eventstore_statuses{job="eventstore", name="Node", status="Leader"}
+              == on (instance) group_left max by (instance) (eventstore_statuses{job="eventstore", name="Node"})
+          )
         for: 1m
         labels:
           severity: critical
@@ -32,7 +40,11 @@ groups:
             the three nodes; check which are up (EventStoreNodeDown) and their logs.
 
       - alert: EventStoreMultipleLeaders
-        expr: count(eventstore_statuses{job="eventstore", name="Node", status="Leader"}) > 1
+        expr: >-
+          count(
+            eventstore_statuses{job="eventstore", name="Node", status="Leader"}
+              == on (instance) group_left max by (instance) (eventstore_statuses{job="eventstore", name="Node"})
+          ) > 1
         for: 1m
         labels:
           severity: critical
@@ -43,8 +55,18 @@ groups:
             see each other's gossip. Only the leader with a quorum can commit; compare the nodes' /gossip views.
 
       - alert: EventStoreNodeNotInCluster
-        # Up, but neither leader nor follower: catching up for a long time, stuck in an election, or a clone.
-        expr: eventstore_statuses{job="eventstore", name="Node", status!~"Leader|Follower"}
+        # Up, but neither leader nor follower: catching up for a long time, stuck in an election, or a clone. (Two
+        # states entered in the same second tie; "unless" keeps a node that is also leader or follower out.)
+        expr: >-
+          (
+            eventstore_statuses{job="eventstore", name="Node", status!~"Leader|Follower"}
+              == on (instance) group_left max by (instance) (eventstore_statuses{job="eventstore", name="Node"})
+          )
+          unless on (instance)
+          (
+            eventstore_statuses{job="eventstore", name="Node", status=~"Leader|Follower"}
+              == on (instance) group_left max by (instance) (eventstore_statuses{job="eventstore", name="Node"})
+          )
         for: 5m
         labels:
           severity: warning
