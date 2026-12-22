@@ -117,10 +117,11 @@ if ($want.gateway -and $want.observability) { $overlays += 'gateway.observabilit
 # After compose.analytics.yml, which defines analytics-api.
 if ($want.analytics -and $want.identity) { $overlays += 'analytics.identity' }
 # Replicated infrastructure, then replicated services: a base file, then each chosen overlay's own file if it has one.
+$want['clickhouse'] = $want.analytics -or $want.audit
 foreach ($mode in 'ha', 'scale') {
     if (-not $want[$mode]) { continue }
     $overlays += $mode
-    foreach ($svc in 'postgres', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'analytics', 'audit', 'observability', 'identity') {
+    foreach ($svc in 'postgres', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'clickhouse', 'analytics', 'audit', 'observability', 'identity') {
         $name = "$svc.$mode"
         if ($want[$svc] -and (Test-Path (Join-Path $composeDir "compose.$name.yml"))) { $overlays += $name; $want[$name] = $true }
     }

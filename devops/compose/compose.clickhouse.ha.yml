@@ -1,0 +1,113 @@
+# The ha overlay's ClickHouse (after compose.clickhouse.yml and compose.ha.yml; the helper scripts add it whenever
+# analytics or audit is selected with ha): one shard, two replicas, coordinated by three ClickHouse Keepers.
+#
+#   clickhouse-keeper-1..3  standalone Keeper (Raft, quorum 2 of 3), ~30 MiB each; config devops/clickhouse/ha/keeper.xml
+#   clickhouse              replica "clickhouse"   (host ports 18123/19000 as without ha)
+#   clickhouse-2            replica "clickhouse-2" (kyc-net only)
+#
+# Both replicas read devops/clickhouse/ha/replication.xml (Keeper, macros, Prometheus on :9363) and profile.xml (DDL
+# waits only for live replicas; non-replicated MergeTree refused in a Replicated database). The init scripts
+# (compose.analytics.ha.yml, compose.audit.ha.yml) create the databases with the Replicated engine on both replicas,
+# and the services then create Replicated*MergeTree tables (they read the database engine). Inserts go to either
+# replica and reach the other through Keeper; a stopped replica catches up when it is back.
+#
+# Both replicas also answer to the network alias clickhouse-replicas (Docker DNS returns the replicas that run), for
+# clients that take one host name: KYC's ClickHouse.Client. The Go services list both replicas.
+#
+# Fresh volumes: the replicas use their own volumes (kyc-clickhouse-ha-1/2-data), so the single-node volume
+# kyc-clickhouse-data is never touched by ha and is used again without it. Its databases are Atomic and do not
+# convert in place; see devops/README.md, "High availability".
+
+x-clickhouse-keeper: &clickhouse-keeper
+  image: clickhouse/clickhouse-keeper:25.8
+  networks: [kyc-net]
+  healthcheck:
+    # 200 once this keeper is part of a quorum with a leader.
+    test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9182/ready || exit 1"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 10s
+  restart: unless-stopped
+
+x-clickhouse-replica: &clickhouse-replica
+  ulimits:
+    nofile: { soft: 262144, hard: 262144 }
+  healthcheck:
+    test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 10s
+  depends_on:
+    clickhouse-keeper-1:
+      condition: service_healthy
+    clickhouse-keeper-2:
+      condition: service_healthy
+    clickhouse-keeper-3:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  clickhouse-keeper-1:
+    <<: *clickhouse-keeper
+    environment: { KEEPER_SERVER_ID: "1" }
+    volumes:
+      - ../clickhouse/ha/keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+      - kyc-clickhouse-keeper-1-data:/var/lib/clickhouse
+
+  clickhouse-keeper-2:
+    <<: *clickhouse-keeper
+    environment: { KEEPER_SERVER_ID: "2" }
+    volumes:
+      - ../clickhouse/ha/keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+      - kyc-clickhouse-keeper-2-data:/var/lib/clickhouse
+
+  clickhouse-keeper-3:
+    <<: *clickhouse-keeper
+    environment: { KEEPER_SERVER_ID: "3" }
+    volumes:
+      - ../clickhouse/ha/keeper.xml:/etc/clickhouse-keeper/keeper_config.xml:ro
+      - kyc-clickhouse-keeper-3-data:/var/lib/clickhouse
+
+  clickhouse:
+    <<: *clickhouse-replica
+    networks: !override
+      kyc-net:
+        aliases: [clickhouse-replicas]
+    environment:
+      CLICKHOUSE_REPLICA: clickhouse
+      # The image would create database "kyc" as Atomic on the first start; analytics-init creates it Replicated.
+      CLICKHOUSE_DB: ""
+    volumes: !override
+      - kyc-clickhouse-ha-1-data:/var/lib/clickhouse
+      - ../clickhouse/ha/replication.xml:/etc/clickhouse-server/config.d/replication.xml:ro
+      - ../clickhouse/ha/profile.xml:/etc/clickhouse-server/users.d/replication.xml:ro
+
+  clickhouse-2:
+    <<: *clickhouse-replica
+    image: clickhouse/clickhouse-server:25.8
+    networks:
+      kyc-net:
+        aliases: [clickhouse-replicas]
+    environment:
+      CLICKHOUSE_REPLICA: clickhouse-2
+      CLICKHOUSE_USER: kyc
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in devops/.env}"
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - kyc-clickhouse-ha-2-data:/var/lib/clickhouse
+      - ../clickhouse/ha/replication.xml:/etc/clickhouse-server/config.d/replication.xml:ro
+      - ../clickhouse/ha/profile.xml:/etc/clickhouse-server/users.d/replication.xml:ro
+
+volumes:
+  kyc-clickhouse-keeper-1-data:
+    name: kyc-clickhouse-keeper-1-data
+  kyc-clickhouse-keeper-2-data:
+    name: kyc-clickhouse-keeper-2-data
+  kyc-clickhouse-keeper-3-data:
+    name: kyc-clickhouse-keeper-3-data
+  kyc-clickhouse-ha-1-data:
+    name: kyc-clickhouse-ha-1-data
+  kyc-clickhouse-ha-2-data:
+    name: kyc-clickhouse-ha-2-data
