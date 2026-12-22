@@ -8,10 +8,14 @@ rule_files:
   - /etc/prometheus/alerts/*.rules.yml
   # The ha overlay's rules (replication, Kafka ISR), mounted by compose.observability.ha.yml only; empty otherwise.
   - /etc/prometheus/alerts-ha/*.rules.yml
+  # The scylla overlay's rules (ScyllaDB nodes, Wallet's activity feed), mounted by compose.observability.scylla.yml only.
+  - /etc/prometheus/alerts-scylla/*.rules.yml
 
 # The ha overlay's scrape jobs (PostgreSQL exporters), mounted by compose.observability.ha.yml only; empty otherwise.
 scrape_config_files:
   - /etc/prometheus/scrape.d/*.yml
+  # The scylla overlay's scrape job (ScyllaDB's :9180), mounted by compose.observability.scylla.yml only.
+  - /etc/prometheus/scrape.d.scylla/*.yml
 
 scrape_configs:
   # Application metrics the API pushed over OTLP, re-exposed by the collector's Prometheus exporter.
