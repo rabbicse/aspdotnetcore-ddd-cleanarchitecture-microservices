@@ -27,6 +27,12 @@ Queries read only through `IWalletReadStore` (a read-only context on `Connection
 PostgreSQL 19 standby, when set); writes answer `X-Read-After: <lsn>` and a `GET` sending it back waits with `WAIT FOR
 LSN` or reads the primary (`Persistence/Reads`, `Http/ReadAfterMiddleware.cs`; docs/wallet/README.md "Reads from the
 standby"). Never put list or DTO reads back on the domain repositories.
+Activity feed (opt-in, overlay `scylla`, `WalletActivity:Enabled`; docs/wallet/README.md "Activity feed"): a read model
+on ScyllaDB, `GET /api/wallets/{id}/activity?limit=&pageState=` (`503` "turned off" when disabled). Wallet.Worker
+projects `wallet.events` in its own group `wallet-activity` with its own dispatcher (`Activity/WalletActivityConsumer`
+→ `ProjectWalletActivityCommand` → `IWalletActivityStore`), no inbox: rows are upserts keyed by event id, so a replay
+writes no duplicates. PostgreSQL stays the source of truth; nothing in the ledger or the sagas may read the feed. The
+CQL schema lives twice (`WalletActivitySchema` and `devops/scylla/wallet-activity.cql`); a unit test keeps them equal.
 
 Domain rules (`.claude/skills/kyc-ddd-patterns`): the aggregate decides, handlers orchestrate. A saga answer for a
 finished top-up, transfer or withdrawal is absorbed by the aggregate (`TransitionOutcome.AlreadyDone` / `Contradicted`,

@@ -8,6 +8,7 @@ routes and clusters from config (`ReverseProxy`): `/kyc`, `/wallet`, `/screening
 `/realtime` (WebSockets), prefix stripped (`/wallet/api/wallets/me` → `/api/wallets/me`), `Location` rewritten back, a
 missing service is a 502/503 problem. Money-moving POSTs have their own routes (`wallet-top-ups`, `wallet-transfers`,
 `wallet-withdrawals`; `Order: -1`, `RateLimiterPolicy: strict`, `Idempotency:RequiredOn` → 400 without a key);
+`wallet-activity` (`GET .../wallets/{walletId}/activity`, `Order: -1`) is a read on the normal tier;
 back-office routes use `AuthorizationPolicy: operator` (role `operator`, enforced only with edge auth on).
 
 Replicas: `ReplicaDestinationResolver` (an `IDestinationResolver`; YARP's own DNS resolver fails the whole config on

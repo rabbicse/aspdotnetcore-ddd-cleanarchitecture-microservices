@@ -351,6 +351,8 @@ holds one that long).
 | One PgBouncer | Npgsql skips it for new connections; a request that picks an idle pooled connection to it fails once (measured: one `500`, then `201`s) | Start it again |
 | One MongoDB member | A secondary: nothing. The primary: an election (measured 12 s), then writes resume | Start it again; it resyncs |
 | Redis primary | Sentinel promotes `redis-2` after 5 s (measured: KYC reads again after 6-7 s; a cache error fails KYC reads until then, 10.4.9 of the design) | Start it; Sentinel makes it a replica |
+| One ScyllaDB node (`scylla` overlay) | Two of three replicas still make `LOCAL_QUORUM`: the activity feed reads and the projection keep working; `ScyllaNodeDown`, `ScyllaPeerUnreachable` | Start it again; it catches up by hinted handoff; after more than three hours down, `nodetool repair` (11.10.7) |
+| Two ScyllaDB nodes | No quorum: `/activity` answers `503`, the projection waits and retries the same event (its lag grows), `WalletActivityStoreUnavailable`; the ledger and the sagas are unaffected | Bring one back; the projection catches up by itself |
 
 ### 11.10.6 Measured (test server, `up.sh all redis ha`)
 
@@ -365,3 +367,30 @@ holds one that long).
 | `mongo-2` stopped, then the primary | KYC list and get answer `200`; new primary elected in 12 s |
 | Redis primary stopped | `redis-2` promoted, KYC reads `200` again after 6-7 s; the old primary rejoins as a replica |
 | `pgbouncer` stopped | one KYC `POST` failed (`500`), the next ones `201`; Wallet `/health/ready` stayed `200` |
+
+### 11.10.7 ScyllaDB (the activity feed, `scylla` overlay)
+
+The feed (`GET /api/wallets/{id}/activity`) is a read model: PostgreSQL's ledger is the truth, and the feed can always
+be rebuilt from `wallet.events` within the topic's 7 days. Nothing in Wallet's money path reads it.
+
+```bash
+S="devops/scripts/up.sh all scylla ha --"                  # the same overlay list as the running stack
+$S exec scylla nodetool status                             # every node UN (Up/Normal), one rack each
+$S exec scylla cqlsh -e "DESCRIBE KEYSPACE wallet_activity" # replication {'datacenter1': '3'}
+$S exec scylla nodetool repair wallet_activity             # after a node was down longer than the hint window (3 h)
+$S exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 \
+   --describe --group wallet-activity                      # the projection's lag in messages
+```
+
+- **Rebuild or replay the feed** (a bad projection was fixed, or the keyspace was lost): stop `wallet-worker` (the
+  group must have no members), reset `--group wallet-activity --topic wallet.events --reset-offsets --to-earliest
+  --execute`, start `wallet-worker`. The rows are upserts keyed by event id, so a replay over existing rows writes no
+  duplicates. A lost keyspace is recreated by `scylla-init` on the next `up`.
+- **The store is down** (`WalletActivityStoreUnavailable`, `/activity` `503`): check `nodetool status`; the projection
+  does not dead-letter while it waits, so once a quorum is back the feed catches up with no action.
+- **From one node to three**: `up.sh all scylla ha` on the single node's volume works: the new nodes join one after
+  the other and `scylla-init` raises the keyspace from RF 1 to 3 one step at a time. Run `nodetool repair
+  wallet_activity` afterwards if the cluster did not stream the data itself.
+- **Turn the feed off**: drop the `scylla` overlay; `/activity` answers `503` "The activity feed is turned off." and
+  Wallet is otherwise unchanged. The `wallet-activity` group keeps its offsets in Kafka for when it comes back.
+

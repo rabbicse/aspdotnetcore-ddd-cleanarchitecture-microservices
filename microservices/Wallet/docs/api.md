@@ -56,6 +56,7 @@ only operators can use it. The application decides through `ICurrentCaller`
 | `GET /api/wallets/{walletId}/ledger?limit=50` | `200` LedgerEntryResponse[] (newest first) | `400` limit outside 1..500, `403`, `404` |
 | `GET /api/wallets/{walletId}/transfers?limit=50&offset=0` | `200` TransferResponse[] sent **and** received (newest first) | `400` limit outside 1..500 or offset < 0, `403`, `404` |
 | `GET /api/wallets/{walletId}/withdrawals?limit=50&offset=0` | `200` WithdrawalResponse[] (newest first) | `400` limit outside 1..500 or offset < 0, `403`, `404` |
+| `GET /api/wallets/{walletId}/activity?limit=50&pageState=` | `200` `{ items: ActivityItem[], nextPageState }` (newest first) | `400` limit outside 1..500 or a bad `pageState`, `403`, `404`, `503` feed off or its store down |
 | `POST /api/wallets/{walletId}/top-ups` | `202` `{ topUpId, status: "Pending" }` + `Location: /api/top-ups/{topUpId}` | `400`, `403`, `404`, `409`, `422` |
 | `GET /api/top-ups/{topUpId}` | `200` TopUpResponse | `403`, `404` |
 | `POST /api/transfers` | `202` `{ transferId, status: "Screening" }` + `Location` | `400`, `403`, `404`, `409`, `422` |
@@ -70,6 +71,29 @@ plus `offset` (how many of the newest to skip); a page shorter than `limit` is t
 that arrives between two requests shifts the next page by one, so a client that pages deep re-reads from `offset=0`
 or drops duplicates by id. In a transfer, the wallet is the sender when `fromWalletId` is its id and the recipient
 when `toWalletId` is.
+
+**Activity feed** (`.../activity`): everything that happened to the wallet in one list, newest first: `opened`,
+`topped-up`, `top-up-declined`, `transfer-sent`, `transfer-received`, `transfer-rejected`, `withdrawal-completed`,
+`withdrawal-failed`. It is a read model on ScyllaDB (compose overlay `scylla`; docs/wallet/README.md, "Activity
+feed"), projected by Wallet.Worker from Wallet's own events on `wallet.events`, so it trails the ledger by the
+projection's lag (typically under a second) and ignores `X-Read-After`. Paged by an opaque token: send
+`nextPageState` back as `pageState`; `null` ends the feed. A page may hold fewer than `limit` items (even none)
+before the end, and a token is valid only for the wallet that issued it (`400` otherwise). The owner check is the
+ledger's (owner or `wallet:read`, `403` otherwise), read from PostgreSQL. Without the feed (`WalletActivity:Enabled`
+false, the default) the answer is `503` with the title "The activity feed is turned off." and no `Retry-After`;
+`503` "temporarily unavailable" when no ScyllaDB replica answers in time.
+
+```jsonc
+// ActivityItem. amount is the operation's (positive); balanceChange its signed effect (+ credit, - debit, 0 when
+// nothing moved: declined, rejected, failed, opened). referenceId: top-up, transfer or withdrawal id (the wallet id
+// for "opened"). counterpartyWalletId only on transfers; balanceAfter only on top-ups; reasonCode only on failures.
+{ "eventId": "0193…", "occurredAt": "2026-12-22T10:15:04.123Z", "kind": "transfer-sent", "referenceId": "…",
+  "counterpartyWalletId": "…", "amount": 2500, "balanceChange": -2500, "currency": "BDT", "balanceAfter": null,
+  "reasonCode": null }
+```
+
+The sum of `balanceChange` over the whole feed is the wallet's balance, and its money entries (`balanceChange` not 0)
+are the wallet's ledger lines one for one (same reference ids, same signed amounts).
 
 There is no endpoint to open a wallet: Wallet.Worker opens one when KYC publishes `kyc.customer-verified.v1` (case 1).
 A client that just got verified polls `GET /api/wallets/me` (or `GET /api/wallets?customerId=`) until it answers `200`.

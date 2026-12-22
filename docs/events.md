@@ -17,7 +17,7 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 | `kyc.customers` | customerId | 3 | 7 days | KYC | KYC.Worker (`kyc-projections`, all), Screening (created, updated, deleted), Wallet (verified, updated, rejected, deleted), Notification (rejected), Audit (all), Analytics (all), Realtime (verified, rejected, deleted) | in use |
 | `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics | in use |
 | `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
-| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime | in use |
+| `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime; Wallet itself (activity feed, opt-in) | in use |
 | `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics | in use |
 | `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics | in use |
 | `partners.card-charge-requests` | topUpId | 3 | 7 days | Wallet | Partners (fake card gateway), Audit, Analytics (subscribed, not decoded) | in use |
@@ -55,6 +55,15 @@ reads `kyc.customers` from the earliest offset to keep the private compacted top
 customerId, value `{"ownerId":…}`, a tombstone on `kyc.customer-deleted.v1`) in step. Like the CDC topics below,
 `realtime.owners` is not part of this contract; no other service reads it. An event that breaks the contract is
 logged and skipped.
+
+### Wallet's activity feed: a projection of its own events
+
+With the `scylla` overlay, Wallet.Worker also reads `wallet.events` in the consumer group **`wallet-activity`** and
+upserts each event into a per-wallet feed on ScyllaDB (`GET /api/wallets/{id}/activity`). The rows are keyed by event
+id, so it needs **no inbox**: a redelivery, or a replay after resetting the group to the earliest offset, rewrites the
+same rows. While ScyllaDB is unreachable it waits and retries the same event rather than dead-lettering it; an event
+it cannot handle for another reason goes to `wallet.dlq` after its attempts. It reads only the fields above; nothing
+new is added to the payloads.
 
 ### Not events: change data capture topics
 
