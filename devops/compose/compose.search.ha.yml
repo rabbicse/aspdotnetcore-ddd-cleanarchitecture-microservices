@@ -1,0 +1,86 @@
+# The ha overlay's search tier (after compose.search.yml and compose.ha.yml): Elasticsearch as a three-node cluster.
+#
+#   elasticsearch, elasticsearch-2, elasticsearch-3   cluster "kyc-search"; every node master-eligible and data (a
+#             quorum of 2 elects the master, so one node can be lost), security off as in the single-node file. The
+#             first keeps the service name "elasticsearch", its host port and its volume, so nothing that names it changes.
+#   Clients   KYC's api and worker (here) and screening-api / screening-worker (compose.screening.ha.yml) list all three
+#             nodes in ConnectionStrings__Elasticsearch: the .NET client round-robins over them and retries a request
+#             on the next node when one is down. Search__NumberOfReplicas=1: every index they create (kyc-customers,
+#             screening-sanctions, screening-checks) has one replica, so each shard lives on two nodes and the loss of
+#             one node loses no data and leaves the cluster yellow until the replicas are rebuilt on the two left (about
+#             a minute: index.unassigned.node_left.delayed_timeout), then green. Without ha the services keep 0 replicas
+#             (a replica is never allocated on its primary's node: a single node with replicas would stay yellow).
+#   Health    each node's healthcheck asks for yellow (a master elected, every primary assigned): green would fail
+#             every node while one is down, which is what the alerts are for (observability, compose.search.observability.ha.yml).
+#
+# Heaps: 256 MB per node (ES_HA_JAVA_OPTS), three on one machine; the indices are tiny. The host needs
+# vm.max_map_count >= 262144 (a multi-node Elasticsearch enforces its bootstrap checks; Docker Desktop's VM has it,
+# on Linux: sysctl -w vm.max_map_count=262144). A single-node volume (discovery.type single-node) does not join a
+# cluster: start ha on fresh volumes (down --volumes), as for Kafka and MongoDB.
+
+x-ha-es-node: &es-node
+  image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+  networks: [kyc-net]
+  ulimits:
+    memlock: { soft: -1, hard: -1 }
+    nofile: { soft: 65536, hard: 65536 }
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=2s' >/dev/null || exit 1"]
+    interval: 10s
+    timeout: 5s
+    retries: 30
+    start_period: 30s
+  restart: unless-stopped
+
+x-ha-es-cluster-env: &es-cluster-env
+  cluster.name: kyc-search
+  discovery.seed_hosts: elasticsearch,elasticsearch-2,elasticsearch-3
+  # Used once, to bootstrap the first election on empty volumes; ignored after (the cluster state holds the voters).
+  cluster.initial_master_nodes: elasticsearch,elasticsearch-2,elasticsearch-3
+  xpack.security.enabled: "false"
+  xpack.security.enrollment.enabled: "false"
+  xpack.ml.enabled: "false"
+  cluster.routing.allocation.disk.threshold_enabled: "false"
+  ES_JAVA_OPTS: "${ES_HA_JAVA_OPTS:--Xms256m -Xmx256m}"
+
+x-ha-es-nodes: &es-nodes "http://elasticsearch:9200,http://elasticsearch-2:9200,http://elasticsearch-3:9200"
+
+services:
+  api:
+    environment:
+      ConnectionStrings__Elasticsearch: *es-nodes
+      Search__NumberOfReplicas: "1"
+
+  worker:
+    environment:
+      ConnectionStrings__Elasticsearch: *es-nodes
+      Search__NumberOfReplicas: "1"
+
+  elasticsearch:
+    <<: *es-node
+    # !override drops discovery.type=single-node of compose.search.yml.
+    environment: !override
+      <<: *es-cluster-env
+      node.name: elasticsearch
+
+  elasticsearch-2:
+    <<: *es-node
+    environment:
+      <<: *es-cluster-env
+      node.name: elasticsearch-2
+    volumes:
+      - kyc-elasticsearch-2-data:/usr/share/elasticsearch/data
+
+  elasticsearch-3:
+    <<: *es-node
+    environment:
+      <<: *es-cluster-env
+      node.name: elasticsearch-3
+    volumes:
+      - kyc-elasticsearch-3-data:/usr/share/elasticsearch/data
+
+volumes:
+  kyc-elasticsearch-2-data:
+    name: kyc-elasticsearch-2-data
+  kyc-elasticsearch-3-data:
+    name: kyc-elasticsearch-3-data

@@ -1,4 +1,5 @@
-# Elasticsearch (customer search). Single node, security disabled: local development and CI only.
+# Elasticsearch (customer search). Single node, security disabled: local development and CI only. With ha, a
+# three-node cluster: compose.search.ha.yml.
 
 services:
   api:
