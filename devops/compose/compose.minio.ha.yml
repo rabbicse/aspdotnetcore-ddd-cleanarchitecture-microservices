@@ -12,8 +12,10 @@
 #                   because with as many parity as data shards MinIO raises the write quorum to data + 1. So one node
 #                   can be down for reads and writes; with two down reads still work and writes fail
 #                   (XMinioStorageQuorum), until one is back. Storage: 2x the object size.
-#   Healing         objects written while a node was down are queued (MRF) and rewritten to it when it is back; the
-#                   background scanner catches the rest. A replaced, empty drive is healed in full.
+#   Healing         an object written while a node was down lacks that node's shard. MinIO rewrites it when the
+#                   object is read or its scanner gets to it (measured: nothing healed within 5 minutes otherwise), so
+#                   minio-heal runs "mc admin heal -r" on the bucket as soon as every drive is online again. A
+#                   replaced, empty drive is healed in full by MinIO itself.
 #   Health          HAProxy checks every node on /minio/health/live and takes it out after 2 failures (4 s);
 #                   /minio/health/cluster on any node answers 200 only while the cluster has write quorum.
 #   Metrics         MINIO_PROMETHEUS_AUTH_TYPE=public: the metrics endpoints answer without a token. They are reached
@@ -59,6 +61,24 @@ services:
     <<: *minio-node
     volumes:
       - kyc-minio-4-data:/data
+
+  # Rewrites the shards a returning node missed as soon as every drive is online again (devops/minio/minio-heal.sh):
+  # MinIO itself heals such objects only when they are read or when its scanner gets to them.
+  minio-heal:
+    image: ${MINIO_MC_IMAGE:-pgsty/mc:RELEASE.2026-12-07T07-00-00Z}
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/minio-heal.sh"]
+    command: []
+    volumes:
+      - ../minio/minio-heal.sh:/minio-heal.sh:ro
+    environment:
+      MINIO_ENDPOINT: "http://minio:9000"
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in devops/.env}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in devops/.env}"
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
   # compose.minio.yml's single server becomes the load balancer; it keeps the name, the host ports and therefore
   # every URL. Config: devops/minio/haproxy.cfg.
