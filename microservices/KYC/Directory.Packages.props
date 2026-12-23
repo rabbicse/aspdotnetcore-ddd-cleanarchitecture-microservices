@@ -71,7 +71,7 @@
     <PackageVersion Include="Mehedi.Core.SharedKernel" Version="2.0.0" />
     <!-- Event bus 3.0: named events and typed handlers; Kafka transport; EF Core transactional outbox and inbox. -->
     <PackageVersion Include="Mehedi.EventBus.Abstractions" Version="3.2.0" />
-    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="3.2.0" />
+    <PackageVersion Include="Mehedi.EventBus.Kafka" Version="3.2.1" />
     <PackageVersion Include="Mehedi.EventBus.Outbox" Version="1.0.0" />
   </ItemGroup>
 
