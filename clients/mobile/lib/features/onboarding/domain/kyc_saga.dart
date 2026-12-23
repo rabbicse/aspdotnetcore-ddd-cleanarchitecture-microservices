@@ -22,6 +22,7 @@ SagaState kycSaga(Customer? customer) => switch (customer?.status) {
     current: 2,
     outcome: SagaOutcome.suspended,
     reason: customer?.rejectionReason,
+    terminus: kycStations.last,
   ),
   KycStatus.pending || KycStatus.unknown => const SagaState(
     line: TransitLine.identity,

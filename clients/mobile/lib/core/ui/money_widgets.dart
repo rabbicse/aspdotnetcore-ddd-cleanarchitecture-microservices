@@ -154,7 +154,7 @@ class MoneyTileButton extends StatelessWidget {
       child: Material(
         color: tile.fill,
         shape: RoundedRectangleBorder(
-          borderRadius: WalletRadii.controlBorder,
+          borderRadius: WalletRadii.tileBorder,
           side: selected ? BorderSide(color: tile.chip, width: 2) : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,

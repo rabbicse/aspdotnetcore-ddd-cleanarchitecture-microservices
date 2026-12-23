@@ -53,4 +53,31 @@ void main() {
       }
     });
   }
+
+  group('one soft shadow, tabular money', () {
+    for (final (name, theme) in [('light', lightTheme), ('dark', darkTheme)]) {
+      test('$name: cards have no rim, only the shadow', () {
+        final shape = theme.cardTheme.shape! as RoundedRectangleBorder;
+        expect(shape.side, BorderSide.none);
+        expect(shape.borderRadius, WalletRadii.cardBorder);
+      });
+      test('$name: display and headline sizes use tabular figures', () {
+        final t = theme.textTheme;
+        for (final style in [
+          t.displayLarge,
+          t.displayMedium,
+          t.displaySmall,
+          t.headlineLarge,
+          t.headlineMedium,
+          t.headlineSmall,
+        ]) {
+          expect(style!.fontFeatures, contains(const FontFeature.tabularFigures()));
+        }
+      });
+    }
+    test('amounts in lists use tabular figures', () {
+      expect(WalletText.money.fontFeatures, contains(const FontFeature.tabularFigures()));
+    });
+    test('Move money tiles have a 16dp radius', () => expect(WalletRadii.tile, 16));
+  });
 }

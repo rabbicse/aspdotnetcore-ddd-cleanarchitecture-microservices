@@ -32,6 +32,7 @@ SagaState topUpSaga(TopUp topUp) => switch (topUp.outcome) {
     current: 2,
     outcome: SagaOutcome.suspended,
     reason: topUp.declineReason,
+    terminus: topUpStations.last,
   ),
 };
 
@@ -59,6 +60,7 @@ SagaState transferSaga(Transfer transfer, {String? walletId}) {
       outcome: SagaOutcome.suspended,
       branch: releasedStation,
       reason: transfer.rejectionReason,
+      terminus: transferStations.last,
     ),
   };
 }
@@ -83,6 +85,7 @@ SagaState withdrawalSaga(Withdrawal withdrawal) => switch (withdrawal.outcome) {
     outcome: SagaOutcome.suspended,
     branch: releasedStation,
     reason: withdrawal.failureReason,
+    terminus: withdrawalStations.last,
   ),
 };
 

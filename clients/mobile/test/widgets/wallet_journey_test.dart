@@ -59,6 +59,32 @@ const _overview = Scaffold(body: WalletOverviewView(walletId: 'w1'));
 Finder get _list => find.byType(Scrollable).first;
 
 void main() {
+  testWidgets('balance: the available balance leads, then the balance and what is on hold', (tester) async {
+    final handle = tester.ensureSemantics();
+    final backend = FakeBackend(
+      (request) async => switch (request.url.path) {
+        '/api/wallets/w1' => json({..._wallet(), 'availableBalance': 400000}),
+        '/api/wallets/w1/ledger' => json(<Object>[]),
+        _ => notFound(),
+      },
+    );
+    await pumpTestApp(tester, backend, child: _overview);
+
+    expect(tester.widget<Text>(find.byKey(const Key('availableBalance'))).data, '৳4,000.00');
+    expect(tester.widget<Text>(find.byKey(const Key('balance'))).data, '৳5,000.00');
+    final available = tester.getTopLeft(find.byKey(const Key('availableBalance')));
+    final balance = tester.getTopLeft(find.byKey(const Key('balance')));
+    expect(available.dy, lessThan(balance.dy), reason: 'what can be spent comes first');
+    expect(
+      tester.getSize(find.byKey(const Key('availableBalance'))).height,
+      greaterThan(tester.getSize(find.byKey(const Key('balance'))).height),
+    );
+    expect(find.bySemanticsLabel('Available balance ৳4,000.00'), findsOneWidget);
+    expect(find.bySemanticsLabel('Balance ৳5,000.00'), findsOneWidget);
+    expect(find.bySemanticsLabel('On hold ৳1,000.00'), findsOneWidget);
+    handle.dispose();
+  });
+
   testWidgets('history: transfers sent and received, with status chips, paged with load more', (tester) async {
     var statusReads = 0;
     final backend = FakeBackend((request) async {
@@ -113,8 +139,8 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('transfer-tr0')));
     await tester.pumpAndSettle();
     await tapVisible(tester, find.byKey(const Key('transfer-tr0')));
-    await pumpUntilFound(tester, find.text('Money sent'));
-    await tapVisible(tester, find.text('Done'));
+    await pumpUntilFound(tester, find.text('Transfer completed'));
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Done'));
     await tester.pumpAndSettle();
     // Back on the wallet, the history was re-read from the newest.
     expect(backend.where('GET', '/api/wallets/w1/transfers').last.url.queryParameters['offset'], '0');

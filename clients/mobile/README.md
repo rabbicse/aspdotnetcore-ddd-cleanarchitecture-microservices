@@ -68,7 +68,7 @@ No gradients, glass or glow; motion honours the system's reduce-motion setting (
   pure Dart (`wallet/domain/wallet_sagas.dart`, `onboarding/domain/kyc_saga.dart`) and unit tested; screen readers
   get one sentence per line ("Transfer line, at Screening, station 3 of 4, moving"). It is used on the KYC status,
   as the live line on the wallet, on the status screens and, compact, in the history rows.
-- **Status screens** are arrival boards: the line, *En route* / *Arrived* / *Suspended*, the amount, the full saga
+- **Status screens** are arrival boards: the line, *In progress* / *Done* / *Stopped*, the amount, the full saga
   line and, for a failure, a scarlet service alert with the reason code.
 - **Navigation.** A station-tick bottom bar (Wallet, Identity, Inbox); the top bar carries the wordmark, the
   developer button and the account menu.

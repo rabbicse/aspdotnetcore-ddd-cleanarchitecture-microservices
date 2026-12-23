@@ -81,7 +81,7 @@ class _Operation {
     saga: topUpSaga(t),
     updatedOn: t.updatedOn,
     headline: switch (t.outcome) {
-      OperationStatus.inProgress => 'Waiting for the card',
+      OperationStatus.inProgress => 'Charging the card',
       OperationStatus.completed => 'Topped up',
       OperationStatus.failed => 'Card declined',
     },
@@ -100,8 +100,8 @@ class _Operation {
     saga: transferSaga(t),
     updatedOn: t.updatedOn,
     headline: switch (t.outcome) {
-      OperationStatus.inProgress => 'Checking your transfer',
-      OperationStatus.completed => 'Money sent',
+      OperationStatus.inProgress => 'Screening the transfer',
+      OperationStatus.completed => 'Transfer completed',
       OperationStatus.failed => 'Transfer rejected',
     },
     explanation: switch (t.outcome) {
@@ -118,8 +118,8 @@ class _Operation {
     saga: withdrawalSaga(w),
     updatedOn: w.updatedOn,
     headline: switch (w.outcome) {
-      OperationStatus.inProgress => 'Paying out to your bank',
-      OperationStatus.completed => 'Withdrawal complete',
+      OperationStatus.inProgress => 'Paying out',
+      OperationStatus.completed => 'Paid out',
       OperationStatus.failed => 'Withdrawal failed',
     },
     explanation: switch (w.outcome) {
@@ -159,9 +159,9 @@ class _OperationView extends StatelessWidget {
     final saga = operation.saga;
     final suspended = saga.outcome == SagaOutcome.suspended;
     final (boardStatus, tone) = switch (saga.outcome) {
-      SagaOutcome.moving => ('En route', PillTone.waiting),
-      SagaOutcome.arrived => ('Arrived', PillTone.done),
-      SagaOutcome.suspended => ('Suspended', PillTone.alert),
+      SagaOutcome.moving => ('In progress', PillTone.waiting),
+      SagaOutcome.arrived => ('Done', PillTone.done),
+      SagaOutcome.suspended => ('Stopped', PillTone.alert),
     };
     final ink = suspended ? colors.alertText : colors.tile(saga.line).ink;
     return BandedScroll(
@@ -178,7 +178,7 @@ class _OperationView extends StatelessWidget {
             top: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                StatusPill(boardStatus, tone: tone),
+                StatusPill(boardStatus, tone: tone, onTile: true),
                 const SizedBox(height: 10),
                 Semantics(
                   header: true,

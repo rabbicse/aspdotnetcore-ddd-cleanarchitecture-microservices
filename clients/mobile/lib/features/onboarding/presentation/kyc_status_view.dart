@@ -85,7 +85,7 @@ class KycRejectedPanel extends StatelessWidget {
           SagaLine(saga: kycSaga(customer)),
           const SizedBox(height: 16),
           ServiceAlert(
-            title: 'Suspended at screening',
+            title: 'Stopped at screening',
             children: [
               if (reason != null)
                 Text(reason, style: WalletText.mono.copyWith(color: context.colors.fg, fontSize: 14))

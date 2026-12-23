@@ -309,29 +309,30 @@ class _Balance extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Balance in ${wallet.currency}', style: WalletText.label.copyWith(color: on)),
+              // Led by what can be spent, as on web; the balance and what is held follow.
+              Text('Available balance', style: WalletText.label.copyWith(color: on, fontSize: 14)),
               const SizedBox(height: 4),
               Semantics(
-                label: 'Balance ${formatTaka(wallet.balance)}',
+                label: 'Available balance ${formatTaka(wallet.availableBalance)}',
                 excludeSemantics: true,
                 // One figure on one line: with very large text it shrinks to the card rather than breaking.
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    formatTaka(wallet.balance),
-                    key: const Key('balance'),
+                    formatTaka(wallet.availableBalance),
+                    key: const Key('availableBalance'),
                     maxLines: 1,
                     style: theme.textTheme.displayMedium?.copyWith(color: on),
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               Wrap(
                 spacing: 28,
                 runSpacing: 10,
                 children: [
-                  _Figure(key: const Key('availableBalance'), label: 'Available', value: wallet.availableBalance),
+                  _Figure(valueKey: const Key('balance'), label: 'Balance', value: wallet.balance),
                   _Figure(label: 'On hold', value: wallet.held),
                 ],
               ),
@@ -351,10 +352,13 @@ class _Balance extends StatelessWidget {
 }
 
 class _Figure extends StatelessWidget {
-  const _Figure({super.key, required this.label, required this.value});
+  const _Figure({required this.label, required this.value, this.valueKey});
 
   final String label;
   final int value;
+
+  /// On the figure's text, for tests that read it.
+  final Key? valueKey;
 
   @override
   Widget build(BuildContext context) {
@@ -367,7 +371,11 @@ class _Figure extends StatelessWidget {
         children: [
           Text(label, style: WalletText.label.copyWith(color: on)),
           const SizedBox(height: 2),
-          Text(formatTaka(value), style: Theme.of(context).textTheme.titleLarge?.copyWith(color: on)),
+          Text(
+            formatTaka(value),
+            key: valueKey,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(color: on, fontFeatures: WalletFonts.tabular),
+          ),
         ],
       ),
     );
@@ -407,9 +415,9 @@ class LiveLinePanel extends StatelessWidget {
     final saga = op.saga;
     final suspended = saga.outcome == SagaOutcome.suspended;
     final where = switch (saga.outcome) {
-      SagaOutcome.moving => 'Now at ${saga.currentStation}',
-      SagaOutcome.arrived => 'Arrived at ${saga.currentStation}',
-      SagaOutcome.suspended => 'Suspended at ${saga.currentStation}${saga.reason == null ? '' : ': ${saga.reason}'}',
+      SagaOutcome.moving => 'In progress, now at ${saga.currentStation}',
+      SagaOutcome.arrived => 'Done at ${saga.currentStation}',
+      SagaOutcome.suspended => 'Stopped${saga.reason == null ? ' at ${saga.currentStation}' : ' by ${saga.reason}'}',
     };
     final tappable = op.inFlight;
     final content = Padding(
@@ -462,7 +470,7 @@ class LiveLinePanel extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
             borderRadius: WalletRadii.cardBorder,
-            side: BorderSide(color: suspended ? colors.alert : colors.rule, width: suspended ? 1.5 : 1),
+            side: suspended ? BorderSide(color: colors.alert, width: 1.5) : BorderSide.none,
           ),
           child: InkWell(onTap: tappable ? () => onFollow(op) : null, child: content),
         ),

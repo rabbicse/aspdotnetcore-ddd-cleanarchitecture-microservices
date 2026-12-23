@@ -33,6 +33,7 @@ class SagaState {
     required this.outcome,
     this.branch,
     this.reason,
+    this.terminus,
   });
 
   /// The route before departure: every station still ahead (e.g. on a form, before anything is sent).
@@ -40,7 +41,8 @@ class SagaState {
     : current = -1,
       outcome = SagaOutcome.moving,
       branch = null,
-      reason = null;
+      reason = null,
+      terminus = null;
 
   final TransitLine line;
 
@@ -56,6 +58,10 @@ class SagaState {
 
   /// The reason code of a suspension, when the server gave one.
   final String? reason;
+
+  /// On a suspension, the main line's terminus that was never reached (e.g. `Paid`): the saga line still draws it,
+  /// ahead, above the failure branch. [stations] ends with the failure itself (e.g. `Failed`).
+  final String? terminus;
 
   bool get isFinal => outcome != SagaOutcome.moving;
 
@@ -86,10 +92,11 @@ class SagaState {
       other.outcome == outcome &&
       other.branch == branch &&
       other.reason == reason &&
+      other.terminus == terminus &&
       _sameStations(other.stations, stations);
 
   @override
-  int get hashCode => Object.hash(line, current, outcome, branch, reason, Object.hashAll(stations));
+  int get hashCode => Object.hash(line, current, outcome, branch, reason, terminus, Object.hashAll(stations));
 
   @override
   String toString() => 'SagaState(${describe()})';

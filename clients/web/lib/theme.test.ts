@@ -69,6 +69,9 @@ describe("contrast of both themes", () => {
     ["alert", "card"],
     ["edge", "card"],
     ["edge", "field"],
+    // A focused field's border and outline (DESIGN.md: fields focus in the action colour on both clients).
+    ["action", "field"],
+    ["action", "page"],
   ];
 
   it.each([

@@ -118,7 +118,7 @@ export function PageHeader({ title, description, children }: { title: string; de
 const inputClass = cx(
   "min-h-12 w-full rounded-ctl border border-edge bg-field px-3.5 text-base text-fg",
   "placeholder:text-fg-3 transition-colors duration-150 hover:border-fg-2",
-  "focus:border-fg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fg",
+  "focus:border-action focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-action",
   "aria-[invalid=true]:border-alert disabled:opacity-60",
 );
 

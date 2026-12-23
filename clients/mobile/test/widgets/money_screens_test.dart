@@ -102,7 +102,7 @@ void main() {
     expect(backend.where('POST', '/api/transfers'), isEmpty);
     await tapVisible(tester, find.byKey(const Key('confirm')));
 
-    await pumpUntilFound(tester, find.text('Money sent'));
+    await pumpUntilFound(tester, find.text('Transfer completed'));
     await tester.pumpAndSettle(); // the confirmation dialog has faded out
     expect(find.text('৳25.00'), findsOneWidget);
     final post = backend.where('POST', '/api/transfers').single;

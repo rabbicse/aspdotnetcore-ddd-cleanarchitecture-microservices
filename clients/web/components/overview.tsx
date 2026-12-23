@@ -118,13 +118,13 @@ export function Overview() {
           {!identity.ready ? (
             <Spinner label="Loading…" />
           ) : (
-            <ol className="grid">
+            <ol data-money="id" className="grid">
               {steps.map((step, index) => (
                 <li key={step.title} className="relative flex gap-4 pb-6 last:pb-0">
                   {index < steps.length - 1 && (
                     <span
                       aria-hidden
-                      className={cx("absolute left-[11px] top-6 h-[calc(100%-1.5rem)] w-1 rounded-full", step.state === "done" ? "bg-in-line" : "bg-track")}
+                      className={cx("absolute left-[11px] top-6 h-[calc(100%-1.5rem)] w-1 rounded-full", step.state === "done" ? "bg-m-line" : "bg-track")}
                     />
                   )}
                   <StepMarker index={index + 1} state={step.state} />
@@ -192,13 +192,13 @@ const stateLabels: Record<StepState, string> = { done: "done", current: "in prog
 function StepMarker({ index, state }: { index: number; state: StepState }) {
   return (
     <span className="relative grid size-[26px] shrink-0 place-items-center">
-      {state === "current" && <span aria-hidden className="station-pulse absolute inset-0 rounded-full border-2 border-in-line" />}
+      {state === "current" && <span aria-hidden className="station-pulse absolute inset-0 rounded-full border-2 border-m-line" />}
       <span
         aria-hidden
         className={cx(
           "relative z-10 grid size-[26px] place-items-center rounded-full border-[3px]",
-          state === "done" && "border-in-line bg-in-line text-card",
-          state === "current" && "border-in-line bg-card",
+          state === "done" && "border-m-line bg-m-line text-card",
+          state === "current" && "border-m-line bg-card",
           state === "waiting" && "border-track bg-card",
           state === "failed" && "border-alert bg-alert text-card",
         )}

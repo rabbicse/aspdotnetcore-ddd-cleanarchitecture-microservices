@@ -13,6 +13,9 @@ abstract final class WalletFonts {
   /// The taka sign, which Hanken Grotesk does not have.
   static const fallback = ['TakaSign'];
 
+  /// Money and clocks: every digit one width, so a figure does not jitter as it updates (The Tabular Money Rule).
+  static const tabular = [FontFeature.tabularFigures()];
+
   /// Mono text is read character by character (ids, keys, paths): no ligatures, so `ff` in `offset` stays two letters.
   static const monoFeatures = [FontFeature.tabularFigures(), FontFeature.disable('liga'), FontFeature.disable('calt')];
 }
@@ -20,12 +23,16 @@ abstract final class WalletFonts {
 abstract final class WalletRadii {
   static const card = 20.0;
   static const control = 13.0;
+
+  /// The Move money tiles, between a control and a card.
+  static const tile = 16.0;
   static const cardBorder = BorderRadius.all(Radius.circular(card));
   static const controlBorder = BorderRadius.all(Radius.circular(control));
+  static const tileBorder = BorderRadius.all(Radius.circular(tile));
 }
 
 /// Text styles outside Material's roles: small labels, ids and keys, money. They carry no colour of their own: the
-/// text around them, or `copyWith`, gives it. (Hanken Grotesk's digits all have one width, so money lines up.)
+/// text around them, or `copyWith`, gives it. Money carries tabular figures, so amounts line up and never jitter.
 abstract final class WalletText {
   /// A small label over a value, a step of the saga line, a status.
   static const label = TextStyle(
@@ -52,6 +59,7 @@ abstract final class WalletText {
     fontSize: 16,
     height: 1.2,
     fontWeight: FontWeight.w700,
+    fontFeatures: WalletFonts.tabular,
   );
 }
 
@@ -67,7 +75,14 @@ SystemUiOverlayStyle headerOverlay(WalletColors colors) => SystemUiOverlayStyle(
 const _shape = RoundedRectangleBorder(borderRadius: WalletRadii.controlBorder);
 
 TextTheme _textTheme(WalletColors colors) {
-  TextStyle s(double size, FontWeight weight, {double height = 1.3, double spacing = 0, Color? color}) => TextStyle(
+  TextStyle s(
+    double size,
+    FontWeight weight, {
+    double height = 1.3,
+    double spacing = 0,
+    Color? color,
+    bool tabular = false,
+  }) => TextStyle(
     fontFamily: WalletFonts.sans,
     fontFamilyFallback: WalletFonts.fallback,
     fontSize: size,
@@ -75,14 +90,16 @@ TextTheme _textTheme(WalletColors colors) {
     height: height,
     letterSpacing: spacing,
     color: color ?? colors.fg,
+    fontFeatures: tabular ? WalletFonts.tabular : null,
   );
+  // Display and headline sizes carry the amounts (the balance, the board), so their digits are tabular.
   return TextTheme(
-    displayLarge: s(56, FontWeight.w800, height: 1.05, spacing: -1.6),
-    displayMedium: s(48, FontWeight.w800, height: 1.05, spacing: -1.4),
-    displaySmall: s(38, FontWeight.w800, height: 1.1, spacing: -1),
-    headlineLarge: s(30, FontWeight.w800, height: 1.15, spacing: -0.6),
-    headlineMedium: s(26, FontWeight.w700, height: 1.15, spacing: -0.5),
-    headlineSmall: s(23, FontWeight.w700, height: 1.2, spacing: -0.4),
+    displayLarge: s(56, FontWeight.w800, height: 1.05, spacing: -1.6, tabular: true),
+    displayMedium: s(48, FontWeight.w800, height: 1.05, spacing: -1.4, tabular: true),
+    displaySmall: s(38, FontWeight.w800, height: 1.1, spacing: -1, tabular: true),
+    headlineLarge: s(30, FontWeight.w800, height: 1.15, spacing: -0.6, tabular: true),
+    headlineMedium: s(26, FontWeight.w700, height: 1.15, spacing: -0.5, tabular: true),
+    headlineSmall: s(23, FontWeight.w700, height: 1.2, spacing: -0.4, tabular: true),
     titleLarge: s(19, FontWeight.w700, height: 1.25, spacing: -0.2),
     titleMedium: s(16, FontWeight.w600),
     titleSmall: s(14.5, FontWeight.w700),
@@ -137,10 +154,8 @@ ThemeData buildWalletTheme(WalletColors c) {
   final text = _textTheme(c);
   const minSize = Size(64, 50);
   final press = WidgetStatePropertyAll(c.fg.withValues(alpha: 0.08));
-  final cardShape = RoundedRectangleBorder(
-    borderRadius: WalletRadii.cardBorder,
-    side: BorderSide(color: c.rule),
-  );
+  // No rim: a card is lifted by its shadow alone (`cardShadow`), as on web.
+  const cardShape = RoundedRectangleBorder(borderRadius: WalletRadii.cardBorder);
 
   OutlineInputBorder inputBorder(Color color, [double width = 1.25]) => OutlineInputBorder(
     borderRadius: WalletRadii.controlBorder,

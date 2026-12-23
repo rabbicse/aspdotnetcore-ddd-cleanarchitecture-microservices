@@ -5,7 +5,7 @@ Paths under `docs/`, `devops/` and `microservices/` are from the repository root
 
 @AGENTS.md
 
-Before changing the UI, read the root `DESIGN.md` (Midnight Transit design system) and `PRODUCT.md` and
+Before changing the UI, read the root `DESIGN.md` (B3 "Pine and mint" design system) and `PRODUCT.md` and
 `.impeccable/surfaces/clients-web.md`.
 Playwright specs locate elements by accessible name (roles, labels, button text): keep those names or update the tests.
 

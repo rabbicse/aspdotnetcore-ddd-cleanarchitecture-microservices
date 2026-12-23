@@ -3,7 +3,7 @@
 Loaded when working in this folder; the root `CLAUDE.md` has the shared commands and cross-service rules.
 Paths under `docs/`, `devops/` and `microservices/` are from the repository root.
 
-Before changing the UI, read the root `DESIGN.md` (Midnight Transit design system) and `PRODUCT.md`.
+Before changing the UI, read the root `DESIGN.md` (B3 "Pine and mint" design system) and `PRODUCT.md`.
 Widget tests locate elements by accessible name (roles, labels, button text): keep those names or update the tests.
 
 `clients/mobile` is a Flutter app (Riverpod,

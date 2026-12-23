@@ -73,7 +73,7 @@ class WaitingView extends StatelessWidget {
   }
 }
 
-/// A card on the page. Never nested.
+/// A card on the page, lifted by [cardShadow] alone (no rim). Never nested.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(20), this.outline});
 
@@ -93,7 +93,7 @@ class Panel extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: WalletRadii.cardBorder,
-          side: outline == null ? BorderSide(color: colors.rule) : BorderSide(color: outline!, width: 1.5),
+          side: outline == null ? BorderSide.none : BorderSide(color: outline!, width: 1.5),
         ),
         child: Padding(padding: padding, child: child),
       ),
@@ -251,12 +251,17 @@ class ReadableWidth extends StatelessWidget {
 /// How a [StatusPill] reads.
 enum PillTone { done, waiting, alert }
 
-/// Where something stands, as a word on a soft pill: never by colour alone.
+/// Where something stands, as a word on a soft pill with a shape before it, never by colour alone: a tick for done, a
+/// ring for waiting, a cross for stopped. The word is what a screen reader reads; the glyph is decoration.
+///
+/// [onTile] is for a pill on a coloured area (the arrival board's top), whose fill may be the pill's own ground: a
+/// card-coloured rim keeps the pill apart from it.
 class StatusPill extends StatelessWidget {
-  const StatusPill(this.label, {super.key, required this.tone});
+  const StatusPill(this.label, {super.key, required this.tone, this.onTile = false});
 
   final String label;
   final PillTone tone;
+  final bool onTile;
 
   @override
   Widget build(BuildContext context) {
@@ -267,13 +272,73 @@ class StatusPill extends StatelessWidget {
       PillTone.alert => (colors.alertGround, colors.alertText),
     };
     return DecoratedBox(
-      decoration: BoxDecoration(color: ground, borderRadius: const BorderRadius.all(Radius.circular(99))),
+      decoration: BoxDecoration(
+        color: ground,
+        borderRadius: const BorderRadius.all(Radius.circular(99)),
+        border: onTile ? Border.all(color: colors.card, width: 2, strokeAlign: BorderSide.strokeAlignOutside) : null,
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        child: Text(label, style: WalletText.label.copyWith(color: text, fontSize: 12.5)),
+        // One line always: a status word never breaks; in a tight spot the whole pill scales down instead.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(
+                child: CustomPaint(
+                  key: ValueKey('pillGlyph-${tone.name}'),
+                  size: const Size.square(10),
+                  painter: _PillGlyph(tone, text),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(label, softWrap: false, style: WalletText.label.copyWith(color: text, fontSize: 12.5)),
+            ],
+          ),
+        ),
       ),
     );
   }
+}
+
+/// The status glyph on web's 8-unit grid: a tick, a hollow ring, or a cross.
+class _PillGlyph extends CustomPainter {
+  const _PillGlyph(this.tone, this.color);
+
+  final PillTone tone;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final u = size.shortestSide / 8;
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6 * u
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    switch (tone) {
+      case PillTone.done:
+        canvas.drawPath(
+          Path()
+            ..moveTo(1 * u, 4.5 * u)
+            ..lineTo(3 * u, 6.5 * u)
+            ..lineTo(7 * u, 2 * u),
+          pen,
+        );
+      case PillTone.waiting:
+        // An 8dp ring with a 2dp rim, as web's.
+        canvas.drawCircle(size.center(Offset.zero), 3, pen..strokeWidth = 2);
+      case PillTone.alert:
+        canvas
+          ..drawLine(Offset(1.5 * u, 1.5 * u), Offset(6.5 * u, 6.5 * u), pen)
+          ..drawLine(Offset(6.5 * u, 1.5 * u), Offset(1.5 * u, 6.5 * u), pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PillGlyph old) => old.tone != tone || old.color != color;
 }
 
 /// A small label over its value (a figure on a board, a detail in a dialog). [label] stays the accessible name.
