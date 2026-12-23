@@ -107,10 +107,12 @@ typography:
     lineHeight: 1.35
     fontFeature: "tnum, liga 0, calt 0"
 rounded:
-  sm: "4px"
-  md: "6px"
-  lg: "8px"
-  xl: "12px"
+  # B3: two radii carry almost everything (web --radius-card / --radius-ctl, mobile WalletRadii.card / .control).
+  chip: "12px"
+  control: "13px"
+  tile: "16px"
+  card: "20px"
+  sheet: "24px"
   full: "9999px"
 spacing:
   xs: "4px"
@@ -119,23 +121,24 @@ spacing:
   lg: "24px"
   xl: "32px"
 components:
+  # Web values; mobile values are in the prose. Light-side colours; each has its "-dark" twin.
   button-primary:
     backgroundColor: "{colors.action}"
     textColor: "{colors.on-action}"
     typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    padding: "0 16px"
-    height: "40px"
-  button-primary-hover:
-    backgroundColor: "{colors.action}"
-    textColor: "{colors.on-action}"
+    rounded: "{rounded.control}"
+    padding: "0 20px"
+    height: "44px"
+  button-primary-disabled:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.fg-3}"
   button-secondary:
-    backgroundColor: "transparent"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.fg}"
     typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    padding: "0 16px"
-    height: "40px"
+    rounded: "{rounded.control}"
+    padding: "0 20px"
+    height: "44px"
   button-secondary-hover:
     backgroundColor: "{colors.raised}"
     textColor: "{colors.fg}"
@@ -143,9 +146,9 @@ components:
     backgroundColor: "transparent"
     textColor: "{colors.alert-text}"
     typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    padding: "0 16px"
-    height: "40px"
+    rounded: "{rounded.control}"
+    padding: "0 20px"
+    height: "44px"
   button-danger-hover:
     backgroundColor: "{colors.alert-ground}"
     textColor: "{colors.alert-text}"
@@ -153,62 +156,113 @@ components:
     backgroundColor: "transparent"
     textColor: "{colors.fg-2}"
     typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    padding: "0 16px"
-    height: "40px"
+    rounded: "{rounded.control}"
+    padding: "0 20px"
+    height: "44px"
+  button-ghost-hover:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.fg}"
   input:
     backgroundColor: "{colors.field}"
     textColor: "{colors.fg}"
     typography: "{typography.body}"
-    rounded: "{rounded.md}"
-    padding: "0 12px"
-    height: "44px"
+    rounded: "{rounded.control}"
+    padding: "0 14px"
+    height: "48px"
   panel:
     backgroundColor: "{colors.card}"
     textColor: "{colors.fg}"
-    rounded: "{rounded.xl}"
+    rounded: "{rounded.card}"
+    padding: "20px"
+  balance-card:
+    # The middle stop of the 118deg gradient (#0B5E47, #0C7A66 60%, #16708C); see Balance card.
+    backgroundColor: "#0C7A66"
+    textColor: "#FFFFFF"
+    typography: "{typography.display}"
+    rounded: "{rounded.card}"
     padding: "24px"
-  badge-arrived:
+  money-chip-in:
+    # One per money; out / bank / id take their chip and chip icon colours from the Colors table.
+    backgroundColor: "{colors.in-line}"
+    textColor: "#FFFFFF"
+    rounded: "{rounded.chip}"
+    size: "40px"
+  money-tile-in:
+    # The in tile; out / bank / id take their tile colours from the Colors table.
+    backgroundColor: "#D9F4E6"
+    textColor: "#0B4A33"
+    typography: "{typography.button}"
+    rounded: "{rounded.tile}"
+    padding: "12px 8px"
+    height: "96px"
+  badge-done:
     backgroundColor: "{colors.done-ground}"
     textColor: "{colors.done-text}"
+    typography: "{typography.label}"
     rounded: "{rounded.full}"
-    padding: "2px 10px"
-  badge-in-transit:
+    padding: "4px 10px"
+  badge-waiting:
     backgroundColor: "{colors.wait-ground}"
     textColor: "{colors.wait-text}"
+    typography: "{typography.label}"
     rounded: "{rounded.full}"
-    padding: "2px 10px"
-  badge-suspended:
+    padding: "4px 10px"
+  badge-alert:
     backgroundColor: "{colors.alert-ground}"
     textColor: "{colors.alert-text}"
+    typography: "{typography.label}"
     rounded: "{rounded.full}"
-    padding: "2px 10px"
-  tab-move-money-selected:
+    padding: "4px 10px"
+  badge-neutral:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.fg-2}"
+    typography: "{typography.label}"
+    rounded: "{rounded.full}"
+    padding: "4px 10px"
+  notice:
     backgroundColor: "{colors.raised}"
     textColor: "{colors.fg}"
-    typography: "{typography.button}"
-    rounded: "{rounded.md}"
-    height: "44px"
-  rail-station-active:
-    backgroundColor: "{colors.shell-on}"
-    textColor: "{colors.shell-on-fg}"
-    typography: "{typography.label}"
-    rounded: "{rounded.md}"
-    height: "44px"
-  service-alert:
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    padding: "12px 16px"
+  reason:
     backgroundColor: "{colors.alert-ground}"
     textColor: "{colors.alert-text}"
-    rounded: "{rounded.md}"
-    padding: "8px 12px"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    padding: "10px 14px"
+  rail-item-active:
+    backgroundColor: "{colors.shell-on}"
+    textColor: "{colors.shell-on-fg}"
+    rounded: "{rounded.control}"
+    padding: "0 14px"
+    height: "44px"
+  tab-bar-active-pill:
+    backgroundColor: "#D6F1E5"
+    textColor: "{colors.shell-on-fg}"
+    rounded: "{rounded.full}"
+    height: "28px"
+    width: "48px"
+  theme-switch-selected:
+    backgroundColor: "{colors.raised}"
+    textColor: "{colors.fg}"
+    rounded: "{rounded.full}"
+    size: "44px"
+  developer-toggle:
+    backgroundColor: "{colors.card}"
+    textColor: "{colors.fg}"
+    rounded: "{rounded.full}"
+    padding: "0 16px"
+    height: "48px"
 ---
 
 # Design System: Digital Wallet
 
 ## Overview
 
-**Creative North Star: "The Midnight Transit Line"**
+**Creative North Star: "The Transit Line"** (B3 "Pine and mint"; the Midnight Transit look it grew from is retired)
 
-Every operation is a metro line drawn in enamel on a midnight ground. KYC, top-up, transfer and withdrawal each run as a line whose stations are the real backend states (Registered, Screening, Verified; Requested, Charging, Credited; Requested, Held, Screening, Posted; Requested, Held, Paying out, Paid). The customer watches the train reach its terminus; the engineer opens the developer panel and sees the calls and pushes that moved it. The system refuses the fintech default of a balance hero over a feed of rounded cards with a violet accent: numerals are the texture, lines are the ornament, and nothing glows.
+Every operation is a metro line drawn in its money colour on a calm pine-and-mint ground. KYC, top-up, transfer and withdrawal each run as a line whose stations are the real backend states (Registered, Screening, Verified; Requested, Charging, Credited; Requested, Held, Screening, Posted; Requested, Held, Paying out, Paid). The customer watches the train reach its terminus; the engineer opens the developer panel and sees the calls and pushes that moved it. The system refuses the fintech default of a balance hero over a feed of rounded cards with a violet accent: numerals are the texture, lines are the ornament, and nothing glows.
 
 The colours are B3 "Pine and mint" (see Colors): a mint-white or deep pine page, white or pine cards with a soft shadow, a pine shell, and one pine (light) or mint (dark) action colour. Four money colours are strictly assigned to what money does and own whole areas as flat tiles, and red appears only when something stopped. Type is Hanken Grotesk, a warm open grotesk, for everything in sentence case, with Overpass Mono for ids and keys. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.
 
@@ -219,7 +273,7 @@ There are two themes, light and dark, with a System / Light / Dark switch (Syste
 - One action colour: pine in light, mint in dark.
 - Four money colours with fixed meanings; red for alerts only.
 - Hanken Grotesk everywhere in sentence case, Overpass Mono for machine strings, tabular figures for money and clocks.
-- Lines bend only at 45 and 90 degrees; stations are porcelain-rimmed circles, interchanges are larger rings.
+- Lines bend only at 45 and 90 degrees; stations are circles on the line, the current one a larger pulsing ring.
 - One outcome owns the panel at the terminus.
 
 ## Colors
@@ -307,11 +361,11 @@ decorates and never means something else.
 
 ## Layout
 
-**Web.** A left station rail (15.5rem, panel, hairline right edge) at 1024px and up; below that a sticky top bar with the compact wordmark and a fixed bottom tab bar. The main column, the top line and the footer use the full width beside the rail (no max width), with 16px side padding (32px from 640px, 48px from 1536px) and 24px to 28px vertical padding. Wide screens add columns instead of leaving margins: from 96rem of container width the wallet is three columns (balance, live line and ledger over two; transfers and withdrawals side by side; Move money in the third), the overview's case tiles go three across from 100rem, Security's sections go two across from 72rem (three from 140rem), and onboarding puts the status beside the documents from 80rem. Prose stays under 68 to 72ch inside its panel; the wide network map is held to 36rem tall and centred. Panels stack with a 24px gap. The main column is a container: at 60rem of container width the wallet's balance panel and live line sit side by side (0.9fr / 1.1fr), as do the overview's journey and case list (0.85fr / 1.15fr). The departures board row is a three-column grid on phones and a six-column grid (chip, route, compact line, amount 8rem, status 8.5rem, clock 4rem) from 768px. The network map swaps from the wide 1080 x 420 drawing to the tall 360 x 760 drawing below 640px, where the map panel also goes full bleed.
+**Web.** A left shell rail (15rem, the pine shell gradient) at 1024px and up; below that a sticky top bar with the compact wordmark and a fixed bottom tab bar. The main column, the top line and the footer use the full width beside the rail (no max width), with 16px side padding (32px from 640px, 48px from 1536px) and 24px to 28px vertical padding. Wide screens add columns instead of leaving margins: from 96rem of container width the wallet is three columns (balance, live line and ledger over two; transfers and withdrawals side by side; Move money in the third), the overview's case tiles go three across from 100rem, Security's sections go two across from 72rem (three from 140rem), and onboarding puts the status beside the documents from 80rem. Prose stays under 68 to 72ch inside its panel; the wide network map is held to 32rem tall and centred. Panels stack with a 24px gap. The main column is a container: at 60rem of container width the wallet's balance panel and live line sit side by side (0.9fr / 1.1fr), as do the overview's journey and case list (0.85fr / 1.15fr). The departures board row is a three-column grid on phones and a six-column grid (chip, route, compact line, amount 8rem, status 8.5rem, clock 4rem) from 768px. The network map swaps from the wide 1040 x 356 drawing to the tall 360 x 760 drawing below 640px, where the map panel also goes full bleed.
 
 **Mobile.** Single column with 16px list padding and 20px panel padding. On tablets, every screen's content is held to a centred readable column of 720dp (`ContentWidth`); on a phone it changes nothing. The developer panel is a draggable bottom sheet.
 
-**Rhythm.** 4px base; the reused steps are 4, 8, 12, 16, 24 and 32px. Touch targets are at least 40px for web buttons, 44px for web tabs, inputs and rail items, 64px for web bottom tabs, and 48dp on mobile.
+**Rhythm.** 4px base; the reused steps are 4, 8, 12, 16, 24 and 32px. Touch targets are at least 44px for web buttons, 44px for web tabs, inputs and rail items, 64px for web bottom tabs, and 48dp on mobile.
 
 ### Named Rules
 **The Fill The Screen Rule.** On web the layout fills the window and wide screens get more columns, never empty gutters; only prose is capped (68 to 72ch). On a Flutter tablet content stays in a 720dp column.
@@ -333,97 +387,137 @@ Soft and shallow. Cards are lifted off the page with one pine-tinted shadow and 
 
 ## Shapes
 
-Gently squared signage. Controls (buttons, inputs, tabs, rail items, service alerts) use a 6px radius; notices 8px; web panels 12px; mobile panels and snack bars 8px, dialogs 10px, the bottom sheet's top 14px. Status badges and the line chip are full pills on web. Stations, trains and interchange marks are circles. Line geometry is the signature form: every line, branch and icon bends only at 45 and 90 degrees, with round caps and joins. Icons are drawn on a 24px grid with a single 1.75 stroke in currentColor (web); mobile uses Material outlined icons at 22dp.
+Soft and rounded, from two radii. Cards and panels (the balance card, the Live line, every `Card`, overview case tiles, the auth frame) use the card radius: web `--radius-card` 1.25rem (20px), mobile `WalletRadii.card` 20. Controls (buttons, inputs and selects, notices, the reason strip, rail items, skeleton rows, the developer panel's buttons, recovery codes, the QR frame) use the control radius: web `--radius-ctl` 0.8125rem (13px), mobile `WalletRadii.control` 13, which also shapes mobile snack bars, segmented buttons, the Move money tiles and the service alert. Between the two sit the web Move money tiles and the arrival board's coloured top (16px) and the money chip (12px web; on mobile 0.3 of its size, 12.6 at 42dp). Full pills: status badges, the theme switch and its options, the Developer toggle, the web bottom tab pill and the mobile tab and rail pills. Mobile only: dialogs, the date picker and the bottom sheet's top 24, popup menus 16, tooltips 8, checkboxes 5. Stations, trains, the Live dot and the mark's ring are circles. Line geometry is the signature form: every line, branch and icon bends only at 45 and 90 degrees, with round caps and joins. Web icons are drawn on a 24px grid with one 1.75 stroke in currentColor; mobile uses Material outlined icons at 22dp (24dp in the tab bar).
 
 ## Components
 
 ### Buttons
-Porcelain signage you can press.
-- **Shape:** gently squared (6px), minimum height 40px web, 48dp mobile; signage type (0.8125rem 700 uppercase tracked) on web, `labelLarge` 14/700 on mobile.
-- **Primary:** porcelain fill, midnight text, porcelain border, 16px side padding (mobile 20px). One per form or terminus.
-- **Hover / Focus:** hover lightens to porcelain-2 (150ms colour transition); focus is the global 2px porcelain outline at 2px offset.
-- **Disabled:** web primary stays a porcelain fill at 45% opacity so the main action still reads as the main action; outlined variants fade to a porcelain-4 rim and porcelain-3 text. Mobile currently uses a 12% porcelain fill with 40% text (see drift).
-- **Secondary:** transparent with a porcelain-3 rim (mobile: 1.5px porcelain), porcelain text; hover rim to porcelain and raised fill.
-- **Danger:** transparent, scarlet rim at 70%, alert-text label; hover full scarlet rim on alert ground. Destructive actions only.
-- **Ghost:** no rim, porcelain-2 text; hover porcelain on raised fill.
-- **Busy:** a 16px porcelain spinner joins the label, the button disables and sets `aria-busy`.
+Flat, with one action colour.
+- **Shape:** control radius (13px), 1px border, minimum height 44px web (`min-h-11`), 50dp mobile (`Size(64, 50)`; text buttons and icon buttons 48dp). Button type: web 0.9375rem 700 with 20px side padding; mobile `labelLarge` 15.5/700, 20dp side padding filled, 18dp outlined.
+- **Primary:** the action fill (pine in light, mint in dark) with on-action text and no visible border. One per form or terminus. Web hover brightens it (`brightness-110`, 150ms); mobile presses with a 14% on-action overlay.
+- **Focus:** the global 2px outline in `fg` at 2px offset (`shell-strong` on the shell).
+- **Disabled:** primary drops to a raised fill with `fg-3` text on web and `raised` with muted text on mobile, so it stops reading as pressable. Outlined variants keep a `rule` border with `fg-3` text.
+- **Secondary:** card fill, 1px `edge` border (mobile 1.25 `control`), `fg` text; hover fills raised.
+- **Danger (web):** transparent, 1px `alert` border, `alert-text` label; hover fills alert ground. Destructive actions only. Mobile has no danger style; the one destructive text button colours its label `alertText`.
+- **Ghost (web):** no border, `fg-2` text; hover `fg` on raised.
+- **Busy:** a spinner joins the label (web 16px in currentColor, mobile `ButtonSpinner` 20dp in `fg`), the button disables and, on web, sets `aria-busy`.
 
-### Status badges (chips)
-Departure-board status in text and shape, never in colour alone.
-- **Web:** full pill, 1px rim, 0.75rem 600, 2px x 10px, a glyph before the word. Arrived/Completed/Verified: porcelain rim with a filled porcelain dot. In transit/Pending/Screening/Payout pending: dashed porcelain-3 rim with a hollow ring. Suspended/Rejected/Failed/Declined: scarlet rim on alert ground, alert-text word, a small cross. Neutral: rule-strong rim.
-- **Mobile:** a 4px-radius outlined box with the word in station type (11.5, letter-spacing 0.4): porcelain rim (1.25) for completed, control rim (1) for in progress, scarlet rim with scarlet text for failed. The word carries the status; there is no glyph yet (see drift).
+### Status badges (pills)
+A status in a word and a shape, never in colour alone.
+- **Web (`Badge`, `StatusBadge`):** a full pill, no border, 4 x 10px padding, 0.8125rem 600, a glyph before the word. Done (Verified, Completed): done ground and text with a tick. Waiting (Pending, Screening, Settling, Payout pending): wait ground and text with a hollow 8px ring. Stopped (Rejected, Failed, Declined): alert ground and text with a cross. Neutral: raised ground, `fg-2`, no glyph. On a coloured area (the arrival board's top) the badge is `plain`: card ground, `fg` text, the same glyph.
+- **Mobile (`StatusPill`):** a full pill, 4 x 10dp padding, 12.5/600 in the done, waiting or alert colours. The word carries the status; there is no glyph (see drift).
 
-### Line chip
-A short stroke in a line's ink: 20 x 4px pill on web (width varies 14 to 24px by context), 18 x 5dp with 3dp radius on mobile. It precedes every departure row, ledger kind, journal row and board footer. Decorative on web (`aria-hidden`; the row text names the operation); on mobile it carries a "{line} line" semantics label and can show the line name in station type.
+### Money chip and line chip
+- **Money chip:** the flat square that says which money a card, row, tile or board is about: the money's chip colour with its chip icon colour, decorative (`aria-hidden` / `ExcludeSemantics`). Web `MoneyChip`: 40px, 12px radius, a 1.2rem icon; neutral areas (the ledger) use the shell green with white. Mobile `IconChip`: 42dp by default (38 in rows, 40 on Move money tiles, 52 on sign-in), radius 0.3 of its size, icon at 0.52; neutral is raised with `fg`. Icons: in a download arrow, out a north-east arrow, bank a bank, id a badge.
+- **Line chip:** a small mark in a line's stroke colour, for where a chip would be too much. Web `LineChip`: a 20 x 6px pill (16px in the ledger, 14px in the journal), decorative; it leads ledger kinds, journal rows and the arrival board's footer. Mobile `LineChip`: a 10dp dot then the name (or the operation) in `WalletText.label` in the money text colour, with a "{line} line" semantics label; it heads the mobile Live line and the developer sheet's legend.
 
 ### Panels / Containers
-- **Corner Style:** 12px web, 8dp mobile.
-- **Background:** panel, with a 1px hairline rim.
-- **Shadow Strategy:** the one soft card shadow (Elevation & Depth).
-- **Border:** hairline; scarlet when the panel's operation was refused (Move money on web, the arrival board on mobile); control rim for the mobile arrival board at rest.
-- **Internal Padding:** 20px rising to 24px web (live line and balance 24px to 28px); 20dp mobile. A titled panel has a signage title over a hairline with 16px below it.
-- **Never nested:** a panel holds rows, notices, forms and boards; never another panel.
+- **Corner style:** the card radius, 20px on both platforms.
+- **Background:** card (white in light, pine in dark).
+- **Shadow strategy:** the one card shadow (Elevation & Depth).
+- **Border:** none on web; mobile `Panel` (and the Material card theme) adds a 1px `rule` rim (see drift). A mobile panel whose operation stopped takes a 1.5 `alert` rim (the arrival board, the Live line).
+- **Internal padding:** web 20px, 24px from 640px; mobile 20dp (Live line 16 x 14, `MoneyCard` 18). A titled web card has a 1.1875rem 700 title, led by its money chip when the card belongs to one money, with 16px below the header and any actions (a `fg-3` note) on the right. Mobile section titles sit above the card instead (`SectionTitle`, `titleLarge`, a header for screen readers).
+- **Money card (mobile `MoneyCard`):** a panel whose top is a flat tile in its money's colours (alert ground with an alert square when it stopped) holding the chip and the heading in the tile text colour, with the rest on the card below.
+- **Never nested:** a panel holds rows, notices, forms, tiles and boards; never another panel.
+
+### Balance card
+The one hero, and one of only two gradients. Web: `.balance-card`, the card radius and the card shadow, 118deg from #0B5E47 through #0C7A66 (60%) to #16708C in light and mint through cyan to sky in dark, with `balance-fg` text; padding 24px, 28 x 32px from 640px. It shows "Available balance" at display size, then Balance and On hold at 1.25rem bold, then the wallet's `ShortId` and when it opened at 0.875rem. A labelled region ("Balance"). Mobile `_Balance`: the same gradient, radius and shadow, padding 20/18/20/20; "Balance in BDT" as a label, the balance in `displayMedium` (scaled down rather than wrapped), then Available and On hold in `titleLarge`, and a note when money is held. Each figure has one semantics label (see drift on which figure leads).
 
 ### Inputs / Fields
-- **Style:** web 44px tall, midnight fill, porcelain-4 rim, 6px radius, 12px padding, 0.95rem; placeholder porcelain-3, hover rim porcelain-3. Mobile: filled panel, control rim, 6dp radius, 14 x 16 padding.
-- **Label and help:** label above in 0.875rem 600 porcelain; hint 0.8125rem porcelain-3, linked by `aria-describedby`.
-- **Focus:** mobile 2px porcelain rim. Web currently rings inputs in cobalt (see drift); the system focus colour is porcelain.
-- **Error:** scarlet rim, `aria-invalid`, the message in alert-text with an alert icon (mobile: scarlet rim, alert-text error style).
-- **Disabled:** 60% opacity web, hairline rim mobile.
+- **Style:** web 48px tall (`min-h-12`), field fill, 1px `edge` border, control radius, 14px side padding, 1rem text; placeholder `fg-3`, hover border `fg-2`. Selects match, with a chevron in `fg-2`. Mobile: filled `field`, 1.25 `control` border, control radius, 16 x 17 padding; the label floats from `bodyLarge` muted to `bodyMedium` 600 in `fg`.
+- **Label and help (web):** the label above in 0.875rem 600 `fg`; hint 0.8125rem `fg-3`, linked by `aria-describedby`.
+- **Focus:** web border to `fg` plus a 2px `fg` outline at 1px offset. Mobile a 2dp border in the action colour (`selected`) (see drift).
+- **Error:** web `alert` border, `aria-invalid`, the message in 0.8125rem `alert-text` after a 16px alert icon. Mobile `alert` border (2dp when focused), error text `bodySmall` 600 in `alertText`; a form-level error is `FormError`, an alert icon and the message, as a live region.
+- **Disabled:** web 60% opacity; mobile a `rule` border.
 - **Amounts:** typed in taka (label "Amount (৳)", decimal keyboard, placeholder 0.00), reported in poisha.
 
-### Notices and service alerts
-- **Notice (web):** 8px radius, raised fill, 12 x 16 padding, icon then bold title then porcelain-2 body. Tone by rim: hairline neutral, porcelain ok, dashed porcelain-3 waiting, scarlet on alert ground for errors (`role="alert"`; others `role="status"`).
-- **Service alert:** the backend's reason code shown as a service notice: alert icon, the words "Service alert" in alert-text, the code in mono. Web: 6px radius, scarlet 70% rim on alert ground inside the arrival board, or inline under a departure row. Mobile: `ServiceAlert`, midnight fill, 1.5dp scarlet rim, 6dp radius, live region.
+### Notices, reasons and service alerts
+- **Notice (web):** control radius, 12 x 16px padding, 0.9375rem, a flat fill by tone with no border: raised for neutral, done for ok, wait for waiting, alert ground and text for errors. Icon (alert, check or info) then a bold title then the body. `role="alert"` for errors, `role="status"` otherwise.
+- **Reason (web):** the backend's reason code. On the arrival board, a strip on alert ground with control radius, 10 x 14px padding: alert icon, "Reason" in 600, the code in mono, all in `alert-text`. Under a board row, the same line without the ground. On the Live line, "Stopped by {code}" with the code in mono `alert-text`.
+- **Service alert (mobile):** `ServiceAlert`, alert ground, 1dp `alert` border, control radius, 14/12/14/14 padding, a 20dp alert icon, a `titleSmall` title in `alertText` ("The payout failed") and the reason in mono; one live region.
 
 ### Navigation
-- **Station rail (web, 1024px and up):** wordmark with the interchange mark at the top; the pages as stations on a 2px porcelain-4 vertical line. Each item is 44px, signage type, icon at 80% opacity. Inactive: a 10px station with a porcelain-3 rim, porcelain-2 text. Active: a 16px station with a 3px porcelain rim on midnight, raised fill, porcelain text, `aria-current="page"`. At the bottom, "Service status": Live (a green dot, realtime socket open) or Polling (a hollow ring), with a sentence, then the local time at 1.75rem bold tabular.
-- **Top bar (web):** sticky, midnight, hairline bottom; Acting as select or identity controls, and the Developer toggle (signage, rule-strong rim, `aria-pressed`, a kbd hint for the backtick key).
-- **Bottom tab bar (web, below 1024px):** fixed, panel fill, hairline top; each tab at least 64px with an icon and a 0.6875rem 600 label; the active tab is porcelain with a 32 x 3px porcelain tick at the top edge; others porcelain-3.
-- **Station tab bar (mobile):** 74dp on the page colour; a 2dp hairline track runs across and each destination is a station on it. Selected: a 16dp interchange ring (3dp porcelain rim) and porcelain label at 700; others a 9dp faint ring and muted label. The ring change animates over 220ms easeOutExpo, instantly with animations off. Each tab is a 48dp-plus button with a selected state for screen readers.
+- **Shell rail (web, 1024px and up):** a 15rem column in the shell gradient (190deg). The wordmark at the top, then the pages as a list: each item 44px, control radius, 14px side padding, a 20px icon and the name at 1rem 600 in `shell-fg`. Hover: a 10% white wash and `shell-strong` text. Active: `shell-active` (white with pine text in light, mint with deep pine in dark) and `aria-current="page"`. At the bottom, the service status on a 10% white wash with the control radius: Live (a filled `mark-in` dot, the realtime socket is open) or Polling (a hollow ring), in a polite live region, the local time at 0.9375rem 600, and a 0.8125rem sentence.
+- **Top bar (web):** below 1024px a shell-gradient strip with the compact wordmark and the compact Live/Polling status. On every width, a row on the page: Acting as select (or the signed-in identity and a secondary Sign out button; a primary Sign in link when signed out), the theme switch, and the Developer toggle.
+- **Theme switch (web):** a fieldset legended "Theme", a full pill with a 1px `rule` border on card; three 44px round radios (System, Light, Dark) with icons; the checked one fills raised with `fg`. Mobile: an icon button that opens a popup menu of the same three choices, checked items.
+- **Developer toggle (web):** a 48px full pill, 1px `rule` border on card with `fg` text; pressed, the action fill. `aria-pressed`, `aria-controls="dev-panel"`, titled with the backtick key; the label is screen-reader only below 640px.
+- **Bottom tab bar (web, below 1024px):** fixed, card fill, a `rule` top edge; each tab at least 64px with a 20px icon in a 48 x 28px pill and a 0.75rem 600 label. Active: the pill fills `tab-on` (#D6F1E5 / mint) and the label is `fg`; others `fg-3`.
+- **Header (mobile):** the app bar sits on the shell gradient with white text, and `BandedScroll` carries the shell colour on behind the screen heading (`headlineMedium`) and the top of the first card, which ends 56dp onto the page.
+- **Tab bar (mobile, below 840dp):** `bar` fill (white / pine) with a `rule` top edge; each tab at least 48dp, a 24dp icon in a 60 x 32dp pill and a `WalletText.label` name. Selected: the pill fills `barSelected`, the icon turns filled, the label goes 700 in `fg`; the pill change animates over 220ms `easeOutExpo`, instantly with animations off. Each tab is a button with a selected state for screen readers.
+- **Rail (mobile, 840dp and up):** the same tabs in a 104dp column on the shell colour (flat `headerEnd`, not the gradient), with the selected pill in `railSelected`.
+- **Segmented control (mobile):** the history switch (Activity, Transfers, Withdrawals): 48dp, control radius, a `control` border, the selected segment in the action colour.
 
-### Move money tabs (web)
-Three porcelain-outlined tabs (Top up, Send, Withdraw), each opening with its line's 16 x 4px ink stroke; the selected tab gets a porcelain rim, raised fill and a 3px ink bar along its bottom edge. A WAI-ARIA tablist: arrow keys, Home and End move between tabs; only the chosen form is mounted, and choosing a tab starts it afresh. The panel's rim turns scarlet when the operation on its board was refused.
+### Move money tiles
+Three flat tiles in their money's colours: Top up (in), Send (out), Withdraw (bank), each with its money chip and name in button type in the tile text colour.
+- **Web:** the tiles are the tabs of the Move money card, a WAI-ARIA tablist labelled "Move money": arrow keys, Home and End move between them; only the chosen form is mounted, and choosing a tab starts it afresh. 16px radius, three across with a 10px gap (16px from a 36rem card); stacked chip over name at least 96px tall, then from 36rem in a row with a 0.875rem 500 note ("From your card"). Selected: a 2px ring in the chip colour (`0 0 0 2px`); unselected tiles lift with `0 4px 14px var(--shade)` on hover (150ms).
+- **Mobile:** `MoneyTileRow` of `MoneyTileButton`s that open the operation's screen: control radius, at least 56dp tall, chip (40dp) over the name; when a tile can't fit about eight characters (narrow screen, large text) each fills a row with the chip, the name and a chevron. A selected tile takes a 2dp ring in its chip colour. Each is a button with a selected state.
 
 ### Saga line (signature)
-An operation drawn as a metro line whose stations are the saga's real states.
-- **Full form (web):** stations spaced evenly with 7% kept free at each end; the track ahead is a 2px porcelain-4 line, the run track a 4px stroke in the line's ink. Passed stations: 14px porcelain fill with a 3px midnight rim. Current: 22px panel-cored porcelain ring with a slow pulse (1.8s, scale to 2.1, fading). Upcoming: 14px panel core, porcelain-4 rim. Terminus: 22px, porcelain rim, ink core (panel core on the porcelain identity line). Labels sit above in station type: porcelain for current and terminus, porcelain-2 passed, porcelain-3 upcoming.
-- **Train:** a 10px dot in the line's ink with a 2px midnight ring rides a full-width carriage; on a state change it travels the segment to the next station in 220ms with exponential ease-out (`cubic-bezier(0.16, 1, 0.3, 1)`) and the station fills 180ms later over 160ms.
-- **Failure (web):** from the station where the saga stopped, a 3px scarlet leg drops at 45 degrees and runs on to the failure terminus (Rejected, Declined, Failed): 22px scarlet-rimmed ring with a scarlet cross; where the saga releases a hold, scarlet dashes continue to a 16px dashed scarlet "Released" station. The unreached main stations stay drawn as upcoming.
-- **Failure (mobile):** the last main station becomes the scarlet-cored failure terminus on the line; when the saga compensates, a dashed scarlet branch (6 on, 4 off) drops at 45 degrees and runs to a scarlet "Released" ring.
-- **Compact form:** the same line in miniature for departures rows (web 112 x 16px, no labels; mobile at 62% scale, no labels, no motion).
-- **Reduced motion:** nothing travels or pulses; stations fill at once (web: `prefers-reduced-motion` collapses durations and hides the pulse; mobile: `MediaQuery.disableAnimations`). The mobile pulse is finite (six beats of 1.6s after each change).
-- **Accessibility:** the whole drawing is one image named by a sentence of where the train is (`describeSaga` / `SagaState.describe`), e.g. "Withdrawal: Requested, Held, Paying out, then Failed; hold released."
+An operation drawn as a line whose stations are the saga's real states, in its money's line colour.
+- **Full form (web):** stations spaced evenly with 7% kept free at each end; a 4px track in `track` for the way ahead and a 4px fill in the line colour for the part done, both round. Passed stations: 18px, filled in the line colour with a card-coloured tick. Current: a 24px card-cored ring with a 3px rim in the line colour and a slow pulse (1.8s, scale to 2.1, fading). Upcoming: 18px card core with a 3px `track` rim. Terminus reached: 24px filled with a tick. Labels sit above at 0.875rem 600 (0.75rem below 26rem of width): `fg` current and terminus, `fg-2` passed, `fg-3` upcoming.
+- **Full form (mobile):** stations in the middle of equal columns; a 4dp track and fill. Passed: 10dp radius filled in the line colour with an `onLine` tick. Current: 10dp with a card core and a 6dp ring in the line colour. Upcoming: 8dp card core with a 2dp `control` ring. Labels sit below at 13 (600, 700 for the current), stepping down to 9.5 and wrapping before they collide: `fg` reached, muted ahead, `alertText` for the failure and Released.
+- **Train:** while the state moves on, a dot in the line colour (web 8px, mobile 8dp radius) travels to the next station in 220ms with exponential ease-out (`cubic-bezier(0.16, 1, 0.3, 1)` / `Curves.easeOutExpo`); on web the station fills 180ms later over 160ms.
+- **Failure (web):** from the station where the saga stopped, a 3px `alert` leg drops at 45 degrees to a second row and runs on to the failure terminus (Rejected, Declined, Failed): 24px filled `alert` with a card-coloured cross; where the saga releases a hold, 3px `alert` dashes continue to an 18px dashed `alert` "Released" ring. The unreached main stations stay drawn as upcoming.
+- **Failure (mobile):** the last main station becomes the failure terminus on the line itself, filled `alert` with a cross; when the saga gives a hold back, `alert` dashes (6 on, 4 off) run on along the same row to a card-cored `alert` "Released" ring with a tick (see drift).
+- **Compact form:** the same line in miniature, no labels. Web 112 x 16px, a 3px track and 4px fill, 10px stations (12px current and failure), the failure in `alert` and Released dashed. Mobile 14dp tall, edge to edge, 2.5dp stroke, 5dp stations without marks, no motion.
+- **Reduced motion:** nothing travels or pulses; stations fill at once (web: `prefers-reduced-motion` collapses durations and hides the pulse; mobile: `MediaQuery.disableAnimations`). The mobile pulse is finite: six beats of 1.6s after each change, growing to a 16dp radius.
+- **Accessibility:** the whole drawing is one image named by a sentence of where it stands (`describeSaga` / `SagaState.describe`), e.g. "Withdrawal: Requested, Held, Paying out, then Failed; hold released."
 
 ### Arrival board
-The status of one operation from send to terminus, with no frame of its own. In transit it sits under the form at 1.5rem headline and 2rem amount. At the terminus one outcome owns the panel: the board replaces the form (web Move money; mobile the whole operation screen), with the headline at headline size, the amount at display size, the outcome badge (Arrived, In transit, Suspended), the full saga line, the explanation, the service alert with the reason code when suspended, a footer row with the line chip, start time and short id, and one primary button to start again ("New withdrawal"; mobile "Done"). The hosting panel's rim turns scarlet on a refusal. It is one live region (`status`, or `alert` for a refusal) with nothing nested that announces on its own. It enters with a 260ms rise of 6px on the expo ease. On mobile the board status is a station-type word (13, letter-spacing 2) beside the line chip, which shows the ink only because the headline already names the operation.
+The status of one operation from send to terminus. One live region (`status`, or `alert` for a refusal) with nothing nested that announces on its own.
+- **Web (`ArrivalBoard`):** under the form while in transit; at the terminus the board replaces the form inside Move money. Its top is a flat tile (16px radius, 20px padding) in the money's tile colours, or alert ground and text when the operation stopped, with the headline (1.25rem in transit, 1.625rem at the terminus, 800), a `plain` outcome badge (In progress, Done, Stopped) and the amount (2rem, 2.5rem at the terminus). Then the full saga line, the explanation in `fg-2` (68ch), the reason strip when stopped, and a footer over a `rule` hairline at 0.875rem `fg-3`: the line chip, the operation and its `ShortId`, and when it started. At the terminus one primary button starts again ("New top-up", "New transfer", "New withdrawal"). It enters with a 260ms rise of 6px on the expo ease.
+- **Mobile (operation status screen):** the whole screen, held to 640dp: a `MoneyCard` whose top holds a status pill (En route, Arrived, Suspended), the headline in `headlineSmall` and the amount in `displaySmall`, in the tile text colour; on a stop the top turns alert ground and the card takes a 1.5 `alert` rim. Below: the full saga line, the service alert with the reason when suspended, the explanation, a divider, the id in mono and the update time. At the terminus a primary "Done"; before it, a note that updates arrive live.
 
-### Live line (web)
-A panel beside the balance showing the newest operation still in flight (or the newest at its terminus): line chip and name as the heading, amount at 1.5rem bold with the clock, outcome badge, the full saga line, and "Stopped by {code}" when refused. It never draws the operation the Move money board already shows. Empty: "Nothing on the line yet" over three dim stations.
+### Live line
+The newest operation still in flight (or the newest at its terminus).
+- **Web:** a card labelled "Live line" beside or under the balance: the money chip, the operation's name (1.1875rem 700) with its clock (0.9375rem `fg-3`), the amount at 1.5rem bold, the outcome badge, then the full saga line and "Stopped by {code}" when refused. It never draws the operation the Move money board already shows. Empty: "Nothing in progress" (or "Running under Move money") with a sentence.
+- **Mobile (`LiveLinePanel`):** a card (16 x 14dp padding) under Move money: the line chip with the operation's name, the amount in `WalletText.money` in the money text colour, the full saga line, then "Now at …" / "Arrived at …" / "Suspended at …: reason" and, while in flight, "Follow" with a chevron that opens its status. One semantics node, "Live line: …", a button while in flight. Suspended: a 1.5 `alert` rim. Empty: a timeline icon and "Nothing on the line."
 
 ### Departures board rows
-Transfers and withdrawals as board rows, newest first, separated by hairlines: line chip, what ("Transfer sent", "Transfer received", "Withdrawal") and with whom (a known name or a short id), the compact saga line (web from 768px; mobile under the title), the amount at 1.05rem bold tabular, the status badge (a polite live region on web), and the clock (HH:MM, full date in the title). A refusal adds a service-alert line under the row. Ledger rows: When, Kind with line chip, Posting short id, Amount right-aligned; positive amounts in green with a plus sign. Short ids on web show an ellipsis and the last six characters (ids are time-ordered, so the tail tells them apart) with the full id in the title and to screen readers. "Load more" is a secondary button with an accessible name naming what it loads.
+Transfers and withdrawals as rows, newest first, separated by `rule` hairlines.
+- **Web:** a grid that grows with its card: the money chip (a receive icon for money in), what ("Transfer sent", "Transfer received", "Withdrawal") in bold with whom under it in 0.9375rem `fg-3` (a known name in `fg-2`, else a `ShortId`), the compact saga line from a 42rem card, the status badge in a polite live region, and the amount (1.0625rem bold, tabular) over the clock (HH:MM, 0.875rem `fg-3`, the full date in its title). A refusal adds a reason line under the row. Loading shows three 36px skeleton rows (raised, control radius, pulsing); "Load more" is a secondary button whose accessible name says what it loads, over a `rule` hairline.
+- **Ledger (web):** a table (When, Kind with a line chip, Posting `ShortId`, Amount right-aligned in 600); positive amounts carry a plus sign in `in-text`, rows wash raised on hover, and a narrow card moves the time under the kind.
+- **Mobile (`BoardRow`):** at least 56dp, 12 x 4dp padding: a 38dp money chip, the title in `titleMedium`, the compact saga line under it, details in `bodySmall`, and the signed amount (`WalletText.money`, in `in-text` when positive) over the status pill on the right; with large text the amount and pill go under the title.
+- **Short ids:** an ellipsis and the last six characters (ids are time-ordered, so the tail tells them apart). Web `ShortId` is mono 0.75rem `fg-3` with the full id in the title and to screen readers.
+
+### List group (mobile)
+`ListGroup`: rows on one card (a `Panel` with no padding) with `rule` dividers inset 16dp at each side; pending top-ups, notifications, documents and the Security screen's lists use it. History rows sit on a panel padded 12 x 4dp.
 
 ### Network map (web)
-The six cases as metro lines meeting at the wallet interchange, drawn by hand on a faint street grid of hairlines. Lines are 8px with round caps and joins in their inks; the failure and rejected cases are scarlet dashes (5px, 2 on, 12 off). Stations: porcelain 7px-radius dots; termini: 10px-radius midnight cores with a 4.5px porcelain rim; Released: dashed scarlet; the wallet interchange: a 20px-radius ring with a 6px porcelain rim. Case plates are links in extra-bold uppercase (17px wide, 15px tall); hovering or focusing a case dims every other line to 22%. "You are here" is a porcelain ring with a slow pulse (2.2s). Wide: 1080 x 420; tall (below 640px): 360 x 760, max 26rem. The map is a labelled group; each plate's accessible name says where it goes.
+The six cases as lines meeting at the wallet interchange, drawn by hand, on the overview inside a card. Lines are 10px with round caps and joins in their line colours; KYC rejected and Failure & compensation are `alert` dashes (5px, 2 on, 12 off). Stations: card-cored circles, radius 8, 3.5px `fg` rim; termini radius 11 with a 4.5px rim (`alert` for KYC rejected); Released: radius 9, dashed `alert`; the wallet interchange: radius 21 with a 7px `fg` rim and "Wallet" in 800 under it. Station names are 600 in `fg-2`; case plates are links in 800 `fg` (20px on the wide map, 17px on the tall one; station names 14px / 13px), underlined on focus; hovering or focusing a case dims every other line to 22%. "You are here" is an `fg` ring with a slow pulse (2.2s, scale to 1.8). Wide (from 640px): viewBox 1040 x 356, at most 32rem tall; tall (below 640px): 360 x 760, at most 26rem wide. The map is a group labelled "Network map of the six wallet cases"; each plate's accessible name says where it goes.
+- **Case tiles:** the six cases as flat tiles in their money's colours (alert for the two failure cases), card radius, 20px padding, the money chip and an arrow, the name in 1.1875rem 700 and a note; hover rings them 2px in the line colour and nudges the arrow.
+- **Journey:** the customer's onboarding steps as a vertical list of 26px markers on a 4px track: done filled with a tick, current a ring with the pulse, waiting a `track` rim, failed `alert` with a cross, each with screen-reader text for its state (see drift on its colour).
 
 ### Developer panel
-A live journal of every call the page makes and every realtime push, newest first, colour-tagged by line. Web: docked at the right on wide screens (27rem, sticky from 1280px, an overlay drawer from 1024px), a 72vh bottom sheet on phones; toggled from the top bar or the backtick key, Escape closes; filters All, HTTP, Realtime as pressed buttons; Pause and Clear. Rows are mono 0.75rem: line chip, method or PUSH or WS, path, status (alert-text for 4xx, 5xx and no response), duration; then time, route (via gateway, sandbox direct, this app, object storage), replayed, and the Idempotency-Key, X-Correlation-Id and traceparent pairs. Mobile: a draggable bottom sheet with the same journal; the line tag is a station dot in the ink, a hollow ring outside the four lines.
+A live journal of every call the page makes and every realtime push, newest first, tagged by line. Web: a panel labelled "Developer panel" on card with an `edge` border: a 72vh bottom sheet on phones, an overlay drawer at the right from 1024px (27rem), docked and sticky from 1280px; toggled from the top bar or the backtick key, Escape closes, a 44px "Close developer panel" button. Filters All, HTTP, Realtime are pressed buttons in a group labelled "Show" (control radius; the pressed one has an `fg` rim); Pause and Clear are 44px outlined buttons with an `edge` rim. The journal (`ol` labelled "Journal") is mono 0.75rem: line chip, method or PUSH or WS, path, status (`alert-text` for 4xx, 5xx and no response), duration; then time, route (via gateway, sandbox direct, this app, object storage), replayed, and the Idempotency-Key, X-Correlation-Id and traceparent pairs. Mobile: a draggable bottom sheet (72% to start, 35% to 95%, a 24dp top radius and a drag handle) with a legend of the four line chips and the same journal; each row's tag is a 12dp dot in the line colour with a 2dp page-coloured rim, or a hollow muted ring outside the four lines.
 - **Redaction:** bodies, cookies and tokens are never recorded. Web keeps only Idempotency-Key, X-Correlation-Id, traceparent and Idempotency-Replayed, drops query strings from storage and app URLs, and keeps 200 entries in memory. Mobile keeps the same allow list, replaces any query value whose name suggests a secret (token, password, secret, code, key, otp, signature, credential) with `[redacted]`, and records Authorization only as "Bearer [redacted]".
 
 ### Brand mark
-The interchange mark: a porcelain ring on midnight where four stubs meet, one per line ink, bent only at 45 and 90 degrees. It is the favicon and leads the uppercase "Digital Wallet" wordmark (36px mark full, 28px compact).
+The interchange mark: a ring where short strokes meet, one per money colour, bent only at 45 and 90 degrees. Web `InterchangeMark` (also the favicon): a 32-unit drawing with four 3.6 strokes (in from the left, identity from the top, out to the upper right, bank to the lower right) in the bright shell colours (#5FE3B0, #C9AEFF, #FFC864, #8EC2FF) around a 3.4 white ring; `onPage` swaps in the line colours and an `fg` ring. It leads the "Digital Wallet" wordmark in sentence case (32px mark and 1.1875rem 700 full, 28px and 1.0625rem compact), a link labelled "Digital Wallet, overview". Mobile `WalletMark`: three strokes (in, out, bank) in the dark theme's line colours and a ring in `onHeader`, 30dp in the bar and 44dp on sign-in, with the name in `titleLarge` / `headlineLarge`; the wordmark is one header for screen readers (see drift).
+
+### Drift
+Where the two clients or the code and this document disagree today:
+- **Panel rim:** mobile panels and Material cards draw a 1px `rule` rim; web cards have none and rely on the shadow.
+- **Status shape:** web badges carry a glyph (tick, ring, cross); mobile `StatusPill` is a word only, and on the arrival board its ground matches the tile it sits on, so it reads as coloured text.
+- **Outcome words:** web says In progress, Done, Stopped; mobile says En route, Arrived, Suspended.
+- **Field focus:** web focuses fields in `fg`; mobile in the action colour.
+- **Saga line:** web labels sit above and a failure drops at 45 degrees to a second row; mobile labels sit below and the failure and Released stay on the main row. Station sizes differ too (web 18/24px, mobile 16/20dp).
+- **Brand mark:** web has four strokes; mobile has three, with no identity stroke.
+- **Move money tiles:** 16px radius on web, 13dp on mobile.
+- **Balance card:** web leads with the available balance; mobile leads with the balance and lists Available under it.
+- **Button height:** 44px web, 50dp mobile.
+- **Onboarding journey (web overview):** its done and current markers are drawn in `in-line` green, although identity is plum (The Owned Area Rule).
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** build every screen from midnight ground, one panel tone with a hairline rim, and porcelain text.
-- **Do** make porcelain the only fill of a pressable primary, with midnight text; keep one primary per form or terminus.
-- **Do** keep a disabled primary as a porcelain fill at 45% opacity on web, so the main action still reads at rest.
-- **Do** assign inks by what money does: green in, amber out, cobalt to the bank, porcelain identity.
-- **Do** show every status as a word plus a shape (glyph, rim style); colour only reinforces.
+- **Do** build every screen from the page colour, card-coloured panels lifted by the one card shadow, and `fg` text.
+- **Do** make the action colour (pine in light, mint in dark) the only fill of a pressable primary, with on-action text; keep one primary per form or terminus.
+- **Do** drop a disabled primary to a raised fill with muted text on both platforms, so it no longer reads as pressable.
+- **Do** assign money colours by what money does: green in, amber out, blue to the bank, plum identity.
+- **Do** show every status as a word plus a shape (a glyph); colour only reinforces. (Mobile pills are a word only today; see Drift.)
 - **Do** draw progress as a saga line whose stations are real backend states, and give it one sentence for assistive tech.
-- **Do** let one outcome own the panel at the terminus, with a scarlet rim and the reason code as a service alert on a refusal.
+- **Do** let one outcome own the panel at the terminus; on a refusal its top turns to the alert colours and the reason code follows (web reason strip, mobile service alert).
 - **Do** honour reduced motion: no travel, no pulse, stations fill at once.
 - **Do** set money and clocks in tabular figures, and show the taka sign through the bundled fallback on both platforms.
 - **Do** keep the accessible names the Playwright and Flutter widget tests rely on (Live line, Move money tablist and its tabs, Developer panel, Close developer panel, Journal, Transfers, Withdrawals, Load more …, Network map of the six wallet cases); change them only with the tests.
@@ -432,10 +526,10 @@ The interchange mark: a porcelain ring on midnight where four stubs meet, one pe
 ### Don't:
 - **Don't** nest a panel inside a panel.
 - **Don't** put a kicker or eyebrow over a heading; the heading and the line chip name the operation.
-- **Don't** use scarlet for anything but rejected, failed, declined, suspended and destructive.
-- **Don't** use a line ink for focus, decoration, accents or a second meaning.
+- **Don't** use the alert red for anything but rejected, failed, declined, suspended and destructive.
+- **Don't** use a money colour for focus, decoration, accents or a second meaning.
 - **Don't** add a second shadow recipe, stacked elevations, gradients beyond the balance card and the shell, glass, blur or glow.
-- **Don't** use a neutral grey for muted text; mix porcelain into midnight.
+- **Don't** use a neutral grey for muted text; use the pine-tinted `fg-2` and `fg-3`.
 - **Don't** add a second display face or let a system face draw the taka sign.
 - **Don't** record bodies, tokens, cookies or secret-bearing query values in the developer panel.
 - **Don't** project a balance hero over a feed of rounded cards with a violet accent.
