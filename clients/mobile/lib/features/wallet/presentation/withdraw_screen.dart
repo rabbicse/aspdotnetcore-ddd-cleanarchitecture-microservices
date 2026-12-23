@@ -48,7 +48,7 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
     final confirmed = await confirmOperation(
       context,
       title: 'Withdraw ${formatTaka(amount)}?',
-      details: [('Amount', formatTaka(amount)), ('To bank account', bankRef)],
+      details: [detail('Amount', formatTaka(amount)), machineDetail('To bank account', bankRef)],
       action: 'Withdraw',
     );
     if (!confirmed || !mounted) return;

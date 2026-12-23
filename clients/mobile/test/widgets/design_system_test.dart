@@ -8,6 +8,7 @@ import 'package:wallet_mobile/core/ui/saga_line.dart';
 import 'package:wallet_mobile/core/ui/theme.dart';
 import 'package:wallet_mobile/features/wallet/domain/wallet_models.dart';
 import 'package:wallet_mobile/features/wallet/domain/wallet_sagas.dart';
+import 'package:wallet_mobile/features/wallet/presentation/confirm_dialog.dart';
 
 Widget _host(Widget child, {ThemeData? theme, double width = 360}) => MaterialApp(
   theme: theme ?? lightTheme,
@@ -122,5 +123,27 @@ void main() {
         'branched to Released',
       );
     });
+  });
+
+  testWidgets('Confirm dialog: ids in the mono face, amounts in the sans', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => confirmOperation(
+              context,
+              title: 'Send?',
+              details: [detail('Amount', 'amount-value'), machineDetail('Their wallet', 'wallet-id-value')],
+              action: 'Send',
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.text('wallet-id-value')).style?.fontFamily, WalletFonts.mono);
+    expect(tester.widget<Text>(find.text('amount-value')).style?.fontFamily, isNot(WalletFonts.mono));
   });
 }

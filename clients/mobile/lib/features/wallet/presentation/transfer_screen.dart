@@ -71,9 +71,9 @@ class _TransferScreenState extends ConsumerState<TransferScreen> {
         context,
         title: 'Send ${formatTaka(amount)}?',
         details: [
-          ('Amount', formatTaka(amount)),
-          (_by == _RecipientBy.customerId ? 'To customer' : 'To wallet', recipient),
-          if (_by == _RecipientBy.customerId) ('Their wallet', toWalletId),
+          detail('Amount', formatTaka(amount)),
+          machineDetail(_by == _RecipientBy.customerId ? 'To customer' : 'To wallet', recipient),
+          if (_by == _RecipientBy.customerId) machineDetail('Their wallet', toWalletId),
         ],
         warning: amount > transferLimitMinorUnits
             ? 'This is over the ${formatTaka(transferLimitMinorUnits)} limit per transfer: screening will reject it '
