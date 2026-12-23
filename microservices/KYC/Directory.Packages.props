@@ -84,7 +84,7 @@
 
   <ItemGroup Label="Search">
     <!-- 8.x client line: talks to the Elasticsearch 8.x servers (8.15 in development and tests). -->
-    <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="8.19.29" />
+    <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="9.6.2" />
     <PackageVersion Include="Testcontainers.Elasticsearch" Version="4.17.0" />
   </ItemGroup>
 
