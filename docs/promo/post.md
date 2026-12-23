@@ -44,7 +44,7 @@ https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 ## YouTube (35 minutes)
 
-**Title:** System design of a scalable, resilient digital wallet: microservices with .NET 10, Go and Kafka
+**Title:** System Design of a Digital Wallet System: Microservices with .NET 10, Go and Kafka
 
 **Description:** The system design of an open-source digital wallet, from the requirements to the measurements. It is a proof of concept: an architectural skeleton that runs, not a finished product. First a short look at the product, recorded live on the running system. Then the architecture, one layer at a time: Clean Architecture and DDD, CQRS and event sourcing, Kafka with an outbox and an inbox, sagas and idempotency. Then the two big tests: I break it on purpose, to see what happens to the money, and I run one, two, three and four copies of a worker, to see if it really scales.
 
@@ -74,7 +74,7 @@ Chabi: https://github.com/rabbicse/chabi
 
 ## YouTube (6 minutes)
 
-**Title:** I killed 1 of 3 workers while payments were coming in. Digital wallet system design
+**Title:** System Design of a Digital Wallet System: I killed 1 of 3 workers mid-payment
 
 **Description:** Six minutes of system design: a digital wallet in microservices that can grow, and that keeps going when something breaks. The requirements, the whole system, outbox, inbox and saga, fifty identical payments at once, a service that goes down in the middle of a payment, one to four copies of a worker, and one payment traced across ten processes. It is a proof of concept, not a finished product, and the money is fake.
 
