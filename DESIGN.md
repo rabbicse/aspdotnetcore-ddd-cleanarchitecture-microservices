@@ -1,6 +1,6 @@
 ---
 name: Digital Wallet
-description: Midnight Transit Line, the design system of the Digital Wallet showcase clients (web Next.js, mobile Flutter). Money moves like a metro network.
+description: B3 "Pine and mint" on the transit-line idea, the design system of the Digital Wallet showcase clients (web Next.js, mobile Flutter). Money moves like a metro network.
 colors:
   # B3 "Pine and mint" (picked by the user on 2026-12-22). Light side; each has a "-dark" twin.
   page: "#F1F7F4"
@@ -60,47 +60,43 @@ colors:
   alert-ground: "#FDE3E5"
   alert-ground-dark: "#4A1A26"
 typography:
+  # B3: Hanken Grotesk for everything, Overpass Mono for machine strings. Web sizes; mobile sizes are in the prose.
   display:
-    fontFamily: "Overpass, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
-    fontSize: "3rem"
+    fontFamily: "Hanken Grotesk, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
+    fontSize: "2.75rem"
     fontWeight: 800
     lineHeight: 1
-    letterSpacing: "-0.025em"
-    fontFeature: "tnum"
+    letterSpacing: "-0.035em"
   headline:
-    fontFamily: "Overpass, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
-    fontSize: "2rem"
+    fontFamily: "Hanken Grotesk, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1.875rem"
     fontWeight: 800
     lineHeight: 1.25
     letterSpacing: "-0.025em"
-    fontFeature: "tnum"
   title:
-    fontFamily: "Overpass, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "1.25rem"
+    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1.1875rem"
     fontWeight: 700
     lineHeight: 1.25
-    fontFeature: "tnum"
+    letterSpacing: "-0.025em"
   body:
-    fontFamily: "Overpass, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
-    fontSize: "0.95rem"
+    fontFamily: "Hanken Grotesk, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: 1.625
-    fontFeature: "tnum"
-  signage:
-    fontFamily: "Overpass, ui-sans-serif, system-ui, sans-serif"
+  label:
+    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.8125rem"
+    fontWeight: 600
+    lineHeight: 1.25
+  button:
+    fontFamily: "Hanken Grotesk, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.9375rem"
     fontWeight: 700
-    lineHeight: 1
-    letterSpacing: "0.09em"
-  station-label:
-    fontFamily: "Overpass, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "0.6875rem"
-    fontWeight: 700
-    lineHeight: 1
-    letterSpacing: "0.09em"
+    lineHeight: 1.25
   money-row:
-    fontFamily: "Overpass, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
-    fontSize: "1.05rem"
+    fontFamily: "Hanken Grotesk, Noto Sans Bengali (U+09F3 only), ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1.0625rem"
     fontWeight: 700
     lineHeight: 1.2
     fontFeature: "tnum"
@@ -126,7 +122,7 @@ components:
   button-primary:
     backgroundColor: "{colors.action}"
     textColor: "{colors.on-action}"
-    typography: "{typography.signage}"
+    typography: "{typography.button}"
     rounded: "{rounded.md}"
     padding: "0 16px"
     height: "40px"
@@ -136,7 +132,7 @@ components:
   button-secondary:
     backgroundColor: "transparent"
     textColor: "{colors.fg}"
-    typography: "{typography.signage}"
+    typography: "{typography.button}"
     rounded: "{rounded.md}"
     padding: "0 16px"
     height: "40px"
@@ -146,7 +142,7 @@ components:
   button-danger:
     backgroundColor: "transparent"
     textColor: "{colors.alert-text}"
-    typography: "{typography.signage}"
+    typography: "{typography.button}"
     rounded: "{rounded.md}"
     padding: "0 16px"
     height: "40px"
@@ -156,7 +152,7 @@ components:
   button-ghost:
     backgroundColor: "transparent"
     textColor: "{colors.fg-2}"
-    typography: "{typography.signage}"
+    typography: "{typography.button}"
     rounded: "{rounded.md}"
     padding: "0 16px"
     height: "40px"
@@ -190,13 +186,13 @@ components:
   tab-move-money-selected:
     backgroundColor: "{colors.raised}"
     textColor: "{colors.fg}"
-    typography: "{typography.signage}"
+    typography: "{typography.button}"
     rounded: "{rounded.md}"
     height: "44px"
   rail-station-active:
     backgroundColor: "{colors.shell-on}"
     textColor: "{colors.shell-on-fg}"
-    typography: "{typography.signage}"
+    typography: "{typography.label}"
     rounded: "{rounded.md}"
     height: "44px"
   service-alert:
@@ -214,7 +210,7 @@ components:
 
 Every operation is a metro line drawn in enamel on a midnight ground. KYC, top-up, transfer and withdrawal each run as a line whose stations are the real backend states (Registered, Screening, Verified; Requested, Charging, Credited; Requested, Held, Screening, Posted; Requested, Held, Paying out, Paid). The customer watches the train reach its terminus; the engineer opens the developer panel and sees the calls and pushes that moved it. The system refuses the fintech default of a balance hero over a feed of rounded cards with a violet accent: numerals are the texture, lines are the ornament, and nothing glows.
 
-The colours are B3 "Pine and mint" (see Colors): a mint-white or deep pine page, white or pine cards with a soft shadow, a pine shell, and one pine (light) or mint (dark) action colour. Four money colours are strictly assigned to what money does and own whole areas as flat tiles, and red appears only when something stopped. Type is Overpass, a Highway Gothic descendant, used for everything; uppercase tracked signage names stations, sections and buttons. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.
+The colours are B3 "Pine and mint" (see Colors): a mint-white or deep pine page, white or pine cards with a soft shadow, a pine shell, and one pine (light) or mint (dark) action colour. Four money colours are strictly assigned to what money does and own whole areas as flat tiles, and red appears only when something stopped. Type is Hanken Grotesk, a warm open grotesk, for everything in sentence case, with Overpass Mono for ids and keys. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.
 
 There are two themes, light and dark, with a System / Light / Dark switch (System by default). Web and mobile share the world, the inks, the type and the saga line; they differ where the platform asks (navigation, sheet versus dock, Material roles) and in a few recorded drifts (see Do's and Don'ts and the platform notes in Components).
 
@@ -222,7 +218,7 @@ There are two themes, light and dark, with a System / Light / Dark switch (Syste
 - Pine and mint in two lights; flat money tiles; only the balance card and the shell carry a gradient; soft card shadows, no glass, no glow.
 - One action colour: pine in light, mint in dark.
 - Four money colours with fixed meanings; red for alerts only.
-- Overpass everywhere, uppercase tracked signage, tabular figures wherever money or time appears.
+- Hanken Grotesk everywhere in sentence case, Overpass Mono for machine strings, tabular figures for money and clocks.
 - Lines bend only at 45 and 90 degrees; stations are porcelain-rimmed circles, interchanges are larger rings.
 - One outcome owns the panel at the terminus.
 
@@ -284,28 +280,30 @@ decorates and never means something else.
 
 ## Typography
 
-**Display Font:** Overpass (self-hosted; web via next/font, mobile bundled at 400/500/600/700)
-**Body Font:** Overpass
-**Label/Mono Font:** Overpass Mono (ids, keys, reason codes, paths, the developer panel)
-**Taka fallback:** Overpass has no taka sign (U+09F3). Web: a self-hosted Noto Sans Bengali subset with only that glyph (400/700/800, `unicode-range: U+09F3`) sits second in the sans stack. Mobile: the bundled `TakaSign` family (400/600) is the `fontFamilyFallback` of every style.
+**Sans:** Hanken Grotesk for display, body and labels (web via `next/font/google` at every weight, mobile bundled at 400/500/600/700/800 as `HankenGrotesk`).
+**Mono:** Overpass Mono for machine strings only: ids, keys, reason codes, paths, the developer panel (web `next/font/google`, mobile bundled at 400/600 as `OverpassMono`).
+**Taka fallback:** Hanken Grotesk has no taka sign (U+09F3). Web: a self-hosted Noto Sans Bengali subset with only that glyph (400/700/800, `unicode-range: U+09F3`) sits second in `--font-sans`. Mobile: the bundled `TakaSign` family is the `fontFamilyFallback` of every style (`WalletFonts.fallback`).
 
-**Character:** Highway signage lettering: square-shouldered, legible at a glance, at home in uppercase. One family carries everything, so hierarchy comes from size, weight and tracking, not from a second voice.
+**Character:** a warm, open grotesk set in sentence case. Hierarchy comes from size and weight, with tight negative tracking on the large sizes; there is no uppercase signage and no positive letter-spacing. Tokens: web `--font-sans` / `--font-mono` in `clients/web/app/globals.css` (fonts loaded in `app/layout.tsx`); mobile `WalletFonts`, `WalletText` and the `TextTheme` in `clients/mobile/lib/core/ui/theme.dart`.
 
 ### Hierarchy
-- **Display** (800, 3rem rising to 3.75rem at 640px, line-height 1, tight tracking): the available balance; terminus amounts on the arrival board (2.75rem to 3.25rem, 700). Mobile: `displayMedium` 44, 700.
-- **Headline** (800, 2rem rising to 2.5rem, line-height 1.25, tight tracking): page titles; arrival board headlines at the terminus (scarlet text when suspended). Mobile: `headlineSmall` 22, 700 for screen headings and board headlines.
-- **Title** (700, 1.25rem): the live line's operation name; secondary figures (1.25rem 700) for Balance and On hold. Mobile: `titleLarge` 20/600, `titleMedium` 16/600 for board row titles.
-- **Body** (400, 0.95rem, relaxed 1.625, max 68ch): page descriptions and board detail. Supporting text 0.875rem; captions 0.8125rem in porcelain-3. Mobile: `bodyLarge` 16, `bodyMedium` 14 muted, `bodySmall` 12 faint.
-- **Signage** (700, 0.8125rem, uppercase, 0.09em tracking): buttons, tabs, rail stations, panel titles (0.875rem).
-- **Station label** (700, 0.6875rem, uppercase, 0.09em): saga station names, small captions under the clock, table heads, developer filters. On a saga line narrower than 26rem the labels drop to 0.625rem and 0.03em. Mobile: `TransitText.station` 11, 600, letter-spacing 1.4, caller passes capitals via `stationCase` and keeps the readable text for semantics.
-- **Mono** (400, 0.75rem, Overpass Mono): ids (`ShortId`), Idempotency-Key, X-Correlation-Id, traceparent, reason codes, kbd hints. Mobile `TransitText.mono` 12 with ligatures and contextual alternates off.
+- **Display** (800, line-height 1): the available balance, 2.75rem rising to 4rem from 640px at -0.035em; the arrival board amount, 2rem in transit and 2.5rem at the terminus, at -0.03em. Mobile: the balance is `displayMedium` 48/800 (-1.4), the operation screen amount `displaySmall` 38/800 (-1).
+- **Headline** (800, 1.25, -0.025em): page titles, 1.875rem rising to 2.25rem from 640px; the sign-in frame title 2rem; the arrival board headline, 1.25rem in transit and 1.625rem at the terminus. Mobile: `headlineLarge` 30/800, `headlineMedium` 26/700, `headlineSmall` 23/700 for screen and dialog headings.
+- **Title** (700, 1.25, -0.025em, 1.1875rem): panel titles (Move money, Live line, Security sections), the overview case names and the full wordmark (1.0625rem compact). Mobile: `titleLarge` 19/700 (app bar), `titleMedium` 16/600 (list titles), `titleSmall` 14.5/700.
+- **Body** (400): 0.9375rem with relaxed leading (1.625) for page descriptions and detail, capped at 68 to 72ch; supporting text 0.875rem; captions and clocks 0.8125rem in `fg-3`. Mobile: `bodyLarge` 16 (1.45), `bodyMedium` 14.5 in `fg-2`, `bodySmall` 13 muted.
+- **Label** (600, 0.8125rem to 0.875rem): field labels, chips, tabs, filters. Saga step names are 0.875rem 600 and drop to 0.75rem on a saga line narrower than 26rem. Mobile: `WalletText.label` 13/600, `labelMedium` 13/600 and `labelSmall` 12/600 muted.
+- **Button** (700, 0.9375rem; Move money tiles 1rem 700). Mobile: `labelLarge` 15.5/700 (14.5 on text buttons).
+- **Money row** (700, 1.0625rem, tabular): amounts in transfer, withdrawal and ledger rows. Mobile: `WalletText.money` 16/700.
+- **Mono** (400, 0.75rem, Overpass Mono): `ShortId`, Idempotency-Key, X-Correlation-Id, traceparent, reason codes, kbd hints. Mobile: `WalletText.mono` 12.5 (1.35).
 
 ### Named Rules
-**The Tabular Everywhere Rule.** Tabular figures are on globally (web `body { font-feature-settings: "tnum" }`, mobile every TextTheme role carries `tabularFigures`). Money and clocks never jitter as they update.
+**The Tabular Money Rule.** Money and clocks use tabular figures so they don't jitter as they update. Web: the `Money` component and every clock carry `tabular-nums` (the body itself does not). Mobile: only mono carries `tabularFigures` today; amounts in `WalletText.money` and the display styles are proportional (see drift).
 
-**The Read-It-Letter-By-Letter Rule.** Mono text is read character by character: on Flutter it always disables `liga` and `calt`, so `ff` in `offset` stays two letters.
+**The Read-It-Letter-By-Letter Rule.** Mono text is read character by character: on Flutter it disables `liga` and `calt` (`WalletFonts.monoFeatures`), so `ff` in `offset` stays two letters.
 
-**The One Family Rule.** Overpass carries display, body and signage; Overpass Mono only for machine strings. No second display face, no system display face.
+**The Two Voices Rule.** Hanken Grotesk carries display, body and labels; Overpass Mono only machine strings. No third face, no system display face, and no system face for the taka sign.
+
+**The Sentence Case Rule.** Headings, buttons, tabs and step names are in sentence case at their natural tracking; large sizes tighten (-0.025em to -0.035em), small sizes never get tracked out.
 
 ## Layout
 
@@ -320,10 +318,18 @@ decorates and never means something else.
 
 ## Elevation & Depth
 
-Flat by doctrine. There are no shadows on either platform (Flutter sets elevation 0 and a transparent surface tint everywhere). Depth is tonal: midnight page, panel, raised panel, separated by hairline rules. The only overlapping layers are the docked developer panel, the bottom sheet, dialogs and the sticky bars, and each is separated by a rule, not a shadow. Motion, not depth, signals change.
+Soft and shallow. Cards are lifted off the page with one pine-tinted shadow and nothing else; depth is never built from glass, blur or glow. The page is nearly flat (one very soft tint at the top right on web), and colour, not depth, separates the shell, the balance card and the money tiles.
+
+- **Card shadow** (every card and panel, the balance card included). Web `.card-shadow`: `0 1px 2px var(--shade), 0 10px 28px var(--shade)`. Mobile `cardShadow()`: one `BoxShadow` with blur 20 at offset (0, 8) in `shadow`.
+- **Shadow colour** (`--shade` / `WalletColors.shadow`): light rgb(11 77 60 / 0.10), a pine tint rather than grey; dark rgb(0 0 0 / 0.35), since a tint disappears on deep pine.
+- **Hover lift (web):** an unselected Move money tile gains `0 4px 14px var(--shade)` on hover (150ms). Overview case tiles don't lift; they ring.
+- **Rings are not elevation:** the selected Move money tile and a hovered overview tile get a 2px `box-shadow` ring in their money colour (`0 0 0 2px`). It marks selection, not height.
+- **Gradients:** only the balance card (118deg) and the shell (190deg) carry one. Tiles, chips, cards and buttons are flat.
+- **Material elevation (mobile):** 0 everywhere, with a transparent surface tint (app bar, buttons, cards, dialogs, sheets, snack bars), so Material never adds its own shadow or tint. The one exception is the popup menu: elevation 8 in `shadow`, because it floats over content.
+- **Overlays:** the docked developer panel, the bottom sheets, dialogs and the sticky bars are separated by a rule or their own fill, not by a heavier shadow.
 
 ### Named Rules
-**The Flat Enamel Rule.** No box shadows, no gradients, no blur, no glow. If a layer needs separating, draw a hairline.
+**The One Soft Shadow Rule.** One shadow recipe per platform, in the theme's shadow colour, on cards only. No stacked elevations, no coloured glows, no blur or glass. If a layer needs separating and isn't a card, draw a rule.
 
 ## Shapes
 
@@ -353,7 +359,7 @@ A short stroke in a line's ink: 20 x 4px pill on web (width varies 14 to 24px by
 ### Panels / Containers
 - **Corner Style:** 12px web, 8dp mobile.
 - **Background:** panel, with a 1px hairline rim.
-- **Shadow Strategy:** none (Elevation & Depth).
+- **Shadow Strategy:** the one soft card shadow (Elevation & Depth).
 - **Border:** hairline; scarlet when the panel's operation was refused (Move money on web, the arrival board on mobile); control rim for the mobile arrival board at rest.
 - **Internal Padding:** 20px rising to 24px web (live line and balance 24px to 28px); 20dp mobile. A titled panel has a signage title over a hairline with 16px below it.
 - **Never nested:** a panel holds rows, notices, forms and boards; never another panel.
@@ -419,7 +425,7 @@ The interchange mark: a porcelain ring on midnight where four stubs meet, one pe
 - **Do** draw progress as a saga line whose stations are real backend states, and give it one sentence for assistive tech.
 - **Do** let one outcome own the panel at the terminus, with a scarlet rim and the reason code as a service alert on a refusal.
 - **Do** honour reduced motion: no travel, no pulse, stations fill at once.
-- **Do** keep tabular figures on for money and clocks, and show the taka sign through the bundled fallback on both platforms.
+- **Do** set money and clocks in tabular figures, and show the taka sign through the bundled fallback on both platforms.
 - **Do** keep the accessible names the Playwright and Flutter widget tests rely on (Live line, Move money tablist and its tabs, Developer panel, Close developer panel, Journal, Transfers, Withdrawals, Load more …, Network map of the six wallet cases); change them only with the tests.
 - **Do** bend lines, branches and icons only at 45 and 90 degrees.
 
@@ -428,7 +434,7 @@ The interchange mark: a porcelain ring on midnight where four stubs meet, one pe
 - **Don't** put a kicker or eyebrow over a heading; the heading and the line chip name the operation.
 - **Don't** use scarlet for anything but rejected, failed, declined, suspended and destructive.
 - **Don't** use a line ink for focus, decoration, accents or a second meaning.
-- **Don't** add shadows, gradients, glass, blur or glow.
+- **Don't** add a second shadow recipe, stacked elevations, gradients beyond the balance card and the shell, glass, blur or glow.
 - **Don't** use a neutral grey for muted text; mix porcelain into midnight.
 - **Don't** add a second display face or let a system face draw the taka sign.
 - **Don't** record bodies, tokens, cookies or secret-bearing query values in the developer panel.
