@@ -12,5 +12,5 @@ done
 wait
 ffmpeg -v error -y -f concat -safe 0 -i "$tmp/list" -c:v libwebp_anim -quality 82 -compression_level 5 -loop 0 "$out/preview.webp"
 # the title without its caption, 2:1
-ffmpeg -v error -y -ss 32.4 -i digital-wallet-short-4k.mp4 -frames:v 1 -vf "crop=3840:1920:0:0,scale=1280:640:flags=lanczos" "$out/social-preview.png"
+ffmpeg -v error -y -ss 32.4 -i digital-wallet-short-4k.mp4 -frames:v 1 -vf "crop=3760:1880:40:0,scale=1280:640:flags=lanczos" "$out/social-preview.png"
 ffmpeg -v error -y -ss 32.4 -i digital-wallet-short-4k.mp4 -frames:v 1 -vf "scale=1200:-2:flags=lanczos" -c:v libwebp -quality 82 "$out/preview-still.webp"

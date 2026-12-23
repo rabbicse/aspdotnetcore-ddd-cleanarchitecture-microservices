@@ -1,6 +1,6 @@
 // Deterministic film engine: every pixel is a function of t. seek(t) returns true when something on screen changed.
 const q=new URLSearchParams(location.search),film=q.get('film')||'long';
-const {scenes,chapters}=await import(`./${film}.mjs`),TL=await (await fetch(`timeline-${film}.json`)).json(),DATA=await (await fetch('data.json')).json();
+const {scenes,chapters}=await import(`./${film}.mjs`),TL=await (await fetch(`timeline-${film}.json`)).json(),DATA=await (await fetch('data.json')).json();const CAPS=(await (await fetch('captions.json')).json())[film]||{};
 const $=(s,r=document)=>r.querySelector(s),C=c=>c?.startsWith?.('#')?c:`var(--${c||'cyan'})`;
 const HEX={cyan:'#22D3EE',coral:'#FF6257',violet:'#A98BFF',green:'#3DDC97',amber:'#FFC53D',pink:'#F471C1',blue:'#5C9DFF',orange:'#FF9447',white:'#F7F4EC',teal:'#14B8C4',lime:'#B6E34B',line:'#4A5467',mute:'#AEB6C6'};
 const hx=c=>HEX[c]||c||HEX.cyan,rgba=(c,a)=>{const h=hx(c);return `rgba(${parseInt(h.slice(1,3),16)},${parseInt(h.slice(3,5),16)},${parseInt(h.slice(5,7),16)},${a})`};
@@ -127,7 +127,7 @@ window.seek=async t=>{dirty=false;t=cl(t,0,DUR-.001);const i=S.findIndex(s=>t<s.
  if(s.ti)enter(s.ti,u,0,{by:18});if(s.su)enter(s.su,u,.15,{by:14});if(s.ft)op(s.ft,cl((u-.4)/.3));
  s.up.forEach(f=>f(u));if(dirty)for(const im of s.H.querySelectorAll('img'))if(!im.complete||im._d!==im.src){try{await im.decode()}catch{}im._d=im.src}
  op(s.H,i===S.length-1?1:out);
- let tx='';for(const q of s.cues)for(const[a,x,b]of q.parts)if(t>=a-.05&&t<b+.25)tx=x;set(cap,'text',tx);op(cap,tx&&!s.nocap?1:0);
+ let tx='';const cs=CAPS[s.id];if(cs)s.cues.forEach((q,k)=>{const n=s.cues[k+1],b=n?n.t-.05:q.t+q.d+.4;if(t>=q.t-.05&&t<b)tx=rich(cs[k]||'')});else for(const q of s.cues)for(const[a,x,b]of q.parts)if(t>=a-.05&&t<b+.25)tx=x;set(cap,'html',tx);op(cap,tx&&!s.nocap?1:0);
  return dirty};
 window.SC=S.map(s=>[s.id,s.start,s.end]);
 await document.fonts.load('900 40px Inter');await document.fonts.load('700 40px JB');await document.fonts.load('800 40px Inter','৳');await document.fonts.ready;await seek(+(q.get('t')||0));window.READY=true;
