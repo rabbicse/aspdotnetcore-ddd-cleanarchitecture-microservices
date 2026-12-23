@@ -1,340 +1,1825 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-18T17:49:30+00:00",
+  "generatedAt": "2026-12-23T00:00:00+00:00",
   "title": "Design System: Digital Wallet",
   "extensions": {
     "colorMeta": {
-      "midnight": {
+      "page": {
         "role": "neutral",
-        "displayName": "Midnight",
-        "canonical": "#070c22",
+        "displayName": "Mint White / Deep Pine",
+        "canonical": "light #F1F7F4 oklch(97.1% 0.007 165) / dark #08201A oklch(22.2% 0.032 174)",
+        "light": "#F1F7F4",
+        "dark": "#08201A",
+        "cssVar": "--page",
+        "mobile": "WalletColors.page",
+        "purpose": "The page ground.",
         "tonalRamp": [
-          "#05091e",
-          "#1b233b",
-          "#363f59",
-          "#535d79",
-          "#757f9d",
-          "#99a4c3",
-          "#bfcaea",
-          "#e9eefe"
+          "#090c0b",
+          "#212624",
+          "#3d4440",
+          "#5b635f",
+          "#7c8580",
+          "#9fa7a3",
+          "#c4cbc8",
+          "#ecefee"
+        ],
+        "tonalRampDark": [
+          "#060d0b",
+          "#192924",
+          "#324741",
+          "#4f6760",
+          "#6f8981",
+          "#93aba4",
+          "#bbcec8",
+          "#e6f2ee"
         ]
       },
-      "panel": {
+      "wash-1": {
         "role": "neutral",
-        "displayName": "Enamel Panel",
-        "canonical": "#0b1230",
+        "displayName": "Page Tint",
+        "canonical": "light #DDEFE7 oklch(93.7% 0.022 167) / dark #0E3A2F oklch(31.5% 0.052 173)",
+        "light": "#DDEFE7",
+        "dark": "#0E3A2F",
+        "cssVar": "--wash-1",
+        "purpose": "Web only: the one very soft radial tint at the top right of the page.",
         "tonalRamp": [
-          "#040724",
-          "#192241",
-          "#333e60",
-          "#505c80",
-          "#727fa5",
-          "#96a3cb",
-          "#bbc9f3",
-          "#e8eeff"
+          "#080c0a",
+          "#1e2824",
+          "#384540",
+          "#56655f",
+          "#778780",
+          "#9aa9a2",
+          "#c0ccc7",
+          "#e9f0ed"
+        ],
+        "tonalRampDark": [
+          "#030e0a",
+          "#102b23",
+          "#264a40",
+          "#416b5e",
+          "#628d7f",
+          "#88afa2",
+          "#b2d1c7",
+          "#e1f3ed"
         ]
       },
-      "panel-raised": {
-        "role": "neutral",
-        "displayName": "Raised Enamel",
-        "canonical": "web #101A3F; mobile surfaceRaised #101A3E",
+      "card": {
+        "role": "surface",
+        "displayName": "Card",
+        "canonical": "light #FFFFFF oklch(100.0% 0.000 90) / dark #0F2E26 oklch(27.5% 0.040 174)",
+        "light": "#FFFFFF",
+        "dark": "#0F2E26",
+        "cssVar": "--card",
+        "mobile": "WalletColors.card",
+        "purpose": "Cards and panels, lifted by the card shadow.",
         "tonalRamp": [
-          "#030629",
-          "#162146",
-          "#303d66",
-          "#4d5c87",
-          "#6e7fac",
-          "#92a3d3",
-          "#b7c9fa",
-          "#e8eefe"
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#050d0b",
+          "#162a24",
+          "#2e4840",
+          "#4a695f",
+          "#6a8a80",
+          "#8fada3",
+          "#b8cfc8",
+          "#e4f2ed"
+        ]
+      },
+      "raised": {
+        "role": "surface",
+        "displayName": "Raised",
+        "canonical": "light #E3F0EA oklch(94.4% 0.016 167) / dark #173B32 oklch(32.3% 0.045 175)",
+        "light": "#E3F0EA",
+        "dark": "#173B32",
+        "cssVar": "--raised",
+        "mobile": "WalletColors.raised",
+        "purpose": "Hover fills, neutral badges and notices, disabled primary, skeletons.",
+        "tonalRamp": [
+          "#090c0b",
+          "#202724",
+          "#3b4540",
+          "#59645f",
+          "#7a8580",
+          "#9da8a3",
+          "#c3ccc7",
+          "#ebf0ed"
+        ],
+        "tonalRampDark": [
+          "#040e0b",
+          "#132a24",
+          "#2a4941",
+          "#466a60",
+          "#678b81",
+          "#8caea3",
+          "#b5d0c8",
+          "#e3f3ee"
+        ]
+      },
+      "field": {
+        "role": "surface",
+        "displayName": "Field",
+        "canonical": "light #F7FBF9 oklch(98.5% 0.005 165) / dark #0A231D oklch(23.4% 0.033 175)",
+        "light": "#F7FBF9",
+        "dark": "#0A231D",
+        "cssVar": "--field",
+        "mobile": "WalletColors.field",
+        "purpose": "Input and select fill.",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#060d0b",
+          "#192924",
+          "#314741",
+          "#4e6860",
+          "#6e8981",
+          "#93aba4",
+          "#bacec8",
+          "#e6f2ee"
         ]
       },
       "rule": {
         "role": "neutral",
-        "displayName": "Hairline",
-        "canonical": "#1b2550",
+        "displayName": "Rule",
+        "canonical": "light #D3E5DC oklch(90.6% 0.023 164) / dark #21493E oklch(37.3% 0.050 173)",
+        "light": "#D3E5DC",
+        "dark": "#21493E",
+        "cssVar": "--rule",
+        "mobile": "WalletColors.rule",
+        "purpose": "Hairlines between rows, quiet borders, disabled outlines.",
         "tonalRamp": [
-          "#03042c",
-          "#161f4a",
-          "#303c6a",
-          "#4d5b8b",
-          "#6e7eb0",
-          "#92a2d7",
-          "#b9c9fa",
-          "#e9eefe"
+          "#080c0a",
+          "#1e2823",
+          "#38463f",
+          "#56655e",
+          "#77877f",
+          "#9aa9a2",
+          "#c0cdc6",
+          "#e9f0ed"
+        ],
+        "tonalRampDark": [
+          "#030e0a",
+          "#112b23",
+          "#274a40",
+          "#436b5f",
+          "#648c80",
+          "#89afa2",
+          "#b3d1c7",
+          "#e2f3ed"
         ]
       },
-      "rule-strong": {
+      "edge": {
         "role": "neutral",
-        "displayName": "Strong Rule",
-        "canonical": "web only",
+        "displayName": "Edge",
+        "canonical": "light #6A8C7F oklch(61.0% 0.043 169) / dark #5F9A86 oklch(64.0% 0.069 171)",
+        "light": "#6A8C7F",
+        "dark": "#5F9A86",
+        "cssVar": "--edge",
+        "mobile": "WalletColors.control",
+        "purpose": "Control and input borders, 3:1 on the card (WCAG 1.4.11).",
         "tonalRamp": [
-          "#040033",
-          "#141d52",
-          "#2d3a73",
-          "#495995",
-          "#6b7dbb",
-          "#8ea1e2",
-          "#b7c8ff",
-          "#e9eefe"
+          "#040e0a",
+          "#152a23",
+          "#2d493f",
+          "#49695d",
+          "#698b7e",
+          "#8eada1",
+          "#b7d0c6",
+          "#e4f3ec"
+        ],
+        "tonalRampDark": [
+          "#000f09",
+          "#042c22",
+          "#184c3d",
+          "#346e5c",
+          "#56907c",
+          "#7eb29f",
+          "#abd4c5",
+          "#ddf5ec"
         ]
       },
-      "control": {
+      "track": {
         "role": "neutral",
-        "displayName": "Control Boundary",
-        "canonical": "mobile only (TransitColors.control)",
+        "displayName": "Track",
+        "canonical": "light #B9D3C8 oklch(84.4% 0.032 168) / dark #2C5A4D oklch(43.1% 0.056 173)",
+        "light": "#B9D3C8",
+        "dark": "#2C5A4D",
+        "cssVar": "--track",
+        "mobile": "WalletColors.track",
+        "purpose": "The way ahead on a saga line; scrollbar thumb.",
         "tonalRamp": [
-          "#06042a",
-          "#1c1f47",
-          "#363b67",
-          "#535988",
-          "#747cad",
-          "#98a1d4",
-          "#bdc7fc",
-          "#eaedff"
+          "#060d0a",
+          "#1a2923",
+          "#33473f",
+          "#50675e",
+          "#71897f",
+          "#95aba2",
+          "#bccec6",
+          "#e7f1ed"
+        ],
+        "tonalRampDark": [
+          "#020e0a",
+          "#0d2b23",
+          "#234b3f",
+          "#3e6c5e",
+          "#5f8d7f",
+          "#85b0a2",
+          "#b0d2c7",
+          "#e0f4ed"
         ]
       },
-      "porcelain": {
+      "fg": {
+        "role": "text",
+        "displayName": "Ink",
+        "canonical": "light #0F2A22 oklch(26.1% 0.037 172) / dark #EEFAF5 oklch(97.5% 0.014 169)",
+        "light": "#0F2A22",
+        "dark": "#EEFAF5",
+        "cssVar": "--fg",
+        "mobile": "WalletColors.fg",
+        "purpose": "Primary text and the focus outline.",
+        "tonalRamp": [
+          "#050d0a",
+          "#182923",
+          "#304840",
+          "#4c685f",
+          "#6d8a80",
+          "#91aca2",
+          "#b9cfc7",
+          "#e5f2ed"
+        ],
+        "tonalRampDark": [
+          "#090c0b",
+          "#212724",
+          "#3c4441",
+          "#5a6460",
+          "#7b8581",
+          "#9ea8a4",
+          "#c3cbc8",
+          "#ebf0ee"
+        ]
+      },
+      "fg-2": {
+        "role": "text",
+        "displayName": "Secondary Ink",
+        "canonical": "light #3A5A4E oklch(43.9% 0.043 169) / dark #C0E0D3 oklch(88.0% 0.038 169)",
+        "light": "#3A5A4E",
+        "dark": "#C0E0D3",
+        "cssVar": "--fg-2",
+        "mobile": "WalletColors.fgSecondary",
+        "purpose": "Secondary text, pine-tinted (never neutral grey).",
+        "tonalRamp": [
+          "#050e0a",
+          "#162a22",
+          "#2d493e",
+          "#49695d",
+          "#6a8b7e",
+          "#8fada1",
+          "#b7d0c6",
+          "#e4f2ec"
+        ],
+        "tonalRampDark": [
+          "#050d0a",
+          "#182923",
+          "#30483f",
+          "#4c685d",
+          "#6d8a7e",
+          "#91aca1",
+          "#b9cfc6",
+          "#e5f2ed"
+        ]
+      },
+      "fg-3": {
+        "role": "text",
+        "displayName": "Muted Ink",
+        "canonical": "light #4D6B60 oklch(50.1% 0.039 170) / dark #8FB8A8 oklch(74.8% 0.050 169)",
+        "light": "#4D6B60",
+        "dark": "#8FB8A8",
+        "cssVar": "--fg-3",
+        "mobile": "WalletColors.muted",
+        "purpose": "Muted text: captions, clocks, hints, ShortId.",
+        "tonalRamp": [
+          "#050d0a",
+          "#172923",
+          "#2f483f",
+          "#4b695e",
+          "#6c8a7f",
+          "#90ada2",
+          "#b9cfc6",
+          "#e5f2ed"
+        ],
+        "tonalRampDark": [
+          "#030e0a",
+          "#122b22",
+          "#294a3e",
+          "#446a5c",
+          "#658c7d",
+          "#8aaea0",
+          "#b4d1c5",
+          "#e2f3ec"
+        ]
+      },
+      "shell-1": {
+        "role": "brand",
+        "displayName": "Shell Pine",
+        "canonical": "light #0B4D3C oklch(37.6% 0.069 170) / dark #051713 oklch(18.7% 0.026 177)",
+        "light": "#0B4D3C",
+        "dark": "#051713",
+        "cssVar": "--shell-1",
+        "mobile": "WalletColors.header[0]",
+        "purpose": "Shell gradient start (190deg): web rail and narrow top bar, phone header; theme-color.",
+        "tonalRamp": [
+          "#000f09",
+          "#042c22",
+          "#184c3d",
+          "#346e5c",
+          "#56907c",
+          "#7eb29f",
+          "#abd4c5",
+          "#ddf5ec"
+        ],
+        "tonalRampDark": [
+          "#070d0b",
+          "#1c2825",
+          "#354642",
+          "#526661",
+          "#728882",
+          "#96aaa5",
+          "#bdcdc9",
+          "#e7f1ee"
+        ]
+      },
+      "shell-2": {
+        "role": "brand",
+        "displayName": "Shell Pine Light",
+        "canonical": "light #0E6B52 oklch(47.1% 0.090 169) / dark #0A2A22 oklch(25.9% 0.040 174)",
+        "light": "#0E6B52",
+        "dark": "#0A2A22",
+        "cssVar": "--shell-2",
+        "mobile": "WalletColors.headerEnd",
+        "purpose": "Shell gradient end; the mobile band and tablet rail.",
+        "tonalRamp": [
+          "#000f09",
+          "#002d20",
+          "#004f3b",
+          "#1b7158",
+          "#449479",
+          "#70b69c",
+          "#a1d7c2",
+          "#d8f7ea"
+        ],
+        "tonalRampDark": [
+          "#050d0b",
+          "#162a24",
+          "#2d4840",
+          "#49695f",
+          "#6a8a80",
+          "#8fada3",
+          "#b7cfc7",
+          "#e4f2ed"
+        ]
+      },
+      "shell-fg": {
+        "role": "text",
+        "displayName": "Shell Text",
+        "canonical": "light #D3EDE2 oklch(92.4% 0.031 168) / dark #B5D8CA oklch(85.3% 0.042 169)",
+        "light": "#D3EDE2",
+        "dark": "#B5D8CA",
+        "cssVar": "--shell-fg",
+        "mobile": "WalletColors.onHeaderMuted",
+        "purpose": "Text on the shell.",
+        "tonalRamp": [
+          "#060d0a",
+          "#1b2923",
+          "#34473f",
+          "#51675e",
+          "#71897f",
+          "#95aba2",
+          "#bccec6",
+          "#e7f1ed"
+        ],
+        "tonalRampDark": [
+          "#050d0a",
+          "#162a23",
+          "#2e493f",
+          "#4a695d",
+          "#6a8b7e",
+          "#8fada1",
+          "#b8d0c6",
+          "#e4f2ec"
+        ]
+      },
+      "shell-strong": {
+        "role": "text",
+        "displayName": "Shell Strong",
+        "canonical": "#FFFFFF oklch(100.0% 0.000 90) (both themes)",
+        "light": "#FFFFFF",
+        "dark": "#FFFFFF",
+        "cssVar": "--shell-strong",
+        "mobile": "WalletColors.onHeader",
+        "purpose": "Strong text and focus outline on the shell (white in both themes).",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "shell-on": {
         "role": "primary",
-        "displayName": "Porcelain",
-        "canonical": "#f4f1ea",
+        "displayName": "Shell Active",
+        "canonical": "light #FFFFFF oklch(100.0% 0.000 90) / dark #5EE6B0 oklch(83.6% 0.143 164)",
+        "light": "#FFFFFF",
+        "dark": "#5EE6B0",
+        "cssVar": "--shell-on-1",
+        "mobile": "WalletColors.railSelected",
+        "purpose": "The active rail item ground.",
         "tonalRamp": [
-          "#0d0b07",
-          "#26241f",
-          "#423f3a",
-          "#605d57",
-          "#83807a",
-          "#a7a49e",
-          "#cdcac3",
-          "#f1eee7"
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#000f08",
+          "#002d1d",
+          "#004f36",
+          "#007351",
+          "#009a6d",
+          "#47be8f",
+          "#89deb8",
+          "#ccfbe4"
         ]
       },
-      "porcelain-2": {
-        "role": "neutral",
-        "displayName": "Porcelain Secondary Text",
-        "canonical": "color-mix(in oklab, #F4F1EA 74%, #0B1230)",
+      "shell-on-fg": {
+        "role": "text",
+        "displayName": "Shell Active Text",
+        "canonical": "light #0B4D3C oklch(37.6% 0.069 170) / dark #052219 oklch(22.7% 0.039 169)",
+        "light": "#0B4D3C",
+        "dark": "#052219",
+        "cssVar": "--shell-on-fg",
+        "mobile": "WalletColors.onRailSelected",
+        "purpose": "Text on the active rail item and the active tab pill.",
         "tonalRamp": [
-          "#0a0b0f",
-          "#222428",
-          "#3e4045",
-          "#5c5d63",
-          "#7e8086",
-          "#a2a4aa",
-          "#c8cad0",
-          "#eceef5"
+          "#000f09",
+          "#042c22",
+          "#184c3d",
+          "#346e5c",
+          "#56907c",
+          "#7eb29f",
+          "#abd4c5",
+          "#ddf5ec"
+        ],
+        "tonalRampDark": [
+          "#050d0a",
+          "#172923",
+          "#2f483f",
+          "#4b695d",
+          "#6c8a7e",
+          "#90aca1",
+          "#b9cfc6",
+          "#e5f2ed"
         ]
       },
-      "porcelain-3": {
-        "role": "neutral",
-        "displayName": "Porcelain Tertiary Text",
-        "canonical": "color-mix(in oklab, #F4F1EA 58%, #0B1230)",
+      "tab-on": {
+        "role": "primary",
+        "displayName": "Tab Pill",
+        "canonical": "light #D6F1E5 oklch(93.5% 0.033 167) / dark #5EE6B0 oklch(83.6% 0.143 164)",
+        "light": "#D6F1E5",
+        "dark": "#5EE6B0",
+        "cssVar": "--tab-on",
+        "mobile": "WalletColors.barSelected",
+        "purpose": "The active bottom tab pill.",
         "tonalRamp": [
-          "#080b14",
-          "#21242e",
-          "#3c3f4b",
-          "#595d69",
-          "#7c808d",
-          "#a0a4b2",
-          "#c6cad8",
-          "#eaeefc"
+          "#060d0a",
+          "#1a2923",
+          "#33473f",
+          "#50675d",
+          "#70897e",
+          "#95aba1",
+          "#bccec6",
+          "#e7f1ed"
+        ],
+        "tonalRampDark": [
+          "#000f08",
+          "#002d1d",
+          "#004f36",
+          "#007351",
+          "#009a6d",
+          "#47be8f",
+          "#89deb8",
+          "#ccfbe4"
         ]
       },
-      "porcelain-4": {
-        "role": "neutral",
-        "displayName": "Porcelain Quiet Rule",
-        "canonical": "color-mix(in oklab, #F4F1EA 30%, #0B1230)",
+      "action": {
+        "role": "primary",
+        "displayName": "Action Pine / Mint",
+        "canonical": "light #0B6B50 oklch(47.0% 0.093 167) / dark #5EE6B0 oklch(83.6% 0.143 164)",
+        "light": "#0B6B50",
+        "dark": "#5EE6B0",
+        "cssVar": "--action",
+        "mobile": "WalletColors.action",
+        "purpose": "The one action colour: primary fill, input focus, caret, selection. Mobile also `selected`.",
         "tonalRamp": [
-          "#050a1b",
-          "#1c2337",
-          "#373f54",
-          "#555d74",
-          "#778098",
-          "#9ba4bd",
-          "#c0cae4",
-          "#e8eefe"
+          "#000f08",
+          "#002d20",
+          "#004f39",
+          "#1a7256",
+          "#439477",
+          "#6fb69a",
+          "#a1d7c1",
+          "#d7f7e9"
+        ],
+        "tonalRampDark": [
+          "#000f08",
+          "#002d1d",
+          "#004f36",
+          "#007351",
+          "#009a6d",
+          "#47be8f",
+          "#89deb8",
+          "#ccfbe4"
         ]
       },
-      "muted": {
-        "role": "neutral",
-        "displayName": "Muted (mobile)",
-        "canonical": "mobile TransitColors.muted",
+      "on-action": {
+        "role": "text",
+        "displayName": "On Action",
+        "canonical": "light #FFFFFF oklch(100.0% 0.000 90) / dark #052219 oklch(22.7% 0.039 169)",
+        "light": "#FFFFFF",
+        "dark": "#052219",
+        "cssVar": "--on-action",
+        "mobile": "WalletColors.onAction",
+        "purpose": "Text on the action fill.",
         "tonalRamp": [
-          "#090a13",
-          "#21232d",
-          "#3d3f4a",
-          "#5a5d69",
-          "#7d808c",
-          "#a1a4b1",
-          "#c7cad7",
-          "#ebeefc"
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#050d0a",
+          "#172923",
+          "#2f483f",
+          "#4b695d",
+          "#6c8a7e",
+          "#90aca1",
+          "#b9cfc6",
+          "#e5f2ed"
         ]
       },
-      "faint": {
-        "role": "neutral",
-        "displayName": "Faint (mobile)",
-        "canonical": "mobile TransitColors.faint",
+      "balance-1": {
+        "role": "brand",
+        "displayName": "Balance Start",
+        "canonical": "light #0B5E47 oklch(43.0% 0.083 168) / dark #5EE6B0 oklch(83.6% 0.143 164)",
+        "light": "#0B5E47",
+        "dark": "#5EE6B0",
+        "cssVar": "--balance-1",
+        "mobile": "WalletColors.balance[0]",
+        "purpose": "Balance card gradient, 118deg stop 0.",
         "tonalRamp": [
-          "#07091a",
-          "#1f2236",
-          "#3a3e53",
-          "#585c73",
-          "#7a7f97",
-          "#9ea3bc",
-          "#c4c9e3",
-          "#eaeefd"
+          "#000f09",
+          "#002d20",
+          "#064e3a",
+          "#277058",
+          "#4c9279",
+          "#76b49c",
+          "#a5d6c2",
+          "#daf6ea"
+        ],
+        "tonalRampDark": [
+          "#000f08",
+          "#002d1d",
+          "#004f36",
+          "#007351",
+          "#009a6d",
+          "#47be8f",
+          "#89deb8",
+          "#ccfbe4"
         ]
       },
-      "ink-in": {
-        "role": "secondary",
-        "displayName": "Signal Green, money in",
-        "canonical": "#22b14c",
+      "balance-2": {
+        "role": "brand",
+        "displayName": "Balance Middle",
+        "canonical": "light #0C7A66 oklch(51.9% 0.095 176) / dark #3CCFD1 oklch(78.1% 0.120 196)",
+        "light": "#0C7A66",
+        "dark": "#3CCFD1",
+        "cssVar": "--balance-2",
+        "mobile": "WalletColors.balance[1]",
+        "purpose": "Balance card gradient, stop 60%.",
         "tonalRamp": [
-          "#001100",
-          "#002e0a",
-          "#004e1a",
-          "#0f712d",
-          "#1c9941",
-          "#3cc25d",
-          "#69ea82",
-          "#ccfed1"
+          "#000f0b",
+          "#002d24",
+          "#004e40",
+          "#00725f",
+          "#379580",
+          "#67b7a2",
+          "#9bd8c7",
+          "#d5f8ed"
+        ],
+        "tonalRampDark": [
+          "#000e0f",
+          "#002c2c",
+          "#004c4d",
+          "#007071",
+          "#009597",
+          "#3dbabb",
+          "#84dadb",
+          "#c9f9f9"
         ]
       },
-      "ink-out": {
-        "role": "secondary",
-        "displayName": "Signal Amber, transfer out",
-        "canonical": "#ffc20e",
+      "balance-3": {
+        "role": "brand",
+        "displayName": "Balance End",
+        "canonical": "light #16708C oklch(50.9% 0.090 225) / dark #5AA9EE oklch(71.4% 0.128 247)",
+        "light": "#16708C",
+        "dark": "#5AA9EE",
+        "cssVar": "--balance-3",
+        "mobile": "WalletColors.balance[2]",
+        "purpose": "Balance card gradient, stop 100%.",
+        "tonalRamp": [
+          "#000d14",
+          "#002a37",
+          "#00495e",
+          "#106b87",
+          "#3d8daa",
+          "#6bb0cb",
+          "#9dd3e8",
+          "#d9f4ff"
+        ],
+        "tonalRampDark": [
+          "#000c1b",
+          "#002745",
+          "#004573",
+          "#0965a4",
+          "#3988c9",
+          "#67abe9",
+          "#9bcfff",
+          "#e2f1ff"
+        ]
+      },
+      "balance-fg": {
+        "role": "text",
+        "displayName": "On Balance",
+        "canonical": "light #FFFFFF oklch(100.0% 0.000 90) / dark #04201A oklch(22.0% 0.036 176)",
+        "light": "#FFFFFF",
+        "dark": "#04201A",
+        "cssVar": "--balance-fg",
+        "mobile": "WalletColors.onBalance",
+        "purpose": "Text on the balance card.",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#050d0b",
+          "#172925",
+          "#2f4841",
+          "#4c6860",
+          "#6c8a81",
+          "#91aca4",
+          "#b9cfc8",
+          "#e5f2ee"
+        ]
+      },
+      "in-line": {
+        "role": "money",
+        "displayName": "Money In Line",
+        "canonical": "light #10966A oklch(59.7% 0.125 163) / dark #34D39A oklch(77.3% 0.153 164)",
+        "light": "#10966A",
+        "dark": "#34D39A",
+        "cssVar": "--in-line",
+        "mobile": "WalletColors.lines[moneyIn]",
+        "purpose": "Strokes (saga lines, line chips, rings), 3:1; green, top-up, transfer received.",
+        "tonalRamp": [
+          "#000f07",
+          "#002d1d",
+          "#004f36",
+          "#007350",
+          "#1c996d",
+          "#5abb91",
+          "#93dcb9",
+          "#d1fae5"
+        ],
+        "tonalRampDark": [
+          "#000f07",
+          "#002d1d",
+          "#004f36",
+          "#007350",
+          "#009a6c",
+          "#3abf8d",
+          "#83dfb6",
+          "#c9fce3"
+        ]
+      },
+      "in-text": {
+        "role": "money",
+        "displayName": "Money In Text",
+        "canonical": "light #0A7350 oklch(49.3% 0.103 163) / dark #5FE3B0 oklch(82.9% 0.138 165)",
+        "light": "#0A7350",
+        "dark": "#5FE3B0",
+        "cssVar": "--in-text",
+        "mobile": "WalletColors.moneyText[moneyIn]",
+        "purpose": "Money text, 4.5:1; top-up, transfer received.",
+        "tonalRamp": [
+          "#000f07",
+          "#002d1d",
+          "#004f35",
+          "#0e7350",
+          "#3d9571",
+          "#6bb795",
+          "#9ed8bc",
+          "#d6f8e6"
+        ],
+        "tonalRampDark": [
+          "#000f08",
+          "#002d1e",
+          "#004f37",
+          "#007352",
+          "#009a6e",
+          "#4abd91",
+          "#8bddb9",
+          "#cdfbe5"
+        ]
+      },
+      "in-tile": {
+        "role": "money",
+        "displayName": "Money In Tile",
+        "canonical": "light #D9F4E6 oklch(94.4% 0.034 163) / dark #123A2E oklch(31.6% 0.050 170)",
+        "light": "#D9F4E6",
+        "dark": "#123A2E",
+        "cssVar": "--in-tile-1",
+        "mobile": "WalletColors.tiles[moneyIn].fill",
+        "purpose": "Flat tile ground (tile-1 == tile-2); top-up, transfer received.",
+        "tonalRamp": [
+          "#060d09",
+          "#1a2922",
+          "#33473d",
+          "#50675c",
+          "#71897d",
+          "#95aba0",
+          "#bccec5",
+          "#e7f2ec"
+        ],
+        "tonalRampDark": [
+          "#030e0a",
+          "#122b22",
+          "#284a3e",
+          "#446b5d",
+          "#648c7e",
+          "#8aafa1",
+          "#b4d1c6",
+          "#e2f3ec"
+        ]
+      },
+      "in-tile-fg": {
+        "role": "money",
+        "displayName": "Money In Tile Text",
+        "canonical": "light #0B4A33 oklch(36.5% 0.073 163) / dark #9DF0C9 oklch(89.1% 0.098 163)",
+        "light": "#0B4A33",
+        "dark": "#9DF0C9",
+        "cssVar": "--in-tile-fg",
+        "mobile": "WalletColors.tiles[moneyIn].ink",
+        "purpose": "Text and icons on the tile.",
+        "tonalRamp": [
+          "#010f08",
+          "#062d1e",
+          "#1a4d38",
+          "#366e55",
+          "#589076",
+          "#7fb299",
+          "#acd4c0",
+          "#def5e9"
+        ],
+        "tonalRampDark": [
+          "#000f07",
+          "#002d1d",
+          "#004f35",
+          "#1a7251",
+          "#439472",
+          "#6fb796",
+          "#a1d8bd",
+          "#d7f7e7"
+        ]
+      },
+      "in-chip": {
+        "role": "money",
+        "displayName": "Money In Chip",
+        "canonical": "light #10966A oklch(59.7% 0.125 163) / dark #34D39A oklch(77.3% 0.153 164)",
+        "light": "#10966A",
+        "dark": "#34D39A",
+        "cssVar": "--in-chip-1",
+        "mobile": "WalletColors.tiles[moneyIn].chip",
+        "purpose": "Flat money chip ground (chip-1 == chip-2).",
+        "tonalRamp": [
+          "#000f07",
+          "#002d1d",
+          "#004f36",
+          "#007350",
+          "#1c996d",
+          "#5abb91",
+          "#93dcb9",
+          "#d1fae5"
+        ],
+        "tonalRampDark": [
+          "#000f07",
+          "#002d1d",
+          "#004f36",
+          "#007350",
+          "#009a6c",
+          "#3abf8d",
+          "#83dfb6",
+          "#c9fce3"
+        ]
+      },
+      "in-chip-fg": {
+        "role": "money",
+        "displayName": "Money In Chip Icon",
+        "canonical": "light #FFFFFF oklch(100.0% 0.000 90) / dark #062218 oklch(22.7% 0.039 166)",
+        "light": "#FFFFFF",
+        "dark": "#062218",
+        "cssVar": "--in-chip-fg",
+        "mobile": "WalletColors.tiles[moneyIn].onChip",
+        "purpose": "Icon on the chip.",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#050d0a",
+          "#182922",
+          "#30483e",
+          "#4c695c",
+          "#6d8a7d",
+          "#91aca0",
+          "#b9cfc5",
+          "#e5f2ec"
+        ]
+      },
+      "out-line": {
+        "role": "money",
+        "displayName": "Transfer Out Line",
+        "canonical": "light #C77A00 oklch(64.7% 0.143 67) / dark #F5B03A oklch(80.3% 0.150 76)",
+        "light": "#C77A00",
+        "dark": "#F5B03A",
+        "cssVar": "--out-line",
+        "mobile": "WalletColors.lines[transfer]",
+        "purpose": "Strokes (saga lines, line chips, rings), 3:1; amber, transfer sent.",
+        "tonalRamp": [
+          "#140800",
+          "#381e00",
+          "#5f3800",
+          "#8a5300",
+          "#b77000",
+          "#da9443",
+          "#f5bd82",
+          "#ffebd7"
+        ],
+        "tonalRampDark": [
+          "#130900",
+          "#342100",
+          "#5a3b00",
+          "#825800",
+          "#ad7600",
+          "#d49833",
+          "#f0c079",
+          "#ffebd0"
+        ]
+      },
+      "out-text": {
+        "role": "money",
+        "displayName": "Transfer Out Text",
+        "canonical": "light #8A5300 oklch(49.4% 0.109 67) / dark #FFC864 oklch(86.3% 0.133 80)",
+        "light": "#8A5300",
+        "dark": "#FFC864",
+        "cssVar": "--out-text",
+        "mobile": "WalletColors.moneyText[transfer]",
+        "purpose": "Money text, 4.5:1; transfer sent.",
+        "tonalRamp": [
+          "#140800",
+          "#381e00",
+          "#5f3800",
+          "#895303",
+          "#ad7433",
+          "#ce9960",
+          "#ebc094",
+          "#ffebd7"
+        ],
+        "tonalRampDark": [
+          "#120900",
+          "#332200",
+          "#573c00",
+          "#7f5a00",
+          "#a97800",
+          "#cb9c45",
+          "#e9c383",
+          "#ffeccc"
+        ]
+      },
+      "out-tile": {
+        "role": "money",
+        "displayName": "Transfer Out Tile",
+        "canonical": "light #FDEBC8 oklch(94.6% 0.050 84) / dark #3D2C10 oklch(30.6% 0.049 78)",
+        "light": "#FDEBC8",
+        "dark": "#3D2C10",
+        "cssVar": "--out-tile-1",
+        "mobile": "WalletColors.tiles[transfer].fill",
+        "purpose": "Flat tile ground (tile-1 == tile-2); transfer sent.",
+        "tonalRamp": [
+          "#0f0a03",
+          "#2d2410",
+          "#4d4026",
+          "#6e5f41",
+          "#908061",
+          "#b2a386",
+          "#d4c8b0",
+          "#f5eee0"
+        ],
+        "tonalRampDark": [
+          "#100a03",
+          "#2e2311",
+          "#4f3f27",
+          "#715e42",
+          "#937f62",
+          "#b5a287",
+          "#d6c7b1",
+          "#f6ede0"
+        ]
+      },
+      "out-tile-fg": {
+        "role": "money",
+        "displayName": "Transfer Out Tile Text",
+        "canonical": "light #5A3600 oklch(36.8% 0.080 69) / dark #FFD991 oklch(90.2% 0.099 83)",
+        "light": "#5A3600",
+        "dark": "#FFD991",
+        "cssVar": "--out-tile-fg",
+        "mobile": "WalletColors.tiles[transfer].ink",
+        "purpose": "Text and icons on the tile.",
+        "tonalRamp": [
+          "#140800",
+          "#361f01",
+          "#5a3a10",
+          "#7e582b",
+          "#a17a4c",
+          "#c39d74",
+          "#e2c3a2",
+          "#feebd8"
+        ],
+        "tonalRampDark": [
+          "#110a00",
+          "#322200",
+          "#563d00",
+          "#7c5b09",
+          "#9f7c36",
+          "#c0a062",
+          "#dfc696",
+          "#fcedd0"
+        ]
+      },
+      "out-chip": {
+        "role": "money",
+        "displayName": "Transfer Out Chip",
+        "canonical": "light #E59A12 oklch(74.3% 0.154 74) / dark #F5B03A oklch(80.3% 0.150 76)",
+        "light": "#E59A12",
+        "dark": "#F5B03A",
+        "cssVar": "--out-chip-1",
+        "mobile": "WalletColors.tiles[transfer].chip",
+        "purpose": "Flat money chip ground (chip-1 == chip-2).",
         "tonalRamp": [
           "#130900",
-          "#302100",
-          "#513c03",
-          "#755911",
-          "#9f7a1e",
-          "#cc9d21",
-          "#fdc004",
-          "#ffedc6"
+          "#352000",
+          "#5b3a00",
+          "#845600",
+          "#b07400",
+          "#d8962e",
+          "#f4be77",
+          "#ffebd2"
+        ],
+        "tonalRampDark": [
+          "#130900",
+          "#342100",
+          "#5a3b00",
+          "#825800",
+          "#ad7600",
+          "#d49833",
+          "#f0c079",
+          "#ffebd0"
         ]
       },
-      "ink-bank": {
-        "role": "secondary",
-        "displayName": "Signal Cobalt, withdrawal to bank",
-        "canonical": "#2f6bff",
+      "out-chip-fg": {
+        "role": "money",
+        "displayName": "Transfer Out Chip Icon",
+        "canonical": "light #2E1A00 oklch(23.9% 0.051 71) / dark #2A1800 oklch(22.8% 0.049 73)",
+        "light": "#2E1A00",
+        "dark": "#2A1800",
+        "cssVar": "--out-chip-fg",
+        "mobile": "WalletColors.tiles[transfer].onChip",
+        "purpose": "Icon on the chip.",
         "tonalRamp": [
-          "#000038",
-          "#000a72",
-          "#001db5",
-          "#1249db",
-          "#3d75f9",
-          "#79a2f9",
-          "#b3cbfa",
-          "#e7effe"
+          "#110a03",
+          "#302211",
+          "#523e26",
+          "#745c41",
+          "#967e61",
+          "#b8a186",
+          "#d9c6b0",
+          "#f8ece0"
+        ],
+        "tonalRampDark": [
+          "#100a03",
+          "#2f2212",
+          "#503e28",
+          "#725d43",
+          "#947e63",
+          "#b6a188",
+          "#d7c6b2",
+          "#f7ede0"
+        ]
+      },
+      "bank-line": {
+        "role": "money",
+        "displayName": "Bank Line",
+        "canonical": "light #2F7BD8 oklch(58.5% 0.160 256) / dark #5AA6FF oklch(71.6% 0.151 254)",
+        "light": "#2F7BD8",
+        "dark": "#5AA6FF",
+        "cssVar": "--bank-line",
+        "mobile": "WalletColors.lines[withdrawal]",
+        "purpose": "Strokes (saga lines, line chips, rings), 3:1; blue, withdrawal to a bank.",
+        "tonalRamp": [
+          "#000a20",
+          "#00244f",
+          "#004083",
+          "#0c5fb8",
+          "#3882df",
+          "#65a7fd",
+          "#a6ccff",
+          "#e4f0ff"
+        ],
+        "tonalRampDark": [
+          "#000b1e",
+          "#00254c",
+          "#00417f",
+          "#0c61b3",
+          "#3984d9",
+          "#66a8f7",
+          "#a4cdff",
+          "#e4f0ff"
+        ]
+      },
+      "bank-text": {
+        "role": "money",
+        "displayName": "Bank Text",
+        "canonical": "light #1F5FB0 oklch(49.1% 0.144 256) / dark #8EC2FF oklch(80.1% 0.103 253)",
+        "light": "#1F5FB0",
+        "dark": "#8EC2FF",
+        "cssVar": "--bank-text",
+        "mobile": "WalletColors.moneyText[withdrawal]",
+        "purpose": "Money text, 4.5:1; withdrawal to a bank.",
+        "tonalRamp": [
+          "#000a20",
+          "#002350",
+          "#033f84",
+          "#2160b0",
+          "#4483d6",
+          "#6ea7f4",
+          "#a6ccff",
+          "#e4f0ff"
+        ],
+        "tonalRampDark": [
+          "#010b1c",
+          "#062547",
+          "#194371",
+          "#336399",
+          "#5485be",
+          "#7ba9dd",
+          "#a8cdf8",
+          "#e3f0ff"
+        ]
+      },
+      "bank-tile": {
+        "role": "money",
+        "displayName": "Bank Tile",
+        "canonical": "light #DCEBFB oklch(93.4% 0.027 250) / dark #142E4F oklch(29.9% 0.068 255)",
+        "light": "#DCEBFB",
+        "dark": "#142E4F",
+        "cssVar": "--bank-tile-1",
+        "mobile": "WalletColors.tiles[withdrawal].fill",
+        "purpose": "Flat tile ground (tile-1 == tile-2); withdrawal to a bank.",
+        "tonalRamp": [
+          "#080c10",
+          "#1e262e",
+          "#38434f",
+          "#566370",
+          "#778492",
+          "#9aa7b4",
+          "#c0cad5",
+          "#e9eff6"
+        ],
+        "tonalRampDark": [
+          "#040b17",
+          "#15263c",
+          "#2b4362",
+          "#476387",
+          "#6784ab",
+          "#8ca7cb",
+          "#b5cbe8",
+          "#e4f0ff"
+        ]
+      },
+      "bank-tile-fg": {
+        "role": "money",
+        "displayName": "Bank Tile Text",
+        "canonical": "light #123E73 oklch(36.5% 0.103 255) / dark #A9D2FF oklch(85.0% 0.077 251)",
+        "light": "#123E73",
+        "dark": "#A9D2FF",
+        "cssVar": "--bank-tile-fg",
+        "mobile": "WalletColors.tiles[withdrawal].ink",
+        "purpose": "Text and icons on the tile.",
+        "tonalRamp": [
+          "#010b1c",
+          "#092547",
+          "#1d4271",
+          "#37629a",
+          "#5884be",
+          "#7ea8de",
+          "#abccf8",
+          "#e4f0ff"
+        ],
+        "tonalRampDark": [
+          "#030c18",
+          "#0f263e",
+          "#244465",
+          "#3f648b",
+          "#6086af",
+          "#85a9cf",
+          "#b0ccec",
+          "#e3f0ff"
+        ]
+      },
+      "bank-chip": {
+        "role": "money",
+        "displayName": "Bank Chip",
+        "canonical": "light #2F7BD8 oklch(58.5% 0.160 256) / dark #5AA6FF oklch(71.6% 0.151 254)",
+        "light": "#2F7BD8",
+        "dark": "#5AA6FF",
+        "cssVar": "--bank-chip-1",
+        "mobile": "WalletColors.tiles[withdrawal].chip",
+        "purpose": "Flat money chip ground (chip-1 == chip-2).",
+        "tonalRamp": [
+          "#000a20",
+          "#00244f",
+          "#004083",
+          "#0c5fb8",
+          "#3882df",
+          "#65a7fd",
+          "#a6ccff",
+          "#e4f0ff"
+        ],
+        "tonalRampDark": [
+          "#000b1e",
+          "#00254c",
+          "#00417f",
+          "#0c61b3",
+          "#3984d9",
+          "#66a8f7",
+          "#a4cdff",
+          "#e4f0ff"
+        ]
+      },
+      "bank-chip-fg": {
+        "role": "money",
+        "displayName": "Bank Chip Icon",
+        "canonical": "light #FFFFFF oklch(100.0% 0.000 90) / dark #04182F oklch(20.7% 0.053 253)",
+        "light": "#FFFFFF",
+        "dark": "#04182F",
+        "cssVar": "--bank-chip-fg",
+        "mobile": "WalletColors.tiles[withdrawal].onChip",
+        "purpose": "Icon on the chip.",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#050c14",
+          "#182637",
+          "#30435b",
+          "#4c637f",
+          "#6c85a2",
+          "#91a7c3",
+          "#b9cbe1",
+          "#e5f0fd"
+        ]
+      },
+      "id-line": {
+        "role": "money",
+        "displayName": "Identity Line",
+        "canonical": "light #8A55D6 oklch(57.2% 0.191 299) / dark #B08CFF oklch(72.1% 0.165 296)",
+        "light": "#8A55D6",
+        "dark": "#B08CFF",
+        "cssVar": "--id-line",
+        "mobile": "WalletColors.lines[identity]",
+        "purpose": "Strokes (saga lines, line chips, rings), 3:1; plum, identity (KYC).",
+        "tonalRamp": [
+          "#110126",
+          "#30055a",
+          "#521d8d",
+          "#733cba",
+          "#9461e1",
+          "#b589ff",
+          "#d2bcff",
+          "#f1ebff"
+        ],
+        "tonalRampDark": [
+          "#0f0323",
+          "#2d1055",
+          "#4c2885",
+          "#6c46b1",
+          "#8d69d7",
+          "#af90f6",
+          "#cfbdff",
+          "#f0ebff"
+        ]
+      },
+      "id-text": {
+        "role": "money",
+        "displayName": "Identity Text",
+        "canonical": "light #6C3BB8 oklch(48.2% 0.187 297) / dark #C9AEFF oklch(80.3% 0.116 299)",
+        "light": "#6C3BB8",
+        "dark": "#C9AEFF",
+        "cssVar": "--id-text",
+        "mobile": "WalletColors.moneyText[identity]",
+        "purpose": "Money text, 4.5:1; identity (KYC).",
+        "tonalRamp": [
+          "#100126",
+          "#2e085b",
+          "#4e208d",
+          "#6f3fbb",
+          "#9063e1",
+          "#b18cff",
+          "#cfbdff",
+          "#f0ebff"
+        ],
+        "tonalRampDark": [
+          "#0e061c",
+          "#2b1946",
+          "#4a3370",
+          "#6b5098",
+          "#8c72bd",
+          "#ae97dd",
+          "#d0bef7",
+          "#f1ebff"
+        ]
+      },
+      "id-tile": {
+        "role": "money",
+        "displayName": "Identity Tile",
+        "canonical": "light #EEE3FB oklch(93.2% 0.034 306) / dark #2E1F4D oklch(28.4% 0.082 296)",
+        "light": "#EEE3FB",
+        "dark": "#2E1F4D",
+        "cssVar": "--id-tile-1",
+        "mobile": "WalletColors.tiles[identity].fill",
+        "purpose": "Flat tile ground (tile-1 == tile-2); identity (KYC).",
+        "tonalRamp": [
+          "#0d0a10",
+          "#28222e",
+          "#463e4f",
+          "#665d71",
+          "#877d93",
+          "#aaa0b5",
+          "#cdc5d6",
+          "#f1ecf6"
+        ],
+        "tonalRampDark": [
+          "#0c0817",
+          "#281f3d",
+          "#453964",
+          "#65578a",
+          "#8678ae",
+          "#a89cce",
+          "#ccc2eb",
+          "#f0ebff"
+        ]
+      },
+      "id-tile-fg": {
+        "role": "money",
+        "displayName": "Identity Tile Text",
+        "canonical": "light #43217A oklch(34.9% 0.142 296) / dark #D9C6FF oklch(86.1% 0.080 300)",
+        "light": "#43217A",
+        "dark": "#D9C6FF",
+        "cssVar": "--id-tile-fg",
+        "mobile": "WalletColors.tiles[identity].ink",
+        "purpose": "Text and icons on the tile.",
+        "tonalRamp": [
+          "#0e0520",
+          "#2a164f",
+          "#492e7c",
+          "#694ca7",
+          "#8a6ecc",
+          "#ac94eb",
+          "#cebeff",
+          "#efebff"
+        ],
+        "tonalRampDark": [
+          "#0d0817",
+          "#291e3c",
+          "#483962",
+          "#685788",
+          "#8978ab",
+          "#ac9bcc",
+          "#cec2e9",
+          "#f1ebff"
+        ]
+      },
+      "id-chip": {
+        "role": "money",
+        "displayName": "Identity Chip",
+        "canonical": "light #8A55D6 oklch(57.2% 0.191 299) / dark #B08CFF oklch(72.1% 0.165 296)",
+        "light": "#8A55D6",
+        "dark": "#B08CFF",
+        "cssVar": "--id-chip-1",
+        "mobile": "WalletColors.tiles[identity].chip",
+        "purpose": "Flat money chip ground (chip-1 == chip-2).",
+        "tonalRamp": [
+          "#110126",
+          "#30055a",
+          "#521d8d",
+          "#733cba",
+          "#9461e1",
+          "#b589ff",
+          "#d2bcff",
+          "#f1ebff"
+        ],
+        "tonalRampDark": [
+          "#0f0323",
+          "#2d1055",
+          "#4c2885",
+          "#6c46b1",
+          "#8d69d7",
+          "#af90f6",
+          "#cfbdff",
+          "#f0ebff"
+        ]
+      },
+      "id-chip-fg": {
+        "role": "money",
+        "displayName": "Identity Chip Icon",
+        "canonical": "light #FFFFFF oklch(100.0% 0.000 90) / dark #1A0B38 oklch(20.4% 0.082 293)",
+        "light": "#FFFFFF",
+        "dark": "#1A0B38",
+        "cssVar": "--id-chip-fg",
+        "mobile": "WalletColors.tiles[identity].onChip",
+        "purpose": "Icon on the chip.",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ],
+        "tonalRampDark": [
+          "#0c0818",
+          "#261f3e",
+          "#443a65",
+          "#63588b",
+          "#8479af",
+          "#a69dcf",
+          "#cac3ec",
+          "#efecff"
+        ]
+      },
+      "done-ground": {
+        "role": "status",
+        "displayName": "Done Ground",
+        "canonical": "light #D9F4E6 oklch(94.4% 0.034 163) / dark #123A2E oklch(31.6% 0.050 170)",
+        "light": "#D9F4E6",
+        "dark": "#123A2E",
+        "cssVar": "--done-ground",
+        "mobile": "WalletColors.done",
+        "purpose": "Done pill ground.",
+        "tonalRamp": [
+          "#060d09",
+          "#1a2922",
+          "#33473d",
+          "#50675c",
+          "#71897d",
+          "#95aba0",
+          "#bccec5",
+          "#e7f2ec"
+        ],
+        "tonalRampDark": [
+          "#030e0a",
+          "#122b22",
+          "#284a3e",
+          "#446b5d",
+          "#648c7e",
+          "#8aafa1",
+          "#b4d1c6",
+          "#e2f3ec"
+        ]
+      },
+      "done-text": {
+        "role": "status",
+        "displayName": "Done Text",
+        "canonical": "light #0B4A33 oklch(36.5% 0.073 163) / dark #9DF0C9 oklch(89.1% 0.098 163)",
+        "light": "#0B4A33",
+        "dark": "#9DF0C9",
+        "cssVar": "--done-text",
+        "mobile": "WalletColors.onDone",
+        "purpose": "Done pill text.",
+        "tonalRamp": [
+          "#010f08",
+          "#062d1e",
+          "#1a4d38",
+          "#366e55",
+          "#589076",
+          "#7fb299",
+          "#acd4c0",
+          "#def5e9"
+        ],
+        "tonalRampDark": [
+          "#000f07",
+          "#002d1d",
+          "#004f35",
+          "#1a7251",
+          "#439472",
+          "#6fb796",
+          "#a1d8bd",
+          "#d7f7e7"
+        ]
+      },
+      "wait-ground": {
+        "role": "status",
+        "displayName": "Waiting Ground",
+        "canonical": "light #FDEBC8 oklch(94.6% 0.050 84) / dark #3D2C10 oklch(30.6% 0.049 78)",
+        "light": "#FDEBC8",
+        "dark": "#3D2C10",
+        "cssVar": "--wait-ground",
+        "mobile": "WalletColors.waiting",
+        "purpose": "Waiting pill ground.",
+        "tonalRamp": [
+          "#0f0a03",
+          "#2d2410",
+          "#4d4026",
+          "#6e5f41",
+          "#908061",
+          "#b2a386",
+          "#d4c8b0",
+          "#f5eee0"
+        ],
+        "tonalRampDark": [
+          "#100a03",
+          "#2e2311",
+          "#4f3f27",
+          "#715e42",
+          "#937f62",
+          "#b5a287",
+          "#d6c7b1",
+          "#f6ede0"
+        ]
+      },
+      "wait-text": {
+        "role": "status",
+        "displayName": "Waiting Text",
+        "canonical": "light #5A3600 oklch(36.8% 0.080 69) / dark #FFD991 oklch(90.2% 0.099 83)",
+        "light": "#5A3600",
+        "dark": "#FFD991",
+        "cssVar": "--wait-text",
+        "mobile": "WalletColors.onWaiting",
+        "purpose": "Waiting pill text.",
+        "tonalRamp": [
+          "#140800",
+          "#361f01",
+          "#5a3a10",
+          "#7e582b",
+          "#a17a4c",
+          "#c39d74",
+          "#e2c3a2",
+          "#feebd8"
+        ],
+        "tonalRampDark": [
+          "#110a00",
+          "#322200",
+          "#563d00",
+          "#7c5b09",
+          "#9f7c36",
+          "#c0a062",
+          "#dfc696",
+          "#fcedd0"
         ]
       },
       "alert": {
-        "role": "tertiary",
-        "displayName": "Alert Scarlet",
-        "canonical": "#e21d2d",
+        "role": "danger",
+        "displayName": "Alert Red",
+        "canonical": "light #C8283A oklch(54.5% 0.194 21) / dark #FF6B7A oklch(71.5% 0.180 17)",
+        "light": "#C8283A",
+        "dark": "#FF6B7A",
+        "cssVar": "--alert",
+        "mobile": "WalletColors.alert",
+        "purpose": "Alert strokes and borders: only what stopped (rejected, failed, declined, destructive).",
         "tonalRamp": [
-          "#210000",
-          "#4c0005",
-          "#7b0411",
-          "#ad1721",
-          "#e82632",
-          "#fa766f",
-          "#feb5ae",
-          "#ffe9e6"
+          "#1f0002",
+          "#4c000c",
+          "#80001a",
+          "#b50f2c",
+          "#de424d",
+          "#ff7174",
+          "#ffb2af",
+          "#ffe8e7"
+        ],
+        "tonalRampDark": [
+          "#1e0003",
+          "#4c0011",
+          "#7f0023",
+          "#af1e3b",
+          "#d8495b",
+          "#f97681",
+          "#ffb1b4",
+          "#ffe8e8"
         ]
       },
       "alert-text": {
-        "role": "tertiary",
-        "displayName": "Alert Scarlet Text (web)",
-        "canonical": "#ff6b6b",
+        "role": "danger",
+        "displayName": "Alert Text",
+        "canonical": "light #B3202C oklch(49.8% 0.181 23) / dark #FFA3AB oklch(80.9% 0.110 14)",
+        "light": "#B3202C",
+        "dark": "#FFA3AB",
+        "cssVar": "--alert-text",
+        "mobile": "WalletColors.alertText",
+        "purpose": "Alert text.",
         "tonalRamp": [
-          "#210001",
-          "#4b0008",
-          "#7b0316",
-          "#ad1628",
-          "#d7464a",
-          "#fa7573",
-          "#feb5b0",
-          "#ffe9e7"
-        ]
-      },
-      "alert-text-mobile": {
-        "role": "tertiary",
-        "displayName": "Alert Scarlet Text (mobile)",
-        "canonical": "mobile TransitColors.scarletText",
-        "tonalRamp": [
-          "#210001",
-          "#4b0009",
-          "#7b0418",
-          "#ac172a",
-          "#df3a45",
-          "#fa7675",
-          "#feb5b1",
-          "#ffe9e7"
+          "#1f0002",
+          "#4d0008",
+          "#800015",
+          "#b0202b",
+          "#d94a4c",
+          "#fa7773",
+          "#ffb2ad",
+          "#ffe8e7"
+        ],
+        "tonalRampDark": [
+          "#1a0306",
+          "#431119",
+          "#6c2832",
+          "#94444e",
+          "#ba656e",
+          "#db8b92",
+          "#f7b5ba",
+          "#ffe8e9"
         ]
       },
       "alert-ground": {
-        "role": "tertiary",
+        "role": "danger",
         "displayName": "Alert Ground",
-        "canonical": "color-mix(in oklab, #E21D2D 14%, #0B1230)",
+        "canonical": "light #FDE3E5 oklch(93.8% 0.029 12) / dark #4A1A26 oklch(29.5% 0.074 7)",
+        "light": "#FDE3E5",
+        "dark": "#4A1A26",
+        "cssVar": "--alert-ground",
+        "mobile": "WalletColors.alertGround",
+        "purpose": "Alert ground: notices, reason strip, refused board top.",
         "tonalRamp": [
-          "#11051b",
-          "#2a1d36",
-          "#473954",
-          "#655674",
-          "#887998",
-          "#ad9dbd",
-          "#d3c3e4",
-          "#f3eafe"
+          "#10090a",
+          "#2e2122",
+          "#4f3d3e",
+          "#705b5d",
+          "#937c7e",
+          "#b49fa1",
+          "#d6c4c5",
+          "#f6ebec"
+        ],
+        "tonalRampDark": [
+          "#160609",
+          "#3a1921",
+          "#5f323c",
+          "#854f5a",
+          "#a9707a",
+          "#ca949e",
+          "#e8bcc3",
+          "#ffe8eb"
         ]
+      },
+      "mark-in": {
+        "role": "money",
+        "displayName": "Mark In",
+        "canonical": "#5FE3B0 oklch(82.9% 0.138 165) (both themes)",
+        "light": "#5FE3B0",
+        "dark": "#5FE3B0",
+        "cssVar": "--mark-in",
+        "purpose": "Brand mark stroke and Live dot on the shell (both themes).",
+        "tonalRamp": [
+          "#000f08",
+          "#002d1e",
+          "#004f37",
+          "#007352",
+          "#009a6e",
+          "#4abd91",
+          "#8bddb9",
+          "#cdfbe5"
+        ]
+      },
+      "mark-out": {
+        "role": "money",
+        "displayName": "Mark Out",
+        "canonical": "#FFC864 oklch(86.3% 0.133 80) (both themes)",
+        "light": "#FFC864",
+        "dark": "#FFC864",
+        "cssVar": "--mark-out",
+        "purpose": "Brand mark stroke on the shell (both themes).",
+        "tonalRamp": [
+          "#120900",
+          "#332200",
+          "#573c00",
+          "#7f5a00",
+          "#a97800",
+          "#cb9c45",
+          "#e9c383",
+          "#ffeccc"
+        ]
+      },
+      "mark-bank": {
+        "role": "money",
+        "displayName": "Mark Bank",
+        "canonical": "#8EC2FF oklch(80.1% 0.103 253) (both themes)",
+        "light": "#8EC2FF",
+        "dark": "#8EC2FF",
+        "cssVar": "--mark-bank",
+        "purpose": "Brand mark stroke on the shell (both themes).",
+        "tonalRamp": [
+          "#010b1c",
+          "#062547",
+          "#194371",
+          "#336399",
+          "#5485be",
+          "#7ba9dd",
+          "#a8cdf8",
+          "#e3f0ff"
+        ]
+      },
+      "mark-id": {
+        "role": "money",
+        "displayName": "Mark Identity",
+        "canonical": "#C9AEFF oklch(80.3% 0.116 299) (both themes)",
+        "light": "#C9AEFF",
+        "dark": "#C9AEFF",
+        "cssVar": "--mark-id",
+        "purpose": "Brand mark stroke on the shell (both themes).",
+        "tonalRamp": [
+          "#0e061c",
+          "#2b1946",
+          "#4a3370",
+          "#6b5098",
+          "#8c72bd",
+          "#ae97dd",
+          "#d0bef7",
+          "#f1ebff"
+        ]
+      },
+      "qr-ground": {
+        "role": "neutral",
+        "displayName": "QR Ground",
+        "canonical": "#FFFFFF oklch(100.0% 0.000 90) (both themes)",
+        "light": "#FFFFFF",
+        "dark": "#FFFFFF",
+        "cssVar": "--qr-ground",
+        "purpose": "A QR code always sits on white.",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252525",
+          "#424242",
+          "#616161",
+          "#828282",
+          "#a5a5a5",
+          "#c9c9c9",
+          "#eeeeee"
+        ]
+      },
+      "shade": {
+        "role": "shadow",
+        "displayName": "Shade",
+        "canonical": "light rgb(11 77 60 / 0.10) / dark rgb(0 0 0 / 0.35)",
+        "light": "rgb(11 77 60 / 0.1)",
+        "dark": "rgb(0 0 0 / 0.35)",
+        "cssVar": "--shade",
+        "mobile": "WalletColors.shadow (0x1A0B4D3C / 0x59000000)",
+        "purpose": "The card shadow colour: a pine tint in light, black in dark."
       }
     },
     "typographyMeta": {
       "display": {
         "displayName": "Display",
-        "purpose": "The available balance (3rem, 3.75rem from 640px) and terminus amounts. Mobile displayMedium 44/700."
+        "purpose": "The available balance (2.75rem rising to 4rem from 640px, 800, -0.035em) and the arrival board amount (2rem in transit, 2.5rem at the terminus). Mobile displayMedium 48/800 (balance), displaySmall 38/800 (operation amount); tabular."
       },
       "headline": {
         "displayName": "Headline",
-        "purpose": "Page titles (2rem, 2.5rem from 640px) and terminus headlines; scarlet text when suspended. Mobile headlineSmall 22/700."
+        "purpose": "Page titles (1.875rem rising to 2.25rem from 640px, 800, -0.025em), the sign-in title, the arrival board headline. Mobile headlineLarge 30/800, headlineMedium 26/700, headlineSmall 23/700."
       },
       "title": {
         "displayName": "Title",
-        "purpose": "Live line operation name, secondary figures. Mobile titleLarge 20/600, titleMedium 16/600."
+        "purpose": "Panel titles, overview case names and the wordmark (1.1875rem 700, -0.025em). Mobile titleLarge 19/700 (app bar), titleMedium 16/600, titleSmall 14.5/700."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Descriptions and board detail, max 68ch."
+        "purpose": "Page descriptions and detail (0.9375rem, 1.625), capped at 68 to 72ch; supporting text 0.875rem; captions and clocks 0.8125rem in fg-3. Mobile bodyLarge 16, bodyMedium 14.5 in fg-2, bodySmall 13 muted."
       },
-      "signage": {
-        "displayName": "Signage",
-        "purpose": "Uppercase tracked buttons, tabs, rail stations and panel titles."
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, chips, tabs, filters, saga step names (0.8125rem to 0.875rem 600; 0.75rem on a saga line under 26rem). Mobile WalletText.label 13/600, labelMedium 13/600, labelSmall 12/600."
       },
-      "station-label": {
-        "displayName": "Station Label",
-        "purpose": "Saga station names, table heads, small captions; 0.625rem / 0.03em on a saga line narrower than 26rem. Mobile TransitText.station 11/600, 1.4 spacing."
+      "button": {
+        "displayName": "Button",
+        "purpose": "Button labels in sentence case (0.9375rem 700; Move money tiles 1rem 700). Mobile labelLarge 15.5/700."
       },
       "money-row": {
         "displayName": "Money (row)",
-        "purpose": "Amounts on departures rows. Mobile TransitText.money 16/600."
+        "purpose": "Amounts in transfer, withdrawal and ledger rows (1.0625rem 700, tabular). Mobile WalletText.money 16/700."
       },
       "mono": {
         "displayName": "Mono",
-        "purpose": "Ids, keys, reason codes, the developer journal. Flutter disables liga and calt."
+        "purpose": "Overpass Mono for machine strings only: ShortId, Idempotency-Key, X-Correlation-Id, traceparent, reason codes, the developer journal (0.75rem). Mobile WalletText.mono 12.5 (1.35), liga and calt off."
       }
     },
-    "shadows": [],
+    "shadows": [
+      {
+        "name": "card-shadow",
+        "value": "0 1px 2px var(--shade), 0 10px 28px var(--shade)",
+        "purpose": "Every card and panel, the balance card included (web .card-shadow). Mobile cardShadow(): one BoxShadow, blur 20, offset (0, 8), in WalletColors.shadow."
+      },
+      {
+        "name": "shade",
+        "value": "light rgb(11 77 60 / 0.10); dark rgb(0 0 0 / 0.35)",
+        "purpose": "The shadow colour: a pine tint in light, black in dark (a tint disappears on deep pine)."
+      },
+      {
+        "name": "tile-hover-lift",
+        "value": "0 4px 14px var(--shade)",
+        "purpose": "Web: an unselected Move money tile on hover (150ms)."
+      },
+      {
+        "name": "selection-ring",
+        "value": "0 0 0 2px <money chip or line colour>",
+        "purpose": "Not elevation: the selected Move money tile and a hovered overview case tile. Mobile: a 2dp ring in the chip colour."
+      },
+      {
+        "name": "popup-menu",
+        "value": "Material elevation 8 in WalletColors.shadow",
+        "purpose": "Mobile only: the one Material elevation above 0, because the menu floats over content."
+      }
+    ],
     "motion": [
       {
         "name": "ease-out-expo",
         "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Every travel and entrance: train, track fill, board entrance, pulses. Flutter Curves.easeOutExpo."
+        "purpose": "Every travel and entrance: train, track fill, board entrance, pulses (--ease-out-expo). Flutter Curves.easeOutExpo."
       },
       {
         "name": "train-travel",
         "value": "220ms ease-out-expo",
-        "purpose": "The train dot travelling one segment of the saga line; the run track scales with it. Also the mobile station tab ring."
+        "purpose": "The train dot travelling one segment of the saga line; the track fill scales with it. Mobile: also the tab bar pill change."
       },
       {
         "name": "station-fill",
@@ -344,12 +1829,12 @@
       {
         "name": "station-pulse",
         "value": "1.8s ease-out-expo infinite, scale 1 to 2.1, opacity 0.55 to 0",
-        "purpose": "The current station waiting (web). Mobile: 1.6s, six beats after each change, then still."
+        "purpose": "The current station waiting (web). Mobile: 1.6s, six beats after each change, growing to a 16dp radius, then still."
       },
       {
         "name": "map-here",
-        "value": "2.2s ease-out-expo infinite, scale 1 to 1.8",
-        "purpose": "You are here ring on the network map."
+        "value": "2.2s ease-out-expo infinite, scale 1 to 1.8, opacity 0.7 to 0",
+        "purpose": "The You are here ring on the network map."
       },
       {
         "name": "board-in",
@@ -357,31 +1842,31 @@
         "purpose": "The arrival board entering."
       },
       {
-        "name": "state-colour",
-        "value": "150ms colour transition",
-        "purpose": "Hover and selected state changes on buttons, tabs, rail items."
+        "name": "state-change",
+        "value": "150ms",
+        "purpose": "Hover and state changes on buttons, inputs, tiles (shadow) and rail items."
       },
       {
         "name": "reduced-motion",
-        "value": "prefers-reduced-motion: durations 0.01ms, pulses hidden; Flutter MediaQuery.disableAnimations: no travel, no pulse",
-        "purpose": "Stations fill at once; nothing travels or pulses."
+        "value": "prefers-reduced-motion: durations 0.01ms, pulses hidden; Flutter MediaQuery.disableAnimations",
+        "purpose": "Nothing travels or pulses; stations fill at once."
       }
     ],
     "breakpoints": [
       {
         "name": "sm",
         "value": "640px",
-        "note": "web: wider page padding, wide network map, larger display sizes"
+        "note": "web: 32px page padding, larger display and headline sizes, 24px panel padding, wide network map"
       },
       {
         "name": "md",
         "value": "768px",
-        "note": "web: six-column departures rows with the compact saga line"
+        "note": "web: six-column departures rows"
       },
       {
         "name": "lg",
         "value": "1024px",
-        "note": "web: station rail replaces the top wordmark and bottom tab bar; developer panel becomes a right-hand drawer"
+        "note": "web: shell rail replaces the top bar and bottom tab bar; developer panel becomes a right-hand drawer (27rem)"
       },
       {
         "name": "xl",
@@ -389,24 +1874,78 @@
         "note": "web: developer panel docks in the flow (sticky)"
       },
       {
-        "name": "container-60rem",
-        "value": "60rem (main column container)",
-        "note": "web: balance and live line, journey and cases side by side"
+        "name": "2xl",
+        "value": "1536px",
+        "note": "web: 48px page padding"
       },
       {
         "name": "saga-26rem",
         "value": "26rem (saga line container)",
-        "note": "web: station labels shrink to 0.625rem / 0.03em"
+        "note": "web: step labels drop to 0.75rem"
+      },
+      {
+        "name": "tiles-36rem",
+        "value": "36rem (Move money card container)",
+        "note": "web: tiles go from chip-over-name to a row with a note; gap 16px"
+      },
+      {
+        "name": "rows-42rem",
+        "value": "42rem (board card container)",
+        "note": "web: the compact saga line appears in departures rows"
+      },
+      {
+        "name": "main-60rem",
+        "value": "60rem (main column container)",
+        "note": "web: balance and live line, journey and case list side by side"
+      },
+      {
+        "name": "security-72rem",
+        "value": "72rem / 140rem (container)",
+        "note": "web: Security sections two across, three from 140rem"
+      },
+      {
+        "name": "onboarding-80rem",
+        "value": "80rem (container)",
+        "note": "web: onboarding status beside the documents"
+      },
+      {
+        "name": "wallet-96rem",
+        "value": "96rem (container)",
+        "note": "web: the wallet goes three columns; overview case tiles three across from 100rem"
+      },
+      {
+        "name": "flutter-saga-416",
+        "value": "416dp",
+        "note": "mobile: saga labels 12 instead of 14"
       },
       {
         "name": "flutter-content",
         "value": "720dp",
         "note": "mobile: ContentWidth caps and centres content on tablets"
+      },
+      {
+        "name": "flutter-rail",
+        "value": "840dp",
+        "note": "mobile: the side rail replaces the bottom tab bar"
       }
     ],
     "platform": {
-      "web": "Next.js + Tailwind v4; tokens are CSS custom properties on :root (app/globals.css) exposed through @theme inline.",
-      "mobile": "Flutter Material 3; tokens in lib/core/ui/theme.dart (TransitColors, TransitFonts, TransitText, transitTheme)."
+      "web": "Next.js + Tailwind v4; every colour is one light-dark() custom property on :root in clients/web/app/globals.css, exposed through @theme inline (--color-*, --radius-card 1.25rem, --radius-ctl 0.8125rem, --font-sans, --font-mono). The theme is <html data-theme=light|dark> from the wallet-theme cookie, or the system without it (clients/web/lib/theme.ts). Areas take a money colour through data-money=in|out|bank|id|alert|none and the .m-tile / .m-chip classes; .balance-card and .shell carry the only gradients; .card-shadow is the one shadow.",
+      "mobile": "Flutter Material 3; colours in clients/mobile/lib/core/ui/colors.dart (WalletColors.light / .dark as a ThemeExtension, MoneyTile per kind of money), type and shapes in clients/mobile/lib/core/ui/theme.dart (WalletFonts HankenGrotesk / OverpassMono / TakaSign fallback, WalletText label / mono / money, WalletRadii card 20 / control 13 / tile 16, buildWalletTheme), cardShadow() and Panel in common_widgets.dart. Material elevation 0 with a transparent surface tint everywhere except the popup menu.",
+      "themes": "Two themes, light and dark, with a System / Light / Dark switch; System is the default on both clients.",
+      "radii": {
+        "card": "1.25rem / 20",
+        "control": "0.8125rem / 13",
+        "tile": "16",
+        "chip": "12px web; 0.3 of its size on mobile",
+        "sheet": "24 (mobile dialogs, date picker, bottom sheet top)",
+        "full": "9999px"
+      },
+      "differences": [
+        "Button height: 44px on web, 50dp on mobile.",
+        "Navigation: web shell rail and bottom tab bar; mobile header, tab bar and (from 840dp) rail; the developer panel docks on wide web and is a bottom sheet on mobile.",
+        "Arrival board badge: web's sits on the card; mobile's sits on the status tile with a 2dp card rim."
+      ]
     }
   },
   "components": [
@@ -414,159 +1953,185 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The one action colour: porcelain fill, midnight text. Disabled stays a porcelain fill at 45%.",
-      "html": "<button class=\"ds-btn-primary\">New withdrawal</button> <button class=\"ds-btn-primary\" disabled>Send</button>",
-      "css": ".ds-btn-primary { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--porcelain, #f4f1ea); background: var(--porcelain, #f4f1ea); color: var(--midnight, #070c22); cursor: pointer; transition: background-color 150ms, border-color 150ms; } .ds-btn-primary:hover { background: var(--porcelain-2, #afb1b7); border-color: var(--porcelain-2, #afb1b7); } .ds-btn-primary:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; background: var(--porcelain, #f4f1ea); border-color: var(--porcelain, #f4f1ea); }"
+      "description": "The one action fill (pine in light, mint in dark) with on-action text; one per form or terminus. Hover brightens 10%; disabled drops to raised with fg-3.",
+      "html": "<button class=\"ds-btn-primary\">New transfer</button> <button class=\"ds-btn-primary\" disabled>Send</button>",
+      "css": ".ds-btn-primary { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 0.8125rem; border: 1px solid transparent; font-size: 0.9375rem; font-weight: 700; cursor: pointer; transition: background-color 150ms, color 150ms, border-color 150ms, filter 150ms; background: var(--action, #0b6b50); color: var(--on-action, #ffffff); } .ds-btn-primary:hover:enabled { filter: brightness(1.1); } .ds-btn-primary:focus-visible { outline: 2px solid var(--fg, #0f2a22); outline-offset: 2px; } .ds-btn-primary:disabled { cursor: not-allowed; background: var(--raised, #e3f0ea); color: var(--fg-3, #4d6b60); }"
     },
     {
       "name": "Secondary Button",
       "kind": "button",
       "refersTo": "button-secondary",
-      "description": "Outlined porcelain for the second action (Load more, Sign out).",
-      "html": "<button class=\"ds-btn-secondary\">Load more</button>",
-      "css": ".ds-btn-secondary { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--porcelain-3, #878b98); background: transparent; color: var(--porcelain, #f4f1ea); cursor: pointer; transition: background-color 150ms, border-color 150ms; } .ds-btn-secondary:hover { border-color: var(--porcelain, #f4f1ea); background: var(--panel-raised, #101a3f); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-btn-secondary:disabled { border-color: var(--porcelain-4, #464e64); color: var(--porcelain-3, #878b98); background: transparent; cursor: not-allowed; }"
+      "description": "Card fill, 1px edge border, fg text; hover fills raised. Disabled keeps a rule border with fg-3 text.",
+      "html": "<button class=\"ds-btn-secondary\">Load more transfers</button> <button class=\"ds-btn-secondary\" disabled>Sign out</button>",
+      "css": ".ds-btn-secondary { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 0.8125rem; border: 1px solid transparent; font-size: 0.9375rem; font-weight: 700; cursor: pointer; transition: background-color 150ms, color 150ms, border-color 150ms, filter 150ms; background: var(--card, #ffffff); color: var(--fg, #0f2a22); border-color: var(--edge, #6a8c7f); } .ds-btn-secondary:hover:enabled { background: var(--raised, #e3f0ea); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--fg, #0f2a22); outline-offset: 2px; } .ds-btn-secondary:disabled { cursor: not-allowed; background: transparent; border-color: var(--rule, #d3e5dc); color: var(--fg-3, #4d6b60); }"
     },
     {
       "name": "Danger Button",
       "kind": "button",
       "refersTo": "button-danger",
-      "description": "Destructive actions only: scarlet rim, never a scarlet fill.",
+      "description": "Web only, destructive actions only: transparent, 1px alert border, alert-text label; hover fills alert ground.",
       "html": "<button class=\"ds-btn-danger\">Remove passkey</button>",
-      "css": ".ds-btn-danger { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 6px; border: 1px solid color-mix(in oklab, var(--alert, #e21d2d) 70%, transparent); background: transparent; color: var(--alert-text, #ff6b6b); cursor: pointer; transition: background-color 150ms, border-color 150ms; } .ds-btn-danger:hover { border-color: var(--alert, #e21d2d); background: var(--alert-ground, #281b34); } .ds-btn-danger:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; }"
+      "css": ".ds-btn-danger { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 0.8125rem; border: 1px solid transparent; font-size: 0.9375rem; font-weight: 700; cursor: pointer; transition: background-color 150ms, color 150ms, border-color 150ms, filter 150ms; background: transparent; color: var(--alert-text, #b3202c); border-color: var(--alert, #c8283a); } .ds-btn-danger:hover:enabled { background: var(--alert-ground, #fde3e5); } .ds-btn-danger:focus-visible { outline: 2px solid var(--fg, #0f2a22); outline-offset: 2px; } .ds-btn-danger:disabled { cursor: not-allowed; background: transparent; border-color: var(--rule, #d3e5dc); color: var(--fg-3, #4d6b60); }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Web: no border, fg-2 text; hover fg on raised.",
+      "html": "<button class=\"ds-btn-ghost\">Cancel</button>",
+      "css": ".ds-btn-ghost { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 20px; border-radius: 0.8125rem; border: 1px solid transparent; font-size: 0.9375rem; font-weight: 700; cursor: pointer; transition: background-color 150ms, color 150ms, border-color 150ms, filter 150ms; background: transparent; color: var(--fg-2, #3a5a4e); } .ds-btn-ghost:hover:enabled { background: var(--raised, #e3f0ea); color: var(--fg, #0f2a22); } .ds-btn-ghost:focus-visible { outline: 2px solid var(--fg, #0f2a22); outline-offset: 2px; } .ds-btn-ghost:disabled { cursor: not-allowed; color: var(--fg-3, #4d6b60); }"
     },
     {
       "name": "Text Field",
       "kind": "input",
       "refersTo": "input",
-      "description": "Label above, midnight field with a quiet porcelain rim; error in alert text.",
-      "html": "<div class=\"ds-field\"><label class=\"ds-label\" for=\"ds-amt\">Amount (৳)</label><input id=\"ds-amt\" class=\"ds-input\" inputmode=\"decimal\" placeholder=\"0.00\"><p class=\"ds-hint\">Up to your available balance.</p></div>",
-      "css": ".ds-field { display: flex; flex-direction: column; gap: 8px; font-family: Overpass, ui-sans-serif, system-ui, sans-serif; } .ds-label { font-size: 0.875rem; font-weight: 600; color: var(--porcelain, #f4f1ea); } .ds-input { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; min-height: 44px; width: 100%; border-radius: 6px; border: 1px solid var(--porcelain-4, #464e64); background: var(--midnight, #070c22); color: var(--porcelain, #f4f1ea); padding: 0 12px; font-size: 0.95rem; font-feature-settings: 'tnum' 1; transition: border-color 150ms; } .ds-input::placeholder { color: var(--porcelain-3, #878b98); } .ds-input:hover { border-color: var(--porcelain-3, #878b98); } .ds-input:focus-visible { border-color: var(--porcelain, #f4f1ea); outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 1px; } .ds-input[aria-invalid=true] { border-color: var(--alert, #e21d2d); } .ds-hint { margin: 0; font-size: 0.8125rem; color: var(--porcelain-3, #878b98); }"
+      "description": "48px, field fill, 1px edge border, control radius; label above in 0.875rem 600, hint in fg-3. Focus: action border plus a 2px action outline; error: alert border and alert-text message.",
+      "html": "<div class=\"ds-field\"><label class=\"ds-label\" for=\"ds-amt\">Amount (৳)</label><input class=\"ds-input\" id=\"ds-amt\" inputmode=\"decimal\" placeholder=\"0.00\"><p class=\"ds-hint\">Up to ৳50,000.00 a day.</p></div>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 8px; font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); } .ds-label { font-size: 0.875rem; font-weight: 600; color: var(--fg, #0f2a22); } .ds-hint { margin: 0; font-size: 0.8125rem; color: var(--fg-3, #4d6b60); } .ds-input { font: inherit; font-size: 1rem; min-height: 48px; padding: 0 14px; border-radius: 0.8125rem; border: 1px solid var(--edge, #6a8c7f); background: var(--field, #f7fbf9); color: var(--fg, #0f2a22); transition: border-color 150ms; } .ds-input::placeholder { color: var(--fg-3, #4d6b60); } .ds-input:hover { border-color: var(--fg-2, #3a5a4e); } .ds-input:focus { border-color: var(--action, #0b6b50); } .ds-input:focus-visible { outline: 2px solid var(--action, #0b6b50); outline-offset: 1px; } .ds-input[aria-invalid=true] { border-color: var(--alert, #c8283a); }"
     },
     {
       "name": "Status Badges",
       "kind": "chip",
-      "refersTo": "badge-arrived",
-      "description": "Word plus shape, never colour alone: filled dot, dashed rim with hollow ring, scarlet cross.",
-      "html": "<span class=\"ds-badge ds-ok\"><span class=\"ds-dot\"></span>Completed</span> <span class=\"ds-badge ds-warn\"><span class=\"ds-ring\"></span>Screening</span> <span class=\"ds-badge ds-bad\"><svg viewBox=\"0 0 8 8\" width=\"8\" height=\"8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"m1 1 6 6M7 1 1 7\"/></svg>Rejected</span>",
-      "css": ".ds-badge { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; border-radius: 9999px; border: 1px solid; padding: 2px 10px; font-size: 0.75rem; font-weight: 600; } .ds-ok { border-color: color-mix(in oklab, var(--porcelain, #f4f1ea) 80%, transparent); color: var(--porcelain, #f4f1ea); } .ds-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--porcelain, #f4f1ea); } .ds-warn { border-style: dashed; border-color: var(--porcelain-3, #878b98); color: var(--porcelain-2, #afb1b7); } .ds-ring { width: 8px; height: 8px; border-radius: 9999px; border: 1px solid var(--porcelain-2, #afb1b7); } .ds-bad { border-color: var(--alert, #e21d2d); background: var(--alert-ground, #281b34); color: var(--alert-text, #ff6b6b); }"
+      "refersTo": "badge-done",
+      "description": "A status in a word and a glyph, never colour alone: done (tick), waiting (hollow ring), stopped (cross), neutral (no glyph). Full pill, 4 x 10px, 0.8125rem 600.",
+      "html": "<span class=\"ds-badge ds-badge-done\"><svg viewBox=\"0 0 8 8\" width=\"10\" height=\"10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m1 4.5 2 2 4-4.5\"/></svg>Completed</span> <span class=\"ds-badge ds-badge-wait\"><span class=\"ds-ring\" aria-hidden=\"true\"></span>Screening</span> <span class=\"ds-badge ds-badge-alert\"><svg viewBox=\"0 0 8 8\" width=\"10\" height=\"10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"m1.5 1.5 5 5M6.5 1.5l-5 5\"/></svg>Declined</span> <span class=\"ds-badge ds-badge-neutral\">Draft</span>",
+      "css": ".ds-badge { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; border-radius: 9999px; padding: 4px 10px; font-size: 0.8125rem; font-weight: 600; line-height: 1; } .ds-badge-done { background: var(--done-ground, #d9f4e6); color: var(--done-text, #0b4a33); } .ds-badge-wait { background: var(--wait-ground, #fdebc8); color: var(--wait-text, #5a3600); } .ds-badge-alert { background: var(--alert-ground, #fde3e5); color: var(--alert-text, #b3202c); } .ds-badge-neutral { background: var(--raised, #e3f0ea); color: var(--fg-2, #3a5a4e); } .ds-ring { width: 8px; height: 8px; border-radius: 9999px; border: 2px solid currentColor; box-sizing: border-box; }"
     },
     {
       "name": "Panel",
       "kind": "card",
       "refersTo": "panel",
-      "description": "Flat enamel panel with a hairline rim and a signage title; never nested.",
-      "html": "<section class=\"ds-panel\"><header class=\"ds-panel-head\"><h2>Transfers</h2><span>Sent and received, newest first</span></header><p class=\"ds-panel-body\">No transfers yet. Send money from the Send tab.</p></section>",
-      "css": ".ds-panel { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; border-radius: 12px; border: 1px solid var(--rule, #1b2550); background: var(--panel, #0b1230); padding: 24px; color: var(--porcelain, #f4f1ea); } .ds-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--rule, #1b2550); padding-bottom: 16px; margin-bottom: 20px; } .ds-panel-head h2 { margin: 0; font-size: 0.875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.09em; } .ds-panel-head span { font-size: 0.8125rem; color: var(--porcelain-3, #878b98); } .ds-panel-body { margin: 0; font-size: 0.875rem; color: var(--porcelain-3, #878b98); }"
+      "description": "A card on the page, lifted by the one card shadow, no border, card radius 20px, 20px padding (24px from 640px). A titled card leads with its money chip. Never nested.",
+      "html": "<section class=\"ds-panel\"><header class=\"ds-panel-head\"><span class=\"ds-chip ds-chip-bank\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 10h18L12 4zM5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18\"/></svg></span><h2 class=\"ds-panel-title\">Withdrawals</h2></header><p class=\"ds-panel-body\">Money you sent to your bank, newest first.</p></section>",
+      "css": ".ds-panel { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); background: var(--card, #ffffff); color: var(--fg, #0f2a22); border-radius: 1.25rem; padding: 20px; box-shadow: 0 1px 2px var(--shade, rgb(11 77 60 / 0.1)), 0 10px 28px var(--shade, rgb(11 77 60 / 0.1)); } .ds-panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; } .ds-panel-title { margin: 0; font-size: 1.1875rem; font-weight: 700; letter-spacing: -0.025em; } .ds-panel-body { margin: 0; font-size: 0.9375rem; line-height: 1.625; color: var(--fg-2, #3a5a4e); } .ds-chip { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0; } .ds-chip-bank { background: var(--bank-chip-1, #2f7bd8); color: var(--bank-chip-fg, #ffffff); }"
     },
     {
-      "name": "Station Rail",
-      "kind": "nav",
-      "refersTo": "rail-station-active",
-      "description": "Pages as stations on one vertical line; the active station is a large porcelain ring.",
-      "html": "<nav class=\"ds-rail\" aria-label=\"Main\"><span class=\"ds-rail-line\"></span><a class=\"ds-rail-item\" href=\"#\"><span class=\"ds-st\"></span>Overview</a><a class=\"ds-rail-item ds-active\" aria-current=\"page\" href=\"#\"><span class=\"ds-st\"></span>Wallet</a><a class=\"ds-rail-item\" href=\"#\"><span class=\"ds-st\"></span>Notifications</a></nav>",
-      "css": ".ds-rail { position: relative; display: grid; gap: 4px; width: 15.5rem; padding: 16px; background: var(--panel, #0b1230); font-family: Overpass, ui-sans-serif, system-ui, sans-serif; } .ds-rail-line { position: absolute; left: calc(16px + 1.25rem - 1px); top: 36px; bottom: 36px; width: 2px; background: var(--porcelain-4, #464e64); } .ds-rail-item { position: relative; display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 0 12px 0 8px; border-radius: 6px; color: var(--porcelain-2, #afb1b7); text-decoration: none; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; transition: background-color 150ms, color 150ms; } .ds-rail-item:hover { background: var(--panel-raised, #101a3f); color: var(--porcelain, #f4f1ea); } .ds-rail-item:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-st { z-index: 1; margin: 0 7px; width: 10px; height: 10px; border-radius: 9999px; border: 2px solid var(--porcelain-3, #878b98); background: var(--panel, #0b1230); box-sizing: border-box; } .ds-active { background: var(--panel-raised, #101a3f); color: var(--porcelain, #f4f1ea); } .ds-active .ds-st { margin: 0 4px; width: 16px; height: 16px; border: 3px solid var(--porcelain, #f4f1ea); background: var(--midnight, #070c22); }"
+      "name": "Balance Card",
+      "kind": "card",
+      "refersTo": "balance-card",
+      "description": "The one hero and one of two gradients: 118deg through three stops (0 / 60% / 100%), balance-fg text, card radius and card shadow; the available balance at display size in tabular figures.",
+      "html": "<section class=\"ds-balance\" aria-label=\"Balance\"><p class=\"ds-balance-label\">Available balance</p><p class=\"ds-balance-amount\">৳12,480.50</p><p class=\"ds-balance-sub\">Balance ৳12,980.50 · On hold ৳500.00</p></section>",
+      "css": ".ds-balance { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); border-radius: 1.25rem; padding: 24px; background-image: linear-gradient(118deg, var(--balance-1, #0b5e47), var(--balance-2, #0c7a66) 60%, var(--balance-3, #16708c)); color: var(--balance-fg, #ffffff); box-shadow: 0 1px 2px var(--shade, rgb(11 77 60 / 0.1)), 0 10px 28px var(--shade, rgb(11 77 60 / 0.1)); } .ds-balance p { margin: 0; } .ds-balance-label { font-size: 0.9375rem; font-weight: 600; } .ds-balance-amount { font-size: 2.75rem; font-weight: 800; line-height: 1; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; margin: 8px 0 12px !important; } .ds-balance-sub { font-size: 0.875rem; font-variant-numeric: tabular-nums; }"
     },
     {
-      "name": "Move Money Tabs",
+      "name": "Move Money Tiles",
       "kind": "nav",
-      "refersTo": "tab-move-money-selected",
-      "description": "Porcelain-outlined tabs, each with its line ink; the selected tab carries an ink bar.",
-      "html": "<div class=\"ds-tabs\" role=\"tablist\" aria-label=\"Move money\"><button role=\"tab\" aria-selected=\"false\" class=\"ds-tab\"><span class=\"ds-ink\" style=\"background:var(--ink-in, #22b14c)\"></span>Top up</button><button role=\"tab\" aria-selected=\"false\" class=\"ds-tab\"><span class=\"ds-ink\" style=\"background:var(--ink-out, #ffc20e)\"></span>Send</button><button role=\"tab\" aria-selected=\"true\" class=\"ds-tab ds-sel\" style=\"--tab-ink: var(--ink-bank, #2f6bff)\"><span class=\"ds-ink\" style=\"background:var(--ink-bank, #2f6bff)\"></span>Withdraw</button></div>",
-      "css": ".ds-tabs { display: flex; gap: 12px; } .ds-tab { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.09em; font-weight: 700; font-size: 0.8125rem; position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 10px; min-height: 44px; min-width: 9rem; justify-content: center; padding: 0 16px; border-radius: 6px; border: 1px solid var(--rule-strong, #2b3870); background: transparent; color: var(--porcelain-2, #afb1b7); cursor: pointer; transition: border-color 150ms, color 150ms; } .ds-tab:hover { border-color: var(--porcelain-3, #878b98); color: var(--porcelain, #f4f1ea); } .ds-tab:focus-visible { outline: 2px solid var(--porcelain, #f4f1ea); outline-offset: 2px; } .ds-ink { width: 16px; height: 4px; border-radius: 9999px; } .ds-sel { border-color: var(--porcelain, #f4f1ea); background: var(--panel-raised, #101a3f); color: var(--porcelain, #f4f1ea); } .ds-sel::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--tab-ink); }"
+      "refersTo": "money-tile-in",
+      "description": "Three flat tiles in their money's colours (in, out, bank) as a tablist; 16px radius, chip over name, at least 96px tall. Selected: a 2px ring in the chip colour; unselected tiles lift with 0 4px 14px shade on hover.",
+      "html": "<div class=\"ds-tiles\" role=\"tablist\" aria-label=\"Move money\"><button class=\"ds-tile ds-tile-in\" role=\"tab\" aria-selected=\"true\"><span class=\"ds-tchip\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 4v12M6 10l6 6 6-6M5 20h14\"/></svg></span>Top up</button><button class=\"ds-tile ds-tile-out\" role=\"tab\" aria-selected=\"false\"><span class=\"ds-tchip\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M7 17 17 7M8 7h9v9\"/></svg></span>Send</button><button class=\"ds-tile ds-tile-bank\" role=\"tab\" aria-selected=\"false\"><span class=\"ds-tchip\" aria-hidden=\"true\"><svg viewBox=\"0 0 24 24\" width=\"19\" height=\"19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 10h18L12 4zM5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18\"/></svg></span>Withdraw</button></div>",
+      "css": ".ds-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); } .ds-tile { font: inherit; font-size: 1rem; font-weight: 700; line-height: 1.25; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 96px; padding: 12px 8px; border: 0; border-radius: 16px; cursor: pointer; transition: box-shadow 150ms; } .ds-tchip { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; } .ds-tile-in { background: var(--in-tile-1, #d9f4e6); color: var(--in-tile-fg, #0b4a33); --ring: var(--in-chip-1, #10966a); } .ds-tile-in .ds-tchip { background: var(--in-chip-1, #10966a); color: var(--in-chip-fg, #ffffff); } .ds-tile-out { background: var(--out-tile-1, #fdebc8); color: var(--out-tile-fg, #5a3600); --ring: var(--out-chip-1, #e59a12); } .ds-tile-out .ds-tchip { background: var(--out-chip-1, #e59a12); color: var(--out-chip-fg, #2e1a00); } .ds-tile-bank { background: var(--bank-tile-1, #dcebfb); color: var(--bank-tile-fg, #123e73); --ring: var(--bank-chip-1, #2f7bd8); } .ds-tile-bank .ds-tchip { background: var(--bank-chip-1, #2f7bd8); color: var(--bank-chip-fg, #ffffff); } .ds-tile[aria-selected=true] { box-shadow: 0 0 0 2px var(--ring); } .ds-tile[aria-selected=false]:hover { box-shadow: 0 4px 14px var(--shade, rgb(11 77 60 / 0.1)); } .ds-tile:focus-visible { outline: 2px solid var(--fg, #0f2a22); outline-offset: 2px; }"
+    },
+    {
+      "name": "Shell Rail",
+      "kind": "nav",
+      "refersTo": "rail-item-active",
+      "description": "Web from 1024px: a 15rem column in the shell gradient (190deg); 44px items, control radius, 20px icon and 1rem 600 name in shell-fg; hover a 10% white wash; active fills shell-on with shell-on-fg text.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Pages\"><a class=\"ds-rail-item\" href=\"#\">Overview</a><a class=\"ds-rail-item\" href=\"#\" aria-current=\"page\">Wallet</a><a class=\"ds-rail-item\" href=\"#\">Security</a></nav>",
+      "css": ".ds-rail { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); display: flex; flex-direction: column; gap: 4px; width: 15rem; padding: 16px 12px; background-image: linear-gradient(190deg, var(--shell-1, #0b4d3c), var(--shell-2, #0e6b52) 75%); color: var(--shell-fg, #d3ede2); } .ds-rail-item { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 0.8125rem; font-size: 1rem; font-weight: 600; color: inherit; text-decoration: none; transition: background-color 150ms, color 150ms; } .ds-rail-item:hover { background: rgb(255 255 255 / 0.1); color: var(--shell-strong, #ffffff); } .ds-rail-item[aria-current=page] { background: var(--shell-on-1, #ffffff); color: var(--shell-on-fg, #0b4d3c); } .ds-rail-item:focus-visible { outline: 2px solid var(--shell-strong, #ffffff); outline-offset: 2px; }"
     },
     {
       "name": "Saga Line",
       "kind": "custom",
-      "refersTo": null,
-      "description": "Signature: an operation as a metro line; failure drops 45 degrees in scarlet and dashes on to Released.",
-      "html": "<div class=\"ds-saga\" role=\"img\" aria-label=\"Withdrawal: Requested, Held, Paying out, then Failed; hold released.\"><span class=\"ds-track\"></span><span class=\"ds-run\"></span><span class=\"ds-leg\"></span><span class=\"ds-flat\"></span><span class=\"ds-dash\"></span><span class=\"ds-s ds-pass\" style=\"left:7%\"></span><span class=\"ds-s ds-pass\" style=\"left:36%\"></span><span class=\"ds-s ds-pass\" style=\"left:64%\"></span><span class=\"ds-s ds-up\" style=\"left:93%\"></span><span class=\"ds-s ds-fail\" style=\"left:76%;top:74px\"></span><span class=\"ds-s ds-rel\" style=\"left:93%;top:74px\"></span><span class=\"ds-l\" style=\"left:7%\">Requested</span><span class=\"ds-l\" style=\"left:36%\">Held</span><span class=\"ds-l\" style=\"left:64%\">Paying out</span><span class=\"ds-l ds-dim\" style=\"left:93%\">Paid</span><span class=\"ds-l ds-alert\" style=\"left:76%;top:91px\">Failed</span><span class=\"ds-l ds-alert\" style=\"left:93%;top:91px\">Released</span></div>",
-      "css": ".ds-saga { position: relative; height: 108px; width: 100%; min-width: 420px; font-family: Overpass, ui-sans-serif, system-ui, sans-serif; } .ds-track { position: absolute; left: 7%; width: 86%; top: 29px; height: 2px; background: var(--porcelain-4, #464e64); } .ds-run { position: absolute; left: 7%; width: 57%; top: 28px; height: 4px; border-radius: 9999px; background: var(--ink-bank, #2f6bff); transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-leg { position: absolute; left: 64%; top: 28.5px; width: 62px; height: 3px; background: var(--alert, #e21d2d); transform-origin: left; transform: rotate(45deg); } .ds-flat { position: absolute; left: calc(64% + 43px); width: calc(12% - 43px); top: 72.5px; height: 3px; background: var(--alert, #e21d2d); } .ds-dash { position: absolute; left: 76%; width: 17%; top: 72.5px; border-top: 3px dashed var(--alert, #e21d2d); } .ds-s { position: absolute; top: 30px; transform: translate(-50%, -50%); border-radius: 9999px; box-sizing: border-box; transition: background-color 160ms ease-out 180ms, border-color 160ms ease-out 180ms; } .ds-pass { width: 14px; height: 14px; border: 3px solid var(--midnight, #070c22); background: var(--porcelain, #f4f1ea); } .ds-up { width: 14px; height: 14px; border: 3px solid var(--porcelain-4, #464e64); background: var(--panel, #0b1230); } .ds-fail { width: 22px; height: 22px; border: 3px solid var(--alert, #e21d2d); background: var(--panel, #0b1230); } .ds-rel { width: 16px; height: 16px; border: 2px dashed var(--alert, #e21d2d); background: var(--panel, #0b1230); } .ds-l { position: absolute; top: 3px; transform: translateX(-50%); white-space: nowrap; font-size: 0.6875rem; font-weight: 700; line-height: 1; text-transform: uppercase; letter-spacing: 0.09em; color: var(--porcelain-2, #afb1b7); } .ds-dim { color: var(--porcelain-3, #878b98); } .ds-alert { color: var(--alert-text, #ff6b6b); } @media (prefers-reduced-motion: reduce) { .ds-run, .ds-s { transition: none; } }"
+      "refersTo": "saga-line",
+      "description": "Signature: an operation drawn as a line whose stations are the saga's real states, in its money's line colour. 4px track and fill, 18px stations, the current a 24px card-cored ring with a slow pulse; one sentence names it for assistive tech.",
+      "html": "<div class=\"ds-saga\" role=\"img\" aria-label=\"Transfer: Requested, Held, now at Screening, then Posted.\"><div class=\"ds-saga-track\"></div><div class=\"ds-saga-fill\"></div><span class=\"ds-st ds-st-done\" style=\"left:7%\"></span><span class=\"ds-st ds-st-done\" style=\"left:36%\"></span><span class=\"ds-st ds-st-now\" style=\"left:64%\"></span><span class=\"ds-st ds-st-next\" style=\"left:93%\"></span></div>",
+      "css": ".ds-saga { position: relative; height: 32px; --line: var(--out-line, #c77a00); } .ds-saga-track, .ds-saga-fill { position: absolute; top: 14px; height: 4px; border-radius: 9999px; } .ds-saga-track { left: 7%; right: 7%; background: var(--track, #b9d3c8); } .ds-saga-fill { left: 7%; width: 57%; background: var(--line); } .ds-st { position: absolute; top: 16px; width: 18px; height: 18px; border-radius: 9999px; transform: translate(-50%, -50%); box-sizing: border-box; } .ds-st-done { background: var(--line); } .ds-st-next { background: var(--card, #ffffff); border: 3px solid var(--track, #b9d3c8); } .ds-st-now { width: 24px; height: 24px; background: var(--card, #ffffff); border: 3px solid var(--line); } .ds-st-now::after { content: ''; position: absolute; inset: -3px; border-radius: 9999px; border: 3px solid var(--line); animation: ds-pulse 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite; } @keyframes ds-pulse { 0% { transform: scale(1); opacity: 0.55; } 70%, 100% { transform: scale(2.1); opacity: 0; } } @media (prefers-reduced-motion: reduce) { .ds-st-now::after { display: none; } }"
     },
     {
-      "name": "Service Alert",
+      "name": "Reason Strip",
       "kind": "custom",
-      "refersTo": "service-alert",
-      "description": "The backend's reason code as a service alert, under a refused operation.",
-      "html": "<p class=\"ds-alert-box\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3 2 21h20L12 3Z\"/><path d=\"M12 10v5M12 18h.01\"/></svg><strong>Service alert</strong><code>bank-declined</code></p>",
-      "css": ".ds-alert-box { font-family: Overpass, ui-sans-serif, system-ui, sans-serif; display: flex; align-items: center; gap: 8px; margin: 0; border-radius: 6px; border: 1px solid color-mix(in oklab, var(--alert, #e21d2d) 70%, transparent); background: var(--alert-ground, #281b34); padding: 8px 12px; font-size: 0.875rem; color: var(--alert-text, #ff6b6b); } .ds-alert-box strong { font-weight: 600; } .ds-alert-box code { font-family: 'Overpass Mono', ui-monospace, monospace; color: var(--porcelain, #f4f1ea); }"
+      "refersTo": "reason",
+      "description": "The backend's reason code when an operation stopped: alert ground, control radius, 10 x 14px, an alert icon, 'Reason' in 600 and the code in mono, all in alert-text. Mobile equivalent: ServiceAlert with a 1dp alert border.",
+      "html": "<p class=\"ds-reason\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7.5v5.5M12 16.5v.01\"/></svg><strong>Reason</strong><code>SCREENING_MATCH</code></p>",
+      "css": ".ds-reason { font-family: var(--font-sans, 'Hanken Grotesk', ui-sans-serif, system-ui, sans-serif); margin: 0; display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 0.8125rem; background: var(--alert-ground, #fde3e5); color: var(--alert-text, #b3202c); font-size: 0.9375rem; } .ds-reason strong { font-weight: 600; } .ds-reason code { font-family: var(--font-mono, 'Overpass Mono', ui-monospace, Menlo, Consolas, monospace); font-size: 0.75rem; font-variant-ligatures: none; }"
     }
   ],
   "narrative": {
-    "northStar": "The Midnight Transit Line",
-    "overview": "Every operation is a metro line drawn in enamel on a midnight ground. KYC, top-up, transfer and withdrawal each run as a line whose stations are the real backend states (Registered, Screening, Verified; Requested, Charging, Credited; Requested, Held, Screening, Posted; Requested, Held, Paying out, Paid). The customer watches the train reach its terminus; the engineer opens the developer panel and sees the calls and pushes that moved it. The system refuses the fintech default of a balance hero over a feed of rounded cards with a violet accent: numerals are the texture, lines are the ornament, and nothing glows.\n\nThe surface is flat enamel: a near-black navy page, one panel tone with a hairline outline, porcelain for text and for the one action colour. Colour is earned. Four line inks are strictly assigned to what money does, and scarlet appears only when something stopped. Type is Overpass, a Highway Gothic descendant, used for everything; uppercase tracked signage names stations, sections and buttons. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.\n\nThe theme is dark only, pinned by the product (PRODUCT.md). Web and mobile share the world, the inks, the type and the saga line; they differ where the platform asks (navigation, sheet versus dock, Material roles) and in a few recorded drifts (see Do's and Don'ts and the platform notes in Components).",
+    "northStar": "The Transit Line",
+    "overview": "Every operation is a metro line drawn in its money colour on a calm pine-and-mint ground. KYC, top-up, transfer and withdrawal each run as a line whose stations are the real backend states (Registered, Screening, Verified; Requested, Charging, Credited; Requested, Held, Screening, Posted; Requested, Held, Paying out, Paid). The customer watches the train reach its terminus; the engineer opens the developer panel and sees the calls and pushes that moved it. The system refuses the fintech default of a balance hero over a feed of rounded cards with a violet accent: numerals are the texture, lines are the ornament, and nothing glows.\n\nThe colours are B3 \"Pine and mint\" (see Colors): a mint-white or deep pine page, white or pine cards with a soft shadow, a pine shell, and one pine (light) or mint (dark) action colour. Four money colours are strictly assigned to what money does and own whole areas as flat tiles, and red appears only when something stopped. Type is Hanken Grotesk, a warm open grotesk, for everything in sentence case, with Overpass Mono for ids and keys. Density is a departures board: rows of chip, route, miniature line, amount, status and clock.\n\nThere are two themes, light and dark, with a System / Light / Dark switch (System by default). Web and mobile share the world, the inks, the type and the saga line; they differ where the platform asks (navigation, sheet versus dock, Material roles) and nowhere else (see Platform differences at the end of Components).",
     "keyCharacteristics": [
-      "Midnight enamel ground, one panel tone, hairline rules; no gradients, no glass, no glow, no shadows.",
-      "Porcelain is text, station ticks and the only action colour.",
-      "Four line inks with fixed meanings; scarlet for alerts only.",
-      "Overpass everywhere, uppercase tracked signage, tabular figures wherever money or time appears.",
-      "Lines bend only at 45 and 90 degrees; stations are porcelain-rimmed circles, interchanges are larger rings.",
+      "Pine and mint in two lights; flat money tiles; only the balance card and the shell carry a gradient; soft card shadows, no glass, no glow.",
+      "One action colour: pine in light, mint in dark.",
+      "Four money colours with fixed meanings; red for alerts only.",
+      "Hanken Grotesk everywhere in sentence case, Overpass Mono for machine strings, tabular figures for money and clocks.",
+      "Lines bend only at 45 and 90 degrees; stations are circles on the line, the current one a larger pulsing ring.",
       "One outcome owns the panel at the terminus."
     ],
     "rules": [
       {
-        "name": "The Strict Ink Rule",
-        "body": "Green is money in, amber is transfer out, cobalt is withdrawal to a bank, porcelain is identity. An ink never decorates, never marks focus and never means something else.",
+        "name": "The Flat Tile Rule",
+        "body": "Money tiles and chips are one flat colour each (tile-1 equals tile-2, chip-1 equals chip-2). Only the balance card and the shell carry a gradient; the page is nearly flat (one very soft tint, no washes).",
         "section": "colors"
       },
       {
-        "name": "The Scarlet Means Stopped Rule",
-        "body": "Scarlet appears only for rejected, failed, declined, suspended and destructive. Never for emphasis, never for a count, never for a brand moment.",
+        "name": "The Owned Area Rule",
+        "body": "Each kind of money owns whole areas in its colour (tiles, rows, saga lines, the board): green is money in, amber is transfer out, blue is withdrawal to a bank, plum is identity. A money colour never decorates and never means something else.",
         "section": "colors"
       },
       {
-        "name": "The One Action Colour Rule",
-        "body": "Porcelain is the only colour of a pressable primary. Inks and scarlet colour lines and states, not buttons (the danger button is an outlined alert, not a fill).",
+        "name": "The Red Means Stopped Rule",
+        "body": "Red appears only for rejected, failed, declined and destructive.",
         "section": "colors"
       },
       {
-        "name": "The Tabular Everywhere Rule",
-        "body": "Tabular figures are on globally (web `body { font-feature-settings: \"tnum\" }`, mobile every TextTheme role carries `tabularFigures`). Money and clocks never jitter as they update.",
+        "name": "The Selected Tile Rule",
+        "body": "The selected Move money tile gets a 2px ring in its chip colour; unselected tiles have none.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Money Rule",
+        "body": "Money and clocks use tabular figures so they don't jitter as they update. Web: the `Money` component and every clock carry `tabular-nums` (the body itself does not). Mobile: `WalletText.money`, the display and headline styles and the balance card's figures carry `FontFeature.tabularFigures()`, as does mono.",
         "section": "typography"
       },
       {
         "name": "The Read-It-Letter-By-Letter Rule",
-        "body": "Mono text is read character by character: on Flutter it always disables `liga` and `calt`, so `ff` in `offset` stays two letters.",
+        "body": "Mono text is read character by character: on Flutter it disables `liga` and `calt` (`WalletFonts.monoFeatures`), so `ff` in `offset` stays two letters.",
         "section": "typography"
       },
       {
-        "name": "The One Family Rule",
-        "body": "Overpass carries display, body and signage; Overpass Mono only for machine strings. No second display face, no system display face.",
+        "name": "The Two Voices Rule",
+        "body": "Hanken Grotesk carries display, body and labels; Overpass Mono only machine strings. No third face, no system display face, and no system face for the taka sign.",
         "section": "typography"
       },
       {
-        "name": "The Readable Column Rule",
-        "body": "Content never stretches past 84rem on web or 720dp on a Flutter tablet; prose stays under 68ch.",
+        "name": "The Sentence Case Rule",
+        "body": "Headings, buttons, tabs and step names are in sentence case at their natural tracking; large sizes tighten (-0.025em to -0.035em), small sizes never get tracked out.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fill The Screen Rule",
+        "body": "On web the layout fills the window and wide screens get more columns, never empty gutters; only prose is capped (68 to 72ch). On a Flutter tablet content stays in a 720dp column.",
         "section": "layout"
       },
       {
-        "name": "The Flat Enamel Rule",
-        "body": "No box shadows, no gradients, no blur, no glow. If a layer needs separating, draw a hairline.",
+        "name": "The One Soft Shadow Rule",
+        "body": "One shadow recipe per platform, in the theme's shadow colour, on cards only. No stacked elevations, no coloured glows, no blur or glass. If a layer needs separating and isn't a card, draw a rule.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "Do build every screen from midnight ground, one panel tone with a hairline rim, and porcelain text.",
-      "Do make porcelain the only fill of a pressable primary, with midnight text; keep one primary per form or terminus.",
-      "Do keep a disabled primary as a porcelain fill at 45% opacity on web, so the main action still reads at rest.",
-      "Do assign inks by what money does: green in, amber out, cobalt to the bank, porcelain identity.",
-      "Do show every status as a word plus a shape (glyph, rim style); colour only reinforces.",
-      "Do draw progress as a saga line whose stations are real backend states, and give it one sentence for assistive tech.",
-      "Do let one outcome own the panel at the terminus, with a scarlet rim and the reason code as a service alert on a refusal.",
-      "Do honour reduced motion: no travel, no pulse, stations fill at once.",
-      "Do keep tabular figures on for money and clocks, and show the taka sign through the bundled fallback on both platforms.",
-      "Do keep the accessible names the Playwright and Flutter widget tests rely on (Live line, Move money tablist and its tabs, Developer panel, Close developer panel, Journal, Transfers, Withdrawals, Load more …, Network map of the six wallet cases); change them only with the tests.",
-      "Do bend lines, branches and icons only at 45 and 90 degrees."
+      "**Do** build every screen from the page colour, card-coloured panels lifted by the one card shadow, and `fg` text.",
+      "**Do** make the action colour (pine in light, mint in dark) the only fill of a pressable primary, with on-action text; keep one primary per form or terminus.",
+      "**Do** drop a disabled primary to a raised fill with muted text on both platforms, so it no longer reads as pressable.",
+      "**Do** assign money colours by what money does: green in, amber out, blue to the bank, plum identity.",
+      "**Do** show every status as a word plus a shape (a glyph); colour only reinforces.",
+      "**Do** draw progress as a saga line whose stations are real backend states, and give it one sentence for assistive tech.",
+      "**Do** let one outcome own the panel at the terminus; on a refusal its top turns to the alert colours and the reason code follows (web reason strip, mobile service alert).",
+      "**Do** honour reduced motion: no travel, no pulse, stations fill at once.",
+      "**Do** set money and clocks in tabular figures, and show the taka sign through the bundled fallback on both platforms.",
+      "**Do** keep the accessible names the Playwright and Flutter widget tests rely on (Live line, Move money tablist and its tabs, Developer panel, Close developer panel, Journal, Transfers, Withdrawals, Load more …, Network map of the six wallet cases); change them only with the tests.",
+      "**Do** bend lines, branches and icons only at 45 and 90 degrees."
     ],
     "donts": [
-      "Don't nest a panel inside a panel.",
-      "Don't put a kicker or eyebrow over a heading; the heading and the line chip name the operation.",
-      "Don't use scarlet for anything but rejected, failed, declined, suspended and destructive.",
-      "Don't use a line ink for focus, decoration, accents or a second meaning.",
-      "Don't add shadows, gradients, glass, blur or glow.",
-      "Don't use a neutral grey for muted text; mix porcelain into midnight.",
-      "Don't add a second display face or let a system face draw the taka sign.",
-      "Don't record bodies, tokens, cookies or secret-bearing query values in the developer panel.",
-      "Don't project a balance hero over a feed of rounded cards with a violet accent."
+      "**Don't** nest a panel inside a panel.",
+      "**Don't** put a kicker or eyebrow over a heading; the heading and the line chip name the operation.",
+      "**Don't** use the alert red for anything but rejected, failed, declined, suspended and destructive.",
+      "**Don't** use a money colour for focus, decoration, accents or a second meaning.",
+      "**Don't** add a second shadow recipe, stacked elevations, gradients beyond the balance card and the shell, glass, blur or glow.",
+      "**Don't** use a neutral grey for muted text; use the pine-tinted `fg-2` and `fg-3`.",
+      "**Don't** add a second display face or let a system face draw the taka sign.",
+      "**Don't** record bodies, tokens, cookies or secret-bearing query values in the developer panel.",
+      "**Don't** project a balance hero over a feed of rounded cards with a violet accent."
     ]
   }
 }

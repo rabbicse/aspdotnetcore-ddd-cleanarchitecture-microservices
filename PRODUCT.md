@@ -42,7 +42,7 @@ Every state the screen shows is real backend state reached through the gateway: 
 ## Brand Commitments
 
 - Product name: **Digital Wallet** (replaces "Taka Wallet").
-- Dark theme, professional fintech tone (user-pinned).
+- B3 "Pine and mint" palette in a light and a dark theme, with a System / Light / Dark switch on web, Android and iOS; professional fintech tone (user-pinned; `DESIGN.md`).
 - Plain, precise copy: say what happened and why (e.g. "Failed sanctions screening", "bank-declined"); no hype.
 
 ## Evidence on Hand
@@ -59,6 +59,6 @@ Every state the screen shows is real backend state reached through the gateway: 
 
 ## Accessibility & Inclusion
 
-- WCAG 2.2 AA contrast on the dark theme; status never by colour alone (badge text plus colour).
+- WCAG 2.2 AA contrast in both themes; status never by colour alone (badge text plus colour).
 - Keyboard and screen-reader paths stay intact; the E2E suite drives the UI by accessible names.
 - Respect reduced motion.
