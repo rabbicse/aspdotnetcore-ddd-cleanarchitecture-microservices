@@ -63,7 +63,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Object storage (customer documents)">
-    <PackageVersion Include="AWSSDK.S3" Version="3.7.511.8" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
   </ItemGroup>
 
   <ItemGroup Label="Mehedi shared packages">
