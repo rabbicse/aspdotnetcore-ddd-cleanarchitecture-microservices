@@ -210,6 +210,13 @@ over every shard (already in S0, now with a second database behind it); the read
 | Same-shard fast path by default | `WALLET_FORCE_TWO_LEG_TRANSFERS` defaults to `false` with the overlay (`true` stays on one shard) | Both paths run in the stack: the storyline's Rahim and Karim share a shard, Rahim and Dana do not |
 | Audit and Analytics on `wallet.transfer-legs` | Audit records it (envelopes only, `AUDIT_KAFKA_TOPICS`); Analytics does not | Analytics counts transfers from their outcome on `wallet.events`; the legs add nothing it reports |
 
+Measured on the stack `all scale ha shard` (two replicas of every API and worker, both shards with a standby): the
+storyline passed 23 of 23 through the gateway. Afterwards each shard held only its own virtual shards (`wallet`: 1 wallet,
+virtual shard 5; `wallet_02`: 5 wallets, virtual shards 38-61; none misplaced); each had one two-leg transfer sent and
+one received, every ledger summed to zero, and the clearing accounts held -100000 and +100000 (the net of 120000 sent
+one way and 20000 back). The second shard's standby was streaming and held the same 5 wallets. No `ShardRoutingException`
+appeared in the Wallet logs.
+
 Open for S3 and later: turning `shard` on over a `wallet` database that already holds customers of virtual shards
 32-63 needs those rows moved first (the resharding tool, S3); legacy (UUIDv7) ids are found on `LegacyShard` and need a
 lookup after an S3 move; a PostgreSQL exporter and the replication alerts for the second shard's pair under
