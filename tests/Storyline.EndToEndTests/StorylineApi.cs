@@ -115,6 +115,17 @@ public sealed class StorylineApi : IDisposable
     public async Task<IReadOnlyList<LedgerEntryDto>> GetLedgerAsync(Guid walletId) =>
         await GetAsync<List<LedgerEntryDto>>(Wallet, $"api/wallets/{walletId}/ledger?limit=500");
 
+    /// <summary>A wallet's transfers, sent and received (<c>GET /api/wallets/{id}/transfers</c>), newest first.</summary>
+    public async Task<IReadOnlyList<TransferDto>> GetTransfersOfAsync(Guid walletId) =>
+        await GetAsync<List<TransferDto>>(Wallet, $"api/wallets/{walletId}/transfers?limit=500");
+
+    /// <summary>Polls the wallet until <paramref name="done"/> holds (a change another shard or service made).</summary>
+    public Task<WalletDto> WaitForWalletStateAsync(Guid walletId, Func<WalletDto, bool> done, string description) =>
+        EventuallyAsync(
+            async () => await GetOrNullAsync<WalletDto>(Wallet, $"api/wallets/{walletId}") is { } wallet && done(wallet) ? wallet : null,
+            SagaPatience,
+            description);
+
     /// <summary>A money-moving POST with an <c>Idempotency-Key</c> (a new one unless <paramref name="key"/> is given).</summary>
     public async Task<HttpResponseMessage> PostWithKeyAsync(string path, object body, string? key = null)
     {

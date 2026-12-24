@@ -15,4 +15,9 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
 
+  <ItemGroup Label="Sharding">
+    <!-- Wallet's shard key function (xxHash64), to place customers on either shard. Same version as Wallet's. -->
+    <PackageVersion Include="System.IO.Hashing" Version="10.0.16" />
+  </ItemGroup>
+
 </Project>
