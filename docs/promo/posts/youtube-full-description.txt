@@ -1,0 +1,25 @@
+The system design of an open-source digital wallet, from the requirements to the measurements. It is a proof of concept: an architectural skeleton that runs, not a finished product. First a short look at the product, recorded live on the running system. Then the architecture, one layer at a time: Clean Architecture and DDD, CQRS and event sourcing, Kafka with an outbox and an inbox, sagas and idempotency. Then the two big tests: I break it on purpose, to see what happens to the money, and I run one, two, three and four copies of a worker, to see if it really scales.
+
+Every number in the video was measured on one desktop computer (Intel i7-4790). For the second scaling round, the services that the test did not need were switched off. The money, the card gateway, the bank and the sanctions list are fake.
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+DistCache: https://github.com/rabbicse/distcache
+Chabi: https://github.com/rabbicse/chabi
+
+0:00 The idea and the requirements
+2:09 The product: web and mobile
+5:23 System design
+7:37 Inside a service: DDD and Clean Architecture
+9:45 CQRS, event sourcing and caching
+11:49 Kafka: outbox, inbox, dead letters
+13:57 Sagas
+16:24 Idempotency
+17:54 Resilience: breaking it on purpose
+19:36 Scaling: one copy, two, three, four
+23:30 Finding a name: search and change data capture
+24:59 The ledger
+26:07 Three services in Go
+27:53 Security
+30:05 Tracing, dashboards and alerts
+31:58 Tests
+33:25 Run it yourself, and the whole design on one page

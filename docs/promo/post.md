@@ -1,7 +1,9 @@
 # Posts for the videos
 
+To paste, copy from the plain-text files in [posts/](posts/) (one per post, `•` bullets, YouTube title, description and tags apart): LinkedIn, Facebook, X and YouTube show text as typed, so the Markdown here would show up as `-` and `**`. Keep this file and those in step.
+
 - **YouTube, main video:** `digital-wallet-full-30min-4k.mp4` (35:24), subtitles `digital-wallet-full-30min.srt`.
-- **YouTube short version, LinkedIn, X:** `digital-wallet-short-4k.mp4` or `-1080p.mp4` (5:48), subtitles `digital-wallet-short.srt`.
+- **YouTube short version, LinkedIn, Facebook, X:** `digital-wallet-short-4k.mp4` or `-1080p.mp4` (5:48), subtitles `digital-wallet-short.srt`. On YouTube: https://youtu.be/vWdNPD1XjgU
 
 ## LinkedIn
 
@@ -27,11 +29,34 @@ Inside: 8 services in ASP.NET Core / .NET 10 and 3 in Go, DDD, Clean Architectur
 
 To be clear: it is a proof of concept, not a product and not a bank. Some parts are still missing, the money, the card gateway and the bank are fake, and everything was measured on one desktop computer.
 
-Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+Watch the 6-minute video: https://youtu.be/vWdNPD1XjgU
+
+The code is open source: link in the first comment.
 
 Which part would you have built differently?
 
 #systemdesign #microservices #dotnet #golang #kafka #ddd #eventsourcing
+
+First comment (posted right after): Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+## Facebook
+
+I built a digital wallet as microservices, then I tried to break it.
+
+It started in May 2024 as one small KYC service. Today it is an open-source proof of concept: an architectural skeleton that runs end to end, not a finished product and not a bank. This 6-minute video is its system design.
+
+The test I like most: ten payments a second coming in, and I killed one of the three workers that check them. 63% of the payments after that did not even notice. The others waited for a new owner, 45 seconds at most. All 450 payments finished, and none was counted twice.
+
+How it stays safe: the services talk only through Kafka, every message goes out through an outbox and comes in through an inbox, and a saga releases the held money when the bank says no.
+
+Built with .NET 10, Go and Kafka, with a web app (Next.js) and a mobile app (Flutter). The money, the card gateway and the bank are fake, and everything was measured on one desktop computer.
+
+▶️ Watch (6 min): https://youtu.be/vWdNPD1XjgU
+💻 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+Questions and ideas are welcome in the comments.
+
+#systemdesign #microservices #dotnet #golang #kafka
 
 ## X
 

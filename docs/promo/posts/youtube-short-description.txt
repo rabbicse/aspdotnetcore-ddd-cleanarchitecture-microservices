@@ -1,0 +1,11 @@
+Six minutes of system design: a digital wallet in microservices that can grow, and that keeps going when something breaks. The requirements, the whole system, outbox, inbox and saga, fifty identical payments at once, a service that goes down in the middle of a payment, one to four copies of a worker, and one payment traced across ten processes. It is a proof of concept, not a finished product, and the money is fake.
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+0:00 The idea and the requirements
+0:51 The product
+1:06 System design
+2:06 Nothing lost, nothing counted twice
+3:00 Resilience
+3:37 Scaling
+4:46 Proof

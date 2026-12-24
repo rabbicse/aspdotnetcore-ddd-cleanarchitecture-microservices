@@ -1,0 +1,16 @@
+I built a digital wallet as microservices, then I tried to break it.
+
+It started in May 2024 as one small KYC service. Today it is an open-source proof of concept: an architectural skeleton that runs end to end, not a finished product and not a bank. This 6-minute video is its system design.
+
+The test I like most: ten payments a second coming in, and I killed one of the three workers that check them. 63% of the payments after that did not even notice. The others waited for a new owner, 45 seconds at most. All 450 payments finished, and none was counted twice.
+
+How it stays safe: the services talk only through Kafka, every message goes out through an outbox and comes in through an inbox, and a saga releases the held money when the bank says no.
+
+Built with .NET 10, Go and Kafka, with a web app (Next.js) and a mobile app (Flutter). The money, the card gateway and the bank are fake, and everything was measured on one desktop computer.
+
+▶️ Watch (6 min): https://youtu.be/vWdNPD1XjgU
+💻 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+Questions and ideas are welcome in the comments.
+
+#systemdesign #microservices #dotnet #golang #kafka

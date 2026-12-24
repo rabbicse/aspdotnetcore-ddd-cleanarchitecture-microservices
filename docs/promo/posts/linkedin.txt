@@ -1,0 +1,29 @@
+How do you design a digital wallet that keeps going when a service dies, and grows when more people come?
+
+In May 2024 I made the first commit on that question: a single KYC service. Today it is an open-source proof of concept: an architectural skeleton that runs end to end, not a finished product. This video is its system design.
+
+Resilient:
+
+• Services talk to each other only through Kafka. If one is down, payments wait, and nothing is lost
+• An outbox, an inbox and idempotency keys: a message can arrive twice, but it counts once
+• Sagas that compensate: if the bank declines, the hold is released
+
+Scalable:
+
+• APIs that keep nothing in memory, and workers that share Kafka partitions
+• I measured it: one copy of the screening worker checked 87 payments a second, three copies 142. The fourth added nothing, because there are three partitions
+• My first try gave no speed-up at all. The video shows why
+
+Then I killed one of three workers with ten payments a second coming in. 63% of the payments after that did not notice. The others waited, 45 seconds at most. All 450 finished, none twice.
+
+Inside: 8 services in ASP.NET Core / .NET 10 and 3 in Go, DDD, Clean Architecture, CQRS, event sourcing, distributed caching on DistCache and sign-in on Chabi (two projects I wrote in Go), with web (Next.js) and mobile (Flutter) apps.
+
+To be clear: it is a proof of concept, not a product and not a bank. Some parts are still missing, the money, the card gateway and the bank are fake, and everything was measured on one desktop computer.
+
+Watch the 6-minute video: https://youtu.be/vWdNPD1XjgU
+
+The code is open source: link in the first comment.
+
+Which part would you have built differently?
+
+#systemdesign #microservices #dotnet #golang #kafka #ddd #eventsourcing

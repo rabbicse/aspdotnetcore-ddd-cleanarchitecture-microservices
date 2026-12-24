@@ -1,0 +1,1 @@
+system design, microservices, distributed systems, fault tolerance, chaos engineering, Apache Kafka, Kafka consumer group, idempotency, exactly once, outbox pattern, saga pattern, event driven architecture, .NET 10, ASP.NET Core, golang, PostgreSQL, k6 load testing, digital wallet, fintech, payment system, backend engineering, software architecture, system design interview

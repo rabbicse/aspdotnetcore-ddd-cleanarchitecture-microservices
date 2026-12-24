@@ -1,0 +1,6 @@
+System design of a digital wallet, in microservices. A proof of concept, not a product.
+
+I killed 1 of 3 workers under load. 63% of later payments didn't notice, the rest waited 45 s at most. 450 of 450 done, none twice.
+
+.NET 10, Go, Kafka. Open source:
+https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
