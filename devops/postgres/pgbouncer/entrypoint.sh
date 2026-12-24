@@ -22,6 +22,11 @@ set -eu
 : "${PGBOUNCER_READONLY_HOST:=}"
 : "${PGBOUNCER_READONLY_PORT:=5432}"
 : "${PGBOUNCER_READONLY_MAX_DB_CONNECTIONS:=20}"
+# Databases on other servers (Wallet's second shard, compose.shard.yml): space-separated "alias=host:port/dbname". The
+# role is the alias's service (its part before the first "_": wallet_02 and wallet_02_ro log in as "wallet"), which must
+# be one of PGBOUNCER_SERVICE_DATABASES, so userlist.txt already has its password; the remote server has the same role.
+: "${PGBOUNCER_REMOTE_DATABASES:=}"
+: "${PGBOUNCER_REMOTE_MAX_DB_CONNECTIONS:=20}"
 
 src=/opt/kyc-pgbouncer/pgbouncer.ini.template
 conf_dir=/etc/pgbouncer
@@ -62,6 +67,27 @@ if [ -n "$PGBOUNCER_READONLY_DATABASES" ]; then
   done
 fi
 
+for entry in $PGBOUNCER_REMOTE_DATABASES; do
+  alias="${entry%%=*}"; target="${entry#*=}"
+  host="${target%%:*}"; rest="${target#*:}"; port="${rest%%/*}"; dbname="${rest#*/}"
+  service="${alias%%_*}"
+  case "$alias$dbname" in
+    *[!a-z0-9_]*) echo "pgbouncer: invalid remote database '$entry' (alias=host:port/dbname)" >&2; exit 1 ;;
+  esac
+  case "$host$port" in
+    *[!a-z0-9.-]*) echo "pgbouncer: invalid remote database '$entry' (alias=host:port/dbname)" >&2; exit 1 ;;
+  esac
+  if [ "$entry" = "$alias" ] || [ "$target" = "$host" ] || [ "$rest" = "$port" ] || [ -z "$dbname" ]; then
+    echo "pgbouncer: invalid remote database '$entry' (alias=host:port/dbname)" >&2; exit 1
+  fi
+  case " $PGBOUNCER_SERVICE_DATABASES " in
+    *" $service "*) ;;
+    *) echo "pgbouncer: remote database '$alias' needs '$service' in PGBOUNCER_SERVICE_DATABASES (its role)" >&2; exit 1 ;;
+  esac
+  printf '%s = host=%s port=%s dbname=%s max_db_connections=%s\n' \
+    "$alias" "$host" "$port" "$dbname" "$PGBOUNCER_REMOTE_MAX_DB_CONNECTIONS" >> "$service_dbs"
+done
+
 sed \
   -e "s|@PGBOUNCER_DB_HOST@|${PGBOUNCER_DB_HOST}|g" \
   -e "s|@PGBOUNCER_DB_PORT@|${PGBOUNCER_DB_PORT}|g" \
@@ -82,5 +108,5 @@ printf '"%s" "%s"\n' "$PGBOUNCER_DB_USER" "$escaped_password" > "$conf_dir/userl
 cat "$service_users" >> "$conf_dir/userlist.txt"
 rm -f "$service_dbs" "$service_users"
 
-echo "pgbouncer: config rendered for databases '${PGBOUNCER_DB_NAME}${PGBOUNCER_SERVICE_DATABASES:+ $PGBOUNCER_SERVICE_DATABASES}' on ${PGBOUNCER_DB_HOST}:${PGBOUNCER_DB_PORT}${PGBOUNCER_READONLY_DATABASES:+, read-only '$PGBOUNCER_READONLY_DATABASES' (as <db>_ro) on ${PGBOUNCER_READONLY_HOST}:${PGBOUNCER_READONLY_PORT}}"
+echo "pgbouncer: config rendered for databases '${PGBOUNCER_DB_NAME}${PGBOUNCER_SERVICE_DATABASES:+ $PGBOUNCER_SERVICE_DATABASES}' on ${PGBOUNCER_DB_HOST}:${PGBOUNCER_DB_PORT}${PGBOUNCER_READONLY_DATABASES:+, read-only '$PGBOUNCER_READONLY_DATABASES' (as <db>_ro) on ${PGBOUNCER_READONLY_HOST}:${PGBOUNCER_READONLY_PORT}}${PGBOUNCER_REMOTE_DATABASES:+, remote '$PGBOUNCER_REMOTE_DATABASES'}"
 exec /usr/bin/pgbouncer "$conf_dir/pgbouncer.ini"
