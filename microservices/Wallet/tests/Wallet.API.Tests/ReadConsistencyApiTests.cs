@@ -50,6 +50,8 @@ public sealed class ReadConsistencyApiTests(ReadConsistencyApiTests.Factory fact
     [InlineData("0/1'; SELECT 1; --")]
     [InlineData("100000000/0")]
     [InlineData("0/1, 0/2")]
+    [InlineData("wallet:0/1, wallet:0/2")]
+    [InlineData("wallet:0/1,")]
     public async Task A_malformed_position_is_400_with_problem_details_and_waits_for_nothing(string value)
     {
         factory.Port.Reset();
@@ -80,6 +82,21 @@ public sealed class ReadConsistencyApiTests(ReadConsistencyApiTests.Factory fact
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(walletId, (await response.Content.ReadFromJsonAsync<WalletBody>())!.WalletId);
         Assert.Equal("0/16B3748", Assert.Single(factory.Port.Waits));
+    }
+
+    [Theory]
+    [InlineData(ReplicaWaitOutcome.Reached, 2)]
+    [InlineData(ReplicaWaitOutcome.TimedOut, 1)] // the first fallback sends the read to the primary: no second wait
+    public async Task A_read_after_writes_on_two_shards_waits_for_each_shards_position(ReplicaWaitOutcome outcome, int waits)
+    {
+        factory.Port.Reset(outcome);
+        var walletId = await OpenWalletAsync();
+        using var client = factory.CreateClient();
+
+        using var response = await GetAsync(client, $"/api/wallets/{walletId}", "wallet:0/16B3748, wallet_02:0/2A1F00");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new[] { "0/16B3748", "0/2A1F00" }[..waits], factory.Port.Waits);
     }
 
     [Fact]

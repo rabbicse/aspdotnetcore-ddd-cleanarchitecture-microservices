@@ -111,7 +111,8 @@ public sealed class StandbyMissTests : IAsyncLifetime
     {
         var reads = Store();
 
-        Assert.Empty(await reads.GetTransfersAsync(Guid.NewGuid(), 0, 10, CancellationToken.None));
+        Assert.Empty(await reads.GetSentTransfersAsync(Guid.NewGuid(), 10, CancellationToken.None));
+        Assert.Empty(await reads.GetReceivedTransfersAsync(Guid.NewGuid(), 10, CancellationToken.None));
         Assert.Empty(await reads.GetWithdrawalsAsync(Guid.NewGuid(), 0, 10, CancellationToken.None));
         Assert.Empty(await reads.GetLedgerAsync(Guid.NewGuid(), 10, CancellationToken.None));
         Assert.Equal(ReadSource.Replica, Route.Source);

@@ -425,8 +425,6 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_transfers_via_clearing")
                         .HasFilter("via_clearing");
 
-                    b.HasIndex("ToWalletId", "CreatedOn");
-
                     b.ToTable("transfers", (string)null);
                 });
 

@@ -81,7 +81,8 @@ public static class DependencyInjection
         services.AddDbContext<WalletDbContext>((provider, options) =>
             options.UseNpgsql(provider.GetRequiredService<ShardSession>().WriteConnection));
         services.AddScoped<Mehedi.Core.SharedKernel.IUnitOfWork, UnitOfWork>();
-        services.AddHealthChecks().AddDbContextCheck<WalletDbContext>("db", tags: ["ready"]);
+        // Readiness: every physical shard's primary answers (a shard down fails its customers' requests).
+        services.AddHealthChecks().AddCheck<ShardsHealthCheck>("db", tags: ["ready"]);
 
         // Integration events: staged in the write transaction (IOutbox), relayed to Kafka.
         services.AddOptions<OutboxOptions>().Bind(configuration.GetSection(OutboxSectionName));
@@ -392,5 +393,7 @@ public static class DependencyInjection
         services.AddSingleton<IShardTopology>(provider => provider.GetRequiredService<ShardMap>());
         services.RemoveAll<IWalletDirectory>();
         services.AddScoped<IWalletDirectory, ShardedWalletDirectory>();
+        services.RemoveAll<IWalletOwnerLookup>();
+        services.AddScoped<IWalletOwnerLookup, ShardedWalletOwnerLookup>();
     }
 }

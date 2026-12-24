@@ -29,7 +29,10 @@ public sealed record GetWalletByCustomerQuery(Guid CustomerId) : IRequest<Result
     public ShardKey ShardKey => ShardKey.ForCustomer(CustomerId);
 }
 
-/// <summary>The caller's own wallet (<c>GET /api/wallets/me</c>). Without a user (auth off) there is none: 404.</summary>
+/// <summary>
+/// The caller's own wallet (<c>GET /api/wallets/me</c>). Without a user (auth off) there is none: 404. Not routed: the
+/// owner id is not the shard key, so <see cref="IWalletOwnerLookup"/> asks every shard.
+/// </summary>
 public sealed record GetMyWalletQuery : IRequest<Result<WalletResponse>>;
 
 /// <summary>A wallet's ledger lines, newest first.</summary>
@@ -54,7 +57,7 @@ public sealed class GetLedgerQueryValidator : AbstractValidator<GetLedgerQuery>
         RuleFor(query => query.Limit).InclusiveBetween(1, GetLedgerQuery.MaxLimit);
 }
 
-public sealed class WalletQueryHandlers(IWalletReadStore reads, ICurrentCaller caller) :
+public sealed class WalletQueryHandlers(IWalletReadStore reads, ICurrentCaller caller, IWalletOwnerLookup owners) :
     IRequestHandler<GetWalletQuery, Result<WalletResponse>>,
     IRequestHandler<GetWalletByCustomerQuery, Result<WalletLookup>>,
     IRequestHandler<GetMyWalletQuery, Result<WalletResponse>>,
@@ -97,7 +100,7 @@ public sealed class WalletQueryHandlers(IWalletReadStore reads, ICurrentCaller c
             return Result<WalletResponse>.NotFound("There is no signed-in user, so there is no wallet of theirs.");
         }
 
-        var wallet = await reads.GetWalletByOwnerAsync(subject, cancellationToken).ConfigureAwait(false);
+        var wallet = await owners.FindLiveWalletAsync(subject, cancellationToken).ConfigureAwait(false);
         return wallet is null
             ? Result<WalletResponse>.NotFound("You have no wallet (yet). It opens when KYC verifies you.")
             : Result<WalletResponse>.Success(WalletResponse.From(wallet));

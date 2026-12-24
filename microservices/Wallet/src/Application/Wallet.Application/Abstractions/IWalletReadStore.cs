@@ -32,10 +32,17 @@ public interface IWalletReadStore
     Task<Transfer?> GetTransferAsync(Guid transferId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The transfers <paramref name="walletId"/> sent or received, newest first (then by id), skipping
-    /// <paramref name="offset"/> and returning at most <paramref name="limit"/>.
+    /// The newest <paramref name="count"/> transfers <paramref name="walletId"/> sent (newest first, then by id). They
+    /// are on the sender's shard, which is the wallet's.
     /// </summary>
-    Task<IReadOnlyList<Transfer>> GetTransfersAsync(Guid walletId, int offset, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<Transfer>> GetSentTransfersAsync(Guid walletId, int count, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The receipts of the newest <paramref name="count"/> transfers that reached <paramref name="walletId"/> (credited
+    /// or refused, newest decision first, then by id). A receipt is written on the recipient's shard by the credit,
+    /// wherever the sender lives (docs/design/11-postgres-sharding-plan.md, section 5), so this is a local read too.
+    /// </summary>
+    Task<IReadOnlyList<TransferReceipt>> GetReceivedTransfersAsync(Guid walletId, int count, CancellationToken cancellationToken);
 
     Task<TopUp?> GetTopUpAsync(Guid topUpId, CancellationToken cancellationToken);
 

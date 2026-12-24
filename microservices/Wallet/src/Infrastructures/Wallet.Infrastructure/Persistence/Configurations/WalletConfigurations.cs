@@ -186,9 +186,9 @@ internal sealed class TransferConfiguration : IEntityTypeConfiguration<Transfer>
             .HasDatabaseName("IX_transfers_via_clearing")
             .HasFilter("via_clearing");
 
-        // A wallet's transfer history (GET /api/wallets/{id}/transfers), newest first, one index per direction.
+        // A wallet's sent transfers (GET /api/wallets/{id}/transfers), newest first. The received ones are listed from
+        // transfer_receipts on the recipient's shard (S2), so to_wallet_id has no index: the recipient may live elsewhere.
         builder.HasIndex(transfer => new { transfer.FromWalletId, transfer.CreatedOn });
-        builder.HasIndex(transfer => new { transfer.ToWalletId, transfer.CreatedOn });
 
         builder.Ignore(transfer => transfer.IsFinished);
         builder.Ignore(transfer => transfer.DomainEvents);

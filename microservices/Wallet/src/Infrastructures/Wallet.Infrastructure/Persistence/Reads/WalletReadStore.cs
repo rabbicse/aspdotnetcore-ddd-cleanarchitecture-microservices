@@ -60,16 +60,26 @@ internal sealed class WalletReadStore(Func<DbContext> pickContext, StandbyMissFa
         FindAsync("transfer", context =>
             context.Set<Transfer>().AsNoTracking().SingleOrDefaultAsync(transfer => transfer.Id == transferId, cancellationToken));
 
-    // Indexes IX_transfers_from_wallet_id_created_on and IX_transfers_to_wallet_id_created_on (one per direction).
-    public async Task<IReadOnlyList<Transfer>> GetTransfersAsync(
-        Guid walletId, int offset, int limit, CancellationToken cancellationToken) =>
+    // Index IX_transfers_from_wallet_id_created_on.
+    public async Task<IReadOnlyList<Transfer>> GetSentTransfersAsync(Guid walletId, int count, CancellationToken cancellationToken) =>
         await Context.Set<Transfer>()
             .AsNoTracking()
-            .Where(transfer => transfer.FromWalletId == walletId || transfer.ToWalletId == walletId)
+            .Where(transfer => transfer.FromWalletId == walletId)
             .OrderByDescending(transfer => transfer.CreatedOn)
             .ThenByDescending(transfer => transfer.Id)
-            .Skip(offset)
-            .Take(limit)
+            .Take(count)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+    // Index IX_transfer_receipts_recipient_wallet_id_decided_on. The receipt is the recipient's side of the transfer, on
+    // the recipient's shard (the transfer itself is on the sender's, which may be another database).
+    public async Task<IReadOnlyList<TransferReceipt>> GetReceivedTransfersAsync(Guid walletId, int count, CancellationToken cancellationToken) =>
+        await Context.Set<TransferReceipt>()
+            .AsNoTracking()
+            .Where(receipt => receipt.RecipientWalletId == walletId)
+            .OrderByDescending(receipt => receipt.DecidedOn)
+            .ThenByDescending(receipt => receipt.Id)
+            .Take(count)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
