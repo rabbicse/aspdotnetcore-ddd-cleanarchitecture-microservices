@@ -1,0 +1,58 @@
+Four YouTube Shorts, made from the films (docs/promo/shorts/vs-*-1080p.mp4 or -4k.mp4, 9:16, under a minute).
+Copy one block per Short. Under "Related video", pick the 6-minute film (or the 35-minute one once it is up).
+
+==================== vs-kill ====================
+TITLE:
+I killed 1 of 3 workers mid-payment. System design of a digital wallet #Shorts
+
+DESCRIPTION:
+Ten payments a second, three Kafka workers, and I kill one with kill -9. 63% of the payments after that did not notice. The rest waited 45 seconds at most. 450 of 450 finished, none lost, none counted twice.
+
+Measured on one desktop computer. A proof of concept, the money is fake.
+
+The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+#systemdesign #microservices #kafka #distributedsystems #dotnet
+
+==================== vs-fifty ====================
+TITLE:
+50 identical payments at the same instant. How many went through? #Shorts
+
+DESCRIPTION:
+Fifty requests, the same idempotency key, the same 1,000 taka, all at once. 45 got the same answer back, 5 were told to try again, and exactly one transfer exists. The key is saved in the same transaction as the payment.
+
+Measured on one desktop computer. A proof of concept, the money is fake.
+
+The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+#systemdesign #idempotency #microservices #backend #dotnet
+
+==================== vs-scale ====================
+TITLE:
+The 4th copy of my worker added nothing. Here's why #Shorts
+
+DESCRIPTION:
+600 payments waiting. One copy of the screening worker checks 87 a second, two copies 107, three copies 142, and the fourth adds nothing: the topic has three Kafka partitions, so three workers is the ceiling.
+
+Measured on one desktop computer. A proof of concept, the money is fake.
+
+The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+#systemdesign #kafka #scalability #microservices #distributedsystems
+
+==================== vs-outbox ====================
+TITLE:
+The bug in most event-driven demos, and the fix: outbox + inbox #Shorts
+
+DESCRIPTION:
+Save the data, then send the message: if the process dies in between, the money moved and no other service hears about it. The outbox saves the change and its message in one transaction. The inbox remembers every message id, so a message that arrives twice counts once. Twenty copies of one real event changed nothing.
+
+A proof of concept, the money is fake.
+
+The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+#systemdesign #eventdriven #kafka #microservices #softwarearchitecture

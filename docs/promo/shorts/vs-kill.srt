@@ -1,0 +1,48 @@
+1
+00:00:00,300 --> 00:00:03,426
+Ten payments a second are coming into my digital wallet.
+
+2
+00:00:03,986 --> 00:00:08,997
+Three copies of a worker check them. Kafka gives each one its own partition.
+
+3
+00:00:09,557 --> 00:00:13,709
+Now I kill one of them, with kill minus nine. No goodbye.
+
+4
+00:00:15,133 --> 00:00:18,728
+Every dot is one payment. Higher means it took longer.
+
+5
+00:00:19,288 --> 00:00:23,069
+Almost two thirds of the payments after the kill did not notice anything.
+
+6
+00:00:23,629 --> 00:00:26,168
+The rest waited, forty-five seconds at most,
+
+7
+00:00:26,168 --> 00:00:29,976
+until Kafka gave their partition to a worker that was still alive.
+
+8
+00:00:31,400 --> 00:00:33,915
+All four hundred and fifty payments finished.
+
+9
+00:00:34,475 --> 00:00:39,511
+None was lost, because Kafka kept the messages. And none was counted twice,
+
+10
+00:00:39,511 --> 00:00:41,995
+because the inbox remembers every id.
+
+11
+00:00:43,433 --> 00:00:47,573
+The full system design is thirty-five minutes long, on my channel.
+
+12
+00:00:47,573 --> 00:00:49,768
+And all of the code is open source.
+

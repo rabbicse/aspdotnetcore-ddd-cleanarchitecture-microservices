@@ -129,5 +129,29 @@
   "o1": ["One transfer, {green|traced}", "{blue|Screening} · {blue|audit} · {blue|analytics} · {blue|accounting}", "Money moves at {green|~1 s}", "{blue|Live update} · {green|2} emails", "{green|10} processes · {green|one trace}"],
   "recap": ["Down → {blue|Kafka} · died → {blue|outbox}", "Twice → {green|counted once}", "{blue|Saga} holds the money · more people → {green|copies}", "Where is my payment? {green|Show them}"],
   "end": ["{blue|Proof of concept} · {green|open source}", "Read it · run it · {green|break it}", "The full tour: {green|35 minutes}"]
+ },
+ "vs-kill": {
+  "k1": ["{blue|10 payments} a second", "3 workers · {blue|one partition} each", "{blue|kill −9} · no goodbye"],
+  "k2": ["One dot · {blue|one payment}", "{green|63%} didn’t notice", "The rest waited · {blue|45 s} at most"],
+  "k3": ["{green|450 of 450} finished", "{green|None lost} · {green|none twice}"],
+  "end": ["Full system design · {blue|35 min} · {green|open source}"]
+ },
+ "vs-fifty": {
+  "f1": ["{blue|50 payments} · same instant", "{blue|Same key} · how many go through?"],
+  "f2": ["{green|45} same answer · {blue|5} try again", "Exactly {green|one transfer}"],
+  "f3": ["Key saved in {green|one transaction}", "{green|Saved answer}, or {blue|try again}"],
+  "end": ["Full system design · {blue|35 min} · {green|open source}"]
+ },
+ "vs-scale": {
+  "s1": ["{blue|600 payments} waiting", "{blue|87} → {blue|107} → {green|142} a second", "Copy 4 adds {blue|nothing}"],
+  "s2": ["{blue|3 partitions} · one per worker", "Worker 4 · {blue|nothing to read}", "Partitions are the {green|ceiling}"],
+  "s3": ["One transfer · {green|one partition} · in order", "Then copy the {blue|next limit}"],
+  "end": ["Full system design · {blue|35 min} · {green|open source}"]
+ },
+ "vs-outbox": {
+  "o1": ["Save, {blue|then} send", "Crash in between · {blue|nobody hears}"],
+  "o2": ["Change + message · {green|one transaction}", "A {blue|relay} sends it to Kafka", "Late, but {green|never lost}"],
+  "o3": ["Remember every id · {blue|the inbox}", "{blue|20 copies} · {green|nothing changed}"],
+  "end": ["Full system design · {blue|35 min} · {green|open source}"]
  }
 }

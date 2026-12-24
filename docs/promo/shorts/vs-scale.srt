@@ -1,0 +1,48 @@
+1
+00:00:00,300 --> 00:00:05,265
+Six hundred payments are waiting. How many can one worker check per second?
+
+2
+00:00:05,825 --> 00:00:11,451
+One copy checks eighty-seven. Two copies, a hundred and seven. Three copies,
+
+3
+00:00:11,451 --> 00:00:13,227
+a hundred and forty-two.
+
+4
+00:00:13,787 --> 00:00:16,987
+And the fourth copy adds nothing. Here is why.
+
+5
+00:00:18,400 --> 00:00:22,399
+The topic has three partitions, and Kafka gives each worker its own.
+
+6
+00:00:22,959 --> 00:00:26,519
+A fourth worker gets nothing to read. It just waits.
+
+7
+00:00:27,079 --> 00:00:30,768
+So the number of partitions is the ceiling. Decide it early.
+
+8
+00:00:32,199 --> 00:00:37,765
+All messages about one transfer land in the same partition, so they stay in order.
+
+9
+00:00:37,765 --> 00:00:40,276
+Start a copy, and Kafka shares again.
+
+10
+00:00:40,836 --> 00:00:44,419
+Then the next service becomes the limit, and you copy that one too.
+
+11
+00:00:45,833 --> 00:00:49,973
+The full system design is thirty-five minutes long, on my channel.
+
+12
+00:00:49,973 --> 00:00:52,168
+And all of the code is open source.
+

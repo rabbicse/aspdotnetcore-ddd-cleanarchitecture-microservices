@@ -4,12 +4,14 @@
 #   CAP=... WORK=... docs/promo/film/build.sh long|short              # everything
 #   CAP=... WORK=... docs/promo/film/build.sh long sound|video|mux    # one step; "video" continues where it stopped
 #   PARTS=24 JOBS=3 : number of frame ranges, and how many are rendered at the same time
+#   vs-kill|vs-fifty|vs-scale|vs-outbox : the vertical YouTube Shorts (vkit.mjs, 1080×1920) -> ../shorts/<name>-{4k,1080p}.mp4; no screen recordings needed (CAP can be any folder)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 film="${1:?long or short}" step="${2:-all}"
 export WORK="${WORK:-$(mktemp -d)}" CAP="${CAP:?set CAP to the screen recordings}" film
 PARTS="${PARTS:-24}" JOBS="${JOBS:-3}" seg="$WORK/seg-$film"
-[[ $film == long ]] && out=../digital-wallet-full-30min || out=../digital-wallet-short
+case $film in long) out=../digital-wallet-full-30min;; short) out=../digital-wallet-short;; *) mkdir -p ../shorts; out=../shorts/$film;; esac
+[[ $film == vs-* ]] && small=1080:1920 || small=1920:1080   # vs-*: vertical Shorts
 
 if [[ $step == all || $step == sound ]]; then
   node voice.mjs "$film"; node music.mjs "$film"
@@ -34,5 +36,5 @@ if [[ $step == all || $step == mux ]]; then
   for f in "$seg"/[0-9]*.mp4; do echo "file '$f'"; done > "$seg/list.txt"
   [[ $(wc -l < "$seg/list.txt") -eq $(wc -l < "$seg/ranges") ]] || { echo "some parts are missing: run the video step again" >&2; exit 1; }
   ffmpeg -v error -y -f concat -safe 0 -i "$seg/list.txt" -i "$WORK/master-$film.wav" -map 0:v -map 1:a -c:v copy -c:a aac -b:a 256k -shortest -movflags +faststart "$out-4k.mp4"
-  ffmpeg -v error -y -i "$out-4k.mp4" -vf scale=1920:1080:flags=lanczos -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -c:a copy -movflags +faststart "$out-1080p.mp4"
+  ffmpeg -v error -y -i "$out-4k.mp4" -vf scale=$small:flags=lanczos -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -c:a copy -movflags +faststart "$out-1080p.mp4"
 fi

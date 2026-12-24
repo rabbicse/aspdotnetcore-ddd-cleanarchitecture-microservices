@@ -1,0 +1,52 @@
+1
+00:00:00,300 --> 00:00:04,011
+Most event-driven demos save the data, and then send the message.
+
+2
+00:00:04,571 --> 00:00:07,832
+If the process dies between those two lines, the money moved,
+
+3
+00:00:07,832 --> 00:00:10,024
+and no other service ever hears about it.
+
+4
+00:00:11,466 --> 00:00:15,883
+The fix: save the change and its message in the same transaction.
+
+5
+00:00:15,883 --> 00:00:17,174
+That is the outbox.
+
+6
+00:00:17,734 --> 00:00:21,074
+A small relay sends the message to Kafka a moment later.
+
+7
+00:00:21,634 --> 00:00:25,897
+If the relay dies, the row is still there. The message can be late,
+
+8
+00:00:25,897 --> 00:00:27,424
+but it cannot disappear.
+
+9
+00:00:28,866 --> 00:00:34,407
+But a late message can arrive twice. So the receiver remembers every message id.
+
+10
+00:00:34,407 --> 00:00:35,653
+That is the inbox.
+
+11
+00:00:36,213 --> 00:00:40,238
+I sent twenty copies of one real event. Nothing changed.
+
+12
+00:00:41,666 --> 00:00:45,806
+The full system design is thirty-five minutes long, on my channel.
+
+13
+00:00:45,806 --> 00:00:48,002
+And all of the code is open source.
+

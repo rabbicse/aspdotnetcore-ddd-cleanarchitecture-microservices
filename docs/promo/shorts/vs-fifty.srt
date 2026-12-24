@@ -1,0 +1,40 @@
+1
+00:00:00,300 --> 00:00:03,221
+I pressed pay fifty times, at the same instant.
+
+2
+00:00:03,781 --> 00:00:09,338
+Same idempotency key, same thousand taka. How many payments go through?
+
+3
+00:00:10,766 --> 00:00:15,230
+Forty-five got the same answer back. Five were told to try again.
+
+4
+00:00:15,790 --> 00:00:20,582
+And there was exactly one transfer. A thousand taka moved, once.
+
+5
+00:00:22,000 --> 00:00:26,496
+Every payment carries a key. The first request saves it, with the result,
+
+6
+00:00:26,496 --> 00:00:27,975
+in the same transaction.
+
+7
+00:00:28,535 --> 00:00:31,494
+A copy that comes later gets the saved answer back.
+
+8
+00:00:31,494 --> 00:00:35,903
+A copy that comes while the first one is still running is told to try again.
+
+9
+00:00:37,333 --> 00:00:41,473
+The full system design is thirty-five minutes long, on my channel.
+
+10
+00:00:41,473 --> 00:00:43,668
+And all of the code is open source.
+
