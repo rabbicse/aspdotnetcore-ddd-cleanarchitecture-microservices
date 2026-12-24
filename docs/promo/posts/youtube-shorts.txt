@@ -16,6 +16,9 @@ Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservi
 
 #systemdesign #microservices #kafka #distributedsystems #dotnet
 
+TAGS (paste into YouTube Studio > Show more > Tags):
+system design,digital wallet,microservices,kafka,dotnet,.net 10,golang,distributed systems,software architecture,backend,shorts,fault tolerance,resilience,kafka consumer group,rebalancing,chaos engineering,payment system design,idempotency,no duplicate payments,system design interview
+
 ==================== vs-fifty ====================
 TITLE:
 50 identical payments at the same instant. How many went through? #Shorts
@@ -30,6 +33,9 @@ The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 #systemdesign #idempotency #microservices #backend #dotnet
+
+TAGS (paste into YouTube Studio > Show more > Tags):
+system design,digital wallet,microservices,kafka,dotnet,.net 10,golang,distributed systems,software architecture,backend,shorts,idempotency,idempotency key,duplicate payments,race condition,concurrency,double spending,payment system design,api design,system design interview
 
 ==================== vs-scale ====================
 TITLE:
@@ -46,6 +52,9 @@ Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservi
 
 #systemdesign #kafka #scalability #microservices #distributedsystems
 
+TAGS (paste into YouTube Studio > Show more > Tags):
+system design,digital wallet,microservices,kafka,dotnet,.net 10,golang,distributed systems,software architecture,backend,shorts,scalability,horizontal scaling,kafka partitions,kafka consumer group,scale out,throughput,load testing,performance,system design interview
+
 ==================== vs-outbox ====================
 TITLE:
 The bug in most event-driven demos, and the fix: outbox + inbox #Shorts
@@ -60,3 +69,6 @@ The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 #systemdesign #eventdriven #kafka #microservices #softwarearchitecture
+
+TAGS (paste into YouTube Studio > Show more > Tags):
+system design,digital wallet,microservices,kafka,dotnet,.net 10,golang,distributed systems,software architecture,backend,shorts,transactional outbox,outbox pattern,inbox pattern,event driven architecture,saga pattern,reliable messaging,dual write problem,at least once delivery,system design interview
