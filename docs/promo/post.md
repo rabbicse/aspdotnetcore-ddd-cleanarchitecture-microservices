@@ -2,7 +2,7 @@
 
 To paste, copy from the plain-text files in [posts/](posts/) (one per post, `•` bullets, YouTube title, description and tags apart): LinkedIn, Facebook, X and YouTube show text as typed, so the Markdown here would show up as `-` and `**`. Keep this file and those in step.
 
-- **YouTube, main video:** `digital-wallet-full-30min-4k.mp4` (35:24), subtitles `digital-wallet-full-30min.srt`.
+- **YouTube, main video:** `digital-wallet-full-30min-4k.mp4` (35:24), subtitles `digital-wallet-full-30min.srt`. On YouTube: https://youtu.be/ORz2db3ZdAg
 - **YouTube short version, LinkedIn, Facebook, X:** `digital-wallet-short-4k.mp4` or `-1080p.mp4` (5:48), subtitles `digital-wallet-short.srt`. On YouTube: https://youtu.be/vWdNPD1XjgU
 
 ## LinkedIn
@@ -75,6 +75,7 @@ https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 Every number in the video was measured on one desktop computer (Intel i7-4790). For the second scaling round, the services that the test did not need were switched off. The money, the card gateway, the bank and the sanctions list are fake.
 
+The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 DistCache: https://github.com/rabbicse/distcache
 Chabi: https://github.com/rabbicse/chabi
@@ -103,6 +104,7 @@ Chabi: https://github.com/rabbicse/chabi
 
 **Description:** Six minutes of system design: a digital wallet in microservices that can grow, and that keeps going when something breaks. The requirements, the whole system, outbox, inbox and saga, fifty identical payments at once, a service that goes down in the middle of a payment, one to four copies of a worker, and one payment traced across ten processes. It is a proof of concept, not a finished product, and the money is fake.
 
+The full 35-minute version: https://youtu.be/ORz2db3ZdAg
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 0:00 The idea and the requirements

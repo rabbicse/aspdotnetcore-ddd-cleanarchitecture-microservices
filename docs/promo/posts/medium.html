@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>Medium post</title><style>body{max-width:720px;margin:40px auto;font:20px/1.6 Georgia,serif;padding:0 20px}h1,h2{font-family:system-ui}</style>
 <h1>I built a digital wallet in microservices, then tried to break it</h1>
 <p><em>The system design of a scalable, resilient wallet in .NET 10, Go and Kafka: what held, what didn't, and the numbers I measured.</em></p>
-<p><a href="https://youtu.be/vWdNPD1XjgU">https://youtu.be/vWdNPD1XjgU</a></p>
+<p><a href="https://youtu.be/ORz2db3ZdAg">https://youtu.be/ORz2db3ZdAg</a></p>
 <p>Most microservices examples stop exactly where the hard part begins. They show a few services and a message broker, and they never show the message that arrives twice, the process that dies between two lines of code, or the bank that simply does not answer.</p>
 <p>So in May 2024 I started with one service and one question: what does a real one look like? It grew into eight services in ASP.NET Core, three in Go, a Next.js web app and a Flutter mobile app. It is open source, and it is a <strong>proof of concept</strong>: an architectural skeleton that runs end to end, not a finished product. The money, the card gateway, the bank and the sanctions list are fake. The engineering problems are real.</p>
 <p>Every number in this post was measured on one old desktop computer (an Intel i7-4790).</p>
@@ -47,4 +47,5 @@
 <ul><li>1,485 fast .NET tests and 99 Go tests, none failing; integration tests on real databases in containers.</li><li>Nine end-to-end tests that play the whole story against the complete system, in 24 seconds, and check that every wallet's ledger adds up to its balance.</li><li>A k6 load test on KYC: 19,000 requests, none failed, 95% of reads under 8 ms.</li></ul>
 <h2>Honestly</h2>
 <p>It is a lot to run. For a small team, one well-built application is usually a better start. Some parts are still missing, and everything was measured on one desktop, not a cluster. But the patterns are real, and you do not have to take all of them. <strong>Start with an outbox.</strong> That alone will save you a bad night.</p>
-<p>The code, with a four-line quick start, is on GitHub: <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices">rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices</a>. The film above is the six-minute version. If it helps you, leave a star, or better, open an issue and tell me what you would have done differently.</p>
+<p>The code, with a four-line quick start, is on GitHub: <a href="https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices">rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices</a>. The film above is the full 35-minute tour; if you only have six minutes, watch <a href="https://youtu.be/vWdNPD1XjgU">the short version</a>. If it helps you, leave a star, or better, open an issue and tell me what you would have done differently.</p>
+<hr>

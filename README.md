@@ -12,6 +12,10 @@
   </picture>
 </p>
 
+<p align="center">
+  ▶️ <b>Watch the system design on YouTube:</b> <a href="https://youtu.be/ORz2db3ZdAg">the full film (35 min)</a> · <a href="https://youtu.be/vWdNPD1XjgU">the short version (6 min)</a>
+</p>
+
 > [!NOTE]
 > This is a **proof of concept**: an architectural skeleton that runs end to end, not a finished product. The money, the
 > card gateway, the bank and the sanctions list are fake.

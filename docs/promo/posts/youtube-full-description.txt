@@ -2,6 +2,7 @@ The system design of an open-source digital wallet, from the requirements to the
 
 Every number in the video was measured on one desktop computer (Intel i7-4790). For the second scaling round, the services that the test did not need were switched off. The money, the card gateway, the bank and the sanctions list are fake.
 
+The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 DistCache: https://github.com/rabbicse/distcache
 Chabi: https://github.com/rabbicse/chabi

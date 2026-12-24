@@ -1,5 +1,5 @@
 Four YouTube Shorts, made from the films (docs/promo/shorts/vs-*-1080p.mp4 or -4k.mp4, 9:16, under a minute).
-Copy one block per Short. Under "Related video", pick the 6-minute film (or the 35-minute one once it is up).
+Copy one block per Short. Under "Related video", pick the 35-minute film or the 6-minute one.
 
 ==================== vs-kill ====================
 TITLE:
@@ -10,7 +10,8 @@ Ten payments a second, three Kafka workers, and I kill one with kill -9. 63% of 
 
 Measured on one desktop computer. A proof of concept, the money is fake.
 
-The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+The full system design (35 min): https://youtu.be/ORz2db3ZdAg
+The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 #systemdesign #microservices #kafka #distributedsystems #dotnet
@@ -24,7 +25,8 @@ Fifty requests, the same idempotency key, the same 1,000 taka, all at once. 45 g
 
 Measured on one desktop computer. A proof of concept, the money is fake.
 
-The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+The full system design (35 min): https://youtu.be/ORz2db3ZdAg
+The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 #systemdesign #idempotency #microservices #backend #dotnet
@@ -38,7 +40,8 @@ DESCRIPTION:
 
 Measured on one desktop computer. A proof of concept, the money is fake.
 
-The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+The full system design (35 min): https://youtu.be/ORz2db3ZdAg
+The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 #systemdesign #kafka #scalability #microservices #distributedsystems
@@ -52,7 +55,8 @@ Save the data, then send the message: if the process dies in between, the money 
 
 A proof of concept, the money is fake.
 
-The 6-minute system design: https://youtu.be/vWdNPD1XjgU
+The full system design (35 min): https://youtu.be/ORz2db3ZdAg
+The 6-minute version: https://youtu.be/vWdNPD1XjgU
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 #systemdesign #eventdriven #kafka #microservices #softwarearchitecture

@@ -2,8 +2,8 @@
 
 *The system design of a scalable, resilient wallet in .NET 10, Go and Kafka: what held, what didn't, and the numbers I measured.*
 
-<!-- Medium: a YouTube link alone on its line becomes a player. Swap in the 35-minute film once it is up, and move the six-minute link to the end. -->
-https://youtu.be/vWdNPD1XjgU
+<!-- Medium: a YouTube link alone on its line becomes a player. -->
+https://youtu.be/ORz2db3ZdAg
 
 Most microservices examples stop exactly where the hard part begins. They show a few services and a message broker, and they never show the message that arrives twice, the process that dies between two lines of code, or the bank that simply does not answer.
 
@@ -110,7 +110,7 @@ The most useful alert is not on errors: it is the age of the oldest message in t
 
 It is a lot to run. For a small team, one well-built application is usually a better start. Some parts are still missing, and everything was measured on one desktop, not a cluster. But the patterns are real, and you do not have to take all of them. **Start with an outbox.** That alone will save you a bad night.
 
-The code, with a four-line quick start, is on GitHub: [rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices). The film above is the six-minute version; the full 35-minute tour is here: [YouTube: the 35-minute film]. If it helps you, leave a star, or better, open an issue and tell me what you would have done differently.
+The code, with a four-line quick start, is on GitHub: [rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices](https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices). The film above is the full 35-minute tour; if you only have six minutes, watch [the short version](https://youtu.be/vWdNPD1XjgU). If it helps you, leave a star, or better, open an issue and tell me what you would have done differently.
 
 ---
 
