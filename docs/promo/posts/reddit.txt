@@ -1,0 +1,80 @@
+REDDIT: three posts, one per subreddit, a few days apart (the same text in several places at once gets flagged as spam).
+Post them as text posts, not link posts. In the editor, click "Switch to Markdown" (or "Markdown mode") before pasting, so the lists and bold keep their shape.
+Read each subreddit's rules first; some allow self-promotion only on a given day or with a flair. Stay and answer comments: Reddit punishes post-and-leave.
+
+==================== r/dotnet ====================
+TITLE:
+I built a digital wallet as .NET 10 microservices (DDD, CQRS, event sourcing, outbox/inbox, sagas) and then tried to break it
+
+BODY:
+It started in 2024 as one KYC service to learn what "real" event-driven .NET looks like, and grew into an open-source proof of concept: 8 ASP.NET Core services and 3 small Go services that talk only through Kafka. It is an architectural skeleton, not a product, and the money is fake.
+
+The .NET side:
+
+- **Clean Architecture + DDD** in every service: the domain has no outside dependencies (an architecture test fails if it gets one), aggregates decide, value objects validate themselves, and every aggregate has a version for optimistic concurrency.
+- **KYC is event-sourced** on EventStoreDB, with CQRS read models in MongoDB and Elasticsearch, and a distributed cache in front.
+- **Outbox and inbox** on every service, on EF Core and PostgreSQL (through PgBouncer in transaction mode). Sending one event 20 more times changed nothing.
+- **Sagas**: a transfer places a hold, waits for screening, then captures or releases. A bank timeout is "unknown", never "failed".
+- **Idempotency keys** on every creating POST: 50 identical requests at once gave exactly one transfer.
+- **YARP** as the gateway, **OpenTelemetry** traces that cross Kafka (one transfer: 58 spans in 10 processes), central package management, and Testcontainers for integration tests. 1,485 fast tests.
+- No MediatR: I use a small MediatR-style mediator of my own, so there is no licence key.
+
+Then the tests that interested me most: kill one of three workers under load (450 of 450 payments finished, none twice), and run one to four copies of a worker (87, 107, 142 a second, then flat at four, because there are three partitions).
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+35-minute walkthrough: https://youtu.be/ORz2db3ZdAg (6-minute version: https://youtu.be/vWdNPD1XjgU)
+
+Measured on one desktop, so the numbers are relative. Questions and criticism welcome, especially on the saga and idempotency parts.
+
+==================== r/softwarearchitecture ====================
+TITLE:
+System design of a digital wallet, built and then broken on purpose: what held and what didn't
+
+BODY:
+I designed a digital wallet as microservices and then tested the design instead of trusting the diagram. It is open source and a proof of concept (fake money, fake bank), but every number below was measured.
+
+**The requirements:** money never disappears or moves twice; when a service is down a payment may wait but must not get lost; more load means more copies, not a rewrite; "where is my payment?" always has an answer.
+
+**The decisions:**
+
+- **Services talk only through Kafka.** No service calls another directly, so one service's bad day does not become everyone's.
+- **A database per service**, each with its own login.
+- **Outbox + inbox** everywhere: a message can be late or arrive twice, but never disappear, and a duplicate changes nothing.
+- **Both saga styles:** opening a wallet is choreography (nobody gives orders); a transfer is orchestrated by Wallet with a hold that is captured or released.
+- **A timeout is not a failure.** If the bank does not answer, Payout asks again with the same key until it gets a real answer, instead of refunding and risking a double payment.
+- **Idempotency at three doors:** requests carry a key, messages carry an id, and the bank is asked with the same key.
+
+**What the tests said:**
+
+- Killed one of three workers under ten payments a second: 63% of later payments did not notice, the rest waited at most 45 s. 450 of 450 finished, none twice.
+- 50 identical requests at the same instant: exactly one transfer.
+- Scaling a worker from one copy to four: 87, 107, 142 a second, then flat, because the topic has three partitions. My first attempt did not scale at all: Kafka assigns partitions by number, not traffic, and the single machine was already at full CPU.
+- The most useful alert turned out to be the age of the oldest outbox message, not error counts: the dangerous failures are the quiet ones.
+
+**The honest part:** it is a lot to run, and for most teams a modular monolith with an outbox is the better start.
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+Walkthrough (35 min): https://youtu.be/ORz2db3ZdAg, or the 6-minute version: https://youtu.be/vWdNPD1XjgU
+
+What would you have done differently?
+
+==================== r/microservices ====================
+TITLE:
+I killed 1 of 3 workers mid-payment: failure tests on an open-source digital wallet in microservices
+
+BODY:
+An open-source proof of concept of a digital wallet: 8 .NET services and 3 Go services, Kafka only between them, an outbox and an inbox on every service, sagas for transfers and payouts. Fake money, real failure tests:
+
+- **Kill a worker under load.** Three workers, ten payments a second, kill -9 one of them and do not restart it. 63% of later payments did not notice; the rest waited at most 45 s for the rebalance. 450 of 450 finished, none counted twice.
+- **Stop the screening worker** and send transfers anyway: accepted, money on hold, no errors. All five finished 3.4 s after it came back.
+- **Kill the wallet worker mid-transfer:** the uncommitted work rolled back, the message stayed in Kafka, and the money moved exactly once, 39 s later.
+- **Replay an event 20 times:** balances and ledger unchanged, thanks to the inbox.
+- **50 identical requests at once:** exactly one transfer.
+- **Scale a worker 1 to 4 copies:** 87, 107, 142 a second, then flat, because the topic has three partitions.
+
+All measured on one desktop computer, so treat the numbers as relative.
+
+Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+Walkthrough (35 min): https://youtu.be/ORz2db3ZdAg (6-minute version: https://youtu.be/vWdNPD1XjgU)
+
+Which failure would you test next?

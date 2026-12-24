@@ -120,3 +120,9 @@ Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservi
 3:00 Resilience
 3:37 Scaling
 4:46 Proof
+
+## Hacker News, Reddit, dev.to
+
+- **Hacker News:** [posts/hackernews.txt](posts/hackernews.txt): a Show HN title, the GitHub link as URL, and a first comment to post yourself right away.
+- **Reddit:** [posts/reddit.txt](posts/reddit.txt): one text post each for r/dotnet, r/softwarearchitecture and r/microservices, a few days apart, pasted in Markdown mode.
+- **dev.to:** [posts/devto.md](posts/devto.md): the Medium article with dev.to front matter, the 35-minute film embedded and a cover image. On dev.to, choose Create Post, switch the editor to Markdown, and paste the whole file. It starts as a draft (`published: false`). If the Medium article is already out, add `canonical_url: <its URL>` to the front matter so search engines count Medium as the original.

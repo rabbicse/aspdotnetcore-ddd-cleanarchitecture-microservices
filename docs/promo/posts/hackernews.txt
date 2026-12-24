@@ -1,0 +1,27 @@
+HACKER NEWS: Show HN
+Submit at https://news.ycombinator.com/submit. Put the GitHub link in URL and leave Text empty; post the comment below yourself right after it appears.
+Best time: a weekday morning, US Eastern time. Answer every comment in the first two hours; do not ask anyone to upvote.
+
+TITLE (76 of 80 characters):
+Show HN: A digital wallet in .NET and Go microservices that I tried to break
+
+URL:
+https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
+
+FIRST COMMENT:
+I started this in 2024 as a single KYC service, to learn what an event-driven system looks like once the hard parts are in. It grew into a proof of concept of a digital wallet: 8 ASP.NET Core services and 3 Go services that talk only through Kafka, a PostgreSQL database per service behind PgBouncer, a Next.js web app and a Flutter app. The money, the card gateway, the bank and the sanctions list are fake.
+
+The parts I think are worth a look:
+
+- An outbox and an inbox on every service. I sent one real event into Kafka 20 more times: the balances and the ledger's row count did not change.
+- A transfer is an orchestrated saga with a hold. The bank payout treats a timeout as "unknown", not "failed", and asks again with the same key until it gets a real answer.
+- Idempotency keys on every creating request. 50 identical requests at the same instant: 45 got the saved answer, 5 got a 409 (still running), and exactly one transfer was made.
+- Three workers, ten payments a second, and I killed one with kill -9. 63% of the later payments did not notice; the rest waited at most 45 s for Kafka to hand over the partition. 450 of 450 finished, none twice.
+- One to four copies of a worker: 87, 107, 142 payments a second, then nothing more at four, because the topic has three partitions. My first try showed no scaling at all: Kafka assigns partitions by number, not by traffic, and the one machine was already at full CPU.
+
+Everything was measured on one desktop (an i7-4790), not a cluster, so read the numbers as relative. It is also a lot of moving parts: for most teams a modular monolith with an outbox is the better start.
+
+A 35-minute walkthrough: https://youtu.be/ORz2db3ZdAg
+The 6-minute version: https://youtu.be/vWdNPD1XjgU
+
+I would most like criticism of the saga and the idempotency design.
