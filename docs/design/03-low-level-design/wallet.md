@@ -481,8 +481,8 @@ withdrawals wait for their answer, because the card gateway or the bank may stil
 | `Sagas:TransferTimeout` | 10 min (`WALLET_TRANSFER_TIMEOUT`) | worker |
 | `Sagas:TimeoutSweep:{Enabled,Interval,BatchSize}` | `true`, 30 s, 100 | worker; off in Testing |
 | `Sagas:Monitoring:{Enabled,Interval,TopUpStuckAfter,WithdrawalStuckAfter}` | `true`, 30 s, 5 min, 30 min | worker; `WALLET_TOPUP_STUCK_AFTER`, `WALLET_WITHDRAWAL_STUCK_AFTER`; off in Testing |
-| `Wallet:Sharding:{Shards,Version,LegacyShard}` | unset: one shard `wallet` on `WalletConnection` | the shard map (Wallet README, *Sharding and two-leg transfers*) |
-| `Wallet:Sharding:ForceTwoLegTransfers` | `false` (compose: `true`, `WALLET_FORCE_TWO_LEG_TRANSFERS`) | worker; settle even same-shard transfers in two legs |
+| `Wallet:Sharding:{Shards,Version,LegacyShard}` | unset: one shard `wallet` on `WalletConnection` (overlay `shard`: `wallet` 0-31, `wallet_02` 32-63 on `WalletShard02Connection`) | the shard map (Wallet README, *Sharding and two-leg transfers*) |
+| `Wallet:Sharding:ForceTwoLegTransfers` | `false` (compose: `true`, `WALLET_FORCE_TWO_LEG_TRANSFERS`; `false` with the overlay `shard`) | worker; settle even same-shard transfers in two legs |
 | `Sagas:TransferCreditResendAfter`, `Sagas:TransferCreditMaxResends` | 2 min (`WALLET_TRANSFER_CREDIT_RESEND_AFTER`), 5 | worker |
 | `Sagas:Monitoring:TransferSettlingStuckAfter` | 10 min (`WALLET_TRANSFER_SETTLING_STUCK_AFTER`) | worker |
 | `Database:MigrateOnStartup` | `false` | Compose migrates once in `wallet-migrate` (`--migrate`) |

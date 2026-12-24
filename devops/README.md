@@ -31,6 +31,8 @@ devops/
 │   ├── compose.scylla.yml       ScyllaDB (CQL :19042) + scylla-init: Wallet's activity feed store (opt-in, not in all)
 │   ├── compose.wallet.scylla.yml  turns Wallet's activity feed on (added with wallet + scylla)
 │   ├── compose.observability.scylla.yml  Scylla scrape + alerts (added with scylla + observability)
+│   ├── compose.shard.yml        Wallet's second shard: postgres-shard-2 (database wallet_02) + its init, the 32+32 shard map (opt-in)
+│   ├── compose.shard.ha.yml     ha: postgres-shard-2-standby and wallet_02_ro on both bouncers (added with shard + ha)
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
 │   ├── compose.identity.notification.yml  Chabi's emails to the message sandbox over SMTP (added with identity + notification)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
@@ -67,6 +69,7 @@ devops/
 │                                rackdc/ (one rack per node)
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
+│   ├── shard/init.sh            the shard overlay: role "wallet" and database wallet_02 on postgres-shard-2 (every start)
 │   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, partners, identity, and the
 │   │                            replication role screening_cdc (first and every start)
 │   ├── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
@@ -117,6 +120,7 @@ word that is not an overlay name). With no compose arguments they run `up --buil
 | k6 smoke against a running stack | `up.sh all loadtest -- --profile loadtest run --rm k6` |
 | k6 other scenario | `K6_SCENARIO=load up.sh all loadtest -- --profile loadtest run --rm k6` (`smoke`, `load`, `stress`, `spike`) |
 | Wallet activity feed (ScyllaDB) | `up.sh postgres wallet gateway scylla` (<http://localhost:18090/wallet/api/wallets/{id}/activity>; `scylla ha` for three nodes) |
+| Wallet on two shards | `up.sh all shard` (`all scale ha shard` for replicas and a standby per shard); see [Wallet shards](#wallet-shards-the-shard-overlay) |
 | Replicated infrastructure | `up.sh all ha` (add `redis` for Redis + Sentinel, `scale` for API/worker replicas: `up.sh all redis scale ha`); see [High availability](#high-availability-the-ha-overlay) |
 | Show the merged configuration | `up.sh all -- config` |
 | Logs / status | `up.sh all -- logs -f api` · `up.sh all -- ps` |
@@ -211,6 +215,7 @@ to databases already installed on the machine. Every one can be changed in `devo
 | Kafka brokers 2 and 3 (ha overlay) | 29093 / 29094 | `KYC_KAFKA_2_PORT` / `KYC_KAFKA_3_PORT` | `kafka-2:9092` / `kafka-3:9092` |
 | PostgreSQL hot standby (ha overlay) | 15433 | `KYC_POSTGRES_STANDBY_PORT` | `postgres-standby:5432` |
 | ScyllaDB CQL (scylla overlay) | 19042 | `SCYLLA_CQL_PORT` | `scylla:9042` (metrics `scylla:9180`, not published) |
+| Wallet's second shard (shard overlay) / its standby (with ha) | 15434 / 15435 | `KYC_POSTGRES_SHARD_2_PORT` / `KYC_POSTGRES_SHARD_2_STANDBY_PORT` | `postgres-shard-2:5432` / `postgres-shard-2-standby:5432` |
 | Second PgBouncer (ha overlay) | 16433 | `KYC_PGBOUNCER_2_PORT` | `pgbouncer-2:6432` |
 | MongoDB members 2 and 3 (ha overlay) | 27118 / 27119 | `KYC_MONGO_2_PORT` / `KYC_MONGO_3_PORT` | `mongo-2:27017` / `mongo-3:27017` |
 | EventStoreDB UI / gRPC | 12113 | `KYC_EVENTSTORE_PORT` | `eventstore:2113` |
@@ -257,6 +262,7 @@ service waits for it, which is why each has at least one dependant.
 | `minio-init` | minio | `minio/minio-init.sh` | bucket `kyc-documents`, user `kyc-documents` | `api` |
 | `audit-init` | audit | `clickhouse/audit-init.sh` | database `audit`, users `audit_writer` / `audit_reader` | `audit-consumer` |
 | `analytics-init` | analytics | `clickhouse/analytics-init.sh` | databases `analytics`, `analytics_daily`, users `analytics_writer` / `analytics_reader` | `analytics-migrate` |
+| `postgres-shard-2-init` | shard | `postgres/shard/init.sh` (with `ha` also `postgres/ha/replication.sh`) | role `wallet`, database `wallet_02` (and the standby's slot) on `postgres-shard-2` | `pgbouncer`, `wallet-migrate` |
 | `scylla-init` | scylla | `scylla/scylla-init.sh` | keyspace `wallet_activity` (RF 1, 3 under `ha`; steps an existing RF one at a time) and its tables | `wallet-api`, `wallet-worker` (with `wallet`) |
 
 The schema is a one-shot too: **`<svc>-migrate`** runs the service's own image in migrate-only mode, applies its
@@ -382,6 +388,28 @@ Every service has its own database on the one PostgreSQL server; no service read
   direct `postgres:5432` connection for anything that needs a session (a job store with `LISTEN/NOTIFY`).
 - Adding a service: [How to add a service](../docs/wiki/How-to-add-a-service.md).
 
+#### Wallet shards (the shard overlay)
+
+Phase S2 of the [sharding plan](../docs/design/11-postgres-sharding-plan.md). Opt-in, not in `all`; it implies
+`wallet`. Start it on a fresh stack (`down --volumes` first): customers of virtual shards 32-63 already in `wallet`
+would have to be moved first (S3).
+
+- `postgres-shard-2`: a second PostgreSQL 19 server with only database `wallet_02` (role `wallet`, the same
+  `WALLET_DB_PASSWORD`; `postgres/shard/init.sh`, run on the first start and by `postgres-shard-2-init` on every start).
+- PgBouncer routes it like a local database: `PGBOUNCER_REMOTE_DATABASES="wallet_02=postgres-shard-2:5432/wallet_02"`
+  (`alias=host:port/dbname`; the alias's role is its part before `_`, which must be a service database so the userlist
+  has it), `max_db_connections=PGBOUNCER_SHARD_MAX_DB_CONNECTIONS` (20). Same transaction mode, same client settings.
+- The shard map (`Wallet__Sharding__*` on `wallet-migrate`, `wallet-api`, `wallet-worker`): virtual shards 0-31 on
+  `wallet` (and every id from before sharding), 32-63 on `wallet_02` (`ConnectionStrings__WalletShard02Connection`).
+  `wallet-migrate` migrates both before any replica starts; the readiness check `db` opens both.
+- The worker settles a transfer inside one shard in one transaction (`WALLET_FORCE_TWO_LEG_TRANSFERS` defaults to
+  `false` here) and one between shards in two legs over `wallet.transfer-legs`.
+- With `ha` (`compose.shard.ha.yml`): `postgres-shard-2-standby` streams from it (slot `standby_1`), both bouncers
+  route `wallet_02` and `wallet_02_ro`, and `wallet-api` reads shard two's customers there
+  (`ConnectionStrings__WalletShard02ReadConnection`; `WAIT FOR LSN` for `wallet_02:<lsn>` tokens). Promotion is manual.
+- See where a customer lives: `SELECT vshard, count(*) FROM wallets GROUP BY 1` on each (`psql -p 15432 -d wallet`,
+  `psql -p 15434 -d wallet_02`); `SELECT wallet_vshard('<customer id>')` computes it.
+
 ### Kafka topics
 
 `kafka-init` (base file, same `apache/kafka` image as the broker) creates every topic in `kafka/topics.txt` before
@@ -401,12 +429,13 @@ and refuse to start (delete the three `screening-connect.*` topics and restart `
 
 | Topic | Partitions | Retention | Status |
 |---|---|---|---|
-| `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `payout.requests`, `payout.results`, `partners.card-charge-requests`, `partners.card-charge-results`, `partners.bank-payment-requests`, `partners.bank-payment-results` | 3 | 7 days | in use |
+| `kyc.customers`, `screening.requests`, `screening.results`, `wallet.events`, `wallet.transfer-legs`, `payout.requests`, `payout.results`, `partners.card-charge-requests`, `partners.card-charge-results`, `partners.bank-payment-requests`, `partners.bank-payment-results` | 3 | 7 days | in use |
 | `kyc.customers.dlq`, `kyc.dlq`, `screening.dlq`, `wallet.dlq`, `payout.dlq`, `notification.dlq`, `audit.dlq`, `analytics.dlq`, `accounting.dlq`, `partners.dlq` | 1 | 30 days | in use |
 | `realtime.owners` (Realtime's private customer → owner index, compacted; not an event topic) | 3 | forever | in use |
 
 The audit and analytics consumers read every domain topic (`AUDIT_KAFKA_TOPICS` in `compose/compose.audit.yml`,
-`ANALYTICS_KAFKA_TOPICS` in `compose/compose.analytics.yml`).
+`ANALYTICS_KAFKA_TOPICS` in `compose/compose.analytics.yml`); the audit trail also records Wallet's own
+`wallet.transfer-legs` (envelopes only), Analytics does not (it sees transfers on `wallet.events`).
 
 The services' own fallbacks stay: KYC.Worker's `Messaging:Consumer:CreateMissingTopics` and the audit consumer's
 dead-letter topic creation find the topics already there and change nothing, and still work outside compose. The

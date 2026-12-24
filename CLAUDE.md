@@ -120,9 +120,13 @@ dotnet ef migrations add <Name> \
   `wallet` (wallet-api `127.0.0.1:18081` + wallet-worker), `screening` (:18082; implies `search`, adds Kafka Connect/Debezium REST :18084 + `debezium-init`), `payout` (:18083), `partners` (partners-worker, no port; `wallet` and `payout` imply it), `notification`
   (Notification.Worker + message sandbox: UI/API :18099, SMTP :11025), `accounting` (:18087 + accounting-worker), `web` (Next.js on :13080, implies `gateway`; Grafana keeps :13000),
   `realtime` (WebSocket push, :18086), `scylla` (opt-in, not in `all`: ScyllaDB CQL `127.0.0.1:19042` + `scylla-init`,
-  Wallet's activity feed read model, `WalletActivity__*`; with `ha` three nodes, RF 3, `LOCAL_QUORUM`), `loadtest`. `all` = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability;
+  Wallet's activity feed read model, `WalletActivity__*`; with `ha` three nodes, RF 3, `LOCAL_QUORUM`), `shard` (opt-in,
+  not in `all`, implies `wallet`; start it on a fresh stack: Wallet's second physical shard `postgres-shard-2` with database
+  `wallet_02` (`127.0.0.1:15434`, virtual shards 32-63; `wallet` keeps 0-31) + `postgres-shard-2-init`, PgBouncer route
+  `wallet_02` (`PGBOUNCER_REMOTE_DATABASES`), the shard map on `wallet-*`; with `ha` `postgres-shard-2-standby` and
+  `wallet_02_ro`), `loadtest`. `all` = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability;
   `identity` stays opt-in, and with it `compose.<svc>.identity.yml` turns auth on for wallet/screening/payout/accounting/realtime/gateway and
-  switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`, `scylla-init`) run on every start and are
+  switches web to Chabi sign-in. One-shot init containers (`postgres-init`, `kafka-init`, `minio-init`, `audit-init`, `identity-init`, `debezium-init`, `scylla-init`, `postgres-shard-2-init`) run on every start and are
   idempotent. Pass the same overlay list to every compose command; host ports are non-default.
 
 Other .NET services, from `microservices/<S>` (startup project is `<S>.Worker` for Notification and Partners; Gateway has no database):

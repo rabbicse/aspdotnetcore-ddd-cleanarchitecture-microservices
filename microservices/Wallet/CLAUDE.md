@@ -21,7 +21,7 @@ a `version` concurrency token on every aggregate's table (in `SeedWork/Aggregate
 deleted by Wallet.API's `IdempotencyKeyCleanupService`; a top-up commits its key, the Pending top-up and the charge
 request in one transaction, and the top-up id is the gateway's idempotency key; ledger `(posting_id, wallet_id)` is
 unique). HTTP contract `microservices/Wallet/docs/api.md`.
-Sharding (docs/design/11-postgres-sharding-plan.md, phases S0 and S1): the shard key is the customer id, hashed to one of
+Sharding (docs/design/11-postgres-sharding-plan.md, phases S0, S1 and S2): the shard key is the customer id, hashed to one of
 64 virtual shards (`Application/Sharding/VirtualShard.cs`, xxHash64 mod 64, SQL twin `wallet_vshard(uuid)`); new ids are
 UUIDv8 carrying the vshard (`ShardedId`), every Wallet table has a `vshard` column, and `Wallet:Sharding:Shards` maps vshard
 ranges to databases (`Infrastructure/Sharding`: one `ShardSession` per request, one shard per unit of work, relays,
@@ -34,9 +34,16 @@ and the sender's shard completes or refunds (`Transfer.ConfirmCredit` / `Refund`
 reversed on a timer: `TransferCreditResendService` asks again (`Sagas:TransferCreditResendAfter`, at most
 `Sagas:TransferCreditMaxResends`), and `ClearingReconciliationMonitor` reports per shard the clearing balance against
 the Settling and leg totals (alerts `WalletClearingMismatch`, `TransfersStuckSettling`).
+S2 (overlay `shard`: `wallet` holds 0-31, `wallet_02` on `postgres-shard-2` 32-63): a read that is not about one
+customer's shard asks every shard in its own scope (`Sharding/ShardedReads.cs`: `GET /api/wallets/me` through
+`IWalletOwnerLookup`, the `db` readiness check per shard); a wallet's history is its sent `transfers` plus its
+`transfer_receipts` (received ones, written by the credit on the recipient's shard), never `transfers.to_wallet_id`;
+`X-Read-After` may carry one position per shard, comma separated. Never open a second shard inside a request's unit of
+work: fan out in new scopes (`CreateShardScope`).
 Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
 it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`;
-history `GET /api/wallets/{id}/transfers` (sent and received) and `.../withdrawals` (newest first, `limit`/`offset`).
+history `GET /api/wallets/{id}/transfers` (sent, and received once credited or refused, at the receipt's time) and
+`.../withdrawals` (newest first, `limit`/`offset`).
 Queries read only through `IWalletReadStore` (a read-only context on `ConnectionStrings:WalletReadConnection`, a
 PostgreSQL 19 standby, when set); writes answer `X-Read-After: <lsn>` and a `GET` sending it back waits with `WAIT FOR
 LSN` or reads the primary (`Persistence/Reads`, `Http/ReadAfterMiddleware.cs`; docs/wallet/README.md "Reads from the

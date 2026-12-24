@@ -177,7 +177,9 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
   `(to_wallet_id, created_on)` on transfers, `(wallet_id, created_on)` on withdrawals, for the history lists;
   `ShardReady`: the `vshard` column on every Wallet table, backfilled with the SQL twin `wallet_vshard(uuid)`;
   `TwoLegTransfers`: `transfer_receipts` (backfilled for completed transfers), the transfer's clearing columns, the
-  partial indexes of the reconciliation, and drops the foreign key from `transfers.to_wallet_id`).
+  partial indexes of the reconciliation, and drops the foreign key from `transfers.to_wallet_id`;
+  `ReceivedTransfersFromReceipts`: drops the `(to_wallet_id, created_on)` index, the history reads received transfers
+  from `transfer_receipts`). With several shards `wallet-migrate` applies them to every shard of the map, in order.
 
   | Table | Holds |
   |---|---|
@@ -218,8 +220,9 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 
 ## Sharding and two-leg transfers
 
-Phases S0 and S1 of the [sharding plan](../../docs/design/11-postgres-sharding-plan.md). Compose still runs one
-physical shard; the code is ready for more.
+Phases S0, S1 and S2 of the [sharding plan](../../docs/design/11-postgres-sharding-plan.md). Compose runs one physical
+shard, `wallet`, unless the overlay `shard` adds the second, `wallet_02` on `postgres-shard-2` (virtual shards 32-63;
+devops/README.md "Wallet shards").
 
 - **Shard key and ids**: the customer id, hashed to one of 64 virtual shards (`Application/Sharding/VirtualShard.cs`:
   xxHash64 of the id's big-endian bytes, mod 64; golden-value tests; SQL twin `wallet_vshard(uuid)`). New wallet,
@@ -234,7 +237,8 @@ physical shard; the code is ready for more.
   sweeps and monitors run per shard, and `X-Read-After` is `<shard>:<lsn>` (a bare `<lsn>` means the first shard).
 - **Two-leg transfer**: a cleared transfer whose wallets share a physical shard settles in one transaction as before.
   Otherwise, and always when `Wallet:Sharding:ForceTwoLegTransfers` is true (compose sets
-  `WALLET_FORCE_TWO_LEG_TRANSFERS=true`, so the storyline exercises it; the code default is false):
+  `WALLET_FORCE_TWO_LEG_TRANSFERS=true` on one shard, so the storyline exercises it, and `false` with the overlay
+  `shard`, where transfers between the shards take it anyway; the code default is false):
   1. sender's shard: capture the hold, debit the sender, credit the shard's `Clearing` account, transfer `Settling`,
      `wallet.transfer-credit-requested.v1` (key: the recipient's customer id);
   2. recipient's shard: a `transfer_receipts` row and either the credit (debit `Clearing`, credit the recipient,
@@ -248,6 +252,13 @@ physical shard; the code is ready for more.
   (Wallet.Worker, `Sagas:TransferCreditResendSweep`: `Enabled`, `Interval` 30 s, `BatchSize` 100) asks again for a
   transfer `Settling` longer than `Sagas:TransferCreditResendAfter` (2 min, `WALLET_TRANSFER_CREDIT_RESEND_AFTER`), at
   most `Sagas:TransferCreditMaxResends` (5) times; the receipt makes a repeat harmless.
+- **Reads across shards** (S2, `Infrastructure/Sharding/ShardedReads.cs`): a request works on one shard, so a read
+  that is not about one customer fans out in scopes of its own: `GET /api/wallets/me` asks every shard at once
+  (`IWalletOwnerLookup`, an indexed lookup on `owner_id` each; an active wallet first, then the oldest), and the `db`
+  readiness check opens every shard (its data names each `up` or `down`). The stuck-saga gauges, the sweeps, the
+  relays and the migrations already went shard by shard. A wallet's history is local to its shard: sent `transfers`
+  and the `transfer_receipts` of what it received, merged by time (migration `ReceivedTransfersFromReceipts` dropped
+  the `to_wallet_id` index). `X-Read-After` takes one position per shard, comma separated.
 - **Reconciliation**: `ClearingReconciliationMonitor` (Wallet.Worker, with `Sagas:Monitoring`) checks per shard that
   the `Clearing` balance equals the transfers in `Settling` plus the completed two-leg transfers sent minus the
   two-leg credits received, and counts transfers `Settling` longer than `Sagas:Monitoring:TransferSettlingStuckAfter`
