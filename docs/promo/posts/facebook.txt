@@ -1,16 +1,22 @@
-I built a digital wallet as microservices, then I tried to break it.
+System design of a digital wallet: how do you keep it running when a service dies, and make it grow when more people come?
 
-It started in May 2024 as one small KYC service. Today it is an open-source proof of concept: an architectural skeleton that runs end to end, not a finished product and not a bank. This 6-minute video is its system design.
+Two videos walk through the system design of an open-source digital wallet. It is a proof of concept: an architectural skeleton that runs end to end, not a finished product and not a bank.
 
-The test I like most: ten payments a second coming in, and I killed one of the three workers that check them. 63% of the payments after that did not even notice. The others waited for a new owner, 45 seconds at most. All 450 payments finished, and none was counted twice.
+The design, in short:
+• Microservices that talk only through Kafka, each with its own database
+• An outbox and an inbox on every service, so no message is lost or handled twice
+• Sagas that hold the money and release it when the bank says no
+• Idempotency at every layer: 50 identical payments at once make 1 transfer
+• Workers that scale with Kafka partitions, from 1 copy to 4
 
-How it stays safe: the services talk only through Kafka, every message goes out through an outbox and comes in through an inbox, and a saga releases the held money when the bank says no.
+Then I tested the design: ten payments a second, and I killed one of the three workers. 450 of 450 payments finished, none counted twice.
 
-Built with .NET 10, Go and Kafka, with a web app (Next.js) and a mobile app (Flutter). The money, the card gateway and the bank are fake, and everything was measured on one desktop computer.
+Built with .NET 10, Go and Kafka, plus a web app (Next.js) and a mobile app (Flutter). Everything was measured on one desktop computer, and the money is fake.
 
-▶️ Watch (6 min): https://youtu.be/vWdNPD1XjgU
+▶️ Full system design (35 min): https://youtu.be/ORz2db3ZdAg
+▶️ Short version (6 min): https://youtu.be/vWdNPD1XjgU
 💻 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 Questions and ideas are welcome in the comments.
 
-#systemdesign #microservices #dotnet #golang #kafka
+#systemdesign #softwarearchitecture #microservices #distributedsystems #kafka #dotnet #golang
