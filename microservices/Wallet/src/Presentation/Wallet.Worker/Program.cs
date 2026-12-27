@@ -1,7 +1,6 @@
 using Wallet.Application;
 using Wallet.Infrastructure;
 using Wallet.Infrastructure.Observability;
-using Wallet.Infrastructure.Sharding;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Wallet.Worker: the host of Wallet's Kafka consumers: opens, suspends, reactivates and closes wallets (kyc.customers:

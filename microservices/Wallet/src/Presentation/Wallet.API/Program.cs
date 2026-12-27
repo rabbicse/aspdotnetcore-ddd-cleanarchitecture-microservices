@@ -4,7 +4,6 @@ using Wallet.Infrastructure;
 using Wallet.Infrastructure.Authentication;
 using Wallet.Infrastructure.Observability;
 using Wallet.Infrastructure.Persistence;
-using Wallet.Infrastructure.Sharding;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Wallet.API: the HTTP composition root. Wallets, top-ups, transfers and withdrawals (Controllers/), and the outbox
