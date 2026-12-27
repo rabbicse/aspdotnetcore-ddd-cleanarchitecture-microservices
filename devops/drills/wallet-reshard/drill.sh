@@ -11,7 +11,7 @@
 # Settings (environment): OVERLAYS (all scale ha shard), DC (the compose command; default
 # "devops/scripts/up.sh $OVERLAYS --"), GATEWAY (http://localhost:18090), SANDBOX (http://localhost:18099), VSHARDS
 # (32-63), TO (wallet_02), CUSTOMERS (32), WORKERS (2), PAUSE (0.4 s between a worker's operations), WARM (30 s of
-# load before the move), AFTER (20 s after it), STORYLINE (1: run tests/Storyline.EndToEndTests during and after the
+# load before the move), AFTER (60 s after it), STORYLINE (1: run tests/Storyline.EndToEndTests during and after the
 # move, in the .NET SDK image),
 # STORYLINE_DOCKER_ARGS (extra docker run arguments, a NuGet cache volume say), OUT (the report folder).
 #
@@ -30,7 +30,7 @@ CUSTOMERS="${CUSTOMERS:-32}"
 WORKERS="${WORKERS:-2}"
 PAUSE="${PAUSE:-0.4}"
 WARM="${WARM:-30}"
-AFTER="${AFTER:-20}"
+AFTER="${AFTER:-60}"
 STORYLINE="${STORYLINE:-1}"
 STORYLINE_DOCKER_ARGS="${STORYLINE_DOCKER_ARGS:-}"
 OUT="${OUT:-devops/drills/wallet-reshard/out/$(date +%Y%m%d-%H%M%S)}"
@@ -103,7 +103,10 @@ label=before; snapshot
 STORY_PID=""
 if [ "$STORYLINE" = 1 ]; then
   storyline during & STORY_PID=$!
-  say "storyline (during) started; 20 s in before the move"; sleep 20
+  # The move's freeze comes some 25 s after the tool starts (container, copy); the storyline's tests take about a
+  # minute once built. Start the move when they start, so the freeze lands in the middle of them.
+  for _ in $(seq 1 300); do grep -q "Starting: *Storyline" "$OUT/storyline-during.log" 2>/dev/null && break; sleep 1; done
+  say "storyline (during): tests started"
 fi
 
 say "plan"; dc run --rm --no-deps -T wallet-reshard plan --vshards "$VSHARDS" --to "$TO" > "$OUT/reshard-plan.txt" 2>&1; cat "$OUT/reshard-plan.txt" | tee -a "$OUT/drill.log"
@@ -118,7 +121,7 @@ say "move exit $MOVE_EXIT in $(awk "BEGIN{printf \"%.1f\", $ended - $started}") 
 STORY_DURING=skipped
 if [ -n "$STORY_PID" ]; then
   timeout 900 tail --pid="$STORY_PID" -f /dev/null; wait "$STORY_PID"; STORY_DURING=$?
-  say "storyline during: exit $STORY_DURING"; grep -E "Passed!|Failed!|^\s+Failed " "$OUT/storyline-during.log" | tee -a "$OUT/drill.log"
+  say "storyline during: exit $STORY_DURING (its tests ended at $(date -r "$OUT/storyline-during.log" +%T))"; grep -E "Passed!|Failed!|^\s+Failed " "$OUT/storyline-during.log" | tee -a "$OUT/drill.log"
 fi
 
 say "$AFTER s of load after the move"; sleep "$AFTER"
