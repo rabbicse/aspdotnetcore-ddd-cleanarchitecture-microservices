@@ -1,0 +1,48 @@
+# The second Wallet shard's monitoring under ha (shard + observability + ha; up.sh adds compose.<overlay>.observability.<mode>.yml,
+# after compose.observability.ha.yml and compose.shard.ha.yml):
+#   - postgres-shard-2-exporter / postgres-shard-2-standby-exporter: the same postgres_exporter, role and queries as the
+#     first pair's (compose.observability.ha.yml; role "postgres_exporter", created on postgres-shard-2 by
+#     postgres/ha/replication.sh in postgres-shard-2-init);
+#   - Prometheus job "postgres-shard-2" (observability/ha-overlays/shard/scrape.yml). The rules of
+#     observability/alerts-ha/ha.rules.yml match it as they match job "postgres": standby not streaming, replication
+#     lag, replay backlog or pause, WAL retained by a slot, a node that does not answer, an exporter down. Grafana's
+#     *HA replication* dashboard shows both pairs (legend: node).
+# Without ha the second shard, like the first, has no exporter (its standby, the reason for one, comes with ha).
+# No host ports: Prometheus scrapes on kyc-net.
+
+x-shard-2-postgres-exporter: &shard-2-postgres-exporter
+  image: prometheuscommunity/postgres-exporter:v0.21.1
+  networks: [kyc-net]
+  command:
+    - --extend.query-path=/etc/postgres-exporter/queries.yaml
+    - --collector.stat_wal_receiver
+  volumes:
+    - ../observability/postgres-exporter:/etc/postgres-exporter:ro
+  restart: unless-stopped
+  # No healthcheck: the image is distroless. Metrics: http://<name>:9187/metrics on kyc-net.
+
+services:
+  postgres-shard-2-exporter:
+    <<: *shard-2-postgres-exporter
+    environment:
+      DATA_SOURCE_URI: "postgres-shard-2:5432/postgres?sslmode=disable"
+      DATA_SOURCE_USER: postgres_exporter
+      DATA_SOURCE_PASS: "${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in devops/.env}"
+    depends_on:
+      postgres-shard-2-init:
+        condition: service_completed_successfully
+
+  postgres-shard-2-standby-exporter:
+    <<: *shard-2-postgres-exporter
+    environment:
+      DATA_SOURCE_URI: "postgres-shard-2-standby:5432/postgres?sslmode=disable"
+      DATA_SOURCE_USER: postgres_exporter
+      DATA_SOURCE_PASS: "${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in devops/.env}"
+    depends_on:
+      postgres-shard-2-standby:
+        condition: service_healthy
+
+  prometheus:
+    # File by file into one folder (prometheus.yml globs /etc/prometheus/ha-overlays/*.scrape.yml).
+    volumes:
+      - ../observability/ha-overlays/shard/scrape.yml:/etc/prometheus/ha-overlays/shard.scrape.yml:ro
