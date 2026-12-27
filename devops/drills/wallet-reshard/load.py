@@ -3,14 +3,16 @@
 
 Registers customers through KYC (the gateway's /kyc), waits for their wallets, funds them, then keeps top-ups,
 transfers, withdrawals and reads going from several threads until the stop file appears. Every money-moving POST
-carries an Idempotency-Key; on 503 (a virtual shard frozen for a move) or 429 it waits Retry-After and sends the same
-request with the same key again, as a client should. At the end it waits until every accepted operation has an
+carries an Idempotency-Key; on 503 (a virtual shard frozen for a move) or 429 it waits Retry-After, and on 409 (a
+concurrent change of the same wallet) a moment, then sends the same request with the same key again, as a client
+should. Keep the rate within what Screening and the card gateway absorb (the defaults: about 4 operations a second),
+or the outcomes lag and the storyline's waits time out. At the end it waits until every accepted operation has an
 outcome and checks every wallet's balance against what the accepted operations add up to: money lost or made twice
 shows up as a mismatch.
 
 Standard library only. Writes requests.jsonl (one line per HTTP attempt) and summary.json to the output folder.
 
-  load.py --gateway http://localhost:18090 --out DIR --stop-file FILE [--customers 32] [--workers 8]
+  load.py --gateway http://localhost:18090 --out DIR --stop-file FILE [--customers 32] [--workers 2] [--pause 0.4]
 """
 import argparse
 import json
@@ -85,6 +87,9 @@ class Client:
             if status in (503, 429) and time.time() - started < patience:
                 time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 1.0)
                 continue
+            if status == 409 and key and time.time() - started < patience:
+                time.sleep(0.2)  # a concurrent change of the same wallet won: nothing was saved, send it again
+                continue
             return status, payload
 
 
@@ -94,8 +99,8 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--stop-file", required=True)
     parser.add_argument("--customers", type=int, default=32)
-    parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--pause", type=float, default=0.05, help="seconds between a worker's operations")
+    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--pause", type=float, default=0.4, help="seconds between a worker's operations")
     parser.add_argument("--moving", default=MOVING_DEFAULT, help="the virtual shards being moved (for the report)")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -251,7 +256,7 @@ def main():
         by_status[r["op"]][str(r["status"])] += 1
     unavailable = [r for r in rows if r["status"] == 503]
     off_moving = [r for r in unavailable if r["vshard"] is not None and r["vshard"] not in moving]
-    other_errors = [r for r in rows if r["status"] not in (200, 201, 202, 404, 503, 429)
+    other_errors = [r for r in rows if r["status"] not in (200, 201, 202, 503, 429, 409)
                     and not (r["op"] == "wait-wallet" and r["status"] == 404)]
     outcomes = {}
     for op in ops:
@@ -268,6 +273,7 @@ def main():
         "status_503_off_the_moving_vshards": len(off_moving),
         "status_503_wallets": len({r["wallet"] for r in unavailable}),
         "status_429": sum(1 for r in rows if r["status"] == 429),
+        "status_409_retried": sum(1 for r in rows if r["status"] == 409),
         "other_errors": len(other_errors),
         "other_errors_sample": other_errors[:20],
         "operations": len(ops), "outcomes": outcomes, "without_outcome": len(pending),
@@ -277,7 +283,7 @@ def main():
     }
     with open(os.path.join(args.out, "summary.json"), "w") as out:
         json.dump(summary, out, indent=2)
-    say(json.dumps({k: summary[k] for k in ("requests", "status_503", "status_503_off_the_moving_vshards", "status_429",
+    say(json.dumps({k: summary[k] for k in ("requests", "status_503", "status_503_off_the_moving_vshards", "status_429", "status_409_retried",
                                               "other_errors", "operations", "without_outcome")}))
     say(json.dumps(summary["money"]))
     ok = not mismatches and not pending and not off_moving and not other_errors

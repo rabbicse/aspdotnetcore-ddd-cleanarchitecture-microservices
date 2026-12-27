@@ -246,6 +246,9 @@ public sealed class ReshardRunner(ShardMapSource maps, ShardCatalog catalog, Res
             var shards = move.VirtualShards;
             if (move.State == MoveState.Copied)
             {
+                // The freeze lasts at least as long as the relay's lag (the drain waits for it): start it when the
+                // relay is caught up, or anyway after the drain timeout.
+                await WaitForRelayAsync(move, source, timeouts.Drain, cancellationToken).ConfigureAwait(false);
                 var version = await PublishAsync(document => document.Freeze(shards, frozen: true),
                     $"freeze {ShardMap.Ranges(shards)} (move {move.Id:N})", cancellationToken).ConfigureAwait(false);
                 move = await SetStateAsync(move, MoveState.Frozen, cancellationToken).ConfigureAwait(false);
@@ -598,6 +601,33 @@ public sealed class ReshardRunner(ShardMapSource maps, ShardCatalog catalog, Res
 
             await RenewLeaseAsync(move, cancellationToken).ConfigureAwait(false);
             await Task.Delay(TimeSpan.FromMilliseconds(200), clock, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WaitForRelayAsync(Move move, PhysicalShard source, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var started = clock.GetUtcNow();
+        while (true)
+        {
+            var lag = await ScalarAsync<double>(source.ConnectionString!,
+                """
+                SELECT coalesce(extract(epoch FROM clock_timestamp() - min("OccurredOnUtc")), 0)::float8 FROM outbox_messages
+                WHERE "PublishedOnUtc" IS NULL AND "DeadLetteredOnUtc" IS NULL
+                """, cancellationToken).ConfigureAwait(false);
+            if (lag <= 2)
+            {
+                Say($"freeze: the source relay is {lag:F1} s behind");
+                return;
+            }
+
+            if (clock.GetUtcNow() - started > timeout)
+            {
+                Say($"freeze: the source relay is still {lag:F0} s behind after {timeout}; freezing anyway (the drain waits for it)");
+                return;
+            }
+
+            await RenewLeaseAsync(move, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), clock, cancellationToken).ConfigureAwait(false);
         }
     }
 
