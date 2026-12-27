@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Gateway.API.Proxy;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -193,5 +194,68 @@ public class ReplicaDestinationResolverTests
         public T Get(string? name) => value;
 
         public IDisposable? OnChange(Action<T, string?> listener) => null;
+    }
+}
+
+/// <summary>
+/// Wallet's readiness covers every physical shard, so one shard's primary down makes every replica not ready. The
+/// wallet cluster's <c>HealthyOrPanic</c> keeps sending to them then: the customers of the shard that is up keep
+/// working (the drill "one shard's primary down", docs/design/11-postgres-sharding-plan.md section 8).
+/// </summary>
+public class NoReadyReplicaTests(NoReadyReplicaTests.Fixture gateway) : IClassFixture<NoReadyReplicaTests.Fixture>
+{
+    [Fact]
+    public async Task Wallet_requests_still_reach_the_replicas_when_none_is_ready()
+    {
+        using var client = gateway.CreateClient();
+        gateway.Wallet.Ready = false;
+        gateway.SecondWallet.Ready = false;
+
+        // Wait until the active probes have marked both replicas down.
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (true)
+        {
+            using var ready = await client.GetAsync(new Uri("/health/ready", UriKind.Relative));
+            using var health = JsonDocument.Parse(await ready.Content.ReadAsStringAsync());
+            if (health.RootElement.GetProperty("services").GetProperty("wallet").GetString() == "unhealthy")
+            {
+                break;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, "the probes never marked the wallet replicas unhealthy");
+            await Task.Delay(100);
+        }
+
+        var before = gateway.Wallet.Requests.Count + gateway.SecondWallet.Requests.Count;
+        for (var i = 0; i < 10; i++)
+        {
+            using var response = await client.GetAsync(new Uri($"/wallet/api/wallets/{i}", UriKind.Relative));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        Assert.Equal(before + 10, gateway.Wallet.Requests.Count + gateway.SecondWallet.Requests.Count);
+    }
+
+    public sealed class Fixture : GatewayFixture
+    {
+        public FakeService SecondWallet { get; private set; } = null!;
+
+        public override async Task InitializeAsync()
+        {
+            SecondWallet = await FakeService.StartAsync();
+            await base.InitializeAsync();
+        }
+
+        protected override void Configure(IDictionary<string, string?> settings)
+        {
+            settings["ReverseProxy:Clusters:wallet:Destinations:replica2:Address"] = SecondWallet.Address.ToString();
+            settings["ReverseProxy:Clusters:wallet:HealthCheck:Active:Interval"] = "00:00:00.200";
+        }
+
+        public override async Task DisposeAsync()
+        {
+            await base.DisposeAsync();
+            await SecondWallet.DisposeAsync();
+        }
     }
 }

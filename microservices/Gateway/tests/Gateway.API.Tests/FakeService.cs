@@ -39,6 +39,9 @@ public sealed class FakeService : IAsyncDisposable
 
     public SeenRequest LastRequest => Requests.Last();
 
+    /// <summary>What <c>/health/ready</c> answers: 200 when true (the default), 503 when false.</summary>
+    public bool Ready { get; set; } = true;
+
     public static async Task<FakeService> StartAsync()
     {
         var builder = WebApplication.CreateSlimBuilder();
@@ -71,7 +74,7 @@ public sealed class FakeService : IAsyncDisposable
             await next(context);
         });
         app.MapGet("/health/live", () => Results.Ok());
-        app.MapGet("/health/ready", () => Results.Ok());
+        app.MapGet("/health/ready", () => service!.Ready ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
         app.MapGet("/api/slow", async (int ms, CancellationToken cancellationToken) =>
         {
             await Task.Delay(ms, cancellationToken);

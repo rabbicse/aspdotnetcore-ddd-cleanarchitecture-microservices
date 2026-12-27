@@ -135,7 +135,10 @@ configuration when any one name does not resolve, so the gateway would not start
 Every cluster: `LoadBalancingPolicy: PowerOfTwoChoices`; active checks on `/health/ready` (10 s, timeout 5 s,
 `ConsecutiveFailures`); passive `TransportFailureRate` (a destination whose transport failures pass the rate is taken
 out for 30 s); `AvailableDestinationsPolicy: HealthyAndUnknown`, so traffic goes only to replicas not known to be down,
-and a cluster with none left answers `503`.
+and a cluster with none left answers `503`. Except `wallet`: `HealthyOrPanic`, which sends to every replica when none
+is ready. Wallet's readiness checks every physical shard, so one shard's primary down makes all its replicas not
+ready although the other shard's customers can still be served; with `HealthyAndUnknown` the drill "one shard's
+primary down" measured `503` for 83 % of the first shard's reads through the gateway (`devops/drills`).
 
 | Setting | Default |
 |---|---|
