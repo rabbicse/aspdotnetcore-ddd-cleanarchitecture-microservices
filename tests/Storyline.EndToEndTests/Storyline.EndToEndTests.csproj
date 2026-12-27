@@ -3,7 +3,8 @@
   <!--
     The digital wallet's six core cases, black-box, against a RUNNING compose stack (KYC, Screening, Wallet, Payout,
     Notification and the message sandbox). Skipped unless one of the STORYLINE_*_URL variables is set (README.md).
-    References no production code: it only speaks HTTP, like a real client.
+    References no production code: it only speaks HTTP, like a real client (ShardPlacement recomputes Wallet's
+    documented shard key to pick customers on either shard).
   -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -14,6 +15,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="System.IO.Hashing" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
       <PrivateAssets>all</PrivateAssets>

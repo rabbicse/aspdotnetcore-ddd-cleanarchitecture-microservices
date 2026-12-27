@@ -7,7 +7,7 @@
   The first argument that is not an overlay name starts the docker compose arguments ("--" is optional).
 
   Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | partners | notification | accounting | web | realtime
-            | gateway | analytics | audit | observability | loadtest | scylla | scale | ha | all
+            | gateway | analytics | audit | observability | loadtest | scylla | shard | scale | ha | all
     "scale" runs every API and worker as several replicas (compose.scale.yml plus compose.<overlay>.scale.yml);
             only the gateway keeps a host port, so reach the services through it.
     "ha"    replicates the infrastructure (compose.ha.yml, compose.eventstore.ha.yml, compose.<overlay>.ha.yml): Kafka,
@@ -31,6 +31,8 @@
     "gateway" adds the YARP API gateway (http://localhost:18090): /kyc, /wallet, /screening, /payout, /analytics, ...
     "scylla" adds ScyllaDB (CQL localhost:19042) for Wallet's activity feed (GET /api/wallets/{id}/activity) and
               turns the feed on in wallet; with "ha", three nodes and RF 3. Opt-in, not in "all".
+    "shard" puts Wallet on two physical shards (postgres-shard-2 with database wallet_02, virtual shards 32-63; with
+              "ha" its own standby); implies "wallet". Opt-in, not in "all"; start it on a fresh stack.
     "all"   = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability
               (identity is opt-in: "all identity" turns auth on)
   Without "-- ...", the command is: up --build --detach --wait
@@ -53,7 +55,7 @@ $devopsDir  = Split-Path -Parent $PSScriptRoot
 $composeDir = Join-Path $devopsDir 'compose'
 $envFile    = if ($env:KYC_ENV_FILE) { $env:KYC_ENV_FILE } else { Join-Path $devopsDir '.env' }
 
-$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; partners = $false; notification = $false; accounting = $false; web = $false; realtime = $false; gateway = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false; scylla = $false; scale = $false; ha = $false }
+$want = @{ postgres = $false; mssql = $false; redis = $false; search = $false; minio = $false; identity = $false; wallet = $false; screening = $false; payout = $false; partners = $false; notification = $false; accounting = $false; web = $false; realtime = $false; gateway = $false; analytics = $false; audit = $false; observability = $false; loadtest = $false; scylla = $false; shard = $false; scale = $false; ha = $false }
 $any = $false
 $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
@@ -88,6 +90,8 @@ if ($want.screening) { $want.search = $true }
 if ($want.wallet -or $want.payout) { $want.partners = $true }
 # The web client reaches KYC, Wallet and Realtime through the API gateway.
 if ($want.web) { $want.gateway = $true }
+# The second shard is Wallet's (and Wallet needs Partners for its top-ups).
+if ($want.shard) { $want.wallet = $true; $want.partners = $true }
 
 if (-not (Test-Path $envFile)) {
     Write-Error "Missing $envFile. Create it first:  Copy-Item devops\.env.example devops\.env  (then replace CHANGE_ME values)"
@@ -99,7 +103,7 @@ $files = @('-f', (Join-Path $composeDir 'compose.yml'))
 # ClickHouse serves both analytics and the audit trail; the audit services export traces when observability is on.
 # identity after the services: it switches their auth on.
 # ScyllaDB for Wallet's activity feed; wallet.scylla turns the feed on (after compose.wallet.yml).
-$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'scylla', 'wallet.scylla', 'identity')
+$overlays = @('postgres', 'mssql', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'scylla', 'wallet.scylla', 'shard', 'identity')
 $want['wallet.scylla'] = $want.wallet -and $want.scylla
 foreach ($svc in 'wallet', 'screening', 'payout', 'accounting', 'web', 'realtime', 'gateway') {
     $overlays += "$svc.identity"
@@ -132,7 +136,7 @@ foreach ($mode in 'ha', 'scale') {
         $name = "$base.$mode"
         if (Test-Path (Join-Path $composeDir "compose.$name.yml")) { $overlays += $name; $want[$name] = $true }
     }
-    foreach ($svc in 'postgres', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'clickhouse', 'analytics', 'audit', 'observability', 'identity', 'scylla') {
+    foreach ($svc in 'postgres', 'redis', 'search', 'minio', 'wallet', 'screening', 'payout', 'partners', 'notification', 'accounting', 'web', 'realtime', 'gateway', 'clickhouse', 'analytics', 'audit', 'observability', 'identity', 'scylla', 'shard') {
         $name = "$svc.$mode"
         if ($want[$svc] -and (Test-Path (Join-Path $composeDir "compose.$name.yml"))) { $overlays += $name; $want[$name] = $true }
         # The overlay's exporters and alerts for this mode (e.g. compose.search.observability.ha.yml), with observability.

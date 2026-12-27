@@ -1,0 +1,136 @@
+# Overlay "shard": Wallet on two physical shards (docs/design/11-postgres-sharding-plan.md, phase S2). After
+# compose.postgres.yml and compose.wallet.yml; the helper scripts add it with "shard" (which implies "wallet").
+#
+#   wallet-* -> pgbouncer:6432  wallet     -> postgres:5432          shard "wallet":    virtual shards 0-31 (and every id from before sharding)
+#                               wallet_02  -> postgres-shard-2:5432  shard "wallet_02": virtual shards 32-63
+#
+# A customer's wallet, holds, ledger, top-ups, withdrawals, the transfers it sends and the receipts of those it gets
+# live on the shard of its virtual shard (xxHash64 of the customer id mod 64). A transfer between wallets on different
+# shards settles in two local transactions linked by wallet.transfer-legs (one per shard, through each shard's
+# clearing account). Every shard has its own outbox and inbox; wallet-api runs one relay per shard, wallet-worker's
+# sweeps and monitors go shard by shard, and wallet-migrate migrates both before any replica starts.
+#
+# postgres-shard-2 is a second PostgreSQL 19 server holding only database "wallet_02" (role "wallet", the same
+# WALLET_DB_PASSWORD), created by devops/postgres/shard/init.sh. PgBouncer gets a "wallet_02" entry that points at it
+# (PGBOUNCER_REMOTE_DATABASES), so Wallet reaches both shards through the same bouncer in transaction mode.
+# With "ha" (compose.shard.ha.yml) the shard gets its own streaming standby and a wallet_02_ro route.
+#
+# Start on a fresh stack (down --volumes first): a "wallet" database that already holds customers of virtual shards
+# 32-63 would need those rows moved to wallet_02 first (S3, resharding), or the map would no longer find them.
+
+x-wallet-shard-map: &wallet-shard-map
+  # The shard map (Wallet:Sharding): 64 virtual shards, 32 on each physical shard. The version goes up with every map
+  # change (S3's moves).
+  Wallet__Sharding__Version: "2"
+  Wallet__Sharding__Shards__0__Name: wallet
+  Wallet__Sharding__Shards__0__VShards: "0-31"
+  Wallet__Sharding__Shards__0__ConnectionStringName: WalletConnection
+  Wallet__Sharding__Shards__0__ReadConnectionStringName: WalletReadConnection
+  Wallet__Sharding__Shards__1__Name: wallet_02
+  Wallet__Sharding__Shards__1__VShards: "32-63"
+  Wallet__Sharding__Shards__1__ConnectionStringName: WalletShard02Connection
+  Wallet__Sharding__Shards__1__ReadConnectionStringName: WalletShard02ReadConnection
+  ConnectionStrings__WalletShard02Connection: "Host=pgbouncer;Port=6432;Database=wallet_02;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+
+services:
+  postgres-shard-2:
+    image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
+    networks: [kyc-net]
+    # compose.postgres.yml's laptop tuning, without what only the shared server needs (logical decoding for Debezium).
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - wal_compression=zstd
+      - -c
+      - io_method=worker
+      - -c
+      - jit=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - track_io_timing=on
+      - -c
+      - log_min_duration_statement=500ms
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in devops/.env}"
+      POSTGRES_DB: postgres
+      # Read by devops/postgres/shard/init.sh (first start here; every start in postgres-shard-2-init).
+      WALLET_DB_PASSWORD: "${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
+      SHARD_DATABASE: wallet_02
+    ports:
+      - "127.0.0.1:${KYC_POSTGRES_SHARD_2_PORT:-15434}:5432"
+    volumes:
+      - kyc-postgres-shard-2-data:/var/lib/postgresql
+      - ../postgres/shard:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Healthy once the init script has created role "wallet" and database "wallet_02".
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wallet -d wallet_02"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  # One-shot, like postgres-init: the shard's role and database on every start (and the password from devops/.env).
+  postgres-shard-2-init:
+    image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
+    networks: [kyc-net]
+    entrypoint: ["/bin/sh", "/docker-entrypoint-initdb.d/init.sh"]
+    command: []
+    environment:
+      PGHOST: postgres-shard-2
+      PGPORT: "5432"
+      PGPASSWORD: "${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in devops/.env}"
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      WALLET_DB_PASSWORD: "${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
+      SHARD_DATABASE: wallet_02
+    volumes:
+      - ../postgres/shard:/docker-entrypoint-initdb.d:ro
+    depends_on:
+      postgres-shard-2:
+        condition: service_healthy
+    restart: "no"
+
+  pgbouncer:
+    environment:
+      # alias=host:port/dbname; logs in as "wallet" (userlist.txt already has it from PGBOUNCER_SERVICE_DATABASES).
+      PGBOUNCER_REMOTE_DATABASES: "wallet_02=postgres-shard-2:5432/wallet_02"
+      PGBOUNCER_REMOTE_MAX_DB_CONNECTIONS: "${PGBOUNCER_SHARD_MAX_DB_CONNECTIONS:-20}"
+    depends_on:
+      postgres-shard-2-init:
+        condition: service_completed_successfully
+
+  wallet-migrate:
+    environment:
+      <<: *wallet-shard-map
+    depends_on:
+      postgres-shard-2-init:
+        condition: service_completed_successfully
+
+  wallet-api:
+    environment:
+      <<: *wallet-shard-map
+
+  wallet-worker:
+    environment:
+      <<: *wallet-shard-map
+      # Two real shards: a transfer between them takes the two legs anyway, one inside a shard the one-transaction
+      # fast path (compose.wallet.yml forces two legs to exercise them on one database). WALLET_FORCE_TWO_LEG_TRANSFERS=true
+      # forces them here too.
+      Wallet__Sharding__ForceTwoLegTransfers: "${WALLET_FORCE_TWO_LEG_TRANSFERS:-false}"
+
+volumes:
+  kyc-postgres-shard-2-data:
+    name: kyc-postgres-shard-2-data

@@ -6,6 +6,7 @@ using Wallet.Application.IntegrationEvents.Consumed;
 using Wallet.Application.Sagas;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.Transfers.Commands;
+using Wallet.Application.UseCases.Transfers.Queries;
 using Wallet.Application.UseCases.Wallets.Commands;
 using Wallet.Domain.Ledger;
 using Wallet.Domain.Transfers;
@@ -54,6 +55,16 @@ public sealed class CrossShardTransferTests(ShardedPostgresFixture db) : IClassF
         }
 
         await AssertReconciledAsync();
+
+        // S2: each wallet's history is a local read on its own shard. The sender lists the transfer, the recipient its
+        // receipt (the transfer row is not on the recipient's database at all).
+        var ofSender = await db.SendAsync(new GetWalletTransfersQuery(sender));
+        var ofRecipient = await db.SendAsync(new GetWalletTransfersQuery(recipient));
+        Assert.Equal((transferId, "Completed"), (Assert.Single(ofSender.Value).TransferId, ofSender.Value[0].Status));
+        var received = Assert.Single(ofRecipient.Value);
+        Assert.Equal((transferId, sender, recipient, 2_500L, "Completed"),
+            (received.TransferId, received.FromWalletId, received.ToWalletId, received.Amount, received.Status));
+        Assert.Equal(0L, await db.ScalarAsync<long>(ShardTwo, "SELECT count(*) FROM transfers WHERE id = @id", ("id", transferId)));
     }
 
     [Fact]
@@ -76,6 +87,10 @@ public sealed class CrossShardTransferTests(ShardedPostgresFixture db) : IClassF
             "SELECT coalesce(sum(amount_minor), 0) FROM ledger_entries WHERE account = 'Clearing' AND posting_id IN (@id, @refund)",
             ("id", transferId), ("refund", Posting.RefundIdOf(transferId))));
         await AssertReconciledAsync();
+
+        // The recipient's history shows the refusal (its receipt), the sender's the rejected transfer.
+        var received = Assert.Single((await db.SendAsync(new GetWalletTransfersQuery(recipient))).Value);
+        Assert.Equal(("Rejected", Transfer.RecipientUnavailableReason), (received.Status, received.RejectionReason));
     }
 
     [Fact]

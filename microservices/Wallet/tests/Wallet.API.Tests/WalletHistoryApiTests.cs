@@ -25,19 +25,20 @@ public class WalletHistoryApiTests(WalletAPIFactory factory) : IClassFixture<Wal
         await factory.FundAsync(client, other, 10_000, "seed-other");
 
         var first = await TransferAsync(client, mine, other, 100, "t1");     // sent
-        var second = await TransferAsync(client, other, mine, 200, "t2");    // received
+        var second = await TransferAsync(client, other, mine, 200, "t2");    // received: listed once it is credited
         var third = await TransferAsync(client, mine, other, 300, "t3");     // sent
-        await SendAsync(factory, new CompleteTransferCommand(second));       // a finished one is listed too
+        await SendAsync(factory, new CompleteTransferCommand(second));       // credited now, so the newest line
 
         var page1 = await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{mine}/transfers?limit=2");
         var page2 = await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{mine}/transfers?limit=2&offset=2");
         var past = await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{mine}/transfers?limit=2&offset=4");
         var all = await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{mine}/transfers");
 
-        Assert.Equal([third, second], page1!.Select(line => line.TransferId));
+        // A received transfer is listed from its receipt, at the time it reached the wallet (after the third was sent).
+        Assert.Equal([second, third], page1!.Select(line => line.TransferId));
         Assert.Equal([first], page2!.Select(line => line.TransferId));
         Assert.Empty(past!);
-        Assert.Equal([third, second, first], all!.Select(line => line.TransferId));
+        Assert.Equal([second, third, first], all!.Select(line => line.TransferId));
 
         var received = Assert.Single(all, line => line.TransferId == second);
         Assert.Equal(new TransferLine(second, other, mine, 200, "BDT", "Completed", null, received.CreatedOn, received.UpdatedOn), received);
@@ -56,9 +57,16 @@ public class WalletHistoryApiTests(WalletAPIFactory factory) : IClassFixture<Wal
 
         var transferId = await TransferAsync(client, sender, recipient, 500, "t1");
 
+        // Still being screened: the sender lists it, the recipient not yet (nothing has reached its wallet).
+        Assert.Equal(transferId, Assert.Single((await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{sender}/transfers"))!).TransferId);
+        Assert.Empty((await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{recipient}/transfers"))!);
+
+        await SendAsync(factory, new CompleteTransferCommand(transferId));
+
         var ofRecipient = await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{recipient}/transfers");
         var ofBystander = await client.GetFromJsonAsync<TransferLine[]>($"/api/wallets/{bystander}/transfers");
-        Assert.Equal(transferId, Assert.Single(ofRecipient!).TransferId);
+        var line = Assert.Single(ofRecipient!);
+        Assert.Equal((transferId, sender, recipient, 500L, "Completed"), (line.TransferId, line.FromWalletId, line.ToWalletId, line.Amount, line.Status));
         Assert.Empty(ofBystander!);
     }
 
@@ -177,6 +185,7 @@ public class WalletHistoryOwnershipApiTests(AuthEnabledTests.Factory factory) : 
         await factory.FundAsync(alice, aliceWallet, 10_000, "seed");
         var transferId = await WalletHistoryApiTests.TransferAsync(alice, aliceWallet, bobWallet, 100, "t1");
         var withdrawalId = await WalletHistoryApiTests.WithdrawAsync(alice, aliceWallet, 100, "w1");
+        await WalletHistoryApiTests.SendAsync(factory, new CompleteTransferCommand(transferId)); // Bob lists it once credited
 
         var aliceTransfers = await alice.GetFromJsonAsync<WalletHistoryApiTests.TransferLine[]>($"/api/wallets/{aliceWallet}/transfers");
         var bobTransfers = await bob.GetFromJsonAsync<WalletHistoryApiTests.TransferLine[]>($"/api/wallets/{bobWallet}/transfers");

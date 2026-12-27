@@ -130,6 +130,61 @@ public sealed class StorylineTests : IClassFixture<StorylineFixture>
         await _api.WaitForEmailAboutAsync(_story.Bob, transferId, "You received");
     }
 
+    // Case 4 across shards (S2, docs/design/11-postgres-sharding-plan.md): Rahim's and Dana's wallets live on different
+    // physical shards (with the overlay "shard", databases "wallet" and "wallet_02"). A cleared transfer settles in two
+    // local transactions: the sender's shard debits into its clearing account, wallet.transfer-legs carries the credit
+    // to the recipient's shard, and the answer completes the transfer. Each shard's standby replays on its own, so what
+    // the other shard did is awaited, not read once.
+    [StorylineFact]
+    public async Task A_transfer_between_wallets_on_different_shards_moves_the_money_both_ways()
+    {
+        var alice = _story.AliceWalletId;
+        var dana = _story.DanaWalletId;
+        Assert.NotEqual(ShardPlacement.PhysicalShardOf(_story.Alice), ShardPlacement.PhysicalShardOf(_story.Dana));
+        Assert.Equal(ShardPlacement.VirtualShardOf(_story.Alice), ShardPlacement.VirtualShardInId(alice));
+        Assert.Equal(ShardPlacement.VirtualShardOf(_story.Dana), ShardPlacement.VirtualShardInId(dana));
+
+        await _api.TopUpAsync(alice, 500_000);
+        var aliceBefore = await _api.GetWalletAsync(alice);
+        var danaBefore = await _api.GetWalletAsync(dana);
+        const long amount = 120_000;
+        const long back = 20_000;
+
+        var there = await _api.StartTransferAsync(alice, dana, amount);
+        Assert.Equal("Completed", (await _api.WaitForTransferAsync(there)).Status);
+        await _api.WaitForWalletStateAsync(dana, wallet => wallet.Balance == danaBefore.Balance + amount, $"Dana's wallet credited {amount}");
+        var aliceAfter = await _api.GetWalletAsync(alice);
+        Assert.Equal(aliceBefore.Balance - amount, aliceAfter.Balance);
+        Assert.Equal(aliceAfter.Balance, aliceAfter.AvailableBalance);
+
+        var returned = await _api.StartTransferAsync(dana, alice, back);
+        Assert.Equal("Completed", (await _api.WaitForTransferAsync(returned)).Status);
+        await _api.WaitForWalletStateAsync(alice, wallet => wallet.Balance == aliceAfter.Balance + back, $"Rahim's wallet credited {back}");
+        var danaAfter = await _api.GetWalletAsync(dana);
+        Assert.Equal(danaBefore.Balance + amount - back, danaAfter.Balance);
+        Assert.Equal(danaAfter.Balance, danaAfter.AvailableBalance);
+
+        // Each wallet's history is read on its own shard: the transfers it sent, and the receipts of those it received.
+        var ofDana = await _api.GetTransfersOfAsync(dana);
+        var ofAlice = await _api.GetTransfersOfAsync(alice);
+        Assert.Contains(ofDana, t => t.TransferId == there && t.FromWalletId == alice && t.Amount == amount && t.Status == "Completed");
+        Assert.Contains(ofDana, t => t.TransferId == returned && t.ToWalletId == alice && t.Status == "Completed");
+        Assert.Contains(ofAlice, t => t.TransferId == there && t.ToWalletId == dana && t.Status == "Completed");
+        Assert.Contains(ofAlice, t => t.TransferId == returned && t.FromWalletId == dana && t.Amount == back && t.Status == "Completed");
+
+        // Double entry on each shard: each wallet's ledger sums to its balance, and each transfer has one leg per wallet.
+        foreach (var (walletId, legOfThere, legOfReturned) in new[] { (alice, -amount, back), (dana, amount, -back) })
+        {
+            var ledger = await _api.GetLedgerAsync(walletId);
+            Assert.Equal((await _api.GetWalletAsync(walletId)).Balance, ledger.Sum(entry => entry.Amount));
+            Assert.Equal(legOfThere, Assert.Single(ledger, entry => entry.PostingId == there).Amount);
+            Assert.Equal(legOfReturned, Assert.Single(ledger, entry => entry.PostingId == returned).Amount);
+        }
+
+        await _api.WaitForEmailAboutAsync(_story.Dana, there, "You received");
+        await _api.WaitForEmailAboutAsync(_story.Alice, returned, "You received");
+    }
+
     // Case 5: Screening flags a transfer over 50,000 BDT; the saga compensates by releasing the hold.
     [StorylineFact]
     public async Task A_transfer_over_the_limit_is_rejected_and_the_hold_released()

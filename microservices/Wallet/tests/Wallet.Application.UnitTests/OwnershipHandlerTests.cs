@@ -1,5 +1,6 @@
 using Mehedi.Application.SharedKernel.Enums;
 using NSubstitute;
+using Wallet.Application.Abstractions;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Application.UseCases.TopUps.Queries;
 using Wallet.Application.UseCases.Transfers.Commands;
@@ -27,7 +28,7 @@ public class OwnershipHandlerTests
 
     private readonly Ports _ports = new();
 
-    private WalletQueryHandlers Queries() => new(_ports.Reads, _ports.Caller);
+    private WalletQueryHandlers Queries() => new(_ports.Reads, _ports.Caller, new ReadStoreWalletOwnerLookup(_ports.Reads));
 
     private TopUpWalletCommandHandler TopUp() => new(
         _ports.Wallets, _ports.TopUps, _ports.Idempotency, _ports.UnitOfWork, _ports.Clock,

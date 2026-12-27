@@ -1,7 +1,7 @@
-# 11 PostgreSQL sharding plan (S0 and S1 built)
+# 11 PostgreSQL sharding plan (S0, S1 and S2 built)
 
-Status: December 2026. Phases **S0** (shard-ready) and **S1** (two-leg transfer) are built, on one physical shard;
-S2 to S4 are not. Where the build differs from the plan, [section 10](#10-what-was-built-s0-s1-and-where-it-differs)
+Status: December 2026. Phases **S0** (shard-ready), **S1** (two-leg transfer) and **S2** (two shards, overlay `shard`)
+are built; S3 and S4 are not. Where the build differs from the plan, [section 10](#10-what-was-built-s0-s2-and-where-it-differs)
 says so and why. It builds on the `scale` and `ha` overlays (several replicas of every service, a PostgreSQL 19
 standby per database, the PgBouncer pair, `WAIT FOR LSN` reads).
 
@@ -127,7 +127,7 @@ checked and repeated; every step is idempotent.
 |---|---|---|
 | **S0 Shard-ready** (built) | `vshard` column and backfill; UUIDv8 ids with the vshard; `IShardRouter` with one physical shard (all 64 vshards → `wallet`); routing in commands, consumers, relays, sweeps; `<shard>:<lsn>` tokens accepted. | None: one database, same results. Fast tests, integration tests and the storyline must stay green. |
 | **S1 Two-leg transfer** (built) | `Settling`, the credit leg and its refusal, clearing accounts, reconciliation metrics and alerts; config switch to force the two-leg path. | Transfers can take one more hop when forced; on one shard the fast path stays the default. |
-| **S2 Two shards** | Overlay `shard` (`postgres-shard-2`, its standby under `ha`, PgBouncer entries, shard map with 32+32 vshards); scatter-gather reads; `wallet-migrate` over all shards; storyline case "transfer between wallets on different shards". | Wallets are spread over two primaries. |
+| **S2 Two shards** (built) | Overlay `shard` (`postgres-shard-2`, its standby under `ha`, PgBouncer entries, shard map with 32+32 vshards); scatter-gather reads; `wallet-migrate` over all shards; storyline case "transfer between wallets on different shards". | Wallets are spread over two primaries. |
 | **S3 Resharding** | `wallet-reshard` and a drill that moves vshards under load (storyline running) with zero lost or doubled money. | None for users beyond seconds of `503` on the moving vshards. |
 | **S4 Partitioning** | Monthly partitions for Accounting's journal and Wallet's `ledger_entries`; outbox/inbox retention by detaching partitions. | None. |
 
@@ -154,11 +154,14 @@ make every id routable.
 - Whether Citus 15 (option B) becomes attractive after a few minor releases; a spike can run the current Wallet
   schema distributed by `customer_id` and compare the transfer path.
 
-## 10. What was built (S0, S1) and where it differs
+## 10. What was built (S0-S2) and where it differs
 
-Code in `microservices/Wallet` (README "Sharding and two-leg transfers"). Compose runs one physical shard, `wallet`,
-with `WALLET_FORCE_TWO_LEG_TRANSFERS=true`, so every cleared transfer in the stack (and the storyline) takes the
-two-leg path; the integration tests run two databases (`wallet_01` with vshards 0–31, `wallet_02` with 32–63).
+Code in `microservices/Wallet` (README "Sharding and two-leg transfers"). Without the overlay `shard`, compose runs one
+physical shard, `wallet`, with `WALLET_FORCE_TWO_LEG_TRANSFERS=true`, so every cleared transfer in the stack (and the
+storyline) takes the two-leg path; with it (S2, below) there are two. The integration tests run two databases
+(`wallet_01` with vshards 0–31, `wallet_02` with 32–63).
+
+### S0 and S1
 
 As planned: customer id as the shard key; 64 vshards by xxHash64 (of the UUID's big-endian bytes) mod 64, with a SQL
 twin `wallet_vshard(uuid)` checked against the C# function; UUIDv8 ids with the vshard in the top 6 bits of `rand_a`;
@@ -182,9 +185,39 @@ Differences:
 | Recipient read | `IWalletDirectory`: a point read of a wallet on another shard, at request time only (to refuse an inactive recipient early) | The request needs to know the recipient exists; nothing is written there |
 | `transfers.to_wallet_id` foreign key | Dropped | The recipient may live on another shard |
 
-Open for S2 and later: scatter-gather reads (`/api/wallets/me` reads the default shard, history of received transfers
-still reads `transfers.to_wallet_id` and moves to `transfer_receipts` in S2, operator statistics); the health check
-covers the first shard only; legacy (UUIDv7, no shard inside) ids are found on `LegacyShard` and need a lookup after an S3 move; Audit
-and Analytics do not subscribe to `wallet.transfer-legs` yet (they see the transfer through `wallet.events` as
-before); the `shard` overlay with a second database is S2 (`wallet-migrate` already migrates every shard of the
-map).
+### S2: two shards
+
+Overlay `shard` (devops/README.md, "Wallet shards"): `postgres-shard-2`, a second PostgreSQL 19 server with database
+`wallet_02` (role `wallet`), created by `devops/postgres/shard/init.sh` on the first start and by the one-shot
+`postgres-shard-2-init` on every start; a `wallet_02` route in both PgBouncers; the shard map on `wallet-migrate`,
+`wallet-api` and `wallet-worker` (`wallet` 0-31, `wallet_02` 32-63, version 2). With `ha`, `postgres-shard-2-standby`
+(slot `standby_1`, the first shard's standby scripts) and `wallet_02_ro`. It composes with `scale` (every replica gets
+the map) and `scylla`. The storyline case "A transfer between wallets on different shards" (fixture customers placed
+by the shard key, money sent both ways, both histories and ledgers checked) runs on it.
+
+As planned: scatter-gather for `GET /api/wallets/me`; received transfers from `transfer_receipts`; `wallet-migrate`
+over every shard (already in S0, now with a second database behind it); the readiness check on every shard.
+
+| Plan | Built | Why |
+|---|---|---|
+| Physical names `wallet_00`, `wallet_01` | `wallet` (the existing database, 0-31 and every legacy id) and `wallet_02` | No rename of the first shard; tokens stay `wallet:<lsn>` |
+| Second shard as a database | A second server, `postgres-shard-2`, reached through the same PgBouncers (`PGBOUNCER_REMOTE_DATABASES`, `alias=host:port/dbname`) | Two primaries is what spreads the writes; one bouncer config keeps the clients' connection strings alike |
+| `/api/wallets/me` cached briefly in Redis | Not cached: every shard is asked at once (`IWalletOwnerLookup`, `ShardedWalletOwnerLookup`), each in a read scope of its own with the standby miss fallback | Two indexed lookups are cheaper than a cache to keep right (an owner whose wallet opens must see it at once) |
+| Operator statistics by scatter-gather | Nothing to change: the stuck-saga gauges (`PendingSagaMonitor`) and the clearing reconciliation already went shard by shard in S0/S1 | Wallet has no cross-wallet operator list; reports come from the read models |
+| Received transfers from receipts, merged by time | Merged by time, but a received transfer's time is the receipt's `decided_on` (when it reached the wallet), and one not credited or refused yet is not listed for the recipient | The transfer row is on the sender's shard; the receipt is what the recipient's shard knows. Migration `ReceivedTransfersFromReceipts` drops the `to_wallet_id` index |
+| `X-Read-After: <shard>:<lsn>` | One position per shard, comma separated (at most 16, one shard once), each waited for on its shard's standby | A client that wrote to both shards has two positions that do not compare. The storyline's client kept none since S0 (it could not parse the shard prefix) and now keeps the newest per shard |
+| Readiness | The `db` check opens every shard's primary (data: each shard `up`/`down`); one down makes Wallet not ready | Its customers' requests would fail |
+| Same-shard fast path by default | `WALLET_FORCE_TWO_LEG_TRANSFERS` defaults to `false` with the overlay (`true` stays on one shard) | Both paths run in the stack: the storyline's Rahim and Karim share a shard, Rahim and Dana do not |
+| Audit and Analytics on `wallet.transfer-legs` | Audit records it (envelopes only, `AUDIT_KAFKA_TOPICS`); Analytics does not | Analytics counts transfers from their outcome on `wallet.events`; the legs add nothing it reports |
+
+Measured on the stack `all scale ha shard` (two replicas of every API and worker, both shards with a standby): the
+storyline passed 23 of 23 through the gateway. Afterwards each shard held only its own virtual shards (`wallet`: 1 wallet,
+virtual shard 5; `wallet_02`: 5 wallets, virtual shards 38-61; none misplaced); each had one two-leg transfer sent and
+one received, every ledger summed to zero, and the clearing accounts held -100000 and +100000 (the net of 120000 sent
+one way and 20000 back). The second shard's standby was streaming and held the same 5 wallets. No `ShardRoutingException`
+appeared in the Wallet logs.
+
+Open for S3 and later: turning `shard` on over a `wallet` database that already holds customers of virtual shards
+32-63 needs those rows moved first (the resharding tool, S3); legacy (UUIDv7) ids are found on `LegacyShard` and need a
+lookup after an S3 move; a PostgreSQL exporter and the replication alerts for the second shard's pair under
+`observability ha`; the drill "one shard's primary down"; and S4.

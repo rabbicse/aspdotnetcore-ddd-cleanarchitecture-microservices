@@ -10,12 +10,32 @@ namespace Wallet.Infrastructure.Persistence.Reads;
 /// <c>not in recovery</c> keep the read on the read connection, a timeout or a failed wait moves it to the primary
 /// (logged and counted: <see cref="ReadConsistencyMetrics.FallbacksName"/>). A GET without the header never waits.
 /// </summary>
+/// <remarks>
+/// With several physical shards a client sends one position per shard it wrote to (<see cref="ReadPosition.TryParseList"/>):
+/// each is waited for on its shard's standby, one after the other (a standby that has replayed already answers at once),
+/// and the first that falls back sends the whole request to the primary.
+/// </remarks>
 public sealed partial class ReadAfterWriteRouter(
     IReadConsistency consistency,
     ReadRoute route,
     ReadConsistencyMetrics metrics,
     ILogger<ReadAfterWriteRouter> logger)
 {
+    /// <summary>Waits for every position (one per shard); the request reads the primary after the first that falls back.</summary>
+    public async Task<ReadSource> PrepareAsync(IReadOnlyList<ReadPosition> positions, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(positions);
+        foreach (var position in positions)
+        {
+            if (await PrepareAsync(position, cancellationToken).ConfigureAwait(false) == ReadSource.Primary)
+            {
+                break;
+            }
+        }
+
+        return route.Source;
+    }
+
     public async Task<ReadSource> PrepareAsync(ReadPosition position, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(position);

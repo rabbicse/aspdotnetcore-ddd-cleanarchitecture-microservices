@@ -18,7 +18,7 @@ see [devops/README.md](../devops/README.md#kafka-topics). Change this page and t
 | `screening.requests` | transferId | 3 | 7 days | Wallet | Screening, Accounting, Audit, Analytics | in use |
 | `screening.results` | customerId (customer events) or transferId (transfer events) | 3 | 7 days | Screening | KYC.Worker (`kyc-screening`, customer results), Wallet (transfer results), Audit, Analytics | in use |
 | `wallet.events` | walletId (transfers: the sender's wallet) | 3 | 7 days | Wallet | Notification, Accounting, Audit, Analytics, Realtime; Wallet itself (activity feed, opt-in) | in use |
-| `wallet.transfer-legs` | recipientCustomerId (credit requests) or senderCustomerId (their answers) | 3 | 7 days | Wallet | Wallet (Wallet.Worker, group `wallet`) | in use |
+| `wallet.transfer-legs` | recipientCustomerId (credit requests) or senderCustomerId (their answers) | 3 | 7 days | Wallet | Wallet (Wallet.Worker, group `wallet`), Audit | in use |
 | `payout.requests` | withdrawalId | 3 | 7 days | Wallet | Payout, Accounting, Audit, Analytics | in use |
 | `payout.results` | withdrawalId | 3 | 7 days | Payout | Wallet, Accounting, Audit, Analytics | in use |
 | `partners.card-charge-requests` | topUpId | 3 | 7 days | Wallet | Partners (fake card gateway), Audit, Analytics (subscribed, not decoded) | in use |
@@ -259,7 +259,8 @@ The two legs of a transfer that settles across shards ([sharding plan](design/11
 the sender's shard debits the sender into its clearing account and asks the recipient's shard for the credit; the
 recipient's shard credits the recipient out of its own clearing account (or refuses) and answers. Wallet is producer
 and consumer; each message is keyed by the customer whose shard acts on it, so it routes without a lookup. With one
-shard the path runs only when `Wallet:Sharding:ForceTwoLegTransfers` is on (the compose stack turns it on).
+shard the path runs only when `Wallet:Sharding:ForceTwoLegTransfers` is on (the compose stack turns it on); with the
+overlay `shard` (two databases) it carries every transfer between them.
 
 | Event | When | Key | Payload |
 |---|---|---|---|
@@ -270,7 +271,8 @@ shard the path runs only when `Wallet:Sharding:ForceTwoLegTransfers` is on (the 
 Ids, amounts and a reason code only, like every Wallet event. The credit leg is idempotent on `transferId` (the
 recipient shard's `transfer_receipts` row), so a repeated request is answered again and never credited twice; the
 answers are idempotent on the transfer's state. Other services need not read the topic: the outcome is on
-`wallet.events`. Audit and Analytics do not subscribe to it (yet).
+`wallet.events`. The audit trail records its envelopes (it reads only the key and the `event-*` headers); Analytics
+does not subscribe (the transfer's outcome on `wallet.events` is what it counts).
 
 ### `payout.requests` (Wallet, in use)
 

@@ -21,6 +21,32 @@ public sealed class ReadYourWritesHandlerTests
         Assert.Equal([null, null, "0/FFFFFFF0", null, null, "1/10"], service.Sent);
     }
 
+    [Fact]
+    public async Task A_get_carries_the_newest_position_of_every_shard_written_to()
+    {
+        var service = new Service();
+        using var client = new HttpClient(new ReadYourWritesHandler(service)) { BaseAddress = new Uri("http://wallet/") };
+
+        await SendAsync(client, HttpMethod.Post, answer: "wallet_02:0/20");
+        await SendAsync(client, HttpMethod.Get, answer: null);
+        await SendAsync(client, HttpMethod.Post, answer: "wallet:5/1"); // another shard's log: kept beside, never compared
+        await SendAsync(client, HttpMethod.Post, answer: "wallet_02:0/10"); // older on its shard: kept out
+        await SendAsync(client, HttpMethod.Post, answer: "wallet_02:0/30");
+        await SendAsync(client, HttpMethod.Get, answer: null);
+
+        Assert.Equal([null, "wallet_02:0/20", null, null, null, "wallet:5/1, wallet_02:0/30"], service.Sent);
+    }
+
+    [Theory]
+    [InlineData("wallet:16/B374D848", "wallet", 0x16_B374D848UL)]
+    [InlineData("wallet_02:0/1", "wallet_02", 1UL)]
+    [InlineData("0/1", "", 1UL)]
+    public void A_token_is_a_shard_and_a_position(string text, string shard, ulong value)
+    {
+        Assert.True(ReadYourWritesHandler.TryParseToken(text, out var parsedShard, out var parsed));
+        Assert.Equal((shard, value), (parsedShard, parsed));
+    }
+
     [Theory]
     [InlineData("16/B374D848", 0x16_B374D848UL)]
     [InlineData("0/0", 0UL)]

@@ -4,7 +4,7 @@
 #   devops/scripts/up.sh [overlay ...] [-- <docker compose args>]
 #
 # Overlays: postgres (default) | mssql | redis | search | minio | identity | wallet | screening | payout | partners | notification | accounting | web | realtime
-#           | gateway | analytics | audit | observability | loadtest | scylla | scale | ha | all
+#           | gateway | analytics | audit | observability | loadtest | scylla | shard | scale | ha | all
 #   "scale" runs every API and worker as several replicas (compose.scale.yml plus compose.<overlay>.scale.yml);
 #             only the gateway keeps a host port, so reach the services through it.
 #   "ha"    replicates the infrastructure (compose.ha.yml, compose.eventstore.ha.yml, compose.<overlay>.ha.yml): Kafka,
@@ -28,6 +28,8 @@
 #   "gateway" adds the YARP API gateway (http://localhost:18090): /kyc, /wallet, /screening, /payout, /analytics, ...
 #   "scylla" adds ScyllaDB (CQL localhost:19042) for Wallet's activity feed (GET /api/wallets/{id}/activity) and
 #             turns the feed on in wallet; with "ha", three nodes and RF 3. Opt-in, not in "all".
+#   "shard" puts Wallet on two physical shards (postgres-shard-2 with database wallet_02, virtual shards 32-63; with
+#             "ha" its own standby); implies "wallet". Opt-in, not in "all"; start it on a fresh stack.
 #   "all"   = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability
 #             (identity is opt-in: "all identity" turns auth on)
 # Without "-- ...", the command is: up --build --detach --wait
@@ -49,7 +51,7 @@ devops_dir="$(cd "$script_dir/.." && pwd)"
 compose_dir="$devops_dir/compose"
 env_file="${KYC_ENV_FILE:-$devops_dir/.env}"
 
-want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_partners=0 want_notification=0 want_accounting=0 want_web=0 want_realtime=0 want_gateway=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0 want_scylla=0 want_scale=0 want_ha=0
+want_postgres=0 want_mssql=0 want_redis=0 want_search=0 want_minio=0 want_identity=0 want_wallet=0 want_screening=0 want_payout=0 want_partners=0 want_notification=0 want_accounting=0 want_web=0 want_realtime=0 want_gateway=0 want_analytics=0 want_audit=0 want_observability=0 want_loadtest=0 want_scylla=0 want_shard=0 want_scale=0 want_ha=0
 any=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -74,11 +76,12 @@ while [[ $# -gt 0 ]]; do
     observability) want_observability=1 ;;
     loadtest)      want_loadtest=1 ;;
     scylla)        want_scylla=1 ;;
+    shard)         want_shard=1 ;;
     scale)         want_scale=1 ;;
     ha)            want_ha=1 ;;
     all)           want_postgres=1 want_search=1 want_minio=1 want_wallet=1 want_screening=1 want_payout=1 want_partners=1 want_notification=1 want_accounting=1 want_web=1 want_realtime=1 want_gateway=1
                    want_analytics=1 want_audit=1 want_observability=1 ;;
-    -h|--help)     sed -n '2,44p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,46p' "$0"; exit 0 ;;
     *)             break ;;  # first non-overlay word starts the docker compose arguments
   esac
   any=1
@@ -94,6 +97,8 @@ if [[ $want_screening -eq 1 ]]; then want_search=1; fi
 if [[ $want_wallet -eq 1 || $want_payout -eq 1 ]]; then want_partners=1; fi
 # The web client reaches KYC, Wallet and Realtime through the API gateway.
 if [[ $want_web -eq 1 ]]; then want_gateway=1; fi
+# The second shard is Wallet's (and Wallet needs Partners for its top-ups).
+if [[ $want_shard -eq 1 ]]; then want_wallet=1 want_partners=1; fi
 
 if [[ ! -f "$env_file" ]]; then
   echo "Missing $env_file. Create it first:  cp devops/.env.example devops/.env  (then replace CHANGE_ME values)" >&2
@@ -119,6 +124,8 @@ files=(-f "$compose_dir/compose.yml")
 # ScyllaDB for Wallet's activity feed; the wallet file turns the feed on (after compose.wallet.yml).
 [[ $want_scylla -eq 1 ]]        && files+=(-f "$compose_dir/compose.scylla.yml")
 [[ $want_scylla -eq 1 && $want_wallet -eq 1 ]] && files+=(-f "$compose_dir/compose.wallet.scylla.yml")
+# Wallet's second physical shard (after compose.postgres.yml and compose.wallet.yml: it adds to pgbouncer and wallet-*).
+[[ $want_shard -eq 1 ]]         && files+=(-f "$compose_dir/compose.shard.yml")
 # identity after the services: it switches their auth on.
 [[ $want_identity -eq 1 ]]      && files+=(-f "$compose_dir/compose.identity.yml")
 if [[ $want_identity -eq 1 ]]; then
@@ -157,7 +164,7 @@ for mode in ha scale; do
     f="$compose_dir/compose.$base.$mode.yml"
     if [[ -f "$f" ]]; then files+=(-f "$f"); fi
   done
-  for svc in postgres redis search minio wallet screening payout partners notification accounting web realtime gateway clickhouse analytics audit observability identity scylla; do
+  for svc in postgres redis search minio wallet screening payout partners notification accounting web realtime gateway clickhouse analytics audit observability identity scylla shard; do
     var="want_$svc"; f="$compose_dir/compose.$svc.$mode.yml"
     if [[ ${!var} -eq 1 && -f "$f" ]]; then files+=(-f "$f"); fi
     # The overlay's exporters and alerts for this mode (e.g. compose.search.observability.ha.yml), with observability.

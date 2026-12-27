@@ -253,30 +253,40 @@ public sealed class WriteStoreTests(PostgresFixture db) : IClassFixture<Postgres
     }
 
     [Fact]
-    public async Task A_wallets_history_lists_both_directions_newest_first_on_the_history_indexes()
+    public async Task A_wallets_history_reads_sent_transfers_and_received_receipts_newest_first_on_their_indexes()
     {
         var mine = await db.OpenWalletAsync();
         var other = await db.OpenWalletAsync();
         await db.FundAsync(mine, 10_000, "seed");
         await db.FundAsync(other, 10_000, "seed");
-        var sent = (await db.SendAsync(new RequestTransferCommand(mine, other, 100, "h1"))).Value.Body!.TransferId;
+        var older = (await db.SendAsync(new RequestTransferCommand(mine, other, 100, "h1"))).Value.Body!.TransferId;
+        var newer = (await db.SendAsync(new RequestTransferCommand(mine, other, 150, "h4"))).Value.Body!.TransferId;
         var received = (await db.SendAsync(new RequestTransferCommand(other, mine, 200, "h2"))).Value.Body!.TransferId;
+        var waiting = (await db.SendAsync(new RequestTransferCommand(other, mine, 50, "h5"))).Value.Body!.TransferId;
         var withdrawal = (await db.SendAsync(new RequestWithdrawalCommand(mine, 300, "OK-1", "h3"))).Value.Body!.WithdrawalId;
-        await db.ScalarAsync<int>("UPDATE transfers SET created_on = now() - interval '1 hour' WHERE id = @t RETURNING 1", ("t", sent));
+        await db.ScalarAsync<int>("UPDATE transfers SET created_on = now() - interval '1 hour' WHERE id = @t RETURNING 1", ("t", older));
+        Assert.Equal(ResultStatus.Ok, (await db.SendAsync(new CompleteTransferCommand(received))).Status);
 
         await using var scope = db.CreateScope();
         var reads = scope.ServiceProvider.GetRequiredService<IWalletReadStore>();
-        var page1 = await reads.GetTransfersAsync(mine, 0, 1, CancellationToken.None);
-        var page2 = await reads.GetTransfersAsync(mine, 1, 1, CancellationToken.None);
+        var sent = await reads.GetSentTransfersAsync(mine, 10, CancellationToken.None);
+        var firstSent = await reads.GetSentTransfersAsync(mine, 1, CancellationToken.None);
+        var receipts = await reads.GetReceivedTransfersAsync(mine, 10, CancellationToken.None);
         var withdrawals = await reads.GetWithdrawalsAsync(mine, 0, 10, CancellationToken.None);
 
-        Assert.Equal([received], page1.Select(transfer => transfer.Id));
-        Assert.Equal([sent], page2.Select(transfer => transfer.Id));
+        Assert.Equal([newer, older], sent.Select(transfer => transfer.Id));
+        Assert.Equal([newer], firstSent.Select(transfer => transfer.Id));
+        // Only what reached the wallet has a receipt: the one still in screening is not listed for the recipient yet.
+        var receipt = Assert.Single(receipts);
+        Assert.Equal((received, other, TransferReceiptStatus.Credited), (receipt.TransferId, receipt.SenderWalletId, receipt.Status));
+        Assert.DoesNotContain(receipts, item => item.TransferId == waiting);
         Assert.Equal([withdrawal], withdrawals.Select(item => item.Id));
-        foreach (var index in new[] { "IX_transfers_from_wallet_id_created_on", "IX_transfers_to_wallet_id_created_on", "IX_withdrawals_wallet_id_created_on" })
+        foreach (var index in new[] { "IX_transfers_from_wallet_id_created_on", "IX_transfer_receipts_recipient_wallet_id_decided_on", "IX_withdrawals_wallet_id_created_on" })
         {
             Assert.Equal(1L, await db.ScalarAsync<long>("SELECT count(*) FROM pg_indexes WHERE indexname = @i", ("i", index)));
         }
+
+        Assert.Equal(0L, await db.ScalarAsync<long>("SELECT count(*) FROM pg_indexes WHERE indexname = 'IX_transfers_to_wallet_id_created_on'"));
     }
 
     [Fact]

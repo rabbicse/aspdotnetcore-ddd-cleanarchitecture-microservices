@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.TryAddSingleton<IShardScope>(Unsharded.Instance);
         services.TryAddSingleton<IShardTopology>(Unsharded.Instance);
         services.TryAddScoped<IWalletDirectory, LocalWalletDirectory>();
+        services.TryAddScoped<IWalletOwnerLookup, ReadStoreWalletOwnerLookup>();
 
         // Idempotency keys' lifetime and the saga timeouts (defaults; the infrastructure binds "Idempotency" and "Sagas").
         services.AddOptions<IdempotencyOptions>();

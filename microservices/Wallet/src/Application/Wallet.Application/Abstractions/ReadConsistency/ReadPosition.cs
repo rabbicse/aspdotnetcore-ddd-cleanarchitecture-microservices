@@ -42,6 +42,44 @@ public sealed partial record ReadPosition
         return position is not null;
     }
 
+    /// <summary>The most positions one <c>X-Read-After</c> header may carry (one per physical shard).</summary>
+    public const int MaxPositionsPerHeader = 16;
+
+    /// <summary>
+    /// The value of an <c>X-Read-After</c> header: one position, or one per physical shard separated by commas
+    /// (<c>wallet:0/16B3748, wallet_02:0/2A1F00</c>), each as <see cref="TryParse"/> reads it. False when any part is not
+    /// a position, when two parts name the same shard (a bare LSN counts as the first shard), or past
+    /// <see cref="MaxPositionsPerHeader"/>.
+    /// </summary>
+    public static bool TryParseList([NotNullWhen(true)] string? text, [NotNullWhen(true)] out IReadOnlyList<ReadPosition>? positions)
+    {
+        positions = null;
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        var parts = text.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length > MaxPositionsPerHeader)
+        {
+            return false;
+        }
+
+        var parsed = new List<ReadPosition>(parts.Length);
+        foreach (var part in parts)
+        {
+            if (!TryParse(part, out var position) || parsed.Any(other => other.Shard == position.Shard))
+            {
+                return false;
+            }
+
+            parsed.Add(position);
+        }
+
+        positions = parsed;
+        return true;
+    }
+
     /// <summary>The same position, stamped with the shard that wrote it.</summary>
     public ReadPosition OnShard(string shard)
     {

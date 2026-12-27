@@ -9,7 +9,8 @@ namespace Wallet.API.Http;
 /// (any 2xx answer to a method other than GET, HEAD, OPTIONS or TRACE) carries <c>X-Read-After</c>: the primary's log
 /// position after the commit. A GET or HEAD that sends it back first waits, up to
 /// <c>Wallet:ReadConsistency:WaitTimeout</c>, for the standby to replay that far, and reads from the primary if it
-/// does not (<see cref="ReadAfterWriteRouter"/>). A malformed value is 400. Without the header a GET reads the standby
+/// does not (<see cref="ReadAfterWriteRouter"/>). With several shards it may carry one position per shard, comma
+/// separated. A malformed value is 400. Without the header a GET reads the standby
 /// as it is, which may be slightly behind.
 /// </summary>
 /// <remarks>
@@ -29,14 +30,15 @@ internal sealed partial class ReadAfterMiddleware(RequestDelegate next, ILogger<
             var values = request.Headers[HeaderName];
             if (values.Count > 0)
             {
-                if (values.Count > 1 || !ReadPosition.TryParse(values[0], out var position))
+                // One position, or one per shard the client wrote to: "wallet:0/16B3748, wallet_02:0/2A1F00".
+                if (values.Count > 1 || !ReadPosition.TryParseList(values[0], out var positions))
                 {
                     await RefuseAsync(context, problemDetails).ConfigureAwait(false);
                     return;
                 }
 
                 await context.RequestServices.GetRequiredService<ReadAfterWriteRouter>()
-                    .PrepareAsync(position, context.RequestAborted).ConfigureAwait(false);
+                    .PrepareAsync(positions, context.RequestAborted).ConfigureAwait(false);
             }
         }
         else if (!HttpMethods.IsOptions(request.Method) && !HttpMethods.IsTrace(request.Method))
@@ -86,7 +88,7 @@ internal sealed partial class ReadAfterMiddleware(RequestDelegate next, ILogger<
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = $"The {HeaderName} header is invalid.",
-                Detail = $"{HeaderName} must be one log position, exactly as a write returned it (for example wallet:0/16B3748).",
+                Detail = $"{HeaderName} must be log positions exactly as writes returned them, at most one per shard, separated by commas (for example wallet:0/16B3748, wallet_02:0/2A1F00).",
             },
         }).ConfigureAwait(false);
     }

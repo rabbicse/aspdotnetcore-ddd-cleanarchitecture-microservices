@@ -134,7 +134,8 @@ Wallet owns the process. The `Transfer` aggregate is the saga's state, so it sur
    recipient, writes two ledger entries (they sum to zero), marks the transfer `Completed` and publishes
    `wallet.transfer-completed.v1`. A recipient that is no longer active by then is refused: the hold is released and
    the transfer `Rejected` with reason `recipient-unavailable`.
-3b. **Cleared, wallets on different shards** (or `Wallet:Sharding:ForceTwoLegTransfers`, on in compose): two local
+3b. **Cleared, wallets on different shards** (overlay `shard`; or `Wallet:Sharding:ForceTwoLegTransfers`, on in
+   compose with one shard): two local
    transactions linked by `wallet.transfer-legs`. The sender's shard captures the hold, debits the sender into its
    `Clearing` account and marks the transfer `Settling` (`wallet.transfer-credit-requested.v1`, keyed by the
    recipient's customer id); the recipient's shard writes a `transfer_receipts` row and credits the recipient out of

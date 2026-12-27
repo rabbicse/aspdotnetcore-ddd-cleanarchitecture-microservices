@@ -36,7 +36,7 @@ only operators can use it. The application decides through `ICurrentCaller`
 - `POST /api/transfers`: the owner of `fromWalletId`. The recipient can be anyone's wallet.
 - `GET /api/transfers/{id}`: the owner of the sender's **or** of the recipient's wallet, so both sides can follow it.
 - `POST /api/withdrawals` and `GET /api/withdrawals/{id}`: the wallet's owner.
-- `GET /api/wallets/me`: the caller's own live wallet (the one whose owner is the token's `sub`, not `Closed`; an
+- `GET /api/wallets/me` (asked of every shard, the owner id is not the shard key): the caller's own live wallet (the one whose owner is the token's `sub`, not `Closed`; an
   `Active` one before a `Suspended` one, then the newest); `404` until KYC has verified the customer the caller
   registered, after that customer was deleted (until a new registration is verified), and always `404` with auth off
   (there is no user).
@@ -54,7 +54,7 @@ only operators can use it. The application decides through `ICurrentCaller`
 | `GET /api/wallets?customerId={id}` | `200` WalletResponse (owner, operator) or WalletSummary (anyone else) | `400` empty id, `404` no wallet |
 | `GET /api/wallets/{walletId}` | `200` WalletResponse | `403`, `404` |
 | `GET /api/wallets/{walletId}/ledger?limit=50` | `200` LedgerEntryResponse[] (newest first) | `400` limit outside 1..500, `403`, `404` |
-| `GET /api/wallets/{walletId}/transfers?limit=50&offset=0` | `200` TransferResponse[] sent **and** received (newest first) | `400` limit outside 1..500 or offset < 0, `403`, `404` |
+| `GET /api/wallets/{walletId}/transfers?limit=50&offset=0` | `200` TransferResponse[] sent **and** received (newest first; received once credited or refused) | `400` limit outside 1..500 or offset < 0, `403`, `404` |
 | `GET /api/wallets/{walletId}/withdrawals?limit=50&offset=0` | `200` WithdrawalResponse[] (newest first) | `400` limit outside 1..500 or offset < 0, `403`, `404` |
 | `GET /api/wallets/{walletId}/activity?limit=50&pageState=` | `200` `{ items: ActivityItem[], nextPageState }` (newest first) | `400` limit outside 1..500 or a bad `pageState`, `403`, `404`, `503` feed off or its store down |
 | `POST /api/wallets/{walletId}/top-ups` | `202` `{ topUpId, status: "Pending" }` + `Location: /api/top-ups/{topUpId}` | `400`, `403`, `404`, `409`, `422` |
@@ -64,9 +64,14 @@ only operators can use it. The application decides through `ICurrentCaller`
 | `POST /api/withdrawals` | `202` `{ withdrawalId, status: "PayoutPending" }` + `Location` | `400`, `403`, `404`, `409`, `422` |
 | `GET /api/withdrawals/{withdrawalId}` | `200` WithdrawalResponse | `403`, `404` |
 
-**History** (`.../transfers`, `.../withdrawals`): the wallet's transfers and withdrawals in every state, ordered by
-`createdOn` then id, both descending, read from the saga tables (indexes `(from_wallet_id, created_on)`,
-`(to_wallet_id, created_on)`, `(wallet_id, created_on)`). Paged like the ledger with `limit` (default 50, at most 500)
+**History** (`.../transfers`, `.../withdrawals`): the wallet's withdrawals and the transfers it sent in every state,
+and the transfers it received once they reached it, ordered by `createdOn` then id, both descending. A received
+transfer is read from its receipt, on the recipient's own shard (the transfer itself lives on the sender's, which may
+be another database): `Completed` when the wallet was credited, `Rejected` with `rejectionReason`
+`recipient-unavailable` when it could not receive it, and `createdOn` = `updatedOn` = when that was decided. One still
+being screened or settling is not in the recipient's list yet; the sender follows it in its own (indexes
+`transfers (from_wallet_id, created_on)`, `transfer_receipts (recipient_wallet_id, decided_on)`,
+`withdrawals (wallet_id, created_on)`). Paged like the ledger with `limit` (default 50, at most 500)
 plus `offset` (how many of the newest to skip); a page shorter than `limit` is the last. Offset paging: a transfer
 that arrives between two requests shifts the next page by one, so a client that pages deep re-reads from `offset=0`
 or drops duplicates by id. In a transfer, the wallet is the sender when `fromWalletId` is its id and the recipient
@@ -212,12 +217,15 @@ write to. To read what you just wrote:
   the shard and its primary's log position after the commit (for example `wallet:0/16B3748`; a bare `0/16B3748` is
   still accepted and means the first shard). Without PostgreSQL (SQLite in tests) there is
   no header.
-- Send it back on the next `GET` (**`X-Read-After: wallet:0/16B3748`**). Wallet.API first waits until the standby has
+- Send it back on the next `GET` (**`X-Read-After: wallet:0/16B3748`**). Positions of different shards do not
+  compare: keep the newest per shard and send them all, comma separated
+  (**`X-Read-After: wallet:0/16B3748, wallet_02:0/2A1F00`**, at most 16, one per shard); each is waited for on its
+  shard's standby. Wallet.API first waits until the standby has
   replayed that far (`WAIT FOR LSN`, up to `Wallet:ReadConsistency:WaitTimeout`, 2 s by default), then reads it; if
   the standby is still behind after the timeout, or the wait fails, the read goes to the primary instead. Either
   way the answer shows the write. Keep the newest position you got and send it with every read that must see it.
-- A value that is not exactly one position (`hex/hex`, at most 8 hex digits each side, optionally after a shard name
-  and `:`) is **`400`** problem details; an unknown shard name reads the primary;
+- A value whose parts are not each exactly one position (`hex/hex`, at most 8 hex digits each side, optionally after
+  a shard name and `:`), or that names one shard twice, is **`400`** problem details; an unknown shard name reads the primary;
   a `GET` without the header reads the standby as it is (may lag by a few milliseconds, more under load).
 - Never a false `404`: a `GET` of one resource (a wallet, top-up, transfer or withdrawal by id, a wallet by customer
   or `me`) that the standby does not have yet is asked again on the primary, header or not, so the `GET` of what a
