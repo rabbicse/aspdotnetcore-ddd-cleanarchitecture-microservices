@@ -33,6 +33,7 @@ devops/
 │   ├── compose.observability.scylla.yml  Scylla scrape + alerts (added with scylla + observability)
 │   ├── compose.shard.yml        Wallet's second shard: postgres-shard-2 (database wallet_02) + its init, the 32+32 shard map (opt-in)
 │   ├── compose.shard.ha.yml     ha: postgres-shard-2-standby and wallet_02_ro on both bouncers (added with shard + ha)
+│   ├── compose.shard.observability.ha.yml  exporters of the second shard's pair, job postgres-shard-2 (shard + observability + ha)
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
 │   ├── compose.identity.notification.yml  Chabi's emails to the message sandbox over SMTP (added with identity + notification)
 │   ├── compose.clickhouse.yml   ClickHouse 25.8 server (added automatically with analytics or audit)
@@ -407,6 +408,10 @@ would have to be moved first (S3).
 - With `ha` (`compose.shard.ha.yml`): `postgres-shard-2-standby` streams from it (slot `standby_1`), both bouncers
   route `wallet_02` and `wallet_02_ro`, and `wallet-api` reads shard two's customers there
   (`ConnectionStrings__WalletShard02ReadConnection`; `WAIT FOR LSN` for `wallet_02:<lsn>` tokens). Promotion is manual.
+- With `ha` and `observability` (`compose.shard.observability.ha.yml`): `postgres-shard-2-exporter` and
+  `postgres-shard-2-standby-exporter`, Prometheus job `postgres-shard-2` (`observability/ha-overlays/shard/scrape.yml`);
+  the PostgreSQL rules of `alerts-ha/ha.rules.yml` and the *HA replication* dashboard cover this pair as the first.
+  Without `ha` neither shard has an exporter.
 - See where a customer lives: `SELECT vshard, count(*) FROM wallets GROUP BY 1` on each (`psql -p 15432 -d wallet`,
   `psql -p 15434 -d wallet_02`); `SELECT wallet_vshard('<customer id>')` computes it.
 
@@ -867,8 +872,10 @@ ScyllaDB    scylla, scylla-2, scylla-3         one rack each, keyspace wallet_ac
 - **Observability** (with `observability`): `postgres-exporter` and `postgres-standby-exporter`
   (prometheus-community postgres_exporter, role `postgres_exporter`) with the queries in
   `observability/postgres-exporter/queries.yaml`: replication lag, slots (failover / synced / retained WAL), and
-  PostgreSQL 19's `pg_stat_recovery` and `pg_stat_lock`. Rules in `observability/alerts-ha/ha.rules.yml` (tests:
-  `ha.rules.test.yml`) and the Grafana dashboard *HA replication*. Both folders load only with `ha`. EventStoreDB's
+  PostgreSQL 19's `pg_stat_recovery` and `pg_stat_lock`; with `shard`, the same two for Wallet's second shard (job
+  `postgres-shard-2`, `compose.shard.observability.ha.yml`). Rules in `observability/alerts-ha/ha.rules.yml` (tests:
+  `ha.rules.test.yml`; `PostgresDown` when an exporter answers but its node does not, `pg_up` 0) and the Grafana
+  dashboard *HA replication*. Both folders load only with `ha`. EventStoreDB's
   own `/metrics` (job `eventstore`, `scrape.d.ha/eventstore.yml`, `honor_timestamps: false` so a stopped node's
   series go stale at once) feed `alerts-ha/eventstore.rules.yml` (tests: `eventstore.rules.test.yml`):
   `EventStoreNodeDown`, `EventStoreNoLeader`, `EventStoreMultipleLeaders`, `EventStoreNodeNotInCluster`,

@@ -333,7 +333,8 @@ $H exec minio-1 curl -s -o /dev/null -w '%{http_code}\n' http://minio:9000/minio
 
 Grafana's *HA replication* dashboard and the alerts in `devops/observability/alerts-ha/ha.rules.yml`
 (`PostgresStandbyNotStreaming`, `PostgresReplicationLagHigh`, `PostgresStandbyReplayBacklog`,
-`PostgresRecoveryPaused`, `PostgresFailoverSlotNotSynced`, `PostgresSlotRetainingWal`, `PostgresExporterDown`,
+`PostgresRecoveryPaused`, `PostgresFailoverSlotNotSynced`, `PostgresSlotRetainingWal`, `PostgresDown`, `PostgresExporterDown`;
+with `shard` they cover Wallet's second pair too, job `postgres-shard-2`),
 `KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions`, `KafkaPartitionBelowMinIsr`) watch the same numbers,
 `devops/observability/alerts-ha/eventstore.rules.yml` the event store (`EventStoreNodeDown`, `EventStoreNoLeader`,
 `EventStoreMultipleLeaders`, `EventStoreNodeNotInCluster`, `EventStoreFollowerBehind`; job `eventstore`, each node's
@@ -402,7 +403,7 @@ holds one that long).
 | One Kafka broker | Leaders move within seconds; producers and consumers continue (ISR 2 of 3 still meets `min.insync.replicas`); `KafkaBrokerMissing`, `KafkaUnderReplicatedPartitions` | Start it again; it catches up by itself |
 | Two Kafka brokers | No KRaft quorum, and every partition is below `min.insync.replicas`: producers fail (the outbox relays keep the messages and retry) | Bring one back |
 | `postgres-standby` | Primary unaffected, except Debezium pauses (`synchronized_standby_slots`); `<db>_ro` reads fail (Wallet falls back as it is coded to); `PostgresStandbyNotStreaming` | Start it; if `wal_status` is `lost`, re-clone (11.10.3) |
-| `postgres` (primary) | Writes fail; reads on `<db>_ro` continue | Promote (11.10.2) |
+| `postgres` (primary) | Writes fail; reads on `<db>_ro` continue; `PostgresDown` | Promote (11.10.2) |
 | One PgBouncer | Npgsql skips it for new connections; a request that picks an idle pooled connection to it fails once (measured: one `500`, then `201`s) | Start it again |
 | One MongoDB member | A secondary: nothing. The primary: an election (measured 12 s), then writes resume | Start it again; it resyncs |
 | Redis primary | Sentinel promotes `redis-2` after 5 s (measured: KYC reads again after 6-7 s; a cache error fails KYC reads until then, 10.4.9 of the design) | Start it; Sentinel makes it a replica |

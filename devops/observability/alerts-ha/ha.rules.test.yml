@@ -34,9 +34,10 @@ tests:
               summary: "PostgreSQL primary postgres has no streaming standby"
               description: >-
                 pg_stat_replication on postgres shows no standby in state streaming. There is no up-to-date copy
-                to promote, and logical decoding (Debezium, slot screening_cdc) waits for the standby's slot
-                (synchronized_standby_slots), so Screening's index stops following. Check postgres-standby's logs; if its
-                slot was invalidated (wal_status lost), re-clone it (docs/manual/11-operations.md, "Re-clone the standby").
+                to promote; on postgres, logical decoding (Debezium, slot screening_cdc) also waits for the standby's slot
+                (synchronized_standby_slots), so Screening's index stops following. Check postgres-standby's
+                logs; if its slot was invalidated (wal_status lost), re-clone it (docs/manual/11-operations.md, "Re-clone
+                the standby").
 
   # Replay lag: 100 MiB from 5m on; fires 5 minutes later.
   - interval: 1m
@@ -138,3 +139,144 @@ tests:
                 Writes to wallet.events partition 0 fail with NotEnoughReplicas; the outbox
                 relays keep the messages and retry, so nothing is lost, but nothing new is published until a second
                 replica is in sync.
+
+  # The second Wallet shard's pair (job postgres-shard-2, shard overlay) next to the first: postgres-shard-2-standby
+  # stops streaming at 10m. Only postgres-shard-2 fires; the first pair keeps its standby and stays quiet.
+  - interval: 1m
+    input_series:
+      - series: 'pg_ha_status_streaming_standbys{job="postgres", instance="postgres-exporter:9187", node="postgres"}'
+        values: '1x20'
+      - series: 'pg_ha_status_in_recovery{job="postgres", instance="postgres-exporter:9187", node="postgres"}'
+        values: '0x20'
+      - series: 'pg_ha_status_streaming_standbys{job="postgres-shard-2", instance="postgres-shard-2-exporter:9187", node="postgres-shard-2"}'
+        values: '1x9 0x10'
+      - series: 'pg_ha_status_in_recovery{job="postgres-shard-2", instance="postgres-shard-2-exporter:9187", node="postgres-shard-2"}'
+        values: '0x20'
+      - series: 'pg_ha_status_streaming_standbys{job="postgres-shard-2", instance="postgres-shard-2-standby-exporter:9187", node="postgres-shard-2-standby"}'
+        values: '0x20'
+      - series: 'pg_ha_status_in_recovery{job="postgres-shard-2", instance="postgres-shard-2-standby-exporter:9187", node="postgres-shard-2-standby"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PostgresStandbyNotStreaming
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: PostgresStandbyNotStreaming
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: postgres-shard-2
+              instance: postgres-shard-2-exporter:9187
+              node: postgres-shard-2
+            exp_annotations:
+              summary: "PostgreSQL primary postgres-shard-2 has no streaming standby"
+              description: >-
+                pg_stat_replication on postgres-shard-2 shows no standby in state streaming. There is no up-to-date copy
+                to promote; on postgres, logical decoding (Debezium, slot screening_cdc) also waits for the standby's slot
+                (synchronized_standby_slots), so Screening's index stops following. Check postgres-shard-2-standby's
+                logs; if its slot was invalidated (wal_status lost), re-clone it (docs/manual/11-operations.md, "Re-clone
+                the standby").
+
+  # Replay lag of the second shard's standby (100 MiB from 5m on) fires for that pair only; the first stays at 1 KB.
+  - interval: 1m
+    input_series:
+      - series: 'pg_ha_replication_replay_lag_bytes{job="postgres", instance="postgres-exporter:9187", node="postgres", application_name="standby_1", state="streaming", sync_state="async"}'
+        values: '1000x19'
+      - series: 'pg_ha_replication_replay_lag_bytes{job="postgres-shard-2", instance="postgres-shard-2-exporter:9187", node="postgres-shard-2", application_name="standby_1", state="streaming", sync_state="async"}'
+        values: '1000x4 104857600x15'
+      - series: 'pg_ha_recovery_replay_backlog_bytes{job="postgres-shard-2", instance="postgres-shard-2-standby-exporter:9187", node="postgres-shard-2-standby", pause_state="not paused"}'
+        values: '0x4 104857600x15'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: PostgresReplicationLagHigh
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PostgresReplicationLagHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: postgres-shard-2-exporter:9187
+              node: postgres-shard-2
+              application_name: standby_1
+            exp_annotations:
+              summary: "Standby standby_1 is 100MiB behind postgres-shard-2"
+              description: >-
+                The standby has not replayed 100MiB of WAL for 5 minutes. Reads on <db>_ro are stale
+                by that much (Wallet's WAIT FOR LSN waits for it, then times out), and a failover now would lose the
+                unreplayed part of asynchronous commits. Look for a long query on the standby blocking replay
+                (pg_stat_activity there), I/O saturation, or a network problem.
+      - eval_time: 11m
+        alertname: PostgresStandbyReplayBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: postgres-shard-2-standby-exporter:9187
+              node: postgres-shard-2-standby
+            exp_annotations:
+              summary: "Standby postgres-shard-2-standby has 100MiB of WAL waiting for replay"
+              description: >-
+                pg_stat_recovery on postgres-shard-2-standby: WAL arrives but replay falls behind. A query on the standby holding
+                a conflicting lock, or I/O saturation, is the usual cause (pg_stat_activity and pg_stat_database_conflicts
+                there).
+
+  # The second shard's primary stops at 5m: its exporter still answers (up 1) with pg_up 0. PostgresDown fires a minute
+  # later, PostgresExporterDown never; the primary is back at 10m and the alert clears.
+  - interval: 30s
+    input_series:
+      - series: 'pg_up{job="postgres-shard-2", instance="postgres-shard-2-exporter:9187", node="postgres-shard-2"}'
+        values: '1x9 0x10 1x10'
+      - series: 'up{job="postgres-shard-2", instance="postgres-shard-2-exporter:9187", node="postgres-shard-2"}'
+        values: '1x30'
+      - series: 'pg_up{job="postgres", instance="postgres-exporter:9187", node="postgres"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 5m30s
+        alertname: PostgresDown
+        exp_alerts: []
+      - eval_time: 6m30s
+        alertname: PostgresDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: postgres-shard-2
+              instance: postgres-shard-2-exporter:9187
+              node: postgres-shard-2
+            exp_annotations:
+              summary: "PostgreSQL node postgres-shard-2 does not answer"
+              description: >-
+                postgres_exporter cannot connect to postgres-shard-2. A primary down fails every write to its databases
+                (with the shard overlay, postgres-shard-2 down fails the requests of Wallet customers on virtual shards
+                32-63 and makes Wallet not ready); a standby down fails reads on its <db>_ro route and stops its
+                replication. Start it again; a primary lost for good is replaced by promoting its standby
+                (docs/manual/11-operations.md, "Promote the standby").
+      - eval_time: 9m
+        alertname: PostgresExporterDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: PostgresDown
+        exp_alerts: []
+
+  # The second shard's standby exporter stops at 5m (no scrape: up 0); PostgresExporterDown fires 2 minutes later.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="postgres-shard-2", instance="postgres-shard-2-standby-exporter:9187", node="postgres-shard-2-standby"}'
+        values: '1x4 0x10'
+      - series: 'up{job="postgres", instance="postgres-standby-exporter:9187", node="postgres-standby"}'
+        values: '1x14'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PostgresExporterDown
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PostgresExporterDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: postgres-shard-2
+              instance: postgres-shard-2-standby-exporter:9187
+              node: postgres-shard-2-standby
+            exp_annotations:
+              summary: "PostgreSQL exporter for postgres-shard-2-standby is down"
+              description: >-
+                Prometheus cannot scrape postgres-shard-2-standby-exporter:9187: the exporter is down (a PostgreSQL node that does not
+                answer shows as PostgresDown instead), and the replication alerts above are blind for postgres-shard-2-standby.

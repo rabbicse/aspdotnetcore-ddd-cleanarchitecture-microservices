@@ -1,0 +1,14 @@
+# Scrape job of "shard" under ha (mounted as /etc/prometheus/ha-overlays/shard.scrape.yml by
+# compose.shard.observability.ha.yml only). The second Wallet shard's pair, as scrape.d.ha/postgres.yml scrapes the
+# first: one postgres_exporter per node, "node" names the container, the role comes from pg_ha_status_in_recovery.
+# A job of its own (job names are unique across scrape files); the alerts in alerts-ha/ha.rules.yml cover
+# job=~"postgres|postgres-shard-.+".
+scrape_configs:
+  - job_name: postgres-shard-2
+    static_configs:
+      - targets: ["postgres-shard-2-exporter:9187"]
+        labels:
+          node: postgres-shard-2
+      - targets: ["postgres-shard-2-standby-exporter:9187"]
+        labels:
+          node: postgres-shard-2-standby
