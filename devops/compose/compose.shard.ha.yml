@@ -5,8 +5,9 @@
 #   postgres-shard-2 -> postgres-shard-2-standby: physical streaming replication (role "replicator", slot "standby_1")
 #
 # The same pair as the first shard's (compose.postgres.ha.yml): pg_hba with the replication rule, the standby cloned by
-# devops/postgres/ha/standby-entrypoint.sh, WAIT FOR LSN reads on wallet_02_ro for tokens "wallet_02:<lsn>". No
-# logical slots live here, so there is no synchronized_standby_slots. Promotion is manual, as for the first shard.
+# devops/postgres/ha/standby-entrypoint.sh, WAIT FOR LSN reads on wallet_02_ro for tokens "wallet_02:<lsn>". The only
+# logical slots here are wallet-reshard's, for the minutes of a move away from this shard (wal_level=logical, S3), so
+# there is no synchronized_standby_slots. Promotion is manual, as for the first shard.
 
 x-shard-2-ha-env: &shard-2-pgbouncer-env
   PGBOUNCER_REMOTE_DATABASES: "wallet_02=postgres-shard-2:5432/wallet_02 wallet_02_ro=postgres-shard-2-standby:5432/wallet_02"
@@ -19,6 +20,8 @@ services:
   postgres-shard-2:
     command:
       - postgres
+      - -c
+      - wal_level=logical
       - -c
       - max_connections=200
       - -c
@@ -73,6 +76,8 @@ services:
     user: postgres
     entrypoint: ["/bin/sh", "/etc/postgresql/ha/standby-entrypoint.sh"]
     command:
+      - -c
+      - wal_level=logical
       - -c
       - max_connections=200
       - -c

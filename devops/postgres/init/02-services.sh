@@ -65,6 +65,17 @@ WHERE to_regclass('public.sanctions_entries') IS NOT NULL AND to_regclass('publi
 SQL
 echo "services: replication role 'screening_cdc' ready"
 
+# Wallet's resharding (wallet-reshard, S3, compose.shard.yml; docs/design/11-postgres-sharding-plan.md, section 6):
+# moving virtual shards publishes rows of Wallet's own tables (the role owns them) through a logical replication slot
+# (REPLICATION) and subscribes on the receiving shard (pg_create_subscription). Either shard may be either side, so
+# devops/postgres/shard/init.sh grants the same. "wallet" may connect to its own database only, so its logical slots
+# can only decode "wallet".
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+ALTER ROLE wallet WITH REPLICATION;
+GRANT pg_create_subscription TO wallet;
+SQL
+echo "services: role 'wallet' may move virtual shards (REPLICATION, pg_create_subscription)"
+
 # KYC's database (01-kyc.sh) gets the same isolation; its owner "kyc" keeps every right.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 SELECT 'REVOKE CONNECT, TEMPORARY ON DATABASE kyc FROM PUBLIC' WHERE EXISTS (SELECT FROM pg_database WHERE datname = 'kyc') \gexec

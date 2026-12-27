@@ -15,19 +15,29 @@
 # (PGBOUNCER_REMOTE_DATABASES), so Wallet reaches both shards through the same bouncer in transaction mode.
 # With "ha" (compose.shard.ha.yml) the shard gets its own streaming standby and a wallet_02_ro route.
 #
-# Start on a fresh stack (down --volumes first): a "wallet" database that already holds customers of virtual shards
-# 32-63 would need those rows moved to wallet_02 first (S3, resharding), or the map would no longer find them.
+# S3, resharding: the map in force lives in a catalog in "wallet" (shard_maps), seeded by wallet-migrate from the map
+# below and changed only by wallet-reshard; every wallet-api and wallet-worker replica follows it within a second. A
+# "wallet" database that already holds customers of virtual shards 32-63 (the overlay turned on over an existing
+# stack) keeps them there: wallet-migrate seeds where the rows are, and wallet-reshard moves them, under load:
+#
+#   devops/scripts/up.sh all shard -- run --rm wallet-reshard plan --vshards 32-63 --to wallet_02
+#   devops/scripts/up.sh all shard -- run --rm wallet-reshard move --vshards 32-63 --to wallet_02
+#   devops/scripts/up.sh all shard -- run --rm wallet-reshard status
+#
+# WALLET_SHARD_1_VSHARDS / WALLET_SHARD_2_VSHARDS set the configured map (0-31 / 32-63); "0-63" and "" start with
+# everything on "wallet" (the resharding drill, devops/drills/wallet-reshard). The configured map only seeds an empty
+# catalog: after that, wallet-reshard's moves are the map.
 
 x-wallet-shard-map: &wallet-shard-map
-  # The shard map (Wallet:Sharding): 64 virtual shards, 32 on each physical shard. The version goes up with every map
-  # change (S3's moves).
+  # The shard map (Wallet:Sharding): 64 virtual shards, 32 on each physical shard. It seeds the catalog (version 2);
+  # each step of a move publishes the next version there (S3).
   Wallet__Sharding__Version: "2"
   Wallet__Sharding__Shards__0__Name: wallet
-  Wallet__Sharding__Shards__0__VShards: "0-31"
+  Wallet__Sharding__Shards__0__VShards: "${WALLET_SHARD_1_VSHARDS:-0-31}"
   Wallet__Sharding__Shards__0__ConnectionStringName: WalletConnection
   Wallet__Sharding__Shards__0__ReadConnectionStringName: WalletReadConnection
   Wallet__Sharding__Shards__1__Name: wallet_02
-  Wallet__Sharding__Shards__1__VShards: "32-63"
+  Wallet__Sharding__Shards__1__VShards: "${WALLET_SHARD_2_VSHARDS-32-63}"
   Wallet__Sharding__Shards__1__ConnectionStringName: WalletShard02Connection
   Wallet__Sharding__Shards__1__ReadConnectionStringName: WalletShard02ReadConnection
   ConnectionStrings__WalletShard02Connection: "Host=pgbouncer;Port=6432;Database=wallet_02;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
@@ -36,9 +46,16 @@ services:
   postgres-shard-2:
     image: ${KYC_POSTGRES_IMAGE:-postgres:19-alpine}
     networks: [kyc-net]
-    # compose.postgres.yml's laptop tuning, without what only the shared server needs (logical decoding for Debezium).
+    # compose.postgres.yml's laptop tuning. wal_level=logical: wallet-reshard moves virtual shards by logical replication
+    # (this shard publishes when it is the source, and REPACK (CONCURRENTLY) after a move uses a logical slot too).
     command:
       - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=10
+      - -c
+      - max_wal_senders=10
       - -c
       - max_connections=200
       - -c
@@ -118,6 +135,30 @@ services:
     depends_on:
       postgres-shard-2-init:
         condition: service_completed_successfully
+
+  # One-shot like wallet-migrate (S3): the API image with --reshard moves virtual shards between the shards (plan, move,
+  # status, rollback; "--reshard" alone prints the usage). Never started by "up" (profile "reshard"); run it with
+  # "run --rm wallet-reshard <verb> ...". It reaches the shards through PgBouncer like the apps, and gives each target
+  # a direct connection to its source for the subscription (replication cannot go through PgBouncer).
+  wallet-reshard:
+    image: wallet-api:local
+    profiles: ["reshard"]
+    networks: [kyc-net]
+    entrypoint: ["dotnet", "Wallet.API.dll", "--reshard"]
+    command: ["status"]
+    environment:
+      <<: *wallet-shard-map
+      ASPNETCORE_ENVIRONMENT: Docker
+      ConnectionStrings__WalletConnection: "Host=pgbouncer;Port=6432;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env};No Reset On Close=true;Max Auto Prepare=0"
+      ConnectionStrings__Kafka: "kafka:9092"
+      Observability__Enabled: "false"
+      Database__MigrateOnStartup: "false"
+      Wallet__Sharding__Shards__0__ReplicationConnectionString: "Host=postgres;Port=5432;Database=wallet;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
+      Wallet__Sharding__Shards__1__ReplicationConnectionString: "Host=postgres-shard-2;Port=5432;Database=wallet_02;Username=wallet;Password=${WALLET_DB_PASSWORD:?Set WALLET_DB_PASSWORD in devops/.env}"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+    restart: "no"
 
   wallet-api:
     environment:

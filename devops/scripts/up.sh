@@ -29,7 +29,8 @@
 #   "scylla" adds ScyllaDB (CQL localhost:19042) for Wallet's activity feed (GET /api/wallets/{id}/activity) and
 #             turns the feed on in wallet; with "ha", three nodes and RF 3. Opt-in, not in "all".
 #   "shard" puts Wallet on two physical shards (postgres-shard-2 with database wallet_02, virtual shards 32-63; with
-#             "ha" its own standby); implies "wallet". Opt-in, not in "all"; start it on a fresh stack.
+#             "ha" its own standby); implies "wallet". Opt-in, not in "all". Over an existing stack the rows of
+#             32-63 stay on "wallet" until wallet-reshard moves them ("-- run --rm wallet-reshard move ...").
 #   "all"   = postgres search minio wallet screening payout partners notification accounting web realtime gateway analytics audit observability
 #             (identity is opt-in: "all identity" turns auth on)
 # Without "-- ...", the command is: up --build --detach --wait
