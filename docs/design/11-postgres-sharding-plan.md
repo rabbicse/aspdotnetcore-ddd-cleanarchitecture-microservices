@@ -155,7 +155,8 @@ every second each replica's `/health/ready` and one read per shard through the g
 After 30 s `postgres-shard-2` is stopped for 120 s (longer than `PostgresDown`'s minute) and started again; 90 s more
 traffic, then the checks. The standby is not promoted: promotion is manual and kept for a primary lost for good
 (docs/manual/11-operations.md, 11.10.2). Two runs on the test server; the table is the second (after the gateway fix
-below), the first where it differed.
+below), the first where it differed. A third run, after the fixes of the four findings left open here, is in
+"When a shard is down" below.
 
 | Measured | Shard `wallet` (virtual shards 0-31) | Shard `wallet_02` (32-63), primary down |
 |---|---|---|
@@ -185,12 +186,90 @@ What the drill found:
   `PostgresExporterDown` never fires. Added `PostgresDown` (`pg_up == 0` for 1 minute, both pairs).
 - A transfer to a wallet on the stopped shard is refused at the request (`500`) instead of waiting in `Settling`: the
   request reads the recipient on its own shard's primary (`IWalletDirectory`). Transfers already accepted completed
-  after the start.
+  after the start. Fixed (below): accepted, the recipient read on the shard's standby; `503` where it cannot be.
 - First run: the card gateway's approval of a top-up on the stopped shard failed five times
   (`Messaging:Consumer:MaxAttempts`) and went to `wallet.dlq` (critical `MessagesDeadLettered`); `TopUpResendService`
   asked again after `Sagas:TopUpResendAfter` (5 min) and the top-up completed. Nothing lost, but a person is paged.
+  Fixed (below): the consumer waits for the shard.
 - Shard 2 took 16-17 s to take writes again although PostgreSQL was healthy after 6 s: after failed logins PgBouncer
-  waits `server_login_retry` (15 s by default) before it tries the server again.
+  waits `server_login_retry` (15 s by default) before it tries the server again. Fixed (below): 2 s.
+- The gateway fix works around Wallet's readiness, which fails when any one shard is down: another balancer
+  (Kubernetes) would still take every replica out. Fixed (below): readiness fails only when no shard answers.
+
+### When a shard is down (the drill's findings, fixed)
+
+What Wallet now does while one physical shard cannot be reached. One classification decides it
+(`Sharding/ShardOutage.cs`): a failure whose chain holds a PostgreSQL error of class `08` (connection; PgBouncer sends
+all its own errors, "server login has been failing" and `query_wait_timeout` among them, as `08P01`), `57P01`-`57P03`
+(shutting down, starting up) or `53300`, or a transient Npgsql I/O error, is the shard's, not the request's or the
+message's. Any other error is handled as before.
+
+1. **A transfer to a wallet on the down shard is accepted.** The request needs the recipient only to look at it: that
+   it exists, that it is active, and its customer id (the key of `wallet.transfer-credit-requested.v1`, and in the
+   screening request). When that shard's primary cannot be reached, `StandbyFallbackWalletDirectory` reads the
+   recipient on the shard's standby instead, and the transfer is accepted with its hold on the sender's shard. Section
+   4's guarantees hold, because the recipient was never part of the sender's unit of work: a remote recipient is only
+   looked at (`RemoteWallet.IsLocal` false, no `ConfirmUnchanged`), so a standby a little behind is no weaker than the
+   primary read was; a wallet suspended or closed after the look is refused by the credit leg on its own shard
+   (`-credit-refused.v1`, refund, `recipient-unavailable`); the debit leg and the clearing posting touch only the
+   sender's shard; the credit request waits (item 2, and `TransferCreditResendService`), and a `Settling` transfer is
+   still never reversed on a timer. Nothing is guessed: a recipient the standby does not have, a shard without a
+   standby, or a standby down too keeps the outage, and the API answers `503` with `Retry-After`, never a false
+   `404`. Accepting without any copy of the recipient is not possible (its customer id is only on its shard) and would
+   turn a mistyped wallet id from a `404` into a refund minutes later, so `503` is the answer then.
+2. **Everything else that needs the down shard answers `503` with `Retry-After: 5`**, not `500`
+   (`ShardUnavailableExceptionHandler`, before the global handler): top-ups and transfers of its customers, a read that
+   falls back to its primary. The request was fine; a write sent again with the same `Idempotency-Key` is applied at
+   most once, also if the commit's answer was lost.
+3. **The consumer waits for the shard instead of dead-lettering.** `ShardOutageRetryDispatcher` wraps the library's
+   dispatcher in Wallet.Worker: a message that fails because its shard cannot be reached is dispatched again, in a new
+   scope, after 0.5 s doubling to 5 s (`Messaging:ShardOutage:InitialBackoff`, `MaxBackoff`), for as long as the shard
+   is down; it is not counted against `Messaging:Consumer:MaxAttempts`. Any other failure goes to the transport as
+   before (retried, then `wallet.dlq`), so a poison message is still dead-lettered (tests in `ShardOutageTests`, one
+   of them through the library's own consumer loop). The price is head-of-line blocking: the partition waits, and
+   since one consumer loop serves all of a replica's partitions, the other shard's asynchronous work on that replica
+   (top-up credits, screening results, credit legs) waits too until the shard is back (measured below: transfers inside
+   the healthy shard took up to 131 s instead of 3). Per-key order is kept and nothing is lost or
+   paged for; `PostgresDown` fires after a minute, `ConsumerGroupStalled` after 15 (promote the standby, 11.10.2, for a
+   primary lost for good). A wait longer than Kafka's `max.poll.interval.ms` (5 min) makes the replica rejoin its
+   group and the message is handled again behind the inbox. Letting the other shard's messages pass a waiting one
+   needs a per-shard parking place that keeps per-key order (a retry topic and a per-key guard): open.
+4. **PgBouncer tries a returning server after 2 s.** `server_login_retry=2` (PgBouncer's default 15 s),
+   `dns_nxdomain_ttl=2` and `dns_max_ttl=5` (15 s each): after a failed login PgBouncer refuses every client until the
+   retry, and a stopped container's name stays unresolved in its cache; both made the shard wait 10 s longer than
+   PostgreSQL needed. The cost is one login attempt and one DNS lookup per pool every 2-5 s while a server is down.
+   Both bouncers, every database (`PGBOUNCER_SERVER_LOGIN_RETRY`, `PGBOUNCER_DNS_NXDOMAIN_TTL`, `PGBOUNCER_DNS_MAX_TTL`).
+5. **Readiness says whether this replica can serve.** The check `db` (tag `ready`) is healthy when every shard answers,
+   degraded (still `200`) when some do, and unhealthy (`503`) only when none does: every replica sees the same shards,
+   so failing on one would take them all out of any balancer. Each shard's state stays visible on `/health/shards`
+   (check `shards`, tag `shards`, not readiness: `503` while any shard is down, JSON naming each `up` or `down`), in the
+   readiness body (`Degraded`), and in `PostgresDown`. The gateway's `HealthyOrPanic` stays as the second line of
+   defence.
+
+The third run of the drill, with these fixes (same stack, same traffic; the drill now also probes `/health/shards` on
+each replica and notes when every accepted operation became final). Times are from the stop, or from the start where
+it says so:
+
+| Measured | Second run (before the fixes) | Third run (with the fixes) |
+|---|---|---|
+| Top-ups and transfers of the down shard's customers | `500` (121 top-ups, 61 transfers) | `503` with `Retry-After` (121 top-ups, 61 transfers; 3 and 1 accepted in the 4 s the stop took) |
+| Transfers from `wallet` to `wallet_02` while down | 40 `500` | 31 `202` and 10 `409` (concurrent requests on the same sender, as in the other loops); all 31 `Completed` after the start |
+| Transfers from `wallet_02` to `wallet` while down | 40 `500` | 40 `503`, 1 `202` |
+| Shard `wallet` while down | top-ups and transfers `202`, reads `200` | the same: top-ups 124 `202`, transfers 62 `202`, every read `200` |
+| Readiness of each wallet-api replica | `503` from the stop until 15 s after the start | `200` throughout (257 of 257 on both); `/health/shards` `503` ("wallet_02": "down") from 3.5 s after the stop until 4.4 s after the start |
+| Through the gateway | no `503` (with `HealthyOrPanic`) | no `503`, every read `200` |
+| Back after the start | first top-up after 16 s, first transfer after 17 s | first transfer after 5.4 s, first top-up after 6.4 s, first transfer to `wallet` after 7.4 s; a few `503` before (PostgreSQL's own health check said healthy at 11 s) |
+| Dead letters and alerts | first run `MessagesDeadLettered` (`wallet.dlq`) at 74 s; `PostgresDown` | no dead letter; `PostgresDown` only (pending at 19.5 s, firing at 79.5 s, cleared after the start); the worker waited 28 times for shard 2 and then handled the message |
+| Time to final of shard `wallet`'s operations accepted while down | not measured | top-ups p50 2.2 s, max 3.3 s (as before the stop); transfers inside the shard p50 71 s, max 131 s; transfers to `wallet_02` p50 78 s, max 135 s |
+| `500` answers of wallet-api | 262 (every write that needed shard 2) | 0 (231 answered `503`; 42 transfers read their recipient on the standby) |
+
+The slow transfers inside the healthy shard are the price of item 3: one worker replica waited on a credit request for
+shard 2, and its partitions of `screening.results` waited behind it until the shard was back; the other replica's kept
+going (top-ups were not delayed). Correctness as before: all 373 top-ups and 296 transfers accepted reached
+`Completed` within 3 s of the end of the traffic, every wallet's balance equals the operations accepted for it (4 of
+4), the ledgers sum to the balances and to zero per posting and per shard, no line or receipt is doubled, the clearing
+accounts held +103100 and -103100 (net 0), each of the 109 two-leg transfers is `Completed` on the sender's shard and
+`Credited` on the recipient's, and the storyline passed 23 of 23 before and after.
 
 ## 9. Open questions
 
