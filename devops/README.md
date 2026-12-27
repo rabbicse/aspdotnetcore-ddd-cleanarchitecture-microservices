@@ -31,7 +31,7 @@ devops/
 │   ├── compose.scylla.yml       ScyllaDB (CQL :19042) + scylla-init: Wallet's activity feed store (opt-in, not in all)
 │   ├── compose.wallet.scylla.yml  turns Wallet's activity feed on (added with wallet + scylla)
 │   ├── compose.observability.scylla.yml  Scylla scrape + alerts (added with scylla + observability)
-│   ├── compose.shard.yml        Wallet's second shard: postgres-shard-2 (database wallet_02) + its init, the 32+32 shard map (opt-in)
+│   ├── compose.shard.yml        Wallet's second shard: postgres-shard-2 (database wallet_02) + its init, the 32+32 shard map, wallet-reshard (opt-in)
 │   ├── compose.shard.ha.yml     ha: postgres-shard-2-standby and wallet_02_ro on both bouncers (added with shard + ha)
 │   ├── compose.<svc>.identity.yml  wallet, screening, payout, accounting, web, realtime, gateway: auth on / Chabi sign-in (added with identity)
 │   ├── compose.identity.notification.yml  Chabi's emails to the message sandbox over SMTP (added with identity + notification)
@@ -69,12 +69,13 @@ devops/
 │                                rackdc/ (one rack per node)
 ├── postgres/
 │   ├── init/01-kyc.sh           creates role and database "kyc" on first start
-│   ├── shard/init.sh            the shard overlay: role "wallet" and database wallet_02 on postgres-shard-2 (every start)
+│   ├── shard/init.sh            the shard overlay: role "wallet" (may move virtual shards) and database wallet_02 on postgres-shard-2
 │   ├── init/02-services.sh      roles + databases wallet, screening, payout, notification, accounting, partners, identity, and the
 │   │                            replication role screening_cdc (first and every start)
 │   ├── pgbouncer/               pgbouncer.ini.template + entrypoint.sh (renders config and userlist from env)
 │   └── ha/                      ha: pg_hba.conf, replication.sh (postgres-init), standby-entrypoint.sh (pg_basebackup -R),
 │                                maintenance.sh (pg-maintenance: per-table autovacuum, REPACK (CONCURRENTLY))
+├── drills/wallet-reshard/       drill.sh + load.py: move Wallet's virtual shards 32-63 under load (shard overlay)
 └── scripts/up.sh, up.ps1        layer the overlays you name and run a docker compose command
 ```
 
@@ -390,9 +391,10 @@ Every service has its own database on the one PostgreSQL server; no service read
 
 #### Wallet shards (the shard overlay)
 
-Phase S2 of the [sharding plan](../docs/design/11-postgres-sharding-plan.md). Opt-in, not in `all`; it implies
-`wallet`. Start it on a fresh stack (`down --volumes` first): customers of virtual shards 32-63 already in `wallet`
-would have to be moved first (S3).
+Phases S2 and S3 of the [sharding plan](../docs/design/11-postgres-sharding-plan.md). Opt-in, not in `all`; it
+implies `wallet`. On a fresh stack the map puts 0-31 on `wallet` and 32-63 on `wallet_02`; turned on over a stack whose
+`wallet` already holds customers of 32-63, those stay on `wallet` (the map follows the rows) until `wallet-reshard`
+moves them (below).
 
 - `postgres-shard-2`: a second PostgreSQL 19 server with only database `wallet_02` (role `wallet`, the same
   `WALLET_DB_PASSWORD`; `postgres/shard/init.sh`, run on the first start and by `postgres-shard-2-init` on every start).
@@ -408,7 +410,44 @@ would have to be moved first (S3).
   route `wallet_02` and `wallet_02_ro`, and `wallet-api` reads shard two's customers there
   (`ConnectionStrings__WalletShard02ReadConnection`; `WAIT FOR LSN` for `wallet_02:<lsn>` tokens). Promotion is manual.
 - See where a customer lives: `SELECT vshard, count(*) FROM wallets GROUP BY 1` on each (`psql -p 15432 -d wallet`,
-  `psql -p 15434 -d wallet_02`); `SELECT wallet_vshard('<customer id>')` computes it.
+  `psql -p 15434 -d wallet_02`); `SELECT wallet_vshard('<customer id>')` computes it. `wallet-reshard status` shows
+  the map in force, the replicas following it and the rows per shard.
+- `WALLET_SHARD_1_VSHARDS` / `WALLET_SHARD_2_VSHARDS` (`0-31` / `32-63`) set the configured map. It only seeds the map
+  catalog on the first `wallet-migrate`; after that the catalog (moves) wins, and a different configuration is logged
+  as a warning.
+
+#### Moving virtual shards (wallet-reshard)
+
+Phase S3: `wallet-reshard` is a one-shot like `wallet-migrate` (the `wallet-api` image with `--reshard`, profile
+`reshard`, so `up` never starts it). Pass the same overlays as the running stack:
+
+```bash
+devops/scripts/up.sh all shard -- run --rm wallet-reshard plan --vshards 32-63 --to wallet_02   # checks, counts; changes nothing
+devops/scripts/up.sh all shard -- run --rm wallet-reshard move --vshards 32-63 --to wallet_02   # the whole move
+devops/scripts/up.sh all shard -- run --rm wallet-reshard status                                # map, last move, replicas, rows per shard
+devops/scripts/up.sh all shard -- run --rm wallet-reshard move                                  # resume the active move
+devops/scripts/up.sh all shard -- run --rm wallet-reshard rollback                              # undo it (before its flip only)
+```
+
+- A move: copy (logical replication from the source's primary, row filter `vshard IN (...)`), freeze (a map version;
+  every live `wallet-api` and `wallet-worker` replica must acknowledge it within `--ack-timeout`, 30 s), fence (a
+  trigger refuses any change of the moving virtual shards on the source), drain the source outbox, catch up, verify
+  (row counts and checksums per virtual shard, ledger, clearing, balances), flip (the map points at the target, still
+  frozen, then unfrozen), cleanup (the source's old rows deleted in batches, the tables repacked). While frozen,
+  commands on those customers' wallets answer `503` with `Retry-After: 1`; nothing else stops.
+- `--until <state>` stops after a step (`copied`, `frozen`, `fenced`, `synced`, `verified`, `switched`, `live`); `move`
+  without arguments goes on from where the active move is. A failure before the flip unfreezes and leaves the copy
+  running; a crash leaves the virtual shards frozen until `move` or `rollback` runs. One move at a time.
+- Needs: `wal_level=logical` on the source (both servers have it), the role `wallet` with `REPLICATION` and
+  `pg_create_subscription` (`postgres/init/02-services.sh`, `postgres/shard/init.sh`), and a direct connection to each
+  shard's primary for the subscription (`Wallet__Sharding__Shards__N__ReplicationConnectionString` on
+  `wallet-reshard`: replication cannot go through PgBouncer). The relay must be running (the drain waits for it).
+- The drill (`devops/drills/wallet-reshard/drill.sh`): with the stack started on one shard
+  (`WALLET_SHARD_1_VSHARDS=0-63 WALLET_SHARD_2_VSHARDS= devops/scripts/up.sh all scale ha shard`, and raised gateway
+  rate limits for the load, `GATEWAY_RATE_LIMIT_*`), it runs `load.py` (customers through KYC, top-ups, transfers,
+  withdrawals and reads through the gateway, retrying `503` with the same `Idempotency-Key`) and the storyline, moves
+  32-63 to `wallet_02`, and checks every wallet's balance against its accepted operations, the ledgers and where the
+  rows are. Its report lands in `devops/drills/wallet-reshard/out/` (ignored by Git).
 
 ### Kafka topics
 
