@@ -157,7 +157,7 @@ if [[ "$STORYLINE" == 1 ]]; then
     -e STORYLINE_KYC_URL=$G/kyc -e STORYLINE_WALLET_URL=$G/wallet -e STORYLINE_SCREENING_URL=$G/screening \
     -e STORYLINE_PAYOUT_URL=$G/payout -e STORYLINE_ACCOUNTING_URL=$G/accounting -e STORYLINE_SANDBOX_URL="$SANDBOX_URL" \
     mcr.microsoft.com/dotnet/sdk:10.0 dotnet test tests/Storyline.EndToEndTests --logger "console;verbosity=normal" > "$OUT/storyline.log" 2>&1
-  echo "   storyline exit $?: $(grep -E "Passed!|Failed!" "$OUT/storyline.log" | tail -n 1)"
+  echo "   storyline exit $?: $(grep -E "^ *(Total tests|Passed|Failed):" "$OUT/storyline.log" | tr -s ' ' | tr '\n' ' ')"
 fi
 echo "== report: $OUT/report.txt"
 exit $fail

@@ -57,6 +57,7 @@ devops/
 ├── clickhouse/analytics-init.sh creates databases "analytics", "analytics_daily" and users analytics_writer / analytics_reader
 ├── clickhouse/ha/               ha: keeper.xml (Keeper ensemble), replication.xml (Keeper, macros, :9363), profile.xml
 ├── identity/identity-init.sh    Chabi tenant "wallet", role operator, application wallet-app (every start)
+├── drills/shard-primary-down.sh  the drill "one Wallet shard's primary down" (+ shard_traffic.py, its traffic and checks)
 ├── kafka/
 │   ├── topics.txt               every topic of docs/events.md, plus Screening's CDC and Kafka Connect topics
 │   └── kafka-init.sh            creates the missing ones (every start)
@@ -65,7 +66,8 @@ devops/
 ├── mongo/rs-init.js             ha: replica set rs0 (initiate / add members) and user kyc (mongo-init, every start)
 ├── observability/               collector, Prometheus, Loki and Grafana configuration + KYC, Wallet services and Wallet business
 │                                dashboards; alerts/ holds the Prometheus alerting rules and their promtool tests;
-│                                ha: alerts-ha/ (replication rules + tests), scrape.d.ha/, postgres-exporter/queries.yaml
+│                                ha: alerts-ha/ (replication rules + tests), scrape.d.ha/, postgres-exporter/queries.yaml,
+│                                ha-overlays/<overlay>/ (search, screening, shard: per-overlay scrape jobs and rules)
 ├── scylla/                      wallet-activity.cql (the feed's tables), scylla-init.sh (keyspace + tables, every start),
 │                                rackdc/ (one rack per node)
 ├── postgres/
@@ -412,6 +414,10 @@ would have to be moved first (S3).
   `postgres-shard-2-standby-exporter`, Prometheus job `postgres-shard-2` (`observability/ha-overlays/shard/scrape.yml`);
   the PostgreSQL rules of `alerts-ha/ha.rules.yml` and the *HA replication* dashboard cover this pair as the first.
   Without `ha` neither shard has an exporter.
+- Drill "one shard's primary down": `devops/drills/shard-primary-down.sh` on a running `all scale ha shard` stack
+  stops `postgres-shard-2` for `DOWN_SECONDS` (120) under traffic on both shards, starts it again, then checks
+  balances, ledgers and clearing on both databases and runs the storyline (header of the script for the settings;
+  measured results: docs/design/11-postgres-sharding-plan.md, section 8).
 - See where a customer lives: `SELECT vshard, count(*) FROM wallets GROUP BY 1` on each (`psql -p 15432 -d wallet`,
   `psql -p 15434 -d wallet_02`); `SELECT wallet_vshard('<customer id>')` computes it.
 

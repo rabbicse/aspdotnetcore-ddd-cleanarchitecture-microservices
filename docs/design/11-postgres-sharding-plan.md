@@ -143,8 +143,54 @@ make every id routable.
 - Storyline: the six cases with wallets forced onto different shards, and the ledger check summed over shards plus
   clearing.
 - Drills: one shard's primary down (wallets on the other shard keep working; cross-shard transfers to it wait in
-  `Settling` and complete after failover); a vshard move while the storyline runs; reconciliation mismatch alert
-  fires when a clearing entry is deleted by hand.
+  `Settling` and complete after failover; built and measured below); a vshard move while the storyline runs;
+  reconciliation mismatch alert fires when a clearing entry is deleted by hand.
+
+### One shard's primary down (measured)
+
+`devops/drills/shard-primary-down.sh` on `all scale ha shard` (two replicas of every API and worker, a standby per
+shard, observability). Two wallets on each shard; per shard a top-up every second, a transfer inside the shard every
+2 s and a read every second, straight to the wallet-api replicas; a transfer each way between the shards every 3 s;
+every second each replica's `/health/ready` and one read per shard through the gateway; Prometheus' alerts every 5 s.
+After 30 s `postgres-shard-2` is stopped for 120 s (longer than `PostgresDown`'s minute) and started again; 90 s more
+traffic, then the checks. The standby is not promoted: promotion is manual and kept for a primary lost for good
+(docs/manual/11-operations.md, 11.10.2). Two runs on the test server; the table is the second (after the gateway fix
+below), the first where it differed.
+
+| Measured | Shard `wallet` (virtual shards 0-31) | Shard `wallet_02` (32-63), primary down |
+|---|---|---|
+| Writes while down | top-ups 120 `202` (8 `409`), transfers inside the shard 62 `202` (2 `409`) | top-ups 121 `500`, transfers 61 `500`, in about 20 ms each (PgBouncer: "server login has been failing") |
+| Reads while down | 128 of 128 `200` direct and 128 of 128 through the gateway | 128 of 128 `200` both ways, from `postgres-shard-2-standby` |
+| Transfers between the shards while down | from `wallet` to `wallet_02`: 40 `500` | from `wallet_02` to `wallet`: 40 `500` |
+| Readiness | every wallet-api replica `503` ("Shard(s) wallet_02 do not answer") from the stop until 15 s after the start | |
+| Through the gateway, first run | `503` for 104 of 125 reads while down, 19 more after the start | `503` for 108 of 125 |
+| Back after the start | unaffected | the server healthy after 6 s; first top-up accepted after 16 s, first transfer after 17 s |
+| Alerts | none | `PostgresDown` pending 24-29 s after the stop, firing at 84-89 s, cleared 16 s after the start; first run also `MessagesDeadLettered` (`wallet.dlq`) at 74 s |
+
+The `409`s are optimistic-concurrency conflicts between loops that touch the same wallet at once, as before the stop.
+
+Correctness, both runs: every accepted operation reached a final state (second run 369 top-ups and 246 transfers, all
+`Completed`), and each wallet's balance equals the operations accepted for it (4 of 4). On both shards every wallet's
+ledger lines sum to its balance, every posting and each shard's whole ledger sum to zero, no ledger line or receipt is
+doubled, no transfer is still open and no wallet is misplaced; the clearing accounts held +100200 and -100200 (net 0),
+and each of the 70 two-leg transfers is `Completed` on the sender's shard and `Credited` on the recipient's. The
+storyline passed 23 of 23 before and after the drill.
+
+What the drill found:
+
+- Through the gateway the first shard did not keep working: Wallet's readiness checks every shard, so both replicas
+  were not ready and YARP (`HealthyAndUnknown`) had no destination left. Fixed: the gateway's `wallet` cluster uses
+  `HealthyOrPanic` (all replicas when none is ready; test `NoReadyReplicaTests`); the second run had no `503`.
+- Nothing alerted on a stopped PostgreSQL: postgres_exporter keeps answering (`up` 1) with `pg_up` 0, so
+  `PostgresExporterDown` never fires. Added `PostgresDown` (`pg_up == 0` for 1 minute, both pairs).
+- A transfer to a wallet on the stopped shard is refused at the request (`500`) instead of waiting in `Settling`: the
+  request reads the recipient on its own shard's primary (`IWalletDirectory`). Transfers already accepted completed
+  after the start.
+- First run: the card gateway's approval of a top-up on the stopped shard failed five times
+  (`Messaging:Consumer:MaxAttempts`) and went to `wallet.dlq` (critical `MessagesDeadLettered`); `TopUpResendService`
+  asked again after `Sagas:TopUpResendAfter` (5 min) and the top-up completed. Nothing lost, but a person is paged.
+- Shard 2 took 16-17 s to take writes again although PostgreSQL was healthy after 6 s: after failed logins PgBouncer
+  waits `server_login_retry` (15 s by default) before it tries the server again.
 
 ## 9. Open questions
 
@@ -219,5 +265,8 @@ appeared in the Wallet logs.
 
 Open for S3 and later: turning `shard` on over a `wallet` database that already holds customers of virtual shards
 32-63 needs those rows moved first (the resharding tool, S3); legacy (UUIDv7) ids are found on `LegacyShard` and need a
-lookup after an S3 move; a PostgreSQL exporter and the replication alerts for the second shard's pair under
-`observability ha`; the drill "one shard's primary down"; and S4.
+lookup after an S3 move; from the drill "one shard's primary down" (section 8): a transfer to a wallet on a shard
+whose primary is down is refused at the request rather than left `Settling` (the recipient check reads that shard's
+primary), a saga answer for that shard can reach `wallet.dlq` after `Messaging:Consumer:MaxAttempts` while it is
+down (the resend services recover it, after 5 minutes for a top-up), and PgBouncer's `server_login_retry` (15 s)
+delays the shard's return; and S4.
