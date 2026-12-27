@@ -128,7 +128,8 @@ public sealed class ShardingTests(ShardedPostgresFixture db) : IClassFixture<Sha
         Assert.Equal(0L, await db.ScalarAsync<long>(BackfillDatabase,
             "SELECT count(*) FROM information_schema.columns WHERE column_name = 'vshard' AND column_default IS NOT NULL"));
         Assert.Equal(9L, await db.ScalarAsync<long>(BackfillDatabase,
-            "SELECT count(*) FROM information_schema.columns WHERE column_name = 'vshard' AND is_nullable = 'NO'"));
+            "SELECT count(*) FROM information_schema.columns WHERE column_name = 'vshard' AND is_nullable = 'NO'" +
+            " AND table_name NOT IN ('legacy_ids', 'reshard_fences')")); // S3's catalog tables say a shard by design
     }
 
     [Fact]

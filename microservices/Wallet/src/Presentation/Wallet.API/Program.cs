@@ -4,12 +4,30 @@ using Wallet.Infrastructure;
 using Wallet.Infrastructure.Authentication;
 using Wallet.Infrastructure.Observability;
 using Wallet.Infrastructure.Persistence;
+using Wallet.Infrastructure.Sharding.Resharding;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Wallet.API: the HTTP composition root. Wallets, top-ups, transfers and withdrawals (Controllers/), and the outbox
 // relay that publishes Wallet's events to Kafka.
 // --migrate: apply the migrations and exit (compose's one-shot wallet-migrate); the switch never reaches the host.
-var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(args, out var hostArgs);
+// --reshard <verb> ...: move virtual shards between physical shards and exit (compose's one-shot wallet-reshard, S3).
+ReshardRequest? reshard;
+string[] hostArgs;
+try
+{
+    if (!ReshardCommandLine.TryParse(args, out reshard, out hostArgs))
+    {
+        reshard = null;
+    }
+}
+catch (ArgumentException usage)
+{
+    Console.Error.WriteLine(usage.Message);
+    Console.Error.WriteLine(ReshardCommandLine.Usage);
+    return 2;
+}
+
+var migrateOnly = DatabaseMigrationExtensions.IsMigrateOnly(hostArgs, out hostArgs);
 var builder = WebApplication.CreateBuilder(hostArgs);
 
 // ---- HTTP ------------------------------------------------------------------------------------
@@ -41,10 +59,19 @@ var app = builder.Build();
 if (migrateOnly)
 {
     await app.Services.MigrateWalletDatabaseAsync().ConfigureAwait(false);
-    return;
+    return 0;
+}
+
+if (reshard is not null)
+{
+    return await app.Services.RunReshardAsync(reshard, Console.Out).ConfigureAwait(false);
 }
 
 await app.Services.MigrateWalletDatabaseIfEnabledAsync(app.Configuration).ConfigureAwait(false);
+
+// The catalog's shard map before anything is served (S3): a replica started after a move must not route by the
+// configured map. Wallet:Sharding:Catalog:Enabled=false keeps the configured one.
+await app.Services.LoadShardMapAsync().ConfigureAwait(false);
 
 // ---- Pipeline --------------------------------------------------------------------------------
 app.UseExceptionHandler();
@@ -74,6 +101,7 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check 
     .AllowAnonymous();
 
 await app.RunAsync().ConfigureAwait(false);
+return 0;
 
 /// <summary>Exposed so <c>WebApplicationFactory&lt;Program&gt;</c> can host the API in tests.</summary>
 public partial class Program;

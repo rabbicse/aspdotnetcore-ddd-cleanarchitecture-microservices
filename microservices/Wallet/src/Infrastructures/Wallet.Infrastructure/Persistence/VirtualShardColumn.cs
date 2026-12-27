@@ -1,3 +1,4 @@
+using Mehedi.EventBus.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -18,7 +19,8 @@ namespace Wallet.Infrastructure.Persistence;
 /// A shadow property: where a row lives is storage, not domain. Rows from before sharding were backfilled by
 /// migration <c>ShardReady</c> (SQL function <c>wallet_vshard(uuid)</c>, the same function as
 /// <see cref="VirtualShard.Of"/>); new rows are stamped by <see cref="WalletDbContext"/> as they are added.
-/// The outbox and inbox have none: they are per physical shard, drained (outbox) or rebuilt (inbox) around a move.
+/// The outbox has none: a move drains it on the source before the flip. The inbox has one since S3 (nullable: rows
+/// from before have none), the virtual shard of the message it records, so a move takes it along.
 /// </summary>
 internal static class VirtualShardColumn
 {
@@ -39,7 +41,9 @@ internal static class VirtualShardColumn
     /// posting.
     /// </summary>
     /// <exception cref="InvalidOperationException">A row's shard cannot be told (a bug: its owner is not in the unit of work).</exception>
-    public static void Stamp(ChangeTracker tracker)
+    /// <param name="tracker">The unit of work.</param>
+    /// <param name="routed">The virtual shard the scope was routed by, if known: the shard of an inbox row.</param>
+    public static void Stamp(ChangeTracker tracker, VirtualShard? routed = null)
     {
         ArgumentNullException.ThrowIfNull(tracker);
         var added = tracker.Entries()
@@ -49,6 +53,9 @@ internal static class VirtualShardColumn
         {
             return;
         }
+
+        var inboxes = added.Where(entry => entry.Entity is InboxMessage).ToList();
+        added.RemoveAll(entry => entry.Entity is InboxMessage);
 
         // The aggregates of this unit of work, whatever their state: what holds, lines and keys belong to.
         var owners = new Dictionary<Guid, short>();
@@ -94,6 +101,40 @@ internal static class VirtualShardColumn
                 ?? throw Unknown(entry);
             entry.Property(Property).CurrentValue = walletLine.Property(Property).CurrentValue;
         }
+
+        // An inbox row last: the message's virtual shard (its key's), else the one of the rows the handler touched.
+        foreach (var inbox in inboxes)
+        {
+            inbox.Property(Property).CurrentValue = routed is { } shard ? (short)shard.Value : Touched(tracker);
+        }
+    }
+
+    /// <summary>The virtual shards of the rows this unit of work adds, changes or deletes (those that have the column).</summary>
+    public static IEnumerable<short> Changed(ChangeTracker tracker)
+    {
+        ArgumentNullException.ThrowIfNull(tracker);
+        foreach (var entry in tracker.Entries())
+        {
+            if (entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted
+                && entry.Metadata.FindProperty(Property) is not null
+                && entry.Property(Property).CurrentValue is short shard)
+            {
+                yield return shard;
+            }
+        }
+    }
+
+    // The virtual shard of the customer rows the unit of work touched (one handler, one customer); null if none or several.
+    private static short? Touched(ChangeTracker tracker)
+    {
+        var shards = tracker.Entries()
+            .Where(entry => entry.Entity is not InboxMessage && entry.Metadata.FindProperty(Property) is not null)
+            .Select(entry => entry.Property(Property).CurrentValue)
+            .OfType<short>()
+            .Distinct()
+            .Take(2)
+            .ToList();
+        return shards.Count == 1 ? shards[0] : null;
     }
 
     // A row that carries its customer.

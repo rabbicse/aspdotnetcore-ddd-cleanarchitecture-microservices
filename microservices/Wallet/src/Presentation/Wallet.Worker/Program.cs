@@ -34,6 +34,10 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
+// The catalog's shard map before anything is consumed (S3): a replica started after a move must not route by the
+// configured map.
+await app.Services.LoadShardMapAsync().ConfigureAwait(false);
+
 // Liveness: the process is up. Readiness: its dependencies answer. No other endpoints.
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });

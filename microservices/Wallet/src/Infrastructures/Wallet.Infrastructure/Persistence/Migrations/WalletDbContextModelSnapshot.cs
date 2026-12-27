@@ -40,9 +40,15 @@ namespace Wallet.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("ProcessedOnUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<short?>("VShard")
+                        .HasColumnType("smallint")
+                        .HasColumnName("vshard");
+
                     b.HasKey("EventId", "Consumer");
 
                     b.HasIndex("ProcessedOnUtc");
+
+                    b.HasIndex("VShard");
 
                     b.ToTable("inbox_messages", (string)null);
                 });

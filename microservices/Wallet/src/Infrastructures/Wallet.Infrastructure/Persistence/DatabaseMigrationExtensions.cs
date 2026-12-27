@@ -45,7 +45,8 @@ public static class DatabaseMigrationExtensions
 
     /// <summary>
     /// Applies Wallet's pending migrations on every physical shard of the map, one after the other (the migrate-only
-    /// run, <see cref="MigrateOnlySwitch"/>). A new shard is migrated before the map routes anything to it.
+    /// run, <see cref="MigrateOnlySwitch"/>). A new shard is migrated before the map routes anything to it. Then the
+    /// shard map catalog gets its first map if it has none (<see cref="ShardMapSeed"/>).
     /// </summary>
     public static async Task MigrateWalletDatabaseAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
@@ -58,5 +59,7 @@ public static class DatabaseMigrationExtensions
             await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Database
                 .MigrateAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        await ShardMapSeed.SeedAsync(services, cancellationToken).ConfigureAwait(false);
     }
 }

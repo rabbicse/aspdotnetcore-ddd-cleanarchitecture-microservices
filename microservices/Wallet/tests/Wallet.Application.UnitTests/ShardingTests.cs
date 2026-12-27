@@ -166,6 +166,10 @@ public sealed class ShardingTests
     {
         public List<ShardKey> Routed { get; } = [];
 
-        public void Route(ShardKey key) => Routed.Add(key);
+        public ValueTask RouteAsync(ShardKey key, CancellationToken cancellationToken)
+        {
+            Routed.Add(key);
+            return ValueTask.CompletedTask;
+        }
     }
 }
