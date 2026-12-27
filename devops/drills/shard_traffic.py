@@ -6,8 +6,9 @@ Runs in a container on the stack's network (standard library only). Three phases
            from the wallet id: a UUIDv8 carries its virtual shard), and funds every wallet with a top-up;
   traffic  until the file <out>/stop appears: per shard, top-ups, transfers inside the shard and wallet reads straight
            to wallet-api's replicas (the gateway's money bucket would answer 429 to a drill); transfers both ways
-           between the shards; every second each wallet-api replica's /health/ready, the gateway's /wallet/health/ready
-           and one wallet read per shard through the gateway; every 5 s Prometheus' alerts;
+           between the shards; every second each wallet-api replica's /health/ready and /health/shards, the gateway's
+           /wallet/health/ready and one wallet read per shard through the gateway; every 5 s Prometheus' alerts; every
+           3 s the accepted top-ups and transfers not final yet (how long each took to become final);
   settle   waits until every accepted top-up and transfer has a final state, then compares each wallet's balance with
            what the accepted operations say it must be, and writes <out>/report.json and <out>/report.txt (the phases
            come from <out>/marks, written by the shell script around the stop and the start).
@@ -54,6 +55,8 @@ probes = []  # (t, probe, status, detail)
 alerts_seen = {}  # key -> {"alertname", "labels", "first_pending", "first_firing", "last_seen", "activeAt"}
 accepted_topups = []  # (wallet_id, topup_id, amount)
 accepted_transfers = []  # (from_wallet, to_wallet, transfer_id, amount)
+accepted_at = {}  # top-up or transfer id -> (time accepted, kind, shard)
+final_at = {}  # top-up or transfer id -> time first seen final
 stop = threading.Event()
 
 
@@ -193,6 +196,7 @@ def topup_loop(shard, wallets):
         if status == 202:
             with _lock:
                 accepted_topups.append((w, body["topUpId"], TOPUP_AMOUNT))
+                accepted_at[body["topUpId"]] = (started, "top-up", shard)
     return step
 
 
@@ -208,6 +212,7 @@ def transfer_loop(category, shard, pairs):
         if status == 202:
             with _lock:
                 accepted_transfers.append((src, dst, body["transferId"], TRANSFER_AMOUNT))
+                accepted_at[body["transferId"]] = (started, category, shard)
     return step
 
 
@@ -228,6 +233,9 @@ def probe_loop():
             status, body = call("GET", f"{base}/health/ready", timeout=5)
             detail = body if isinstance(body, str) else json.dumps(body)[:300] if body else ""
             probes.append((now, f"ready {base.split('//')[1]}", status, detail))
+            status, body = call("GET", f"{base}/health/shards", timeout=5)
+            detail = body if isinstance(body, str) else json.dumps(body)[:300] if body else ""
+            probes.append((now, f"shards {base.split('//')[1]}", status, detail))
         status, _ = call("GET", f"{GATEWAY}/wallet/health/ready", timeout=5)
         probes.append((now, "ready gateway", status, ""))
     return step
@@ -239,6 +247,18 @@ def gateway_read_loop(shard, wallet):
         status, _ = call("GET", f"{GATEWAY}/wallet/api/wallets/{wallet}")
         record("gateway read", shard, status, time.time() - started)
     return step
+
+
+def completion_step():
+    """Notes when each accepted top-up or transfer is first seen final (at most 150 of the oldest open ones a round)."""
+    with _lock:
+        open_ids = sorted((v[0], k, v[1]) for k, v in accepted_at.items() if k not in final_at)[:150]
+    for _, oid, kind in open_ids:
+        path = f"/api/top-ups/{oid}" if kind == "top-up" else f"/api/transfers/{oid}"
+        status, body = call("GET", f"{wallet_api()}{path}", timeout=10)
+        if status == 200 and body.get("status") not in ("Pending", "Screening", "Settling"):
+            with _lock:
+                final_at[oid] = time.time()
 
 
 def alerts_step():
@@ -271,6 +291,7 @@ def traffic(wallets):
     for shard, ws in wallets.items():
         threads.append(every(1.0, gateway_read_loop(shard, ws[0])))
     threads.append(every(5.0, alerts_step))
+    threads.append(every(3.0, completion_step))
     started = time.time()
     while not os.path.exists(os.path.join(OUT, "stop")) and time.time() - started < MAX_TRAFFIC:
         time.sleep(0.5)
@@ -385,6 +406,7 @@ def report(wallets, settled):
             "codes": dict(Counter(str(s) for _, s in samples)),
         }
     detail = next((d for _, p, s, d in probes if p.startswith("ready ") and s != 200 and d), "")
+    shards_detail = next((d for _, p, s, d in probes if p.startswith("shards ") and s != 200 and d), "")
     alerts = sorted(({"alert": v["alertname"], "labels": {k: x for k, x in v["labels"].items()
                                                            if k in ("node", "job", "shard", "topic", "consumergroup", "severity")},
                       "pending at": rel(v["first_pending"]), "firing at": rel(v["first_firing"]),
@@ -397,6 +419,8 @@ def report(wallets, settled):
         "first success after the start (s)": {f"{c} | {s}": v for (c, s), v in sorted(first_ok.items())},
         "readiness (s from the stop)": readiness,
         "a not-ready answer": detail,
+        "a /health/shards answer while a shard was down": shards_detail,
+        "time to final, by when accepted (s: count, p50, p95, max; open = not final when the traffic stopped)": time_to_final(marks),
         "alerts (s from the stop)": alerts,
         "settle": dict(settled, settled_at=rel(settled["settled_at"])),
         "latency p50/p95/max per category and phase (s)": latencies(marks),
@@ -406,6 +430,20 @@ def report(wallets, settled):
     with open(os.path.join(OUT, "report.txt"), "w") as f:
         f.write(text_report(result))
     print(text_report(result), flush=True)
+
+
+def time_to_final(marks):
+    groups = defaultdict(list)
+    for oid, (t, kind, shard) in accepted_at.items():
+        groups[f"{kind} | {shard} | {phase(t, marks)}"].append(final_at[oid] - t if oid in final_at else None)
+    out = {}
+    for k, v in sorted(groups.items()):
+        done = sorted(x for x in v if x is not None)
+        out[k] = {"count": len(v), "open": len(v) - len(done)}
+        if done:
+            out[k].update(p50=round(done[len(done) // 2], 1), p95=round(done[min(len(done) - 1, int(len(done) * 0.95))], 1),
+                          max=round(done[-1], 1))
+    return out
 
 
 def latencies(marks):
@@ -427,6 +465,10 @@ def text_report(r):
     lines.append("== readiness (s from the stop)")
     lines += [f"  {k}: {v}" for k, v in r["readiness (s from the stop)"].items()]
     lines.append(f"  a not-ready answer: {r['a not-ready answer']}")
+    lines.append(f"  a /health/shards answer while a shard was down: {r['a /health/shards answer while a shard was down']}")
+    key = next(k for k in r if k.startswith("time to final"))
+    lines.append(f"== {key}")
+    lines += [f"  {k}: {v}" for k, v in r[key].items()]
     lines.append("== alerts seen (s from the stop)")
     lines += [f"  {a}" for a in r["alerts (s from the stop)"]] or ["  none"]
     s = r["settle"]

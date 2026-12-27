@@ -39,6 +39,15 @@ reserve_pool_timeout = 3
 max_db_connections = @PGBOUNCER_MAX_DB_CONNECTIONS@
 
 server_idle_timeout = 300
+;; After a failed login to a server (it is stopped, restarting, or its name does not resolve) PgBouncer answers every
+;; client at once with "server login has been failing" and tries the server again only after server_login_retry
+;; (15 s by default); it also caches a failed DNS lookup for dns_nxdomain_ttl (15 s) and a good one for dns_max_ttl
+;; (15 s; a restarted container may come back on another address). Short values make a returning server (a Wallet
+;; shard, the primary after a restart) usable within a few seconds instead of up to 15; the cost is one login attempt
+;; and one DNS lookup per pool every few seconds while it is down, which is nothing for Docker's DNS and PostgreSQL.
+server_login_retry = @PGBOUNCER_SERVER_LOGIN_RETRY@
+dns_nxdomain_ttl = @PGBOUNCER_DNS_NXDOMAIN_TTL@
+dns_max_ttl = @PGBOUNCER_DNS_MAX_TTL@
 server_lifetime = 3600
 query_wait_timeout = 30
 client_tls_sslmode = disable

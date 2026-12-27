@@ -1,9 +1,6 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Wallet.Application.Abstractions;
 using Wallet.Domain.Wallets;
-using Wallet.Infrastructure.Persistence;
 using Wallet.Infrastructure.Persistence.Reads;
 
 namespace Wallet.Infrastructure.Sharding;
@@ -43,47 +40,5 @@ internal sealed class ShardedWalletOwnerLookup(
 
         return await scope.ServiceProvider.GetRequiredService<IWalletReadStore>()
             .GetWalletByOwnerAsync(ownerId, cancellationToken).ConfigureAwait(false);
-    }
-}
-
-/// <summary>
-/// The readiness check <c>db</c>: every physical shard's primary answers (a connection and a round trip each, in a
-/// scope on that shard). One shard down makes Wallet not ready, since the requests of its customers would fail; the
-/// data names each shard as <c>up</c> or <c>down</c>.
-/// </summary>
-internal sealed class ShardsHealthCheck(IServiceScopeFactory scopes) : IHealthCheck
-{
-    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        var data = new Dictionary<string, object>(StringComparer.Ordinal);
-        var down = new List<string>();
-        foreach (var shard in scopes.Shards())
-        {
-            var up = await AnswersAsync(shard, cancellationToken).ConfigureAwait(false);
-            data[shard.Name] = up ? "up" : "down";
-            if (!up)
-            {
-                down.Add(shard.Name);
-            }
-        }
-
-        return down.Count == 0
-            ? HealthCheckResult.Healthy($"{data.Count} shard(s) answer.", data)
-            : new HealthCheckResult(context.Registration.FailureStatus, $"Shard(s) {string.Join(", ", down)} do not answer.", data: data);
-    }
-
-    private async Task<bool> AnswersAsync(PhysicalShard shard, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using var scope = scopes.CreateShardScope(shard);
-            return await scope.ServiceProvider.GetRequiredService<WalletDbContext>().Database
-                .CanConnectAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
     }
 }

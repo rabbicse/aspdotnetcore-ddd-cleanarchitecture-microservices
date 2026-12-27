@@ -357,6 +357,12 @@ Optional settings (commented out in `.env.example`, defaults shown):
   is empty; after changing a password in `.env`, either `ALTER ROLE` it or recreate the volume.
 - `edoburu/pgbouncer:v1.26.1-p1` in **transaction** pooling mode with `max_prepared_statements=200`,
   `ignore_startup_parameters=extra_float_digits`, SCRAM auth, pool sizes from `PGBOUNCER_*` variables.
+  `server_login_retry=2` (`PGBOUNCER_SERVER_LOGIN_RETRY`; PgBouncer's default is 15 s), `dns_nxdomain_ttl=2` and
+  `dns_max_ttl=5` (`PGBOUNCER_DNS_NXDOMAIN_TTL`, `PGBOUNCER_DNS_MAX_TTL`; 15 s each by default): after a failed login
+  PgBouncer refuses every client until the retry, and a stopped container's name fails to resolve until the cache
+  expires, so with the defaults a server that is back (a Wallet shard, the primary after a restart) took 16-17 s to
+  take writes. The cost of the short values is one login attempt and one DNS lookup per pool every 2-5 s while a
+  server is down.
   `pgbouncer/entrypoint.sh` renders `pgbouncer.ini` from the template and writes `userlist.txt` from the environment
   at start-up, inside the container: no password is committed or bind-mounted.
 - Session features (`LISTEN/NOTIFY`, advisory locks, `SET`) do not survive transaction pooling, so background jobs use

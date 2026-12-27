@@ -8,8 +8,8 @@
 #    wallets, and funds them (devops/drills/shard_traffic.py, in a container on the stack's network).
 # 2. Starts traffic on both shards: top-ups, transfers inside each shard and between them both ways, wallet reads,
 #    straight to every wallet-api replica (the gateway's money bucket would answer 429 to a drill), plus every second
-#    a wallet read per shard and /wallet/health/ready through the gateway and /health/ready on each replica, and every
-#    5 s Prometheus' alerts.
+#    a wallet read per shard and /wallet/health/ready through the gateway and /health/ready and /health/shards on each
+#    replica, every 5 s Prometheus' alerts, and every 3 s which accepted operations have become final.
 # 3. After WARMUP_SECONDS stops postgres-shard-2 (the second shard's primary) for DOWN_SECONDS, then starts it again.
 #    The standby is not promoted: promotion is manual and meant for a primary lost for good
 #    (docs/manual/11-operations.md, 11.10.2).
