@@ -1,6 +1,7 @@
 using Wallet.Application;
 using Wallet.Infrastructure;
 using Wallet.Infrastructure.Observability;
+using Wallet.Infrastructure.Sharding;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Wallet.Worker: the host of Wallet's Kafka consumers: opens, suspends, reactivates and closes wallets (kyc.customers:
@@ -37,6 +38,7 @@ var app = builder.Build();
 // Liveness: the process is up. Readiness: its dependencies answer. No other endpoints.
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
+app.MapShardHealth(); // /health/shards: each shard up or down (not readiness)
 
 await app.RunAsync().ConfigureAwait(false);
 

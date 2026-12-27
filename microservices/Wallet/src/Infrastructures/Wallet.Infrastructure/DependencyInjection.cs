@@ -81,7 +81,7 @@ public static class DependencyInjection
         services.AddDbContext<WalletDbContext>((provider, options) =>
             options.UseNpgsql(provider.GetRequiredService<ShardSession>().WriteConnection));
         services.AddScoped<Mehedi.Core.SharedKernel.IUnitOfWork, UnitOfWork>();
-        // Readiness: every physical shard's primary answers (a shard down fails its customers' requests).
+        // Readiness: a shard answers (one down leaves the replica ready, degraded; /health/shards names each).
         services.AddHealthChecks().AddCheck<ShardsHealthCheck>("db", tags: ["ready"]);
 
         // Integration events: staged in the write transaction (IOutbox), relayed to Kafka.
@@ -138,6 +138,7 @@ public static class DependencyInjection
                                  && options.Monitoring.WithdrawalStuckAfter > TimeSpan.Zero,
                 "Sagas:Monitoring:Interval, TopUpStuckAfter and WithdrawalStuckAfter must be positive.")
             .ValidateOnStart();
+        services.AddShardOutageTolerance(configuration); // one shard down: 503 or a standby read, consumers wait, still ready
         return services;
     }
 

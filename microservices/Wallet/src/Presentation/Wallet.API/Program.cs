@@ -4,6 +4,7 @@ using Wallet.Infrastructure;
 using Wallet.Infrastructure.Authentication;
 using Wallet.Infrastructure.Observability;
 using Wallet.Infrastructure.Persistence;
+using Wallet.Infrastructure.Sharding;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 // Wallet.API: the HTTP composition root. Wallets, top-ups, transfers and withdrawals (Controllers/), and the outbox
@@ -15,6 +16,7 @@ var builder = WebApplication.CreateBuilder(hostArgs);
 // ---- HTTP ------------------------------------------------------------------------------------
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails(); // RFC 9457 for every error response
+builder.Services.AddExceptionHandler<ShardUnavailableExceptionHandler>(); // a shard down: 503 + Retry-After, not 500
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddOpenApi();
 
@@ -72,6 +74,7 @@ app.MapMe();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") })
     .AllowAnonymous();
+app.MapShardHealth().AllowAnonymous(); // /health/shards: each shard up or down (503 while one is down; not readiness)
 
 await app.RunAsync().ConfigureAwait(false);
 

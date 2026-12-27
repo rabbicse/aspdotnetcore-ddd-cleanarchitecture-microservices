@@ -14,7 +14,7 @@ namespace Wallet.Infrastructure.IntegrationTests;
 
 /// <summary>
 /// S2's reads over two physical shards (docs/design/11-postgres-sharding-plan.md, section 5): the caller's wallet
-/// asked of every shard, and the readiness check that covers every shard.
+/// asked of every shard, and the health checks that ask every shard (readiness stays up while one answers).
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class ScatterGatherTests(ShardedPostgresFixture db) : IClassFixture<ShardedPostgresFixture>
@@ -51,17 +51,39 @@ public sealed class ScatterGatherTests(ShardedPostgresFixture db) : IClassFixtur
     }
 
     [Fact]
-    public async Task The_readiness_check_names_every_shard_and_fails_when_one_does_not_answer()
+    public async Task Readiness_stays_up_while_one_shard_answers_and_shards_names_the_one_that_does_not()
     {
-        var healthy = await CheckAsync(db.Services);
+        var healthy = await CheckAsync(db.Services, "db");
         Assert.Equal(HealthStatus.Healthy, healthy.Status);
         Assert.Equal([(ShardOne, "up"), (ShardTwo, "up")], healthy.Data.Select(item => (item.Key, (string)item.Value)));
+        Assert.Equal(HealthStatus.Healthy, (await CheckAsync(db.Services, "shards")).Status);
 
-        // The same map with shard two on a port nothing listens on.
+        // Shard two on a port nothing listens on: the replica still serves shard one's customers (degraded, which
+        // readiness answers with 200), while "shards" (not readiness) fails and names it.
+        await using (var oneDown = Wallet(db.ConnectionString(ShardOne), Unreachable))
+        {
+            var degraded = await CheckAsync(oneDown, "db");
+            Assert.Equal(HealthStatus.Degraded, degraded.Status);
+            Assert.Equal([(ShardOne, "up"), (ShardTwo, "down")], degraded.Data.Select(item => (item.Key, (string)item.Value)));
+            var shards = await CheckAsync(oneDown, "shards");
+            Assert.Equal(HealthStatus.Unhealthy, shards.Status);
+            Assert.Equal([(ShardOne, "up"), (ShardTwo, "down")], shards.Data.Select(item => (item.Key, (string)item.Value)));
+        }
+
+        // No shard answers: the replica cannot serve anyone, not ready.
+        await using var allDown = Wallet(Unreachable, Unreachable);
+        Assert.Equal(HealthStatus.Unhealthy, (await CheckAsync(allDown, "db")).Status);
+    }
+
+    private const string Unreachable = "Host=127.0.0.1;Port=1;Database=wallet;Username=x;Password=x;Timeout=2";
+
+    // The fixture's map with each shard on the connection given.
+    private static ServiceProvider Wallet(string shardOne, string shardTwo)
+    {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:WalletConnection"] = db.ConnectionString(ShardOne),
+                ["ConnectionStrings:WalletConnection"] = shardOne,
                 ["ConnectionStrings:Kafka"] = "localhost:1",
                 ["Messaging:Outbox:RelayEnabled"] = "false",
                 ["Wallet:Sharding:Shards:0:Name"] = ShardOne,
@@ -69,22 +91,18 @@ public sealed class ScatterGatherTests(ShardedPostgresFixture db) : IClassFixtur
                 ["Wallet:Sharding:Shards:0:ConnectionStringName"] = "WalletConnection",
                 ["Wallet:Sharding:Shards:1:Name"] = ShardTwo,
                 ["Wallet:Sharding:Shards:1:VShards"] = "32-63",
-                ["Wallet:Sharding:Shards:1:ConnectionString"] = "Host=127.0.0.1;Port=1;Database=wallet_02;Username=x;Password=x;Timeout=2",
+                ["Wallet:Sharding:Shards:1:ConnectionString"] = shardTwo,
             })
             .Build();
         var services = new ServiceCollection().AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddApplications();
         services.AddWalletInfrastructureServices(configuration);
-        await using var provider = services.BuildServiceProvider();
-
-        var unhealthy = await CheckAsync(provider);
-        Assert.Equal(HealthStatus.Unhealthy, unhealthy.Status);
-        Assert.Equal([(ShardOne, "up"), (ShardTwo, "down")], unhealthy.Data.Select(item => (item.Key, (string)item.Value)));
+        return services.BuildServiceProvider();
     }
 
-    private static async Task<HealthReportEntry> CheckAsync(IServiceProvider services) =>
-        (await services.GetRequiredService<HealthCheckService>().CheckHealthAsync(check => check.Name == "db")).Entries["db"];
+    private static async Task<HealthReportEntry> CheckAsync(IServiceProvider services, string name) =>
+        (await services.GetRequiredService<HealthCheckService>().CheckHealthAsync(check => check.Name == name)).Entries[name];
 
     private async Task<WalletAccount?> FindAsync(string ownerId)
     {
