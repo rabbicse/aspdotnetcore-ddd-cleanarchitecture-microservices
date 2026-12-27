@@ -7,6 +7,12 @@ document is at `/openapi/v1.json`.
 - Ids are GUIDs; times are UTC ISO 8601.
 - Errors are RFC 9457 problem details (`application/problem+json`); validation failures carry an `errors` map.
 - `GET`s may read a standby: send back a write's `X-Read-After` to see it ("Reading your own writes").
+- `503` with `Retry-After` (seconds) when the database of the wallet's shard cannot be reached (its primary stopped or
+  restarting): nothing is wrong with the request; send it again later, a write with the same `Idempotency-Key`. A
+  transfer to a wallet on such a shard is still accepted when that shard's standby can be read (the credit follows
+  once the shard is back). `GET`s keep working from the standby.
+- `/health/ready` is `200` while at least one shard answers (`Degraded` in the body when one does not);
+  `/health/shards` is `503` while any shard does not, and names each one `up` or `down`.
 
 ## Auth
 

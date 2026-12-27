@@ -366,7 +366,9 @@ would let it settle without waiting for them.
 
 A consumer retries a failing message with backoff; after the last attempt it publishes the message to a dead-letter
 topic and moves on, so one bad message never blocks a partition. Nothing reads a dead-letter topic automatically:
-inspect it by hand, fix the cause, and replay.
+inspect it by hand, fix the cause, and replay. An outage is not a bad message: Wallet.Worker waits, without counting
+attempts, while the Wallet shard a message needs cannot be reached (`Messaging:ShardOutage`), and Wallet's activity
+projection while ScyllaDB is down; the partition waits too (docs/design/11-postgres-sharding-plan.md, section 8).
 
 The rule: **one dead-letter topic per consuming service, `<service>.dlq`**, set with
 `Messaging:Consumer:DeadLetterTopic` in Mehedi.EventBus (its default is `{topic}.dlq`). The owner of the failing consumer

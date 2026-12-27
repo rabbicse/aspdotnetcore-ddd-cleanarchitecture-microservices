@@ -136,9 +136,11 @@ Every cluster: `LoadBalancingPolicy: PowerOfTwoChoices`; active checks on `/heal
 `ConsecutiveFailures`); passive `TransportFailureRate` (a destination whose transport failures pass the rate is taken
 out for 30 s); `AvailableDestinationsPolicy: HealthyAndUnknown`, so traffic goes only to replicas not known to be down,
 and a cluster with none left answers `503`. Except `wallet`: `HealthyOrPanic`, which sends to every replica when none
-is ready. Wallet's readiness checks every physical shard, so one shard's primary down makes all its replicas not
-ready although the other shard's customers can still be served; with `HealthyAndUnknown` the drill "one shard's
-primary down" measured `503` for 83 % of the first shard's reads through the gateway (`devops/drills`).
+is ready. When the drill "one shard's primary down" (`devops/drills`) first ran, Wallet's readiness failed on any one
+shard, so every replica was not ready although the other shard's customers could still be served, and with
+`HealthyAndUnknown` the gateway answered `503` for 83 % of the first shard's reads. Wallet's readiness now stays up
+while one shard answers (`/health/shards` names a shard that does not); `HealthyOrPanic` stays as the second line of
+defence.
 
 | Setting | Default |
 |---|---|
