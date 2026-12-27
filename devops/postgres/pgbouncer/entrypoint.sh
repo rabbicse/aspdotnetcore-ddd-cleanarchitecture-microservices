@@ -13,6 +13,10 @@ set -eu
 : "${PGBOUNCER_MIN_POOL_SIZE:=2}"
 : "${PGBOUNCER_RESERVE_POOL_SIZE:=5}"
 : "${PGBOUNCER_MAX_DB_CONNECTIONS:=60}"
+# Seconds before a server whose login failed is tried again, and DNS cache lifetimes (pgbouncer.ini.template explains).
+: "${PGBOUNCER_SERVER_LOGIN_RETRY:=2}"
+: "${PGBOUNCER_DNS_NXDOMAIN_TTL:=2}"
+: "${PGBOUNCER_DNS_MAX_TTL:=5}"
 # Space-separated service databases; role name = database name, password in PGBOUNCER_<NAME>_PASSWORD.
 : "${PGBOUNCER_SERVICE_DATABASES:=}"
 : "${PGBOUNCER_SERVICE_MAX_DB_CONNECTIONS:=20}"
@@ -98,6 +102,9 @@ sed \
   -e "s|@PGBOUNCER_MIN_POOL_SIZE@|${PGBOUNCER_MIN_POOL_SIZE}|g" \
   -e "s|@PGBOUNCER_RESERVE_POOL_SIZE@|${PGBOUNCER_RESERVE_POOL_SIZE}|g" \
   -e "s|@PGBOUNCER_MAX_DB_CONNECTIONS@|${PGBOUNCER_MAX_DB_CONNECTIONS}|g" \
+  -e "s|@PGBOUNCER_SERVER_LOGIN_RETRY@|${PGBOUNCER_SERVER_LOGIN_RETRY}|g" \
+  -e "s|@PGBOUNCER_DNS_NXDOMAIN_TTL@|${PGBOUNCER_DNS_NXDOMAIN_TTL}|g" \
+  -e "s|@PGBOUNCER_DNS_MAX_TTL@|${PGBOUNCER_DNS_MAX_TTL}|g" \
   -e "/^@PGBOUNCER_SERVICE_DATABASES@\$/{r $service_dbs" -e "d;}" \
   "$src" > "$conf_dir/pgbouncer.ini"
 
