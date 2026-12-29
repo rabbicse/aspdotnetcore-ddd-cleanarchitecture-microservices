@@ -140,9 +140,9 @@ Behaviors are added in order with `AddOpenBehavior` and constrain `TRequest : IR
    ordering and backoff.
 
 **Read path (KYC).** Queries never touch the write database. They use cache-aside: look in the cache (DistCache by
-default, or Redis), on a miss read MongoDB, store the result with the configured expirations. KYC.Worker invalidates
-cache keys after it has projected a change. List pages are cached under a *generation* key, so one removal makes the
-next list request start a new generation.
+default, or Redis), on a miss read MongoDB, store the result with the configured expiry. Customers and list pages are
+cached under a *generation* taken before MongoDB is read; KYC.Worker removes it after it has projected a change, so a
+read that was in flight cannot put the old state back.
 
 **Projections (KYC.Worker).** Consumer group `kyc-projections` reads `kyc.customers` behind the inbox filter.
 `CustomerProjectionHandler` rebuilds the customer's **current state** from its stream

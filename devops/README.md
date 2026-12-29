@@ -808,7 +808,7 @@ ScyllaDB    scylla, scylla-2, scylla-3         one rack each, keyspace wallet_ac
 - **MongoDB**: `mongo-keyfile` writes a random keyfile to a volume once; the image creates `root` on the first
   member's first start; `mongo-init` (`mongo/rs-init.js`) initiates `rs0` (or adds missing members), waits for a
   primary and creates or updates user `kyc` (readWrite on `KYC`). KYC: `w=majority`; the API reads
-  `secondaryPreferred` (the worker's projections are blind whole-document upserts, so a stale read never feeds a write).
+  `primaryPreferred` (a cache fill from a lagging secondary would cache the old state).
 - **Redis** (with `redis`): `redis-2` replicates `redis`; `redis-sentinel-1..3` watch them as `kyc-cache` (quorum 2,
   down after 5 s). KYC's cache string names the Sentinels and `serviceName=kyc-cache`; StackExchange.Redis follows the
   primary through them (no code change). The Sentinels track the nodes by IP address (resolved once at their first

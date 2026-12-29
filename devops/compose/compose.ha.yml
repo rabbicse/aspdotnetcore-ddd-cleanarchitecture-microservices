@@ -14,8 +14,8 @@
 #             brokers before it is acknowledged and one broker can be down without stopping producers or consumers.
 #   MongoDB   mongo, mongo-2, mongo-3: replica set "rs0" with a keyfile (internal auth) and users (client auth);
 #             mongo-keyfile and mongo-init are idempotent one-shots. KYC writes with w=majority; the API reads
-#             secondaryPreferred (the read model is eventually consistent already; the worker's projections are blind
-#             upserts of the whole state, so a stale read never feeds a write).
+#             primaryPreferred: its reads fill the cache, and a lagging secondary would have the old state cached after
+#             the worker invalidated it. A secondary still serves reads while there is no primary.
 #
 # EventStoreDB (part of compose.yml too) has a file of its own, compose.eventstore.ha.yml, which the scripts add with
 # "ha": a three-node cluster. Elasticsearch (three nodes) and Kafka Connect (two workers) are in compose.search.ha.yml
@@ -76,8 +76,8 @@ services:
   api:
     environment:
       ConnectionStrings__Kafka: *kafka-brokers
-      # Writes go to the primary and wait for a majority; reads go to a secondary when one is up.
-      ConnectionStrings__NoSqlConnection: "mongodb://kyc:${KYC_MONGO_PASSWORD:?Set KYC_MONGO_PASSWORD in devops/.env}@mongo:27017,mongo-2:27017,mongo-3:27017/?replicaSet=rs0&authSource=admin&w=majority&readPreference=secondaryPreferred"
+      # Writes go to the primary and wait for a majority; reads go to the primary, to a secondary when there is none.
+      ConnectionStrings__NoSqlConnection: "mongodb://kyc:${KYC_MONGO_PASSWORD:?Set KYC_MONGO_PASSWORD in devops/.env}@mongo:27017,mongo-2:27017,mongo-3:27017/?replicaSet=rs0&authSource=admin&w=majority&readPreference=primaryPreferred"
     depends_on:
       mongo-init:
         condition: service_completed_successfully

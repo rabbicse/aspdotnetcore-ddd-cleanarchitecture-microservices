@@ -90,14 +90,12 @@ public class DependencyInjectionTests
         var services = new ServiceCollection();
         services.AddDistCacheInfrastructureServices(Config(
             ("ConnectionStrings:CacheConnection", "localhost:6379"),
-            ("CacheOptions:AbsoluteExpirationInHours", "3"),
-            ("CacheOptions:SlidingExpirationInSeconds", "45")));
+            ("CacheOptions:ExpirationInSeconds", "45")));
 
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<CacheOptions>>().Value;
 
-        Assert.Equal(3, options.AbsoluteExpirationInHours);
-        Assert.Equal(45, options.SlidingExpirationInSeconds);
+        Assert.Equal(45, options.ExpirationInSeconds);
     }
 
     [Fact]

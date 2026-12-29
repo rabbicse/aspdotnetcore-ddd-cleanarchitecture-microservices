@@ -22,4 +22,8 @@
     <ProjectReference Include="..\..\src\Presentation\KYC.Worker\KYC.Worker.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\CustomerCacheRace.cs" Link="Shared\CustomerCacheRace.cs" />
+  </ItemGroup>
+
 </Project>

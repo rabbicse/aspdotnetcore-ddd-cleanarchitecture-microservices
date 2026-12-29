@@ -80,7 +80,7 @@ public class CustomerProjectionHandlerTests
     }
 
     [Fact]
-    public async Task A_failing_projection_fails_the_message_and_leaves_the_cache_alone()
+    public async Task A_failing_projection_fails_the_message_and_still_invalidates_the_cache()
     {
         var customer = NewCustomer();
         _customers.GetAsync(customer.Id, Arg.Any<CancellationToken>()).Returns(CustomerSnapshot.From(customer));
@@ -91,7 +91,9 @@ public class CustomerProjectionHandlerTests
         await Assert.ThrowsAsync<TimeoutException>(() => _handler.HandleAsync(@event, ContextFor(@event), CancellationToken.None));
 
         await _second.DidNotReceiveWithAnyArgs().ProjectAsync(default!, default);
-        await _cache.DidNotReceiveWithAnyArgs().RemoveAsync(default!);
+        // An earlier projection may already have changed what queries read; the retry might never succeed (dead letter).
+        await _cache.Received(1).RemoveAsync(
+            GetAllCustomerQueryHandler.CacheKey, GetCustomerByIdQueryHandler.CacheKeyFor(customer.Id));
     }
 
     [Fact]

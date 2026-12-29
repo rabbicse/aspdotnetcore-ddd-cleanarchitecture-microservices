@@ -1,4 +1,5 @@
 using KYC.Application.UseCases.Customers.DTOs;
+using KYC.Tests.Shared;
 using KYC.Infrastructure.IntegrationTests.Fixtures;
 using KYC.Cache.DistCache.Infrastructure;
 using KYC.Cache.Redis.Infrastructure;
@@ -18,14 +19,15 @@ public abstract class CacheTests
 
     protected abstract void AddCache(IServiceCollection services, IConfiguration configuration);
 
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider() => BuildProvider(expirationInSeconds: 60);
+
+    private ServiceProvider BuildProvider(int expirationInSeconds)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:CacheConnection"] = ConnectionString,
-                ["CacheOptions:AbsoluteExpirationInHours"] = "1",
-                ["CacheOptions:SlidingExpirationInSeconds"] = "30"
+                ["CacheOptions:ExpirationInSeconds"] = expirationInSeconds.ToString()
             })
             .Build();
 
@@ -103,6 +105,60 @@ public abstract class CacheTests
         await cache.GetOrCreateAsync(key, Factory);
 
         Assert.Equal(2, factoryCalls);
+    }
+
+    [Fact]
+    public async Task A_read_that_was_in_flight_during_an_invalidation_does_not_leave_the_old_customer_cached()
+    {
+        await using var race = new CustomerCacheRace(BuildProvider);
+        race.Seed();
+
+        race.Store.HoldNextRead();
+        var inFlight = race.ReadCustomerAsync(replica: 0);
+        await race.Store.ReadIsHeld;
+        await race.ProjectVerificationAsync();
+        race.Store.ReleaseRead();
+
+        Assert.Equal("Pending", await inFlight); // it loaded before the write: a legitimate answer
+        Assert.Equal("Verified", await race.ReadCustomerAsync(replica: 1));
+        Assert.Equal("Verified", await race.ReadCustomerAsync(replica: 0));
+    }
+
+    [Fact]
+    public async Task A_list_read_that_was_in_flight_during_an_invalidation_does_not_leave_the_old_page_cached()
+    {
+        await using var race = new CustomerCacheRace(BuildProvider);
+        race.Seed();
+
+        race.Store.HoldNextRead();
+        var inFlight = race.ReadListAsync(replica: 0);
+        await race.Store.ReadIsHeld;
+        await race.ProjectVerificationAsync();
+        race.Store.ReleaseRead();
+
+        Assert.Equal("Pending", await inFlight);
+        Assert.Equal("Verified", await race.ReadListAsync(replica: 1));
+    }
+
+    [Fact]
+    public async Task Reading_an_entry_does_not_extend_its_life()
+    {
+        using var provider = BuildProvider(expirationInSeconds: 2);
+        await using var scope = provider.CreateAsyncScope();
+        var cache = scope.ServiceProvider.GetRequiredService<ICacheService>();
+        var key = UniqueKey();
+        var factoryCalls = 0;
+
+        Task<string> Factory() => Task.FromResult($"value {++factoryCalls}");
+
+        // A client polling more often than the entry lives.
+        for (var poll = 0; poll < 8; poll++)
+        {
+            await cache.GetOrCreateAsync(key, Factory);
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+        }
+
+        Assert.True(factoryCalls >= 2, "The entry outlived its expiry because it was being read.");
     }
 
     [Fact]
