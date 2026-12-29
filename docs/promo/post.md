@@ -2,7 +2,7 @@
 
 To paste, copy from the plain-text files in [posts/](posts/), never from this page rendered as Markdown (it joins lines) (one per post, `•` bullets, YouTube title, description and tags apart): LinkedIn, Facebook, X and YouTube show text as typed, so the Markdown here would show up as `-` and `**`. Keep this file and those in step.
 
-- **YouTube, main video:** `digital-wallet-full-30min-4k.mp4` (35:24), subtitles `digital-wallet-full-30min.srt`. On YouTube: https://youtu.be/ORz2db3ZdAg
+- **YouTube, main video:** `digital-wallet-full-30min-4k.mp4` (37:10), subtitles `digital-wallet-full-30min.srt`. On YouTube: https://youtu.be/ORz2db3ZdAg
 - **YouTube short version, LinkedIn, Facebook, X:** `digital-wallet-short-4k.mp4` or `-1080p.mp4` (5:48), subtitles `digital-wallet-short.srt`. On YouTube: https://youtu.be/vWdNPD1XjgU
 
 ## LinkedIn
@@ -73,7 +73,7 @@ I killed 1 of 3 workers under load. 63% of later payments didn't notice, the res
 .NET 10, Go, Kafka. Open source:
 https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
-## YouTube (35 minutes)
+## YouTube (37 minutes)
 
 **Title:** System Design of a Digital Wallet System: Microservices with .NET 10, Go and Kafka
 
@@ -95,14 +95,14 @@ Chabi: https://github.com/rabbicse/chabi
 13:57 Sagas
 16:24 Idempotency
 17:54 Resilience: breaking it on purpose
-19:36 Scaling: one copy, two, three, four
-23:30 Finding a name: search and change data capture
-24:59 The ledger
-26:07 Three services in Go
-27:53 Security
-30:05 Tracing, dashboards and alerts
-31:58 Tests
-33:25 Run it yourself, and the whole design on one page
+19:36 Scaling: copies of a worker, then database shards
+25:16 Finding a name: search and change data capture
+26:45 The ledger
+27:53 Three services in Go
+29:38 Security
+31:50 Tracing, dashboards and alerts
+33:44 Tests
+35:11 Run it yourself, and the whole design on one page
 
 ## YouTube (6 minutes)
 
@@ -110,7 +110,7 @@ Chabi: https://github.com/rabbicse/chabi
 
 **Description:** Six minutes of system design: a digital wallet in microservices that can grow, and that keeps going when something breaks. The requirements, the whole system, outbox, inbox and saga, fifty identical payments at once, a service that goes down in the middle of a payment, one to four copies of a worker, and one payment traced across ten processes. It is a proof of concept, not a finished product, and the money is fake.
 
-The full 35-minute version: https://youtu.be/ORz2db3ZdAg
+The full 37-minute version: https://youtu.be/ORz2db3ZdAg
 Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservices
 
 0:00 The idea and the requirements
@@ -119,7 +119,7 @@ Code: https://github.com/rabbicse/aspdotnetcore-ddd-cleanarchitecture-microservi
 2:06 Nothing lost, nothing counted twice
 3:00 Resilience
 3:37 Scaling
-4:46 Proof
+5:23 Proof
 
 ## Hacker News, Reddit, dev.to
 

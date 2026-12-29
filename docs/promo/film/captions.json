@@ -69,7 +69,11 @@
   "c4": ["Fix: {blue|busy topic only} · fewer services", "{green|87} → {green|107} → {green|142} per second", "4th adds nothing · {green|as designed}", "Next limit: {blue|wallet worker} · {green|scaling moves}"],
   "c4b": ["{green|3} copies · {green|10} payments/s", "Kill one · {green|two thirds} don't notice", "The rest wait up to {green|45 s} · {blue|rebalance}", "{green|450 of 450} · none lost, none twice"],
   "c5": ["{blue|Kafka}: one owner per partition", "{blue|Payouts}: {blue|SKIP LOCKED}", "{blue|Outbox relay}: a {blue|lease}", "{blue|KYC publisher}: a {blue|leader}"],
-  "c6": ["A million people? {blue|Kafka} × {green|3}", "DB {blue|standby} · then {blue|sharding}", "Two wallets, two places · {green|one transaction isn't enough}", "Services {green|stay the same}"],
+  "c6": ["A million? {blue|Not tested} · first, {green|copies}", "{blue|Kafka} × {green|3} · database {green|standby}", "Gateways count {blue|together}", "Then: {green|split the wallets}"],
+  "sh1": ["{blue|64} virtual shards · by {green|customer id}", "One customer, {green|one database}", "Two databases · {green|writes spread}", "The id {blue|carries the shard}"],
+  "sh2": ["Two wallets, {blue|two databases}", "Money → {blue|clearing} · ask through Kafka", "Credit + receipt · refused → {green|refund}", "Clearing has to {green|add up}"],
+  "sh3": ["{blue|Resharding} · copy while running", "{blue|Freeze} → verify → {green|switch}", "Half the shards · {green|≈ 2.5 s} pause", "Others: {green|not interrupted} · money {green|matched}"],
+  "sh4": ["One database {blue|stopped} · 2 minutes", "Other half {green|carries on} · standby reads", "The price: some transfers {blue|> 2 min}", "Back again: {green|all completed}"],
   "chap10": ["{blue|Chapter 10} · sanctions screening"],
   "f1": ["{blue|Ivan Sanctioned}: {green|no wallet}", "{green|Seconds} · no money involved", "A {blue|typo}? And {blue|Ivana}?"],
   "f2": ["{blue|Search} finds · a {blue|C# rule} decides", "Long words: {green|1 typo} · short: {green|exact}", "{green|Explainable}, unlike a score"],
@@ -126,9 +130,11 @@
   "c2": ["More workers · {green|3 partitions}", "1 worker → all · 3 → {green|one each}", "Same transfer · {green|in order}", "4th idle · {blue|partitions = ceiling}"],
   "c4": ["{green|600} payments waiting", "{green|87} → {green|107} → {green|142} per second", "4th adds nothing · {green|as designed}", "Next limit → {green|copy that one}"],
   "c4b": ["{green|3} workers · {green|10} payments/s", "Kill one · {green|two thirds} don't notice", "The rest wait up to {green|45 s} · {blue|rebalance}", "{green|450 of 450} · none lost, none twice"],
+  "sh1": ["{blue|64} virtual shards · {green|two databases}", "One customer, {green|one place}", "{green|Writes} spread", "The id {blue|carries the shard}"],
+  "sh3": ["{blue|Resharding}, while running", "{blue|Freeze} → check → {green|switch}", "Half the shards · {green|≈ 2.5 s} pause", "Others carry on · {green|no money lost}"],
   "o1": ["One transfer, {green|traced}", "{blue|Screening} · {blue|audit} · {blue|analytics} · {blue|accounting}", "Money moves at {green|~1 s}", "{blue|Live update} · {green|2} emails", "{green|10} processes · {green|one trace}"],
   "recap": ["Down → {blue|Kafka} · died → {blue|outbox}", "Twice → {green|counted once}", "{blue|Saga} holds the money · more people → {green|copies}", "Where is my payment? {green|Show them}"],
-  "end": ["{blue|Proof of concept} · {green|open source}", "Read it · run it · {green|break it}", "The full tour: {green|35 minutes}"]
+  "end": ["{blue|Proof of concept} · {green|open source}", "Read it · run it · {green|break it}", "The full tour: {green|40 minutes}"]
  },
  "vs-kill": {
   "k1": ["{blue|10 payments} a second", "3 workers · {blue|one partition} each", "{blue|kill −9} · no goodbye"],

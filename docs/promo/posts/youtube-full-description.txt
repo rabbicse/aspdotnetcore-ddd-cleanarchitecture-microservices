@@ -16,11 +16,11 @@ Chabi: https://github.com/rabbicse/chabi
 13:57 Sagas
 16:24 Idempotency
 17:54 Resilience: breaking it on purpose
-19:36 Scaling: one copy, two, three, four
-23:30 Finding a name: search and change data capture
-24:59 The ledger
-26:07 Three services in Go
-27:53 Security
-30:05 Tracing, dashboards and alerts
-31:58 Tests
-33:25 Run it yourself, and the whole design on one page
+19:36 Scaling: copies of a worker, then database shards
+25:16 Finding a name: search and change data capture
+26:45 The ledger
+27:53 Three services in Go
+29:38 Security
+31:50 Tracing, dashboards and alerts
+33:44 Tests
+35:11 Run it yourself, and the whole design on one page
