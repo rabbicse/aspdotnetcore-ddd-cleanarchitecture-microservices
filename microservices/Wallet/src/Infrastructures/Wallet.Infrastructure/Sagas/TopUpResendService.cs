@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Wallet.Application.Sagas;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.TopUps.Commands;
 using Wallet.Domain.TopUps;
 using Wallet.Infrastructure.Sharding;
@@ -58,17 +59,25 @@ public sealed partial class TopUpResendService(
         var resent = 0;
         foreach (var topUpId in due)
         {
-            await using var scope = scopes.CreateShardScope(shard);
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            var result = await mediator.Send(new ResendCardChargeCommand(topUpId), cancellationToken).ConfigureAwait(false);
-            if (result.Status == ResultStatus.Ok && result.Value == ChargeResendOutcome.Sent)
+            try
             {
-                resent++;
+                await using var scope = scopes.CreateShardScope(shard);
+                var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+                var result = await mediator.Send(new ResendCardChargeCommand(topUpId), cancellationToken).ConfigureAwait(false);
+                if (result.Status == ResultStatus.Ok && result.Value == ChargeResendOutcome.Sent)
+                {
+                    resent++;
+                }
+                else if (result.Status != ResultStatus.Ok)
+                {
+                    // A conflict (the gateway's answer, or another replica, committed at the same moment) is settled on the next sweep.
+                    LogNotResent(logger, topUpId, result.Status);
+                }
             }
-            else if (result.Status != ResultStatus.Ok)
+            catch (Exception exception) when (exception is ShardFrozenException or ShardRoutingException)
             {
-                // A conflict (the gateway's answer, or another replica, committed at the same moment) is settled on the next sweep.
-                LogNotResent(logger, topUpId, result.Status);
+                // Its virtual shard is being moved, or has just moved (S3): nothing was saved; the next sweep, on the
+                // shard that then holds it, picks it up.
             }
         }
 

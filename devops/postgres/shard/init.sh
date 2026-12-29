@@ -1,7 +1,7 @@
 #!/bin/sh
 # Wallet's second physical shard (overlay "shard", compose.shard.yml; docs/design/11-postgres-sharding-plan.md, S2):
 # role "wallet" (WALLET_DB_PASSWORD, the same login as on the first shard) and its database SHARD_DATABASE (default
-# wallet_02) on postgres-shard-2. Nothing else lives on this server.
+# wallet_02) on postgres-shard-2, and the rights wallet-reshard needs (S3). Nothing else lives on this server.
 #
 # Idempotent, and it runs twice over, like init/02-services.sh: by the postgres entrypoint on the first start of an
 # empty volume, and by the one-shot "postgres-shard-2-init" on every start (over TCP as the superuser), so the role's
@@ -26,6 +26,9 @@ ALTER ROLE wallet WITH LOGIN PASSWORD :'pwd';
 SELECT format('CREATE DATABASE %I OWNER wallet', :'db') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
 REVOKE CONNECT, TEMPORARY ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO wallet;
+-- wallet-reshard (S3): this shard publishes or subscribes to the moving virtual shards (as postgres/init/02-services.sh).
+ALTER ROLE wallet WITH REPLICATION;
+GRANT pg_create_subscription TO wallet;
 SQL
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$shard_db" <<'SQL'

@@ -21,7 +21,7 @@ a `version` concurrency token on every aggregate's table (in `SeedWork/Aggregate
 deleted by Wallet.API's `IdempotencyKeyCleanupService`; a top-up commits its key, the Pending top-up and the charge
 request in one transaction, and the top-up id is the gateway's idempotency key; ledger `(posting_id, wallet_id)` is
 unique). HTTP contract `microservices/Wallet/docs/api.md`.
-Sharding (docs/design/11-postgres-sharding-plan.md, phases S0, S1 and S2): the shard key is the customer id, hashed to one of
+Sharding (docs/design/11-postgres-sharding-plan.md, phases S0-S3): the shard key is the customer id, hashed to one of
 64 virtual shards (`Application/Sharding/VirtualShard.cs`, xxHash64 mod 64, SQL twin `wallet_vshard(uuid)`); new ids are
 UUIDv8 carrying the vshard (`ShardedId`), every Wallet table has a `vshard` column, and `Wallet:Sharding:Shards` maps vshard
 ranges to databases (`Infrastructure/Sharding`: one `ShardSession` per request, one shard per unit of work, relays,
@@ -40,6 +40,17 @@ customer's shard asks every shard in its own scope (`Sharding/ShardedReads.cs`: 
 `transfer_receipts` (received ones, written by the credit on the recipient's shard), never `transfers.to_wallet_id`;
 `X-Read-After` may carry one position per shard, comma separated. Never open a second shard inside a request's unit of
 work: fan out in new scopes (`CreateShardScope`).
+S3 (resharding, README "Resharding"): the map in force is the catalog's (`shard_maps` on the legacy shard, seeded by
+`wallet-migrate`, changed only by `wallet-reshard`, followed by `ShardMapWatcher` in every replica, acknowledged in
+`shard_map_acks`); `Wallet:Sharding` only seeds it. A scope keeps one map snapshot; its contexts see only the vshards its
+shard holds (query filter) and refuse to save a frozen or foreign vshard (`ShardFrozenException` -> 503 `Retry-After`,
+`ShardRoutingException`). Every vshard table has the fence trigger `wallet_reshard_fence` (SQLSTATE `WR503`): a new
+vshard table needs `ShardCatalogSchema.FenceTrigger` in its migration. The tool (`Sharding/Resharding`, `--reshard`)
+is idempotent by the move's state in `reshard_moves`; never change a move's tables by hand.
+One shard down (plan section 8, "When a shard is down"): `ShardOutage.IsUnavailable` tells an unreachable database from
+any other failure; the API answers `503` with `Retry-After: 5`, a transfer's recipient is read on the standby, the
+consumer waits and retries (`ShardOutageRetryDispatcher`, also for a vshard still frozen) instead of dead-lettering,
+and readiness stays up while one shard answers (`/health/shards` reports each). A waiting consumer holds its partition.
 Ownership: the wallet's owner is the `ownerId` (token `sub`) from `kyc.customer-verified.v1`; `ICurrentCaller` checks
 it (owner, or `wallet:read` to read / `wallet:operate` to move money on any wallet; 403 otherwise); `GET /api/wallets/me`;
 history `GET /api/wallets/{id}/transfers` (sent, and received once credited or refused, at the receipt's time) and

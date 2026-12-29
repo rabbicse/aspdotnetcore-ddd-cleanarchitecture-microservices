@@ -73,8 +73,8 @@ public sealed class ShardOutageRetryOptions
 
 /// <summary>
 /// Wallet.Worker's dispatcher (decorating the library's <see cref="MessageDispatcher"/>): a message that fails because
-/// its shard cannot be reached (<see cref="ShardOutage.IsUnavailable"/>) is dispatched again, in a new scope, after a
-/// backoff, until the shard answers. It is never counted against <c>Messaging:Consumer:MaxAttempts</c> and never
+/// its shard cannot be reached (<see cref="ShardOutage.IsUnavailable"/>) or is still frozen for a move
+/// (<see cref="ShardFrozenException"/>) is dispatched again, in a new scope, after a backoff, until the shard answers. It is never counted against <c>Messaging:Consumer:MaxAttempts</c> and never
 /// dead-lettered for it: an outage is not the message's fault, and the same message succeeds once the shard is back
 /// (the inbox makes the retry safe). Every other failure is the transport's as before: retried, then dead-lettered to
 /// <c>wallet.dlq</c>.
@@ -111,7 +111,7 @@ public sealed partial class ShardOutageRetryDispatcher(
 
                 return outcome;
             }
-            catch (Exception exception) when (!cancellationToken.IsCancellationRequested && ShardOutage.IsUnavailable(exception))
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested && MustWait(exception))
             {
                 LogShardUnavailable(logger, exception, message.EventName, message.Position, attempt, backoff.TotalMilliseconds);
             }
@@ -122,8 +122,13 @@ public sealed partial class ShardOutageRetryDispatcher(
         }
     }
 
+    // A virtual shard still being moved after Wallet:Sharding:Catalog:FrozenWait is waited for like an outage: the
+    // move finishes or is rolled back, and the message is then good. The API keeps its own, shorter Retry-After.
+    private static bool MustWait(Exception exception) =>
+        exception is ShardFrozenException || ShardOutage.IsUnavailable(exception);
+
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Handling {EventName} at {Position} failed: its shard cannot be reached (try {Attempt}); waiting {DelayMs} ms, not dead-lettering")]
+        Message = "Handling {EventName} at {Position} failed: its shard cannot be reached or is being moved (try {Attempt}); waiting {DelayMs} ms, not dead-lettering")]
     private static partial void LogShardUnavailable(ILogger logger, Exception exception, string? eventName, string? position, int attempt, double delayMs);
 
     [LoggerMessage(Level = LogLevel.Information,

@@ -27,7 +27,7 @@ public sealed class ShardedPostgresFixture : IAsyncLifetime
 
     public IServiceProvider Services => _services!;
 
-    public ShardMap Map => _services!.GetRequiredService<ShardMap>();
+    public ShardMap Map => _services!.GetRequiredService<ShardMapSource>().Current;
 
     public async Task InitializeAsync()
     {

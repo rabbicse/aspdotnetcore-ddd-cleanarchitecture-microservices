@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Wallet.Application.Sagas;
+using Wallet.Application.Sharding;
 using Wallet.Application.UseCases.Transfers.Commands;
 using Wallet.Domain.Transfers;
 using Wallet.Infrastructure.Sharding;
@@ -55,17 +56,25 @@ public sealed partial class TransferTimeoutService(
         var expired = 0;
         foreach (var transferId in due)
         {
-            await using var scope = scopes.CreateShardScope(shard);
-            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-            var result = await mediator.Send(new ExpireTransferCommand(transferId), cancellationToken).ConfigureAwait(false);
-            if (result.Status == ResultStatus.Ok)
+            try
             {
-                expired++;
+                await using var scope = scopes.CreateShardScope(shard);
+                var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+                var result = await mediator.Send(new ExpireTransferCommand(transferId), cancellationToken).ConfigureAwait(false);
+                if (result.Status == ResultStatus.Ok)
+                {
+                    expired++;
+                }
+                else
+                {
+                    // A conflict (a screening result committed at the same moment) is settled on the next sweep.
+                    LogNotExpired(logger, transferId, result.Status);
+                }
             }
-            else
+            catch (Exception exception) when (exception is ShardFrozenException or ShardRoutingException)
             {
-                // A conflict (a screening result committed at the same moment) is settled on the next sweep.
-                LogNotExpired(logger, transferId, result.Status);
+                // Its virtual shard is being moved, or has just moved (S3): nothing was saved; the next sweep, on the
+                // shard that then holds it, picks it up.
             }
         }
 

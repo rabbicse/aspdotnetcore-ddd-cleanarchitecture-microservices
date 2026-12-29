@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Wallet.Application.IntegrationEvents.Consumed;
+using Wallet.Application.Sharding;
 using Wallet.Infrastructure.Sharding;
 
 namespace Wallet.Infrastructure.UnitTests;
@@ -53,6 +54,17 @@ public class ShardOutageTests
         var dispatcher = Retrying(inner);
 
         var outcome = await dispatcher.DispatchAsync(Message(), "wallet", CancellationToken.None);
+
+        Assert.Equal(DispatchOutcome.Handled, outcome);
+        Assert.Equal(4, inner.Calls);
+    }
+
+    [Fact]
+    public async Task The_dispatcher_waits_for_a_virtual_shard_that_is_still_being_moved()
+    {
+        var inner = new ScriptedDispatcher(new ShardFrozenException(), new ShardFrozenException(), new ShardFrozenException());
+
+        var outcome = await Retrying(inner).DispatchAsync(Message(), "wallet", CancellationToken.None);
 
         Assert.Equal(DispatchOutcome.Handled, outcome);
         Assert.Equal(4, inner.Calls);

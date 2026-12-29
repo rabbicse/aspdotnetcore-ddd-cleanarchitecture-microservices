@@ -8,16 +8,30 @@ namespace Wallet.Application.Sharding;
 /// </summary>
 public readonly record struct ShardKey
 {
-    private ShardKey(VirtualShard? shard) => Shard = shard;
+    private ShardKey(VirtualShard? shard, Guid? legacyId)
+    {
+        Shard = shard;
+        LegacyId = legacyId;
+    }
 
     /// <summary>The virtual shard, or null when the key does not say (an id from before sharding).</summary>
     public VirtualShard? Shard { get; }
 
-    /// <summary>The customer's virtual shard.</summary>
-    public static ShardKey ForCustomer(Guid customerId) => new(VirtualShard.Of(customerId));
+    /// <summary>
+    /// An id from before sharding (no shard inside it), which the shard scope looks up (S3: the rows of a moved virtual
+    /// shard are no longer on the legacy shard); null otherwise.
+    /// </summary>
+    public Guid? LegacyId { get; }
 
-    /// <summary>The shard inside an aggregate id (wallet, top-up, transfer, withdrawal); none for an older id.</summary>
-    public static ShardKey ForId(Guid id) => new(ShardedId.TryGetShard(id, out var shard) ? shard : null);
+    /// <summary>The customer's virtual shard.</summary>
+    public static ShardKey ForCustomer(Guid customerId) => new(VirtualShard.Of(customerId), null);
+
+    /// <summary>
+    /// The shard inside an aggregate id (wallet, top-up, transfer, withdrawal); for an older id, the id itself, to be
+    /// looked up (<see cref="LegacyId"/>).
+    /// </summary>
+    public static ShardKey ForId(Guid id) =>
+        ShardedId.TryGetShard(id, out var shard) ? new(shard, null) : new(null, id == Guid.Empty ? null : id);
 
     /// <summary>Nothing known: the scope keeps its shard, or takes the one that holds the ids from before sharding.</summary>
     public static ShardKey Unknown => default;
@@ -39,11 +53,12 @@ public interface IShardRouted
 public interface IShardScope
 {
     /// <summary>
-    /// Puts the scope on the physical shard of <paramref name="key"/>. A key without a shard keeps the scope's shard if
-    /// it has one, else takes the shard of the ids from before sharding.
+    /// Puts the scope on the physical shard of <paramref name="key"/>. An id from before sharding is looked up (where
+    /// its virtual shard is since S3's moves); a key without a shard keeps the scope's shard if it has one, else takes
+    /// the shard of the ids from before sharding.
     /// </summary>
     /// <exception cref="ShardRoutingException">The scope already works on another physical shard.</exception>
-    void Route(ShardKey key);
+    ValueTask RouteAsync(ShardKey key, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -59,11 +74,35 @@ public interface IWalletDirectory
 /// <summary>A wallet found by <see cref="IWalletDirectory"/>, and whether it is in the scope's unit of work.</summary>
 public sealed record RemoteWallet(Domain.Wallets.WalletAccount Wallet, bool IsLocal);
 
-/// <summary>Where customers live (port; the shard map).</summary>
+/// <summary>Where customers live (port; the shard map of the current scope).</summary>
 public interface IShardTopology
 {
-    /// <summary>Whether both customers' wallets are in one physical database, so one transaction can post both.</summary>
+    /// <summary>
+    /// Whether both customers' wallets are in one physical database, so one transaction can post both. False while
+    /// either one's virtual shard is frozen for a move (S3): the transfer then takes the two legs, and the leg of the
+    /// frozen side waits for the move to finish.
+    /// </summary>
     bool ShareAPhysicalShard(Guid customerId, Guid otherCustomerId);
+}
+
+/// <summary>
+/// The virtual shard is frozen: it is being moved to another physical shard (S3, <c>wallet-reshard</c>), and nothing
+/// may change it until the move has switched it over (seconds). The API answers <c>503</c> with <c>Retry-After</c>; a
+/// consumer waits and retries; nothing was saved.
+/// </summary>
+public sealed class ShardFrozenException : InvalidOperationException
+{
+    public ShardFrozenException() : this("A virtual shard is being moved; retry shortly.") { }
+
+    public ShardFrozenException(string message) : base(message) { }
+
+    public ShardFrozenException(string message, Exception innerException) : base(message, innerException) { }
+
+    /// <summary>The frozen virtual shard, when known.</summary>
+    public int? VirtualShard { get; init; }
+
+    /// <summary>How long a caller should wait before it retries.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(1);
 }
 
 /// <summary>A unit of work was asked to touch a second physical shard: a bug in the routing, never retried.</summary>
@@ -83,15 +122,15 @@ public sealed class ShardRoutingException : InvalidOperationException
 public sealed class ShardRoutingBehavior<TRequest, TResponse>(IShardScope scope) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
 {
-    public Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
+    public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(next);
         if (request is IShardRouted routed)
         {
-            scope.Route(routed.ShardKey);
+            await scope.RouteAsync(routed.ShardKey, cancellationToken).ConfigureAwait(false);
         }
 
-        return next();
+        return await next().ConfigureAwait(false);
     }
 }
 
@@ -102,9 +141,7 @@ internal sealed class Unsharded : IShardScope, IShardTopology
 {
     public static readonly Unsharded Instance = new();
 
-    public void Route(ShardKey key)
-    {
-    }
+    public ValueTask RouteAsync(ShardKey key, CancellationToken cancellationToken) => ValueTask.CompletedTask;
 
     public bool ShareAPhysicalShard(Guid customerId, Guid otherCustomerId) => true;
 }

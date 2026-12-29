@@ -112,29 +112,36 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     /// <summary>
     /// Starts a PostgreSQL container: <c>WALLET_TEST_POSTGRES_IMAGE</c> when set (for example an image that is already
-    /// pulled), else the default image, else the fallback.
+    /// pulled), else the default image, else the fallback. <paramref name="settings"/> are server settings
+    /// (<c>wal_level=logical</c>), each passed as <c>-c</c>.
     /// </summary>
-    internal static async Task<PostgreSqlContainer> StartContainerAsync()
+    internal static async Task<PostgreSqlContainer> StartContainerAsync(params string[] settings)
     {
         var configured = Environment.GetEnvironmentVariable("WALLET_TEST_POSTGRES_IMAGE");
         if (!string.IsNullOrWhiteSpace(configured))
         {
-            return await StartAsync(configured);
+            return await StartAsync(configured, settings);
         }
 
         try
         {
-            return await StartAsync(DefaultImage);
+            return await StartAsync(DefaultImage, settings);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return await StartAsync(FallbackImage);
+            return await StartAsync(FallbackImage, settings);
         }
     }
 
-    private static async Task<PostgreSqlContainer> StartAsync(string image)
+    private static async Task<PostgreSqlContainer> StartAsync(string image, string[] settings)
     {
-        var container = new PostgreSqlBuilder(image).Build();
+        var builder = new PostgreSqlBuilder(image);
+        foreach (var setting in settings)
+        {
+            builder = builder.WithCommand("-c", setting);
+        }
+
+        var container = builder.Build();
         try
         {
             await container.StartAsync();

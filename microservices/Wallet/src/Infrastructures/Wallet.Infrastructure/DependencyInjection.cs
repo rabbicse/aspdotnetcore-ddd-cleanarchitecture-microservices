@@ -71,9 +71,10 @@ public static class DependencyInjection
         // shard session, whose connections the contexts use: a scope is routed to its shard (a request by its ids, a
         // message by its key, a sweep shard by shard) before it first touches the database.
         var shards = ShardMap.FromConfiguration(configuration, ConnectionStringName, ReadConnectionStringName);
-        services.AddSingleton(shards);
+        services.AddSingleton(new ShardMapSource(shards));
         services.AddShardSessions();
         services.AddOptions<ShardingOptions>().Bind(configuration.GetSection(ShardingOptions.SectionName));
+        services.AddShardCatalog(configuration);
 
         // PostgreSQL through PgBouncer in transaction mode: no session state, and never EnableRetryOnFailure (a retry
         // would re-run the unit of work). Put "No Reset On Close=true;Max Auto Prepare=0" in the connection string.
@@ -178,7 +179,7 @@ public static class DependencyInjection
                 .AsReadOnly()
                 .Options);
         services.AddKeyedScoped<WalletDbContext>(ReadOnlyWalletContext.ServiceKey, (provider, key) =>
-            new WalletDbContext(provider.GetRequiredKeyedService<DbContextOptions<WalletDbContext>>(key)));
+            new WalletDbContext(provider.GetRequiredKeyedService<DbContextOptions<WalletDbContext>>(key), provider.GetRequiredService<ShardSession>()));
         services.Replace(ServiceDescriptor.Scoped<IWalletReadStore>(provider =>
         {
             var route = provider.GetRequiredService<ReadRoute>();
@@ -315,7 +316,8 @@ public static class DependencyInjection
         services.AddScoped<IIdempotencyStore, EfIdempotencyStore>();
 
         // One database unless AddWalletInfrastructureServices registered the configured shard map first.
-        services.TryAddSingleton(_ => ShardMap.OneShard(connectionString: null));
+        services.TryAddSingleton(_ => new ShardMapSource(ShardMap.OneShard(connectionString: null)));
+        services.TryAddSingleton<ILegacyIdLocator>(NoLegacyIdLocator.Instance);
         services.AddShardSessions();
 
         // The query side; AddWalletInfrastructureServices points it at the standby when one is configured.
@@ -384,14 +386,57 @@ public static class DependencyInjection
             provider.GetRequiredService<ILogger<KafkaConsumerService>>()));
     }
 
-    // The scope's shard session, as the application's routing port, and the map as its topology port. Idempotent.
+    /// <summary>
+    /// The shard map catalog (<c>Wallet:Sharding:Catalog</c>, S3): on (the default), the map in force follows the
+    /// catalog in the legacy shard's database (<see cref="ShardMapWatcher"/>, hosted, and read once before the host
+    /// serves: <see cref="LoadShardMapAsync"/>) and ids from before sharding are looked up where a move took them;
+    /// off, the configured map is in force for good and those ids stay on the legacy shard.
+    /// </summary>
+    private static void AddShardCatalog(this IServiceCollection services, IConfiguration configuration)
+    {
+        var section = configuration.GetSection($"{ShardMapOptions.SectionName}:Catalog");
+        services.AddOptions<ShardCatalogOptions>()
+            .Bind(section)
+            .Validate(options => options.PollInterval > TimeSpan.Zero && options.FrozenWait > TimeSpan.Zero,
+                "Wallet:Sharding:Catalog:PollInterval and FrozenWait must be positive.")
+            .ValidateOnStart();
+        if (!section.GetValue(nameof(ShardCatalogOptions.Enabled), defaultValue: true))
+        {
+            services.TryAddSingleton<ILegacyIdLocator>(NoLegacyIdLocator.Instance);
+            return;
+        }
+
+        services.TryAddSingleton<ShardCatalog>();
+        services.RemoveAll<ILegacyIdLocator>();
+        services.AddSingleton<ILegacyIdLocator, CatalogLegacyIdLocator>();
+        services.TryAddSingleton<ShardMapWatcher>();
+        services.AddHostedService(provider => provider.GetRequiredService<ShardMapWatcher>());
+    }
+
+    /// <summary>
+    /// Puts the catalog's shard map in force before the host serves requests or consumes messages (Wallet.API and
+    /// Wallet.Worker call it after the migrations): a replica that starts after a move must not route by the configured
+    /// map. Nothing to do when the catalog is off.
+    /// </summary>
+    public static async Task LoadShardMapAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (services.GetService<ShardMapWatcher>() is { } watcher)
+        {
+            await watcher.LoadAsync(TimeSpan.FromSeconds(60), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    // The scope's shard session, as the application's routing port, and its map as the topology port. Idempotent.
     private static void AddShardSessions(this IServiceCollection services)
     {
-        services.TryAddScoped<ShardSession>();
+        services.TryAddScoped(provider => new ShardSession(
+            provider.GetRequiredService<ShardMapSource>(), provider.GetService<ILegacyIdLocator>() ?? NoLegacyIdLocator.Instance));
+        services.TryAddScoped(provider => provider.GetRequiredService<ShardSession>().Map);
         services.RemoveAll<IShardScope>();
         services.RemoveAll<IShardTopology>();
         services.AddScoped<IShardScope>(provider => provider.GetRequiredService<ShardSession>());
-        services.AddSingleton<IShardTopology>(provider => provider.GetRequiredService<ShardMap>());
+        services.AddScoped<IShardTopology, SessionTopology>();
         services.RemoveAll<IWalletDirectory>();
         services.AddScoped<IWalletDirectory, ShardedWalletDirectory>();
         services.RemoveAll<IWalletOwnerLookup>();

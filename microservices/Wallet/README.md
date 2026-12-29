@@ -220,9 +220,9 @@ Wired with the published Mehedi packages, like KYC: `Mehedi.EventBus.Abstraction
 
 ## Sharding and two-leg transfers
 
-Phases S0, S1 and S2 of the [sharding plan](../../docs/design/11-postgres-sharding-plan.md). Compose runs one physical
+Phases S0-S3 of the [sharding plan](../../docs/design/11-postgres-sharding-plan.md). Compose runs one physical
 shard, `wallet`, unless the overlay `shard` adds the second, `wallet_02` on `postgres-shard-2` (virtual shards 32-63;
-devops/README.md "Wallet shards").
+devops/README.md "Wallet shards"); `wallet-reshard` moves virtual shards between them (below, *Resharding*).
 
 - **Shard key and ids**: the customer id, hashed to one of 64 virtual shards (`Application/Sharding/VirtualShard.cs`:
   xxHash64 of the id's big-endian bytes, mod 64; golden-value tests; SQL twin `wallet_vshard(uuid)`). New wallet,
@@ -278,6 +278,34 @@ devops/README.md "Wallet shards").
   (critical, a non-zero mismatch for 2 minutes) and `TransfersStuckSettling` (warning, a stuck count above zero for 2
   minutes). Runbook: the recipient shard's consumer on `wallet.transfer-legs` and `wallet.dlq`; never fix a mismatch
   by hand before finding the transfer that caused it.
+
+### Resharding (S3)
+
+Virtual shards move between physical shards under load with `wallet-reshard` (sharding plan, section 6; compose's
+one-shot, devops/README.md "Moving virtual shards").
+
+- **The map in force is in a catalog**, not in the configuration: table `shard_maps` (version, JSON document: each
+  shard's ranges and the frozen ones) on the legacy shard. `wallet-migrate` seeds it from `Wallet:Sharding` once,
+  keeping a virtual shard on the shard that already holds its rows (so `shard` can be turned on over an existing
+  database); after that only `wallet-reshard` changes it. `ShardMapWatcher` (API and Worker) reads it before the host
+  serves anything and every `Wallet:Sharding:Catalog:PollInterval` (1 s), puts a newer version in force
+  (`ShardMapSource`) and records the version it uses in `shard_map_acks` (instance, service, version, time).
+  `Wallet:Sharding:Catalog:Enabled=false` (Testing) keeps the configured map.
+- **One map per unit of work**: a `ShardSession` takes the newest map when it is routed and keeps it. Its contexts see
+  only the rows of the virtual shards its shard holds in that map (an EF query filter on `vshard`: a moved copy stays
+  on the source until the cleanup), and its unit of work may change only those, none of them frozen.
+- **Frozen**: a command that would change a frozen virtual shard throws `ShardFrozenException` before anything is
+  saved, answered `503` with `Retry-After: 1`. A transfer that touches one takes the two-leg path (`IShardTopology`),
+  and the wallet directory reads a frozen recipient as remote. A consumed message of a frozen virtual shard waits
+  (every 200 ms, up to `Wallet:Sharding:Catalog:FrozenWait`, 1 min) before it is handled; the sweeps skip it.
+- **The fence**: a row trigger on every table with `vshard` (migration `Resharding`) refuses a change of a virtual
+  shard listed in `reshard_fences` with SQLSTATE `WR503` (also a `503`), unless the transaction is the tool's
+  (`SET LOCAL wallet.reshard = 'on'`). Logical replication's apply does not fire it.
+- **The inbox moves too**: `inbox_messages.vshard` (nullable) is the routed virtual shard, or the one of the rows the
+  message changed, so a message redelivered after a move is still skipped on the new shard. Rows from before S3 have
+  none and stay where they are. The outbox does not move: the tool drains it before the flip.
+- **Old ids**: ids from before sharding (UUIDv7) of moved rows are registered in the catalog's `legacy_ids`; a scope
+  routed by such an id looks it up there (`CatalogLegacyIdLocator`, cached) and else uses the legacy shard.
 
 ## Layout
 

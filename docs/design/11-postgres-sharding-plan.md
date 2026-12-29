@@ -1,7 +1,7 @@
-# 11 PostgreSQL sharding plan (S0, S1 and S2 built)
+# 11 PostgreSQL sharding plan (S0 to S3 built)
 
-Status: December 2026. Phases **S0** (shard-ready), **S1** (two-leg transfer) and **S2** (two shards, overlay `shard`)
-are built; S3 and S4 are not. Where the build differs from the plan, [section 10](#10-what-was-built-s0-s2-and-where-it-differs)
+Status: December 2026. Phases **S0** (shard-ready), **S1** (two-leg transfer), **S2** (two shards, overlay `shard`) and **S3** (resharding, `wallet-reshard`)
+are built; S4 is not. Where the build differs from the plan, [section 10](#10-what-was-built-s0-s3-and-where-it-differs)
 says so and why. It builds on the `scale` and `ha` overlays (several replicas of every service, a PostgreSQL 19
 standby per database, the PgBouncer pair, `WAIT FOR LSN` reads).
 
@@ -105,21 +105,47 @@ current design documents.
 
 ## 6. Resharding (moving virtual shards)
 
-Moving vshards between physical databases uses core PostgreSQL 19 only:
+Moving vshards between physical databases uses core PostgreSQL 19 only. The map in force is not configuration but a
+catalog on the legacy shard: `shard_maps` (a version per change, the document of each shard's ranges and the frozen
+vshards), seeded once by `wallet-migrate` from `Wallet:Sharding` and changed only by the tool. Every API and worker
+replica reads it before it serves anything, polls it every second and records the version it uses in `shard_map_acks`,
+so the tool knows when every live replica follows a change. A unit of work keeps the map it was routed with; its
+contexts see only the vshards its shard holds in that map, and may change only those, none of them frozen.
 
-1. Create the target shard (migrated, empty) and a publication on the source with a row filter
-   `WHERE vshard IN (…)` for every Wallet table (row filters exist since PostgreSQL 15; PostgreSQL 19 also
-   replicates sequences, so nothing sequence-based is left behind); subscribe on the target and wait for the initial
-   copy and catch-up.
-2. Mark the moving vshards `frozen` in the shard map: commands for them answer `503` with `Retry-After`, their
-   consumers back off and retry (the offset is not committed), relays drain their outbox rows.
-3. Wait until the subscription's lag is zero, verify per vshard (row counts, ledger sums, clearing balance), then
-   flip the map to the target and unfreeze. The freeze lasts seconds for one vshard.
-4. Drop the subscription; delete the moved rows on the source in batches (`vshard IN (…)`), then `REPACK
-   (CONCURRENTLY)` the source tables.
+`wallet-reshard` (the Wallet API image with `--reshard`, compose's one-shot) moves a set of vshards from one shard to
+another in steps. A move is a row in `reshard_moves` (one active at a time, a lease the running tool renews); each step
+checks what is already done and does the rest, so a run that stopped or crashed is resumed by running it again.
 
-A command-line tool (`wallet-reshard plan|copy|freeze|verify|flip|cleanup`) drives the steps, so each one can be run,
-checked and repeated; every step is idempotent.
+1. **Copy.** Register the moving rows' ids from before sharding (UUIDv7) in `legacy_ids`. Re-clear the fast-path
+   transfers whose two wallets will end up apart: they get the clearing lines a two-leg transfer has, and they and
+   their receipts count as through the clearing accounts, so each shard's ledger keeps summing to zero and its
+   reconciliation holds. `REPLICA IDENTITY FULL` on the vshard tables (a row filter's column must be in the identity
+   for updates and deletes), a publication with a row filter `WHERE vshard IN (…)` on every vshard table (the inbox
+   included) and on a marker table, a logical slot, a subscription on the target (`copy_data`, binary); wait until
+   every table is `ready`. Wallet keeps working; the target's copy is not visible and not writable.
+2. **Freeze.** A map version with the vshards frozen, acknowledged by every live replica. Commands that would change
+   them answer `503` with `Retry-After` (nothing is saved); a transfer that touches one takes the two-leg path; their
+   consumers wait before handling a message; sweeps skip them. Then the **fence** on the source: lock the vshard tables
+   (`SHARE ROW EXCLUSIVE`, for milliseconds: in-flight writers finish, new ones queue) and insert fence rows that a row
+   trigger on every vshard table checks (`WR503`, also a `503`), so a writer that has not seen the map cannot change
+   them either. Re-clear what came since the copy; drain the source outbox of everything from before the fence (the
+   outbox is not moved: its messages leave from the source, in order, before the target's outbox has newer ones for
+   the same keys); insert a marker row and wait until the target has it (then it has everything before it).
+3. **Verify.** Per table and vshard: row counts and a checksum of every row, on both sides; the ledger sum (zero),
+   the clearing sum, the wallets' balances and count. Any difference fails the step.
+4. **Flip.** Drop the subscription, the slot and the publication; the source's fence becomes permanent (`moved`), the
+   target's go; a map version that puts the vshards on the target, still frozen, acknowledged by every replica; then
+   one that unfreezes them, acknowledged. (One version for both would let a replica still on the old map read the old
+   copy while another writes the new.)
+5. **Cleanup.** Delete the old copy on the source in batches (children first), `REPLICA IDENTITY DEFAULT`, `REPACK
+   (CONCURRENTLY)` (`VACUUM` where it is missing).
+
+A failure between the freeze and the flip unfreezes (the copy keeps following; run the move again, or roll it back);
+only a crash leaves the vshards frozen, until a resume or a rollback. Before the flip a move can be rolled back (the
+copy dropped, the target's rows deleted, the map as before); after it, a move back is a new move.
+
+`wallet-reshard plan|move|copy|freeze|verify|flip|cleanup|status|rollback` (`--vshards`, `--to`, `--from`,
+`--until <state>`, `--dry-run`, timeouts). Section 10 lists where this differs from the first plan.
 
 ## 7. Phases
 
@@ -128,7 +154,7 @@ checked and repeated; every step is idempotent.
 | **S0 Shard-ready** (built) | `vshard` column and backfill; UUIDv8 ids with the vshard; `IShardRouter` with one physical shard (all 64 vshards → `wallet`); routing in commands, consumers, relays, sweeps; `<shard>:<lsn>` tokens accepted. | None: one database, same results. Fast tests, integration tests and the storyline must stay green. |
 | **S1 Two-leg transfer** (built) | `Settling`, the credit leg and its refusal, clearing accounts, reconciliation metrics and alerts; config switch to force the two-leg path. | Transfers can take one more hop when forced; on one shard the fast path stays the default. |
 | **S2 Two shards** (built) | Overlay `shard` (`postgres-shard-2`, its standby under `ha`, PgBouncer entries, shard map with 32+32 vshards); scatter-gather reads; `wallet-migrate` over all shards; storyline case "transfer between wallets on different shards". | Wallets are spread over two primaries. |
-| **S3 Resharding** | `wallet-reshard` and a drill that moves vshards under load (storyline running) with zero lost or doubled money. | None for users beyond seconds of `503` on the moving vshards. |
+| **S3 Resharding** (built) | The shard map catalog followed by every replica; `wallet-reshard` (copy, freeze and fence, verify, flip, cleanup; resume and rollback); the drill `devops/drills/wallet-reshard` that moves vshards 32-63 under load (storyline running) with zero lost or doubled money. | None for users beyond seconds of `503` on the moving vshards. |
 | **S4 Partitioning** | Monthly partitions for Accounting's journal and Wallet's `ledger_entries`; outbox/inbox retention by detaching partitions. | None. |
 
 S0 and S1 are worth doing even if a second shard is never added: they remove the cross-aggregate transaction and
@@ -279,7 +305,7 @@ accounts held +103100 and -103100 (net 0), each of the 109 two-leg transfers is 
 - Whether Citus 15 (option B) becomes attractive after a few minor releases; a spike can run the current Wallet
   schema distributed by `customer_id` and compare the transfer path.
 
-## 10. What was built (S0-S2) and where it differs
+## 10. What was built (S0-S3) and where it differs
 
 Code in `microservices/Wallet` (README "Sharding and two-leg transfers"). Without the overlay `shard`, compose runs one
 physical shard, `wallet`, with `WALLET_FORCE_TWO_LEG_TRANSFERS=true`, so every cleared transfer in the stack (and the
@@ -344,8 +370,86 @@ appeared in the Wallet logs.
 
 Open for S3 and later: turning `shard` on over a `wallet` database that already holds customers of virtual shards
 32-63 needs those rows moved first (the resharding tool, S3); legacy (UUIDv7) ids are found on `LegacyShard` and need a
-lookup after an S3 move; from the drill "one shard's primary down" (section 8): a transfer to a wallet on a shard
-whose primary is down is refused at the request rather than left `Settling` (the recipient check reads that shard's
-primary), a saga answer for that shard can reach `wallet.dlq` after `Messaging:Consumer:MaxAttempts` while it is
-down (the resend services recover it, after 5 minutes for a top-up), and PgBouncer's `server_login_retry` (15 s)
-delays the shard's return; and S4.
+lookup after an S3 move; and S4. A PostgreSQL exporter and the replication alerts for the second shard's pair
+(`observability ha`) and the drill "one shard's primary down" are built; its four findings are fixed (section 8,
+"When a shard is down").
+
+### S3: resharding
+
+`wallet-reshard` and the map catalog as in section 6 (code in `Infrastructure/Sharding`, `Sharding/Resharding`;
+Wallet README "Resharding"; devops/README.md "Moving virtual shards"). The first plan for this section had a map
+flag `frozen`, consumers that back off, relays that drain, a lag check, a verification of counts and sums, a flip, and
+the cleanup. Built:
+
+| Plan | Built | Why |
+|---|---|---|
+| The map is configuration ("a config file per deployment", section 9) | A catalog on the legacy shard (`shard_maps`, `shard_map_acks`), seeded by `wallet-migrate`, followed by a watcher in every replica (1 s); `Wallet:Sharding` only seeds it | A move changes the map four times in seconds, and the tool must know every replica follows before it goes on; a redeploy per step could not |
+| Frozen in the map | Frozen in the map, and fenced in the database: a row trigger on every vshard table (`WR503`) behind a short `SHARE ROW EXCLUSIVE` lock | A unit of work routed just before the freeze, or a replica a poll behind, could still commit; the fence makes "nothing changes after this instant" a fact the copy can be checked against |
+| Flip, then unfreeze | Two map versions, each acknowledged: on the target still frozen, then unfrozen | With one, a replica on the old map could read the old copy while another already writes the new one |
+| — | Each scope sees only the vshards its shard holds (an EF query filter), and saving a foreign or frozen vshard throws | Between the flip and the cleanup both databases hold the rows; nothing may read or write the stale copy |
+| — | Fast-path transfers that would straddle the new boundary are re-cleared (clearing lines, `via_clearing`) at the copy and again after the fence | A fast-path posting has its two wallet lines in one database; split, each shard's ledger would no longer sum to zero and the reconciliation would report a mismatch |
+| Relays drain their outbox | The outbox is not moved; the tool waits until the source's relay has published everything from before the fence | No message published twice, and per key the old shard's messages go out before the new shard's |
+| Consumers back off (offset not committed) | The routing filter waits while the message's vshard is frozen (200 ms polls, `Wallet:Sharding:Catalog:FrozenWait`, 1 min), then routes by the newest map | No redelivery storm; the partition waits for the seconds of the freeze |
+| Outbox and inbox have no `vshard` (S0) | The inbox has one (nullable: the routed vshard, or that of the rows the message changed) and moves with its rows | A message redelivered after the move must still be skipped on the new shard |
+| Old ids live on `LegacyShard` | Old ids of moved rows go to `legacy_ids` (catalog) at the copy; a scope routed by an old id looks there (cached) | The id carries no vshard; without the lookup a moved old wallet would answer 404 |
+| Start `shard` on a fresh stack | `wallet-migrate` seeds the catalog where the rows are: a vshard with rows only on `wallet` stays there until a move | Turning the overlay on over existing data no longer hides customers |
+| Verify counts and sums | Also a checksum of every row per table and vshard (`hashtextextended(row::text, 0)` summed) | Equal counts can hide a lost update |
+| Each step idempotent | Also: one active move (unique index), a lease, an automatic unfreeze when a step between freeze and flip fails, `rollback` before the flip, `--until` to stop after any step | Resuming must never run two tools on one move, and a failure must not leave customers frozen |
+| `vshard` indexes come with S3 | None added (only `inbox_messages.vshard`) | The tool's selects by vshard run once per move; an index on every table would cost every write. Open: index if moves of large shards get slow |
+
+Needs: `wal_level=logical` on the source (`postgres` had it for Debezium; `postgres-shard-2` and its standby now
+too), `REPLICATION` and `pg_create_subscription` for the role `wallet` on both servers, a direct connection string per
+shard for the subscription (`ReplicationConnectionString`; replication cannot go through PgBouncer).
+
+Tests: the integration fixture `ReshardingFixture` (one container with `wal_level=logical`, `wallet_01` with all 64
+vshards, an empty `wallet_02`) moves 32-47 with money, a straddling fast-path transfer, a transfer in screening, a
+pending withdrawal and a pre-sharding wallet in them: the run stops at the fence (`--until fenced`), crashes while
+draining (cancelled), resumes; afterwards every row is on the target once, the source has none, the total balance is
+unchanged, both ledgers sum to zero, both clearing reconciliations hold, an accepted top-up replayed with its key
+answers as before, the transfer in screening settles in two legs, the withdrawal completes and the old wallet is found
+by its old id. A second test rolls a move back after `synced`.
+
+The drill (`devops/drills/wallet-reshard/drill.sh`), measured on the stack `all scale ha shard` (two replicas of every
+API and worker, both shards with a standby), started with all 64 vshards on `wallet` (`WALLET_SHARD_1_VSHARDS=0-63`,
+`WALLET_SHARD_2_VSHARDS=` empty): `load.py` registered 32 customers through KYC (19 of their wallets on vshards
+32-63) and kept top-ups, transfers, withdrawals and reads going through the gateway (2 workers, about 4 operations a
+second); the storyline ran; then `move --vshards 32-63 --to wallet_02`:
+
+| | |
+|---|---|
+| Whole move (copy to done) | 10.6 s: copy 3.3 s (initial sync 2.7 s, 100 fast-path transfers re-cleared), freeze to flip 2.5 s, cleanup 3.9 s |
+| Frozen | 18:47:23.127 to 18:47:25.649 (map versions 3 to 5; 4 live replicas acknowledged each in 0.6-1.1 s); fence 0.7 s after the freeze, outbox drained at once (the tool waited until the relay was 0.3 s behind), marker caught up in 0.11 s, verify 0.2 s |
+| `503` seen by the load | 5 (2 wallets, all on moving vshards, retried with the same key and accepted), from 18:47:23.585 to 18:47:25.660: 2.1 s; none on the other vshards |
+| Other errors | none (5 `409` concurrency conflicts, retried with the same key; 0 `429`, 0 `5xx` but the `503`s) |
+| Operations | 446 accepted (164 top-ups, 228 transfers, 54 withdrawals), all with an outcome (all `Completed`) |
+| Money (client side) | every one of the 32 wallets holds exactly what its accepted operations add up to: 64,335,409 expected and found |
+| Verified at the freeze | 1,496 rows in 10 tables and 13-15 vshards (the inbox counted, the nine others equal row by row); ledger 0 and 0; clearing 69,970 and 69,970; balances 54,709,778 and 54,709,778 over 22 wallets |
+| After (both ledgers) | each sums to 0; each wallet's balance equals its ledger lines; clearing reconciled on each shard (mismatch 0); clearing -88,814 on `wallet` and +88,814 on `wallet_02` (nothing `Settling`), after the storyline's cross-shard case -188,814 and +188,814 |
+| Rows per shard after | `wallet`: 14 wallets in vshards 1-31 only, 514 ledger lines, 104 transfers, 102 receipts; `wallet_02`: 22 wallets in vshards 35-63 only, 678 ledger lines, 130 transfers, 131 receipts; the source's old rows all deleted (`status`: none outside a shard's vshards) |
+| Storyline | 23 of 23 during the move and 23 of 23 after it |
+
+A first run with ten times the load (8 workers, about 100 requests a second) also moved every row and lost nothing
+the tool could see, but Screening and the card gateway fell minutes behind: the source relay was 30 s behind, so the
+freeze (which waits for the drain) lasted 35 s, the storyline's top-ups timed out, and thousands of transfers had no
+outcome when the load stopped, so the client-side money check could not run. Two changes came of it: the tool now
+waits for the relay to catch up before it freezes, and the drill's load stays within what the stack absorbs.
+
+The run above overlapped the storyline only for its last seconds, so the drill now starts the move when the
+storyline's tests start and keeps the load a minute after the move. Two more runs that way (same stack, load and
+vshards) gave the same picture: whole move 4.6 and 4.3 s from start to done (copy 0.5 s each; frozen
+2.5 s and 2.2 s; each map version acknowledged by the 4 replicas in 0.8-1.0 s; relay 0.0 and 0.2 s behind, drain
+0.0 s, catch-up 0.1 and 0.0 s); `503`s 5 and 6 (2 wallets each, all on moving vshards, windows 2.1 s and 2.2 s);
+other errors 0; 739 and 747 operations all with an outcome; money 64,547,366 and 64,554,440 expected and found,
+0 mismatched wallets; ledgers 0 and clearing mismatch 0 on both shards; storyline after the move 23 of 23. In both,
+the storyline during the move failed 10 of its tests in its fixture, before any of its wallet steps: KYC's
+`GET /customers/{id}` kept answering `Pending` for a customer KYC had verified (its worker logged the verification
+and removed the cache key, the API kept serving `Pending` from the distributed cache). That is KYC's cache-aside race
+(a read loads the old read model, the projection removes the key, the read then caches the old value; the sliding
+expiration keeps it while the fixture polls), not the move: the wallets never saw the customer. Open in KYC.
+
+Open: inbox rows from before S3 have no `vshard` and stay on the source (a message from before S3 redelivered after a
+move would be handled again; its handler is idempotent by state); a consumer waiting on a frozen vshard holds its
+partition for the freeze; the idempotency-key cleanup may fail one batch during a freeze (it runs again); the
+logical slot of a move is not a failover slot, so a source failover during the copy needs a rollback and a new move;
+`REPLICATION` stays granted to `wallet` (a stricter setup grants it for the move only); a resharding metric and alert
+(a move frozen longer than a minute); vshard indexes; and S4.

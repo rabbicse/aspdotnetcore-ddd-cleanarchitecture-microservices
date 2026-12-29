@@ -342,6 +342,12 @@ wallet-api (outbox relay) → wallet.events → wallet-worker, group wallet-acti
   aggregates in one transaction, which DDD normally avoids; it is allowed because both live in one database. Across
   shards (sharding phase S1) the posting is two legs through a clearing account, each one aggregate plus the ledger,
   and the clearing reconciliation proves money is never created or lost in between.
+- **Moving wallets between databases freezes them for seconds, never loses them.** `wallet-reshard` (sharding phase
+  S3) copies a set of virtual shards to another database by logical replication while they keep working, then
+  freezes them (commands on them answer `503` with `Retry-After`, nothing is half-done), checks both copies are
+  equal row by row and in money, points the shard map at the new database and unfreezes. A fast-path transfer whose
+  two wallets end up apart gets the clearing lines a two-leg transfer has, so each database's ledger keeps summing
+  to zero ([sharding plan](../design/11-postgres-sharding-plan.md), section 6).
 - **Holds instead of debits up front.** A hold is easy to compensate (release it) and keeps the balance honest while
   the saga waits for screening or the bank.
 - **One model, two connections, instead of a separate read model.** Reads go to a standby of the same database
