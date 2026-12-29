@@ -242,11 +242,12 @@ Redis with the `redis` overlay). Keys are prefixed with the instance name `KYC`
 
 | Key (after the `KYC` prefix) | Value | Invalidation |
 |---|---|---|
-| `GetCustomerByIdQuery_{customerId}` | one customer | removed by the projection after any change to that customer |
+| `GetCustomerByIdQuery_{customerId}_generation` | the customer's current generation (a GUID) | removed by the projection after any change to that customer |
+| `GetCustomerByIdQuery_{customerId}_{generation}` | one customer | unreachable once the generation changes; expires |
 | `GetAllCustomerQuery` | the current list generation (a GUID) | removed by the projection after any change, which starts a new generation |
 | `GetAllCustomerQuery_{generation}_{page}_{pageSize}` | one page of the list | unreachable once the generation changes; expires |
 
-Expiry: `CacheOptions:AbsoluteExpirationInHours` = 2 and `CacheOptions:SlidingExpirationInSeconds` = 60. The compose
+Expiry: `CacheOptions:ExpirationInSeconds` = 60 from the write, not extended by reads. The compose
 DistCache runs with `--maxmemory 256mb --maxmemory-policy allkeys-lru`. The cache holds what MongoDB holds (including
 the name), so it is no new copy of personal data in kind, only in place.
 
@@ -359,7 +360,7 @@ services write to; what it guarantees per store:
 |---|---|---|---|
 | Kafka | 3 brokers, RF 3, `min.insync.replicas=2`, `acks=all` + idempotent producers, unclean election off | the loss of any one broker | consumers follow partition leaders |
 | PostgreSQL 19 | primary + hot standby, asynchronous streaming (slot `standby_1`) | the standby's loss; the primary's loss only up to the replication lag | `<db>_ro` on the standby (`hot_standby_feedback=on`) |
-| MongoDB (KYC read model) | replica set `rs0` of 3 | the loss of any one member (`w=majority`) | `secondaryPreferred` (API) |
+| MongoDB (KYC read model) | replica set `rs0` of 3 | the loss of any one member (`w=majority`) | `primaryPreferred` (API) |
 | Redis (KYC cache, `redis` overlay) | primary + replica, Sentinel | not needed: a cache; a failover may drop the last writes (misses) | primary |
 
 PostgreSQL 19 features this relies on:

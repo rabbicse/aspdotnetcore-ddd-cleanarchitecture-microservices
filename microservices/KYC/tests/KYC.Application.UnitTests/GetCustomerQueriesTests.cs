@@ -44,14 +44,18 @@ public class GetCustomerByIdQueryHandlerTests
     }
 
     [Fact]
-    public async Task The_customer_is_cached_under_a_key_derived_from_its_id()
+    public async Task The_customer_is_cached_under_the_generation_shared_with_the_projection()
     {
         var id = Guid.NewGuid();
         _repository.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(new CustomerQueryModel(id, "Ada", "Lovelace", new DateTime(1990, 5, 17)));
 
         await _handler.Handle(new GetCustomerByIdQuery(id), CancellationToken.None);
 
-        Assert.Equal(new[] { GetCustomerByIdQueryHandler.CacheKeyFor(id) }, _cache.RequestedKeys);
+        // First the generation (the key the projection removes), then the customer within that generation.
+        Assert.Equal(2, _cache.RequestedKeys.Count);
+        Assert.Equal(GetCustomerByIdQueryHandler.CacheKeyFor(id), _cache.RequestedKeys[0]);
+        Assert.StartsWith($"GetCustomerByIdQuery_{id}_", _cache.RequestedKeys[1]);
+        Assert.NotEqual(_cache.RequestedKeys[0], _cache.RequestedKeys[1]);
     }
 
     [Fact]

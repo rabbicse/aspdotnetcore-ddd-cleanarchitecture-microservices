@@ -84,7 +84,9 @@ KYC.Worker is a web host only for that (port 8080 in the image).
   in the API, `Idempotency:*`). `/async` keeps the key and a payload hash on the job row; `CreateCustomerJob` registers
   under `job:{jobId}`. Transitions are idempotent by state (verify on verified, reject with the same reason, delete on
   deleted, unchanged update: 204, no event). See "Idempotency" in `docs/architecture.md`.
-- Read: queries never touch the write database. Cache-aside: cache → on miss MongoDB → populate the cache. The cache server is
+- Read: queries never touch the write database. Cache-aside: cache → on miss MongoDB → populate the cache. A cached
+  query keys its value by a generation that it takes before reading MongoDB and that the projection removes (see "Read
+  flow" in `docs/architecture.md`); never cache under a key the worker removes directly, and keep expiry absolute. The cache server is
   picked by `Cache:Provider` in `KYC.Hosting/CacheRegistration.cs`: DistCache (default,
   https://github.com/rabbicse/distcache) or Redis. Both speak the Redis protocol, so the shared `KYC.Cache.Infrastructure`
   uses the StackExchange.Redis `IDistributedCache` and the provider projects (`KYC.Cache.DistCache/Redis.Infrastructure`)

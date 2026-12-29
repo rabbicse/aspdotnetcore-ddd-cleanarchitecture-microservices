@@ -23,8 +23,8 @@ internal class DistributedCacheService : ICacheService
         _logger = logger;
         _cacheOptions = new DistributedCacheEntryOptions
         {
-            AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(cacheOptions.Value.AbsoluteExpirationInHours),
-        SlidingExpiration = TimeSpan.FromSeconds(cacheOptions.Value.SlidingExpirationInSeconds)
+            // Absolute only: a sliding expiry would keep a stale entry alive for as long as clients poll it.
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(cacheOptions.Value.ExpirationInSeconds)
         };
     }
 

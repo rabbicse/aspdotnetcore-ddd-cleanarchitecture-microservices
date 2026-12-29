@@ -27,4 +27,8 @@
     <ProjectReference Include="..\..\src\Infrastructures\KYC.Write.Postgres.Infrastructure\KYC.Write.Postgres.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\CustomerCacheRace.cs" Link="Shared\CustomerCacheRace.cs" />
+  </ItemGroup>
+
 </Project>

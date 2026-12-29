@@ -144,14 +144,35 @@ Key points:
 
 `GET /api/customers/{id}` and `GET /api/customers` use cache-aside:
 
-1. Look in the cache: DistCache by default, or Redis (`GetCustomerByIdQuery_{id}` / a list page).
-2. On a miss, read MongoDB, store the result with the configured expirations, return it.
-3. KYC.Worker invalidates the relevant cache keys after it has projected a change.
+1. Take the *generation* of what is asked for from the cache (DistCache by default, or Redis):
+   `GetCustomerByIdQuery_{id}_generation` for one customer, `GetAllCustomerQuery` for the list. A missing one is created
+   (a random token).
+2. Look for the value under that generation (`GetCustomerByIdQuery_{id}_{generation}` / a list page). On a miss, read
+   MongoDB, store the result under the same generation, return it.
+3. KYC.Worker removes the generation keys after it has projected a change (also when a projection fails, since an
+   earlier one may already have written).
+
+### Why a generation, and what is guaranteed
+
+Removing the value itself is not enough. A read can load the old state, the worker then writes and removes the key, and
+the read puts the old state back, with no further event to remove it. With a generation, that late write goes to a key
+nobody reads again, because the generation is always taken *before* MongoDB is read. It needs only get, set and remove,
+so it works on both cache servers and across any number of API and worker replicas, without locks.
+
+- **Guarantee:** once the worker's removal has succeeded, no request that starts afterwards gets a value loaded before
+  the change was written to MongoDB.
+- **Window that remains:** a request may still get the old value while the change is being projected (from the MongoDB
+  write until the removal, which follows the search and analytics projections), and a request already in flight may
+  return what it loaded. Projection lag itself is unchanged (see [consistency](#consistency)).
+- **Backstop:** entries expire `CacheOptions:ExpirationInSeconds` (60 s) after they are written, and reading them does
+  not extend that. It bounds the staleness if the guarantee's assumptions fail: a removal lost in a Redis failover
+  (replication is asynchronous), a worker that dies between the write and the removal (until the event is redelivered),
+  or a MongoDB read served by a lagging secondary (the `ha` overlay reads `primaryPreferred`, so only while there is no
+  primary).
 
 The list is paged (skip/take, `pageSize` at most 100, ordered by `_id`; see [API](api.md#list)). Pages are cached under
-`GetAllCustomerQuery_{generation}_{page}_{pageSize}`, where the generation is itself cached under `GetAllCustomerQuery`.
-The worker removes only that one key, so after any change the next list request starts a new generation and the old
-pages are never read again; they simply expire. MongoDB needs no index beyond the built-in `_id` (lookups and the page
+`GetAllCustomerQuery_{generation}_{page}_{pageSize}`. After any change the next list request starts a new generation and
+the old pages are never read again; they simply expire. MongoDB needs no index beyond the built-in `_id` (lookups and the page
 order), and collections are created by the first write.
 
 The query side never touches the write database.

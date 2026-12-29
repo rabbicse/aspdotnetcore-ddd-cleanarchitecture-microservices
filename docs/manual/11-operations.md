@@ -275,7 +275,8 @@ Settings that make a lost node cost nothing:
   the standby (`sync_replication_slots=on`); the primary holds logical decoding back until the standby has the WAL
   (`synchronized_standby_slots=standby_1`), so the copy is never behind Debezium. `max_slot_wal_keep_size=4GB` keeps a
   dead standby from filling the disk.
-- **MongoDB**: KYC writes with `w=majority`; the API reads `secondaryPreferred`.
+- **MongoDB**: KYC writes with `w=majority`; the API reads `primaryPreferred` (a cache fill from a lagging secondary would
+  cache the old state).
 - **EventStoreDB**: an append is acknowledged when two of the three nodes have it, so a new leader has every
   acknowledged event. KYC connects with every node and `nodePreference=leader` (reads too: no stale rebuild in the
   worker's projections), rediscovers for up to 10 s during an election, and retries a read or append that failed on

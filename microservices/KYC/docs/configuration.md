@@ -51,8 +51,7 @@ In environment variables, `:` becomes `__` (`ConnectionStrings__PostgresConnecti
 | `Documents:S3:SecretKey` | Secret key (**required** when `ServiceUrl` is set; env var / user-secrets only; compose passes `KYC_DOCUMENTS_S3_SECRET`) | |
 | `Documents:S3:Region` | Signing region (MinIO accepts any) | `us-east-1` |
 | `Documents:S3:UploadUrlLifetime` / `DownloadUrlLifetime` | How long presigned URLs work | `00:15:00` / `00:05:00` |
-| `CacheOptions:AbsoluteExpirationInHours` | Hard cache lifetime (must be > 0) | `2` |
-| `CacheOptions:SlidingExpirationInSeconds` | Sliding cache lifetime (must be > 0) | `60` |
+| `CacheOptions:ExpirationInSeconds` | Lifetime of a cache entry from when it is written; reads do not extend it (must be > 0). See [read flow](architecture.md#read-flow) | `60` |
 | `Database:MigrateOnStartup` | Apply the selected provider's EF migrations at startup | `true` in Development, `false` otherwise (compose migrates once in `kyc-migrate`, `--migrate`) |
 | `Observability:Enabled` | Collect and export OpenTelemetry traces, metrics and logs | `true`; `false` in `Testing` |
 | `Observability:ServiceName` | `service.name` resource attribute | `kyc-api` |

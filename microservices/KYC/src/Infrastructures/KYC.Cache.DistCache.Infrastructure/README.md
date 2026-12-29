@@ -13,8 +13,7 @@ It is the default cache (`Cache:Provider=DistCache`); the alternative is
 |---|---|
 | `Cache:Provider` | `DistCache` (default) or `Redis` |
 | `ConnectionStrings:CacheConnection` | `localhost:16379,password=<DISTCACHE_PASSWORD>,abortConnect=false` |
-| `CacheOptions:AbsoluteExpirationInHours` | `1` |
-| `CacheOptions:SlidingExpirationInSeconds` | `60` |
+| `CacheOptions:ExpirationInSeconds` | `60` (not extended by reads) |
 
 ## Run it
 

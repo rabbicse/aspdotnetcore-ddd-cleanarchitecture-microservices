@@ -280,7 +280,7 @@ customer's events share a partition, so they are handled in order.
 | MongoDB | `CustomerQueryModel` documents | `_id` = customer id; sparse index `ownerId_1` (for `/me`) |
 | Elasticsearch | alias `kyc-customers` → `kyc-customers-v1`, `dynamic: strict`, names, status, city, country only | document id = customer id |
 | ClickHouse (optional) | `kyc_customer_events` | `ReplacingMergeTree`, `ORDER BY (customer_id, occurred_on, event_id)`, read with `FINAL` |
-| DistCache or Redis | `GetCustomerByIdQuery_{id}`, list pages per generation | absolute 2 h, sliding 60 s |
+| DistCache or Redis | customers and list pages, each under a generation | absolute 60 s |
 | MinIO | private bucket `kyc-documents`, object keys made of ids only | presigned URLs |
 
 Migrations (in each provider project's `Migrations` folder, one independent history per provider): `InitialCreate`, `OutboxTraceContext`, `EventBusOutboxAndInbox`, `AddCustomerDocuments`,

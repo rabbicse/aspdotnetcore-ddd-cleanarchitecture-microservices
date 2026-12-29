@@ -87,7 +87,7 @@ the customer's `DetailsChangedAt`) is acknowledged without change. Failures retr
 | `Search:IndexAlias` / `IndexVersion` / `RequestTimeout` | `kyc-customers` / `1` / 10 s |
 | `Analytics:Enabled`, `BatchSize`, `FlushInterval`, `BufferCapacity`, `MaxInsertAttempts` | KYC's ClickHouse feed (off by default) |
 | `Documents:S3:ServiceUrl`, `PublicUrl`, `Bucket`, `AccessKey`, `SecretKey`, `Region`, `UploadUrlLifetime`, `DownloadUrlLifetime` | MinIO documents |
-| `CacheOptions:AbsoluteExpirationInHours` / `SlidingExpirationInSeconds` | 2 / 60 |
+| `CacheOptions:ExpirationInSeconds` | 60 (from the write; reads do not extend it) |
 | `Messaging:Outbox:*` | `RelayEnabled`, `BatchSize` (50), `PollInterval` (0.5 s), `LeaseDuration` (30 s), `MaxAttempts` (10), backoff, retentions |
 | `Messaging:Consumer:*`, `Messaging:ScreeningConsumer:*` | Groups `kyc-projections` / `kyc-screening`, `MaxAttempts` (5), backoff, dead-letter topics |
 | `Auth:*`, `Observability:*` | Chapters 7 and 8 |

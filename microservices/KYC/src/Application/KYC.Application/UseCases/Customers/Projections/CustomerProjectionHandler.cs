@@ -13,7 +13,8 @@ namespace KYC.Application.UseCases.Customers.Projections;
 /// </summary>
 /// <remarks>
 /// A failure propagates, so the consumer retries the message and dead-letters it after the last attempt. The inbox
-/// filter records the event as handled only when this handler succeeds. Personal data never reaches the logs.
+/// filter records the event as handled only when this handler succeeds. The cache is invalidated even then, because an
+/// earlier projection may already have changed what queries read. Personal data never reaches the logs.
 /// </remarks>
 public sealed partial class CustomerProjectionHandler(
     ICustomerSnapshotReader customers,
@@ -51,14 +52,19 @@ public sealed partial class CustomerProjectionHandler(
         var projection = new CustomerProjectionContext(@event, snapshot);
         LogProjecting(logger, context.EventName, @event.EventId, @event.CustomerId, projection.IsGone);
 
-        foreach (var target in projections)
+        try
         {
-            await target.ProjectAsync(projection, cancellationToken);
+            foreach (var target in projections)
+            {
+                await target.ProjectAsync(projection, cancellationToken);
+            }
         }
-
-        await cache.RemoveAsync(
-            GetAllCustomerQueryHandler.CacheKey,
-            GetCustomerByIdQueryHandler.CacheKeyFor(@event.CustomerId));
+        finally
+        {
+            await cache.RemoveAsync(
+                GetAllCustomerQueryHandler.CacheKey,
+                GetCustomerByIdQueryHandler.CacheKeyFor(@event.CustomerId));
+        }
     }
 
     [LoggerMessage(Level = LogLevel.Information,

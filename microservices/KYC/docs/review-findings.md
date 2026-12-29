@@ -19,6 +19,7 @@ environment; CI is the first real build (see [upgrade guide](upgrading-to-net10.
 | Privacy | Personal data written to logs | Removed |
 | Reliability | `EnableRetryOnFailure` conflicts with user-initiated transactions | Not used; reason documented in code |
 | Reliability | `CacheOptions` unvalidated | Validated (> 0) |
+| Correctness | A read in flight during an invalidation put the old customer back into the cache, and the sliding expiry kept it there while it was polled (a verified customer stayed `Pending`) | Values are cached under a per-customer generation; absolute expiry only (see [read flow](architecture.md#read-flow)) |
 | Operability | No health checks | `/health/live`, `/health/ready` |
 | Operability | Raw exceptions leaked to clients | `IExceptionHandler` + problem-details |
 | Dependencies | AutoMapper, Newtonsoft.Json, Swashbuckle | Removed (manual mapping, System.Text.Json, built-in OpenAPI) |

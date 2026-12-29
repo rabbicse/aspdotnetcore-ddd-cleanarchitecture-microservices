@@ -10,7 +10,8 @@ namespace KYC.Application.UseCases.Customers.Queries;
 /// <remarks>
 /// Every page is cached under a key that includes a list <em>generation</em>, itself cached under <see cref="CacheKey"/>.
 /// The read-model projection removes <see cref="CacheKey"/> after any change, so the next request starts a new
-/// generation and every page cached before the change is never read again (it expires on its own).
+/// generation and every page cached before the change is never read again (it expires on its own). That includes a page
+/// filled after the removal by a read that loaded before it, because the generation is taken before the store is read.
 /// </remarks>
 public class GetAllCustomerQueryHandler(
     ICustomerQueryRepository repository,
