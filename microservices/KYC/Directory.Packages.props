@@ -40,7 +40,7 @@
     <PackageVersion Include="ClickHouse.Client" Version="7.14.0" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
     <PackageVersion Include="Mehedi.Mediator" Version="1.0.0" />
-    <PackageVersion Include="MongoDB.Driver" Version="2.30.0" />
+    <PackageVersion Include="MongoDB.Driver" Version="3.14.2" />
     <PackageVersion Include="Polly" Version="8.5.0" />
   </ItemGroup>
 
@@ -51,7 +51,7 @@
     Npgsql already emits the "Npgsql" ActivitySource, which Observability:Traces:Npgsql subscribes to.
   -->
   <ItemGroup Label="Observability">
-    <PackageVersion Include="MongoDB.Driver.Core.Extensions.DiagnosticSources" Version="1.5.0" />
+    <PackageVersion Include="MongoDB.Driver.Core.Extensions.DiagnosticSources" Version="3.0.0" />
     <PackageVersion Include="OpenTelemetry" Version="1.20.1" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.20.1" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
@@ -64,8 +64,6 @@
 
   <ItemGroup Label="Object storage (customer documents)">
     <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
-    <!-- Transitive (MongoDB.Driver asks for 3.7): pinned so it matches the AWSSDK.Core 4 that S3 brings. -->
-    <PackageVersion Include="AWSSDK.SecurityToken" Version="4.1.100.1" />
   </ItemGroup>
 
   <ItemGroup Label="Mehedi shared packages">
@@ -104,7 +102,7 @@
 
   <!-- Transitive dependencies lifted past known vulnerabilities (NU1903); nothing references them directly. -->
   <ItemGroup Label="Security pins">
-    <!-- Via MongoDB.Driver 2.30 (Snappy compression): GHSA-pggp-6c3x-2xmx. -->
+    <!-- Via MongoDB.Driver (Snappy compression): GHSA-pggp-6c3x-2xmx. -->
     <PackageVersion Include="Snappier" Version="1.3.3" />
     <!-- Via Testcontainers (tests only): GHSA-mggc-4xg6-vcxf, GHSA-q939-rpr3-3284. -->
     <PackageVersion Include="SSH.NET" Version="2026.0.1" />
