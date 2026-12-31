@@ -63,7 +63,9 @@
   </ItemGroup>
 
   <ItemGroup Label="Object storage (customer documents)">
-    <PackageVersion Include="AWSSDK.S3" Version="3.7.511.8" />
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.2" />
+    <!-- Transitive (MongoDB.Driver asks for 3.7): pinned so it matches the AWSSDK.Core 4 that S3 brings. -->
+    <PackageVersion Include="AWSSDK.SecurityToken" Version="4.1.100.1" />
   </ItemGroup>
 
   <ItemGroup Label="Mehedi shared packages">

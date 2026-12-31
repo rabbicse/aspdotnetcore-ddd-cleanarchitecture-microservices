@@ -1,5 +1,4 @@
 using System.Net;
-using Amazon;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
@@ -18,10 +17,6 @@ public sealed class S3DocumentStorage : IDocumentStorage, IDisposable
     private readonly AmazonS3Client _client;
     private readonly AmazonS3Client _signer;
     private readonly TimeProvider _clock;
-
-    // AWSSDK.S3 3.7 presigns with the legacy SigV2 for a custom endpoint unless this process-wide switch is on; every S3
-    // call in KYC is to this storage, and SigV4 is what MinIO and S3 expect.
-    static S3DocumentStorage() => AWSConfigsS3.UseSignatureVersion4 = true;
 
     public S3DocumentStorage(DocumentStorageOptions options, TimeProvider clock)
     {
