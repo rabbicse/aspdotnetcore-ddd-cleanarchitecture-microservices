@@ -8,6 +8,8 @@ namespace KYC.Infrastructure.IntegrationTests.Fixtures;
 public sealed class ElasticsearchFixture : IAsyncLifetime
 {
     private readonly ElasticsearchContainer _container = new ElasticsearchBuilder("docker.elastic.co/elasticsearch/elasticsearch:8.15.0")
+        // As in compose: on a nearly full disk the watermark would leave shards unassigned.
+        .WithEnvironment("cluster.routing.allocation.disk.threshold_enabled", "false")
         .Build();
 
     public string ConnectionString => _container.GetConnectionString();
