@@ -34,10 +34,11 @@ public class CustomerQueryModel : IQueryModel<Guid>
 
     /// <summary>Why verification failed; only set when <see cref="Status"/> is <c>Rejected</c>.</summary>
     /// <remarks>
-    /// A settable property rather than a constructor argument on purpose: the MongoDB mapping omits null values,
-    /// and a constructor argument that is missing from the stored document cannot be satisfied.
+    /// A property rather than a constructor argument on purpose: the MongoDB mapping omits null values,
+    /// and a constructor argument that is missing from the stored document cannot be satisfied. Its setter is public
+    /// because the cache reads entries back from JSON, which drops a privately set property.
     /// </remarks>
-    public string? RejectionReason { get; private set; }
+    public string? RejectionReason { get; init; }
 
     /// <summary>
     /// The user the customer belongs to (the token <c>sub</c> of whoever registered it); null when it was registered
