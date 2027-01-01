@@ -230,7 +230,7 @@ More (idempotency layers, KYC onboarding, Clean Architecture inside a service, d
 
 **Projects used here**
 
-- [Chabi](https://github.com/rabbicse/chabi): a lightweight identity and authentication platform in Go; issues the RS512 JWTs every API verifies.
+- [Chabi](https://github.com/rabbicse/chabi): a lightweight identity and authentication platform in Go; issues the RS512 JWTs every API verifies. [Watch: getting started with Chabi (13 min)](https://youtu.be/1h99Wk0FDQ8)
 - [DistCache](https://github.com/rabbicse/distcache): a Redis-compatible in-memory server in Go that runs commands on all CPU cores; KYC's default cache.
 
 **More packages**

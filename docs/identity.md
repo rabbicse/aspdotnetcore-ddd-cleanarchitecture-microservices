@@ -4,6 +4,9 @@ The platform's identity provider is [Chabi](https://github.com/rabbicse/chabi), 
 passwords, sessions, roles and permissions. The services own none of that: each API only **verifies the access tokens**
 Chabi issues, locally, against Chabi's public keys. No service calls Chabi on a request.
 
+New to Chabi? [Watch: getting started (13 min)](https://youtu.be/1h99Wk0FDQ8): start it in Docker, sign in from seven
+languages, protect an API (ASP.NET Core included) and try five attacks.
+
 ## What Chabi issues
 
 | | |
