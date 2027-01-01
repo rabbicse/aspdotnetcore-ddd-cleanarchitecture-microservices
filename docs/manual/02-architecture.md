@@ -312,7 +312,7 @@ The write and read models are **eventually consistent by construction** (KYC ADR
 | MongoDB 7 | KYC | Denormalised read model |
 | DistCache or Redis 7 | KYC | Cache-aside in front of MongoDB (both speak the Redis protocol) |
 | EventStoreDB | KYC | The customers' write model: one event stream per customer (the source of truth) |
-| Elasticsearch 8.15 | KYC, Screening | Customer search; sanctions matching and check search |
+| Elasticsearch 9.6 | KYC, Screening | Customer search; sanctions matching and check search |
 | ClickHouse 25.8 | KYC (`kyc`), Audit (`audit`), Analytics (`analytics`, `analytics_daily`) | Analytics and the audit trail |
 | MinIO | KYC | Documents and photos in the private bucket `kyc-documents` |
 | Kafka 3.9 (KRaft) | all | Integration events, dead letters, Screening's CDC topics, Realtime's owner index |

@@ -4,10 +4,10 @@ using Testcontainers.Elasticsearch;
 
 namespace KYC.Infrastructure.IntegrationTests.Fixtures;
 
-/// <summary>One single-node Elasticsearch 8.15 container per test class (security on, self-signed TLS).</summary>
+/// <summary>One single-node Elasticsearch 9.6 container per test class (security on, self-signed TLS).</summary>
 public sealed class ElasticsearchFixture : IAsyncLifetime
 {
-    private readonly ElasticsearchContainer _container = new ElasticsearchBuilder("docker.elastic.co/elasticsearch/elasticsearch:8.15.0")
+    private readonly ElasticsearchContainer _container = new ElasticsearchBuilder("docker.elastic.co/elasticsearch/elasticsearch:9.6.0")
         // As in compose: on a nearly full disk the watermark would leave shards unassigned.
         .WithEnvironment("cluster.routing.allocation.disk.threshold_enabled", "false")
         .Build();

@@ -64,10 +64,10 @@
   </ItemGroup>
 
   <!-- Search read model: Elasticsearch, kept in step with PostgreSQL by Debezium CDC through Kafka. The Elastic client is
-       KYC's (8.x line, for the Elasticsearch 8.15 server); Confluent.Kafka is the version Mehedi.EventBus.Kafka brings,
+       KYC's (9.x line, for the Elasticsearch 9.6 server); Confluent.Kafka is the version Mehedi.EventBus.Kafka brings,
        used directly by the CDC indexer (Debezium's messages are not integration events). -->
   <ItemGroup Label="Search and CDC">
-    <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="8.19.29" />
+    <PackageVersion Include="Elastic.Clients.Elasticsearch" Version="9.6.2" />
     <PackageVersion Include="Confluent.Kafka" Version="2.16.0" />
   </ItemGroup>
 

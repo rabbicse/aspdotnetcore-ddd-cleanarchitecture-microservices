@@ -19,7 +19,7 @@
 # cluster: start ha on fresh volumes (down --volumes), as for Kafka and MongoDB.
 
 x-ha-es-node: &es-node
-  image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+  image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
   networks: [kyc-net]
   ulimits:
     memlock: { soft: -1, hard: -1 }

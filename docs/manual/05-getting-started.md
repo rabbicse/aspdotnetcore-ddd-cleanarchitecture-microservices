@@ -67,7 +67,7 @@ overrides the env file.
 | `postgres` | PostgreSQL 19 + PgBouncer + `postgres-init` (every service database); the default write store |
 | `mssql` | SQL Server 2022 write store for KYC (implies `postgres`: jobs stay there) |
 | `redis` | Redis 7 as KYC's cache instead of DistCache |
-| `search` | Elasticsearch 8.15 |
+| `search` | Elasticsearch 9.6 |
 | `minio` | MinIO + `minio-init` (bucket `kyc-documents`) |
 | `identity` | Chabi + `identity-init`; turns auth on for every API in the list (opt-in, not in `all`) |
 | `wallet`, `screening`, `payout` | Each service's API and worker; `screening` implies `search` and adds Kafka Connect/Debezium + `debezium-init`; `wallet` and `payout` imply `partners` |

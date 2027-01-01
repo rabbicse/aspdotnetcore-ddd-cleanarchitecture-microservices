@@ -5,14 +5,14 @@ using Testcontainers.Elasticsearch;
 namespace Screening.Infrastructure.IntegrationTests;
 
 /// <summary>
-/// One single-node Elasticsearch 8.15 container per test class (the compose stack's version; security on, self-signed
+/// One single-node Elasticsearch 9.6 container per test class (the compose stack's version; security on, self-signed
 /// TLS), as in KYC. No plugins: the indices use built-in analysis only.
 /// </summary>
 public sealed class ElasticsearchFixture : IAsyncLifetime
 {
     // Override with SCREENING_TEST_ELASTICSEARCH_IMAGE to use an image that is already pulled.
     private readonly ElasticsearchContainer _container = new ElasticsearchBuilder(
-            Environment.GetEnvironmentVariable("SCREENING_TEST_ELASTICSEARCH_IMAGE") ?? "docker.elastic.co/elasticsearch/elasticsearch:8.15.0")
+            Environment.GetEnvironmentVariable("SCREENING_TEST_ELASTICSEARCH_IMAGE") ?? "docker.elastic.co/elasticsearch/elasticsearch:9.6.0")
         .Build();
 
     /// <summary>

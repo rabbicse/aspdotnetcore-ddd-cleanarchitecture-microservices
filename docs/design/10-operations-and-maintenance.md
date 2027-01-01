@@ -342,7 +342,8 @@ Scaling rules are in [manual 11.9](../manual/11-operations.md#119-scaling). Cons
   modules, npm and Flutter dependencies are upgraded by hand: run that unit's CI and the storyline afterwards.
 - **Infrastructure images** are pinned in the compose files. Upgrade one at a time and check data compatibility:
   PostgreSQL major versions need `pg_upgrade` or dump/restore (the image is 19; `io_method` needs 18+);
-  EventStoreDB is 24.10 with KurrentDB.Client 1.6.1; Elasticsearch stays on the 8.x client line for the 8.15 server.
+  EventStoreDB is 24.10 with KurrentDB.Client 1.6.1; Elasticsearch is 9.6 with the 9.x client line (client and server majors
+  move together; an 8.15 volume needs one start on 8.19 first, see `devops/README.md`).
 - **Go toolchain**: modules declare `go 1.27.0`; images build with `golang:1.27`.
 
 ## 10.10 Housekeeping

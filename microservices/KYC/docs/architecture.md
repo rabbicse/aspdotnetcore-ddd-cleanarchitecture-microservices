@@ -338,7 +338,7 @@ access through `ICurrentCaller` (`KYC.Application/Abstractions/Identity`):
 - **Failure handling:** if Elasticsearch is unreachable when a search runs, the API answers `503`. A failed index write
   fails the message, which the worker retries and finally dead-letters. Searching before anything was indexed returns an
   empty page.
-- **Client:** the official `Elastic.Clients.Elasticsearch` 8.x client (8.19), compatible with Elasticsearch 8.15 servers.
+- **Client:** the official `Elastic.Clients.Elasticsearch` 9.x client (9.6), for Elasticsearch 9.x servers; an 8.x server rejects it.
   Credentials, if the cluster has security on, go in the connection string's user-info and come from secrets.
 
 ## Data stores

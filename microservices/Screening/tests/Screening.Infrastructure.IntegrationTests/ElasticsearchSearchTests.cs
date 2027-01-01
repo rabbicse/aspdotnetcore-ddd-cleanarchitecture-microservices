@@ -12,7 +12,7 @@ using Screening.Search.Elasticsearch.Infrastructure.Index;
 namespace Screening.Infrastructure.IntegrationTests;
 
 /// <summary>
-/// The search read model on a real Elasticsearch 8.15: the CDC indexer's versioned writes (redelivery, reordering,
+/// The search read model on a real Elasticsearch 9.6: the CDC indexer's versioned writes (redelivery, reordering,
 /// deletes), candidate retrieval for every demo case and near-miss (decided by the domain rule, as in production), the
 /// index fingerprint, the admin lookup and the checks search.
 /// </summary>

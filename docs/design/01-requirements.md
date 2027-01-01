@@ -88,7 +88,7 @@ The `operator` role created by `identity-init` carries every operator permission
 
 - .NET 10 / ASP.NET Core 10 services and Go services, each shipped as a Docker image.
 - PostgreSQL (one database per service, through PgBouncer in transaction mode), Kafka 3.9 (KRaft), EventStoreDB,
-  MongoDB, Elasticsearch 8.15, ClickHouse 25.8, MinIO, DistCache or Redis, optional SQL Server 2022 for KYC.
+  MongoDB, Elasticsearch 9.6, ClickHouse 25.8, MinIO, DistCache or Redis, optional SQL Server 2022 for KYC.
 - Docker Compose with layered overlays (`devops/compose`, `devops/scripts/up.sh` or `up.ps1`) as the reference
   deployment for development and CI.
 - Clients: a Next.js web app and a Flutter app (Android in CI; iOS built on manual dispatch only).

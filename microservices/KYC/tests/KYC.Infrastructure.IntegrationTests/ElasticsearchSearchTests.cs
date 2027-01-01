@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace KYC.Infrastructure.IntegrationTests;
 
 /// <summary>
-/// The search index on a real Elasticsearch 8.15: index creation behind the alias, the projection's upserts and
+/// The search index on a real Elasticsearch 9.6: index creation behind the alias, the projection's upserts and
 /// deletes, status updates, and fuzzy / prefix / filtered search.
 /// </summary>
 [Trait("Category", "Integration")]
@@ -71,7 +71,7 @@ public sealed class ElasticsearchSearchTests(ElasticsearchFixture fixture) : ICl
 
         var alias = await Client.Indices.GetAliasAsync(new Elastic.Clients.Elasticsearch.IndexManagement.GetAliasRequest((Names)_options.IndexAlias));
         Assert.True(alias.IsValidResponse, alias.DebugInformation);
-        Assert.Equal([_options.IndexName], alias.Values.Keys);
+        Assert.Equal([_options.IndexName], alias.Aliases.Keys);
 
         var mapping = await Client.Indices.GetMappingAsync(new Elastic.Clients.Elasticsearch.IndexManagement.GetMappingRequest(_options.IndexName));
         var properties = mapping.Mappings[_options.IndexName].Mappings.Properties!;

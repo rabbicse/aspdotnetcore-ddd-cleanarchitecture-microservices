@@ -14,7 +14,7 @@ devops/
 │   ├── compose.postgres.yml     PostgreSQL 19 + PgBouncer (default write store), postgres-init (service databases)
 │   ├── compose.mssql.yml        SQL Server 2022 write store (layered on top of compose.postgres.yml)
 │   ├── compose.redis.yml        Redis 7 as the cache instead of DistCache (Cache__Provider=Redis)
-│   ├── compose.search.yml       Elasticsearch 8.15 single node
+│   ├── compose.search.yml       Elasticsearch 9.6 single node
 │   ├── compose.minio.yml        MinIO object storage + minio-init (bucket kyc-documents, its service user)
 │   ├── compose.identity.yml     Chabi identity provider + identity-init (tenant, operator role, wallet-app)
 │   ├── compose.wallet.yml       wallet-api (:18081) + wallet-worker
@@ -701,9 +701,21 @@ The screening overlay runs **Kafka Connect with Debezium** (`quay.io/debezium/co
 
 ### Elasticsearch and ClickHouse
 
-- Elasticsearch 8.15.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled. Used by KYC
+- Elasticsearch 9.6.0, single node, security off, 512 MB heap (`ES_JAVA_OPTS`), disk watermarks disabled. Used by KYC
   (customer search) and by Screening (sanctions matching, check search); the helper scripts add `search` whenever
   `screening` is on. With `ha`: three nodes, one replica per index (see High availability).
+- **A volume written by Elasticsearch 8.15** (this stack before January 2027): 9.6 refuses to start on it ("cannot upgrade a
+  node from version [8.15.0] directly"). Start 8.19 on it once, with the stack down, then start the stack as usual.
+  Do not just delete the volume if you need its data: KYC's customer index has no rebuild tool.
+
+  ```bash
+  docker run -d --name es-819 -v kyc-elasticsearch-data:/usr/share/elasticsearch/data \
+    -e discovery.type=single-node -e xpack.security.enabled=false -e xpack.ml.enabled=false \
+    -e cluster.routing.allocation.disk.threshold_enabled=false -e ES_JAVA_OPTS="-Xms512m -Xmx512m" \
+    docker.elastic.co/elasticsearch/elasticsearch:8.19.26
+  docker exec es-819 curl -s 'localhost:9200/_cluster/health?wait_for_status=green&timeout=60s'   # repeat until green
+  docker stop -t 60 es-819 && docker rm es-819
+  ```
 - ClickHouse 25.8 with user `kyc` / database `kyc` created from the environment; `curl -u kyc:<pwd> 'http://localhost:18123/?query=SELECT%201'`.
   `kyc` is the server's administrator.
 - The audit overlay's one-shot `audit-init` runs `devops/clickhouse/audit-init.sh` on every start: it creates database
