@@ -72,7 +72,8 @@ while a request with the same key is in flight, expiry after 24 h.
 - The record (`idempotency_keys`, both providers) is now an index. The authoritative copy is written **in the metadata
   of the change's events**, so it is atomic with the change.
 - A keyed registration gets a customer id **derived from the scoped key** (SHA-256, a version 8 UUID): a second request
-  with the key appends to the same stream with `NoStream` and fails. The unit of work then finds the key in that
+  with the key appends to the same stream with `NoStream` and fails. The unit of work then waits until the event that
+  made it fail can be read (EventStoreDB refuses the append some milliseconds before), finds the key in that
   stream's metadata, repairs the index and throws `IdempotencyKeyInUseException` (`409`); a retry replays. A key that
   has expired (older than `Idempotency:KeyLifetime`) no longer derives the id: the registration gets a new one.
 - Crash window: when the append succeeded but the index insert did not, the next lookup with the key reads the stream's

@@ -35,6 +35,7 @@ public sealed partial class EventSourcedUnitOfWork(
     EventSourcedIdempotencyStore idempotency,
     IIdempotencyIndex index,
     IPublisher publisher,
+    TimeProvider clock,
     ILogger<EventSourcedUnitOfWork> logger) : IUnitOfWork
 {
     /// <inheritdoc />
@@ -68,6 +69,12 @@ public sealed partial class EventSourcedUnitOfWork(
             }
             catch (WrongExpectedRevisionException conflict)
             {
+                if (records.Count > 0)
+                {
+                    // Otherwise the other request's key could be missed, and its repeat reported as a plain conflict.
+                    await store.WaitUntilReadableAsync(conflict, clock, cancellationToken).ConfigureAwait(false);
+                }
+
                 foreach (var record in records)
                 {
                     if (await idempotency.FindInStreamAsync(stream, record.Key, cancellationToken).ConfigureAwait(false) is { } stored)

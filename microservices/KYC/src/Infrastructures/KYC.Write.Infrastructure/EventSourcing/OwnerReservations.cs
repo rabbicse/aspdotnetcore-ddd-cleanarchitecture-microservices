@@ -79,6 +79,7 @@ public sealed partial class OwnerReservations(
             {
                 // Someone else changed the reservation in between: look again.
                 LogRetry(logger, customerId, attempt, exception.ActualRevision);
+                await store.WaitUntilReadableAsync(exception, clock, cancellationToken).ConfigureAwait(false);
             }
             catch (WrongExpectedRevisionException exception)
             {
